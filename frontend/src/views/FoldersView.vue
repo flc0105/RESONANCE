@@ -1,14 +1,17 @@
 <script setup>
-import {ref,computed,watch,onMounted,onUnmounted,nextTick} from 'vue'
+import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen} from 'lucide-vue-next'
 import {api,query,quality,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
 import FolderNode from '../components/FolderNode.vue'
+import UiSelect from '../components/ui/UiSelect.vue'
+import {createFolderLoader,folderSummary,folderSize} from '../folder-data.js'
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
-let seq=0,drag=null,initialWidth=224
+const loader=createFolderLoader();provide('folderLoader',loader)
+let seq=0,drag=null,initialWidth=224,visibleKey='' 
 try{initialWidth=Number(localStorage.getItem('resonance.folderWidth'))||224}catch{}
 const treeWidth=ref(Math.max(160,Math.min(520,initialWidth)))
 let initialTree=typeof matchMedia==='function'?!matchMedia('(max-width:740px)').matches:true
@@ -22,7 +25,14 @@ const parentPath=computed(()=>segments.value.slice(0,-1).join('/'))
 const crumbs=computed(()=>segments.value.map((n,i)=>({name:n,path:segments.value.slice(0,i+1).join('/')})))
 const tracks=computed(()=>items.value.filter(x=>x.track).map(x=>x.track))
 function go(id,rel=''){closeMenu();router.push({path:'/folders',query:{root:id,path:rel||undefined}})}
-async function load(){const n=++seq;items.value=[];err.value='';busy.value=false;closeMenu();const id=root.value?.id;if(!id)return;busy.value=true;try{const a=await api('/folders/'+id+'?'+query({path:path.value}));if(n===seq)items.value=a}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}}
+async function load(){
+  const n=++seq,id=root.value?.id,rel=path.value,key=JSON.stringify([id,rel]);err.value='';closeMenu()
+  if(!id){items.value=[];busy.value=false;visibleKey='';return}
+  const changed=visibleKey!==key,cached=loader.peek(id,rel,l.revision)
+  if(cached!==null){items.value=cached;visibleKey=key;busy.value=false;return}
+  if(changed){items.value=[];visibleKey=key;busy.value=true}
+  try{const rows=await loader.load(id,rel,l.revision);if(n===seq)items.value=rows}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}
+}
 watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
 watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
@@ -50,22 +60,22 @@ onUnmounted(()=>{seq++;document.removeEventListener('pointerdown',outside);docum
     <div class="pathbar compact-path" @contextmenu.prevent="folderMenu($event,root.id,path,segments.at(-1)||root.name)">
       <button class="icon-btn path-up" @click="go(root.id,parentPath)" :disabled="!path" aria-label="上一级"><ArrowUp class="ic"/></button>
       <button class="icon-btn tree-toggle" :class="{active:showTree}" :aria-pressed="showTree" :aria-label="showTree?'隐藏目录树':'显示目录树'" :title="showTree?'隐藏目录树':'显示目录树'" @click="toggleTree"><component :is="showTree?PanelLeftClose:PanelLeftOpen" class="ic"/></button>
-      <div class="path-crumbs"><select v-if="l.stats.roots.length>1" class="folder-root-select" aria-label="切换音乐库" :value="root.id" @change="go($event.target.value)"><option v-for="x in l.stats.roots" :key="x.id" :value="x.id">{{x.name}}</option></select><button v-else class="plain-button" @click="go(root.id)">{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><Folder class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
+      <div class="path-crumbs"><UiSelect v-if="l.stats.roots.length>1" compact class="folder-root-picker" aria-label="切换音乐库" :model-value="root.id" :options="l.stats.roots.map(x=>({value:x.id,label:x.name}))" @update:model-value="go($event)"/><button v-else class="plain-button" @click="go(root.id)">{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><Folder class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
       <span v-if="!busy&&!err" class="folder-count">{{items.length}} 项</span>
       <button class="icon-btn folder-menu-trigger" aria-label="当前目录操作" @click="folderMenu($event,root.id,path,segments.at(-1)||root.name)"><Ellipsis class="ic"/></button>
     </div>
     <div ref="layout" class="folder-layout resizable-folders" :class="{'tree-hidden':!showTree}" :style="{'--tree-width':treeWidth+'px'}">
-      <div v-if="showTree" class="tree panel"><div class="panel-title">音乐库</div><FolderNode v-for="x in l.stats.roots" :key="x.id" :root="x" :name="x.name+(x.online?'':' · Offline')" :selected-root="root.id" :selected-path="path" @navigate="go" @folder-menu="folderMenu"/></div>
+      <div v-show="showTree" class="tree panel"><div class="panel-title">音乐库</div><FolderNode v-for="x in l.stats.roots" :key="x.id" :root="x" :name="x.name+(x.online?'':' · Offline')" :selected-root="root.id" :selected-path="path" @navigate="go" @folder-menu="folderMenu"/></div>
       <div v-if="showTree" class="tree-splitter" role="separator" tabindex="0" aria-label="调整目录树宽度" aria-orientation="vertical" :aria-valuenow="treeWidth" aria-valuemin="160" aria-valuemax="520" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="keyResize"></div>
       <div class="folder-content">
         <div v-if="busy" class="empty-state">正在加载…</div><div v-if="err" class="notice error-text">{{err}}</div>
-        <div v-if="!busy" ref="fileList" class="file-list" tabindex="0" aria-label="当前目录文件列表">
+        <div v-show="!busy" ref="fileList" class="file-list" tabindex="0" aria-label="当前目录文件列表">
           <div v-if="segments.length" class="folder-file-row parent-folder-row"><button class="file-row plain-button" aria-label="返回上一级目录" @click="go(root.id,parentPath)"><ArrowUp class="ic folder-icon"/><div><strong>..</strong><small>返回上一级目录</small></div><ChevronRight class="ic"/></button></div>
           <div v-for="f in items" :key="f.rel" class="folder-file-row" @contextmenu.prevent="rowMenu($event,f)">
-            <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}}</small><small v-else-if="!f.directory">未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
+            <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}} · {{folderSize(f.track.size)}}</small><small v-else-if="f.directory" :title="'包含子目录的已索引音乐总量'">{{folderSummary(f)}}</small><small v-else>未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
             <button v-if="f.directory||f.track" class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f)"><Ellipsis class="ic"/></button>
           </div>
-          <div v-if="!items.length&&!err" class="empty-state">目录为空</div>
+          <div v-if="!busy&&!items.length&&!err" class="empty-state">目录为空</div>
         </div>
       </div>
     </div>

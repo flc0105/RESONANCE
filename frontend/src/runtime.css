@@ -154,3 +154,21 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
  .live-app .playback-panel .lyric-header{min-height:32px}
  .live-app .playback-panel .lyric-footer{min-height:36px}
 }
+
+/* v0.1.5: stable explorer rows and neutral playback placeholders. */
+.node-expand.node-leaf{visibility:hidden;pointer-events:none}
+.node-children{min-width:0}
+.live-app .folder-file-row{min-height:55px}
+.live-app .folder-file-row .file-row{min-height:54px;align-self:stretch}
+.live-app .folder-file-row .file-row small{min-height:14px;line-height:14px;margin-top:3px}
+.live-app .folder-file-row .file-row strong{line-height:16px}
+.live-app .folder-root-picker{flex:none}
+.live-app .playback-panel.is-empty{background:var(--surface)!important;display:flex;flex-direction:column;justify-content:center;align-items:stretch}
+.playback-panel .playback-placeholder{flex:1;min-height:180px;justify-content:center;align-items:center;text-align:center;padding:24px;border:0;background:none}
+.playback-placeholder h2{font-size:20px;color:var(--text)}.playback-placeholder p{font-size:13px;color:var(--muted)}
+.live-app .playback-panel .info-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}
+.live-app .playback-panel .info-actions .btn{margin:0;width:auto;min-height:34px}
+.live-app .playback-panel .info-actions .pill{display:inline-flex;margin:0;align-items:center;min-height:26px}
+.live-app .playback-panel .lyric-translation.ui-checkbox{padding:0;gap:7px}
+.live-app .playback-panel .lyric-translation.ui-checkbox input{position:absolute;opacity:0;margin:0;width:17px;height:17px}
+.node-expand[aria-busy="true"] .ic{opacity:.45}
