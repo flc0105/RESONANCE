@@ -1,0 +1,99 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from backend.library import Library
+from backend.lyrics import resolve, lyric_filename
+from backend import online_lyrics as online
+
+# Synthetic fixtures; no actual song lyrics or live requests in tests.
+DATA = {'lrc':{'version':7,'lyric':'[ar:remote]\n[00:01.239] 原文 \n[00:02:50]次の行\n[00:03.000]\n[00:03.000]\n[00:04.001][00:07.000]multi\n[00:05]ignored\n[00:06.9999]終'},'tlyric':{'lyric':'[00:01.239]译文\n[00:02.500]下一行\n[00:03.000]\n[00:04.001]多时间戳\n[00:06.9999]结束'},'lyricUser':{'nickname':'author'},'transUser':{'nickname':'translator'}}
+EXPECTED='[ar:Remote Artist]\n[ti:Remote Title]\n[al:Remote Album]\n[by:author]\n[trans:translator]\n[song_id:42]\n[version:7]\n[00:01.23]原文\n[00:01.23]译文\n[00:02.50]次の行\n[00:02.50]下一行\n[00:03.00]\n[00:04.00]multi\n[00:04.00]多时间戳\n[00:06.99]終\n[00:06.99]结束'
+
+class ConversionTests(unittest.TestCase):
+    def test_original_conversion(self):
+        self.assertEqual(online.combine(DATA,42,'Remote Artist','Remote Title','Remote Album'),EXPECTED)
+        self.assertEqual(online.preview(EXPECTED)['lines'][0],{'time_ms':1230,'text':'原文','translation':'译文'})
+    def test_provider_request_shape(self):
+        payload={'result':{'songs':[{'id':42,'name':'Remote Title','artists':[{'name':'Remote Artist'},{'name':'Other'}],'album':{'name':'Remote Album'},'duration':123456}]}}
+        with patch.object(online,'request_json',return_value=payload) as call:
+            item=online.search('A & B - 日本語')[0]
+            call.assert_called_once_with('/api/search/get',{'s':'A & B - 日本語','type':1,'limit':30})
+        self.assertEqual(item['duration'],123.456);self.assertEqual(item['artist'],'Remote Artist')
+        with patch.object(online,'request_json',return_value=DATA) as call:
+            self.assertEqual(online.fetch_preview(item)['text'],EXPECTED)
+            call.assert_called_once_with('/api/song/lyric',{'tv':-1,'lv':-1,'kv':-1,'id':'42'})
+    def test_missing_translation_and_empty_translation(self):
+        with self.assertRaises(online.ProviderError):online.combine({'lrc':DATA['lrc']},42,'a','t','b')
+        self.assertTrue(online.combine({'lrc':DATA['lrc'],'tlyric':{'lyric':''}},42,'a','t','b').endswith('[00:06.99]終'))
+    def test_blank_filter_and_stable_sort(self):
+        data={'lrc':{'version':1,'lyric':'[00:01.00]a\n[00:01.00]\n[00:02.00]\n[00:02.00]b\n[00:02.00]'},'tlyric':{'lyric':'[00:01.00]x\n[00:02.00]y'}}
+        self.assertTrue(online.combine(data,42,'a','t','b').endswith('[00:01.00]a\n[00:01.00]x\n[00:02.00]\n[00:02.00]b\n[00:02.00]y'))
+
+class SaveTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);root=Path(tmp.name);self.music=root/'Music';self.music.mkdir();self.lyrics=root/'Lyrics';self.lyrics.mkdir();self.audio=self.music/'test.flac';self.audio.write_bytes(b'audio fixture unchanged')
+        self.lib=Library(root/'data',root/'data/config.json');self.lib.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'sidecar':True,'priority':'directory'}})
+        with self.lib.db() as c:c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',self.lib.roots()[0]['id'],'test.flac','Local:Title','Local / Other','Local/Artist'))
+        self.dest=self.lyrics/'Local_Artist - Local_Title.lrc';self.digest=hashlib.sha256(self.audio.read_bytes()).digest()
+    def save(self,text=EXPECTED,ctx=None):
+        ctx=ctx or online.context(self.lib,'track')
+        return online.save(self.lib,'track',text,ctx['existing'],ctx['directory'],ctx['filename'])
+    def test_local_filename_and_bytes(self):
+        ctx=online.context(self.lib,'track');self.assertEqual(ctx['keyword'],'Local/Artist - Local:Title');self.assertEqual(ctx['filename'],self.dest.name)
+        r=self.save(ctx=ctx);self.assertEqual(self.dest.read_bytes(),EXPECTED.encode());self.assertEqual(r['mode'],'directory');self.assertEqual(resolve(self.lib,'track')['lines'],r['lines']);self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
+    def test_existing_conflict(self):
+        ctx=online.context(self.lib,'track');self.dest.write_text('external edit')
+        with self.assertRaises(online.SaveConflict):self.save(ctx=ctx)
+        self.assertEqual(self.dest.read_text(),'external edit');ctx=online.context(self.lib,'track');self.save(ctx=ctx);self.assertEqual(self.dest.read_bytes(),EXPECTED.encode())
+    def test_symlink_and_config_change(self):
+        self.dest.symlink_to(self.audio)
+        with self.assertRaises(ValueError):online.context(self.lib,'track')
+        self.dest.unlink();ctx=online.context(self.lib,'track');cfg=self.lib.config();cfg['lyrics']['directory']='';self.lib.set_config(cfg)
+        with self.assertRaises(ValueError):self.save(ctx=ctx)
+        self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
+    def test_manual_update(self):
+        self.save();old=self.dest.read_bytes()
+        with patch.object(online,'lyric_json',return_value=DATA) as call:
+            r=online.check_update(self.lib,'track');self.assertEqual(r['state'],'current');call.assert_called_once_with('42')
+        newer={**DATA,'lrc':{**DATA['lrc'],'version':8}}
+        with patch.object(online,'lyric_json',return_value=newer):
+            r=online.check_update(self.lib,'track');self.assertEqual(r['state'],'available');self.assertEqual(r['preview']['metadata']['version'],'8');self.assertEqual(r['preview']['metadata']['al'],'album')
+        self.assertEqual(self.dest.read_bytes(),old)
+        self.dest.write_text('[00:01.00]local')
+        with patch.object(online,'lyric_json') as call:
+            self.assertEqual(online.check_update(self.lib,'track')['state'],'unavailable');call.assert_not_called()
+    def test_priority_unchanged(self):
+        side=self.music/'test.lrc';side.write_text('[00:01.00]sidecar')
+        cfg=self.lib.config();cfg['lyrics']['priority']='sidecar';self.lib.set_config(cfg);self.save()
+        self.assertEqual(resolve(self.lib,'track')['mode'],'sidecar');self.assertEqual(side.read_text(),'[00:01.00]sidecar');self.assertTrue(self.dest.exists())
+
+try:
+    from backend.app import create_app
+except ModuleNotFoundError:
+    create_app=None
+
+@unittest.skipUnless(create_app,'Flask required')
+class OnlineLyricsApiTests(unittest.TestCase):
+    def test_authenticated_manual_api(self):
+        import contextlib,io
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);music=root/'Music';music.mkdir();(music/'track.flac').write_bytes(b'fixture');lyrics=root/'Lyrics';lyrics.mkdir()
+            with contextlib.redirect_stdout(io.StringIO()):
+                app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'s'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(root/'data'),'CONFIG_FILE':str(root/'data/config.json')})
+            self.addCleanup(app.extensions['streaming'].close)
+            lib=app.extensions['library'];lib.set_config({'roots':[{'path':str(music)}],'lyrics':{'directory':str(lyrics)}})
+            with lib.db() as c:c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',lib.roots()[0]['id'],'track.flac','Title','Artist','Artist'))
+            client=app.test_client();h={'Authorization':'Bearer '+'x'*32};path='/api/lyrics/track'
+            self.assertEqual(client.post(path+'/search',json={'keyword':'Artist - Title'}).status_code,401)
+            ctx=client.get(path+'/online-context',headers=h).json
+            with patch.object(online,'lyric_json',return_value=DATA):
+                result=client.post(path+'/preview',headers=h,json={'result':{'id':'42','artist':'Remote Artist','title':'Remote Title','album':'Remote Album'}})
+                self.assertEqual(result.status_code,200);self.assertEqual(result.json['text'],EXPECTED)
+            self.assertFalse(list(lyrics.iterdir()))
+            r=client.post(path+'/save',headers=h,json={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']});self.assertEqual(r.status_code,200)
+            self.assertEqual(client.get(path,headers=h).json['mode'],'directory')
+            r=client.post(path+'/save',headers=h,json={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']});self.assertEqual(r.status_code,409)

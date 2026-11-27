@@ -1,4 +1,4 @@
-"""Same-file, same-timestamp original + translation LRC. Never writes sidecars."""
+"""Local same-file bilingual LRC resolver. Never writes sidecars."""
 import re, unicodedata
 from pathlib import Path
 from .library import norm, safe_path
@@ -29,20 +29,37 @@ def find_exact(parent,name):
     hits=[p for p in parent.iterdir() if norm(p.name)==norm(name) and p.is_file() and not p.is_symlink()]
     return hits[0] if len(hits)==1 else None
 
-def resolve(library,id):
+def lyric_filename(artist,title):
+    # Original Lyrics Utilities.swift secureFileName convention.
+    return re.sub(r'[\\/:*?"<>|\x00]', '_', f'{artist} - {title}.lrc')
+
+def local_identity(library,id):
+    t=library.track(id)
+    with library.db() as c:
+        artist=c.execute('SELECT lyrics_artist FROM tracks WHERE id=?',(id,)).fetchone()[0]
+    return artist or t['artist'],t['title']
+
+def matched_file(library,id):
     t=library.track(id); p=library.path(t); cfg=library.config().get('lyrics',{}); choices=[]
     if cfg.get('sidecar',True): choices.append(('sidecar',p.parent,p.stem+'.lrc'))
     directory=cfg.get('directory','')
     if directory:
-        with library.db() as c: artist=c.execute('SELECT lyrics_artist FROM tracks WHERE id=?',(id,)).fetchone()[0]
-        choices.append(('directory',Path(directory),f'{artist} - {t["title"]}.lrc'))
-    if cfg.get('priority')=='directory': choices.reverse()
+        artist,title=local_identity(library,id)
+        choices.append(('directory',Path(directory),lyric_filename(artist,title)))
+        # Keep previously supported filenames as fallback (e.g. colon on Linux).
+        old=f'{artist} - {title}.lrc'
+        if old!=lyric_filename(artist,title): choices.append(('directory',Path(directory),old))
+    if cfg.get('priority')=='directory': choices.sort(key=lambda v:v[0]!='directory')
     for mode,parent,name in choices:
         f=find_exact(parent,name)
-        if f and f.stat().st_size<=2*1024**2:
-            data=f.read_bytes()
-            if data.startswith((b'\xff\xfe',b'\xfe\xff')): text=data.decode('utf-16')
-            else: text=data.decode('utf-8-sig')
-            lines=parse_lrc(text)
-            return {'mode':mode,'file':f.name,'lines':lines}
+        if f and f.stat().st_size<=2*1024**2: return mode,f
+    return None,None
+
+def read_lrc(f):
+    data=f.read_bytes()
+    return data.decode('utf-16') if data.startswith((b'\xff\xfe',b'\xfe\xff')) else data.decode('utf-8-sig')
+
+def resolve(library,id):
+    mode,f=matched_file(library,id)
+    if f: return {'mode':mode,'file':f.name,'lines':parse_lrc(read_lrc(f))}
     return {'mode':None,'file':None,'lines':[]}
