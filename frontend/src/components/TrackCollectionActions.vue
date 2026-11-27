@@ -1,0 +1,5 @@
+<script setup>
+import {computed} from 'vue';import {Heart,ListPlus} from 'lucide-vue-next';import {useLibrary} from '../stores/library'
+const props=defineProps({track:{type:Object,required:true},compact:Boolean});const l=useLibrary(),liked=computed(()=>l.favorites.includes(props.track.id));
+</script>
+<template><div class="track-collection-actions" :class="{compact}"><button type="button" :class="[compact?'icon-btn':'btn','favorite-action',{liked}]" :aria-label="liked?'取消收藏':'收藏曲目'" :title="liked?'取消收藏':'收藏曲目'" :aria-pressed="liked" :disabled="!!l.favoriteBusy[track.id]" @click="l.toggleFavorite(track.id)"><Heart class="ic"/><span v-if="!compact">{{liked?'已收藏':'收藏'}}</span></button><button type="button" :class="[compact?'icon-btn compact-add':'btn']" aria-label="添加至歌单" title="添加至歌单" @click="l.choose([track])"><ListPlus class="ic"/><span v-if="!compact">添加至歌单</span></button></div></template>

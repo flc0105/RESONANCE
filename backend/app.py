@@ -111,7 +111,7 @@ def create_app(test_config=None):
     def albums(): return jsonify(lib.albums(request.args.get('q',''),**paging()))
     @app.get('/api/tracks')
     def tracks():
-        return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist=request.args.get('artist',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),**paging(1000)))
+        return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist=request.args.get('artist',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
     @app.get('/api/artists')
@@ -135,6 +135,13 @@ def create_app(test_config=None):
         resp=send_file(p,mimetype='image/jpeg',conditional=True,max_age=86400); resp.headers['Cache-Control']='private, max-age=86400'; return resp
     @app.get('/api/lyrics/<id>')
     def lyrics(id): return jsonify(resolve(lib,id))
+    @app.get('/api/collection')
+    def collection(): return jsonify(lib.collections.state())
+    @app.put('/api/favorites/<id>')
+    def favorite(id): return jsonify(lib.collections.favorite(id,body().get('favorite')))
+    @app.post('/api/play-events')
+    def play_event():
+        v=body(); return jsonify(lib.collections.record(v.get('track_id'),v.get('session_id'),v.get('listened')))
     @app.get('/api/playlists')
     def playlists(): return jsonify(lib.playlists())
     @app.post('/api/playlists')

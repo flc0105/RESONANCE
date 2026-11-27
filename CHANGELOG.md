@@ -1,3 +1,18 @@
+# RESONANCE · v0.1.6
+
+Commit: `feat(collections): add playlist dialogs, favorites and play counts`
+
+基于 v0.1.5。新增 SQLite favorites / play_events 表，启动时自动创建，保留已有音乐索引、歌单、密码和配置。重启 Flask 与 Vite；无需安装新依赖、重扫或删除数据库。
+
+- 歌单首页调整网格与标题间距；创建、编辑、删除采用共享 UiDialog，选已有歌单或创建并添加采用 AddToPlaylistDialog。
+- 专辑卡片、专辑详情、曲目表、封面播放页、歌词页、曲目信息页支持添加至歌单；心形按钮切换曲目收藏。
+- 新增 /favorites 内置动态歌单；曲目列表及专辑详情支持仅收藏筛选，支持按播放次数降序。收藏/统计只存在 SQLite，与原始文件分离。
+- 计数规则：通常实际累计播放 30 秒；时长不超过 30 秒的曲目达到 90%；暂停/缓冲/seek 不计入，单次播放会话最多计一次。单曲循环开启新会话。UUID 幂等写入；失败的网络请求在当前页面存活期间重试，尚未提供离线持久化队列，强制关闭页面可能丢失未确认记录。该规则参考 Apple Music for Artists 的 30 秒公开指标，但不是 Apple 私有个人历史算法。
+- 新 API：GET /api/collection；PUT /api/favorites/<id>；POST /api/play-events；GET /api/tracks?favorite=1&sort=plays。仍使用现有认证机制。
+- 验证：20 项 Python 测试通过，4 项 Flask API 测试因缺少 Flask 跳过；4 个 Node 听歌计数场景通过；22 个 Vue 模板编译、JS 语法检查通过；Chromium 双主题、1440/390 宽度下的真实 Dialog 与名称表单脚本（模拟保存操作）测试通过。未完成完整 Vite 构建或真实 Safari 音频事件联调。
+
+---
+
 # RESONANCE · v0.1.5
 
 Commit: `fix(ui): stabilize folder tree and extract reusable settings controls`

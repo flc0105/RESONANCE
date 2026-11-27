@@ -1,0 +1,49 @@
+"""User-owned collection data, independent of the read-only file index."""
+import math
+import uuid
+
+
+def play_threshold(duration):
+    return duration * .9 if 0 < duration <= 30 else 30
+
+
+class Collections:
+    def __init__(self, library):
+        self.library = library
+        # No cascading FK to tracks: the scanner uses INSERT OR REPLACE.
+        with library.db() as c:
+            c.executescript('''
+                CREATE TABLE IF NOT EXISTS favorites(track_id TEXT PRIMARY KEY, added TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE TABLE IF NOT EXISTS play_events(session_id TEXT PRIMARY KEY, track_id TEXT NOT NULL, listened REAL NOT NULL, played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS ix_play_events_track ON play_events(track_id);
+            ''')
+
+    def state(self):
+        with self.library.db() as c:
+            return {'favorites':[r[0] for r in c.execute('SELECT track_id FROM favorites ORDER BY added DESC, rowid DESC')],
+                    'counts':{r[0]:r[1] for r in c.execute('SELECT track_id,count(*) FROM play_events GROUP BY track_id')}}
+
+    def favorite(self, track_id, enabled):
+        if not isinstance(enabled, bool): raise ValueError('favorite must be a boolean')
+        self.library.track(track_id)
+        with self.library.db() as c:
+            if enabled: c.execute('INSERT OR IGNORE INTO favorites(track_id) VALUES(?)',(track_id,))
+            else: c.execute('DELETE FROM favorites WHERE track_id=?',(track_id,))
+        return {'id':track_id,'favorite':enabled}
+
+    def record(self, track_id, session_id, listened):
+        try:
+            key=str(uuid.UUID(session_id))
+        except (TypeError, ValueError, AttributeError): raise ValueError('Invalid playback session') from None
+        if isinstance(listened,bool) or not isinstance(listened,(int,float)) or not math.isfinite(listened): raise ValueError('Invalid listening time')
+        if not isinstance(track_id,str): raise ValueError('Invalid track ID')
+        track=self.library.track(track_id)
+        duration=track['duration'] or 0
+        if duration<=0 or listened<play_threshold(duration) or listened>max(duration*100,86400): raise ValueError('Listening threshold not reached or invalid duration')
+        with self.library.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            old=c.execute('SELECT track_id FROM play_events WHERE session_id=?',(key,)).fetchone()
+            if old and old[0]!=track_id: raise ValueError('Playback session belongs to another track')
+            c.execute('INSERT OR IGNORE INTO play_events(session_id,track_id,listened) VALUES(?,?,?)',(key,track_id,listened))
+            count=c.execute('SELECT count(*) FROM play_events WHERE track_id=?',(track_id,)).fetchone()[0]
+        return {'id':track_id,'count':count}

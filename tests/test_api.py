@@ -18,6 +18,18 @@ class ApiTests(unittest.TestCase):
         path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()
         self.assertEqual(self.c.post('/api/playlists',json={'name':'Test'}).status_code,403);r=self.c.post('/api/playlists',json={'name':'Test'},headers=self.h);self.assertEqual(r.status_code,201);self.assertEqual(self.c.post('/api/playlists/'+str(r.json['id'])+'/items',json={'track_ids':[self.track['id']]},headers=self.h).status_code,200)
         self.assertEqual(self.c.post('/api/logout',json={},headers=self.h).status_code,200);self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.get(path,headers={'Authorization':'Bearer '+self.token,'Range':'bytes=0-9'}).status_code,206)
+    def test_collections_api(self):
+        import uuid
+        h={'Authorization':'Bearer '+self.token};id=self.track['id']
+        self.assertEqual(self.c.get('/api/collection').status_code,401)
+        self.assertEqual(self.c.put('/api/favorites/'+id,json={'favorite':True},headers=h).status_code,200)
+        self.assertEqual(self.c.get('/api/tracks?favorite=1',headers=h).json['total'],1)
+        payload={'track_id':id,'session_id':str(uuid.uuid4()),'listened':2}
+        self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],1)
+        self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],1)
+        self.assertEqual(self.c.get('/api/collection',headers=h).json['favorites'],[id])
+        self.assertEqual(self.c.put('/api/favorites/'+id,json={'favorite':False},headers=h).status_code,200)
+        self.assertEqual(self.c.get('/api/tracks?favorite=1',headers=h).json['total'],0)
     def test_history_fallback(self):
         dist=Path(self.tmp.name)/'dist';dist.mkdir();(dist/'assets').mkdir()
         (dist/'index.html').write_text('<html>RESONANCE</html>')
