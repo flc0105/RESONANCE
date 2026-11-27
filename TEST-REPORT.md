@@ -13,3 +13,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - 原音乐库与歌词七项测试全部通过。
 - Flask API 两项测试已新增/更新（登录、强制改密、Bearer 隔离、旧会话失效、Range、CSRF），因当前环境未安装 Flask 跳过。
 - Python 3.10 语法、修改后的 Vue script JavaScript 语法、Shell 语法通过。未完成 Vite 构建、Vue 模板编译或浏览器实际登录联调。
+
+## v0.1.8
+
+- 28 项 Python 核心测试通过，6 项 Flask API 测试因缺 Flask 跳过。FFmpeg 7.1.5 实际生成 24/96、192 kHz FLAC；验证所有音质档位、规格上限、AAC-LC、输出大小、缓存复用、重启后复用、保护/回收、重复请求及源文件替换失效，SHA-256 原文件不变。
+- Node 测试：原有计数 4 个场景、音质/随机队列 2 项、模拟 Audio/API 的实际 store 3 项（切音质保留位置和暂停、旧异步请求、下一首预缓存及失败不回退）通过。
+- 24 个 Vue 模板编译、JS/Python 语法检查；Chromium 使用实际 TrackTable 组件脚本、模板、CSS，模拟数据和子组件，在 320、390、530、760、1120 px 双主题下验证无横向溢出、图标同行、长标题截断、浮层外部关闭。
+- 未完成 Flask HTTP Range 集成测试、Vite 正式构建及实际 macOS/iOS Safari 播放联调。

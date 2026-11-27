@@ -4,6 +4,7 @@ from flask import Flask, request, jsonify, session, send_file, abort
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
 from .lyrics import resolve
+from .streaming import Streaming
 from .auth import AuthStore, USERNAME, verify_password
 
 BASE=Path(__file__).resolve().parents[1]
@@ -16,6 +17,7 @@ def create_app(test_config=None):
     if test_config: app.config.update(test_config)
     if len(app.config['ADMIN_TOKEN'])<24 or len(app.config['SECRET_KEY'] or '')<32: raise RuntimeError('Set ADMIN_TOKEN (24+ characters) and SESSION_SECRET (32+ characters)')
     lib=Library(app.config['DATA_DIR'],app.config['CONFIG_FILE']); app.extensions['library']=lib
+    streams=Streaming(lib); app.extensions['streaming']=streams
     credentials=AuthStore(lib.data); app.extensions['auth_store']=credentials
     login_lock=threading.Lock(); failures={}
     session_routes={'/api/login','/api/session','/api/logout','/api/password'}
@@ -121,6 +123,21 @@ def create_app(test_config=None):
     def sources(): return jsonify(lib.facets('source'))
     @app.get('/api/folders/<root>')
     def folder(root): return jsonify(lib.folder(root,request.args.get('path','')))
+    @app.get('/api/quality-profiles')
+    def quality_profiles(): return jsonify(**streams.capabilities(),settings=streams.config())
+    @app.post('/api/stream/prepare')
+    def prepare_stream():
+        v=body(); return jsonify(streams.prepare(v.get('track_id'),v.get('quality','original'),not bool(v.get('prefetch',False))))
+    @app.get('/api/stream/status/<key>')
+    def stream_status(key): return jsonify(streams.status(key,lease=request.args.get('lease')=='1'))
+    @app.get('/api/stream/cached/<key>')
+    def cached_stream(key):
+        p,mime=streams.cached(key)
+        return send_file(p,mimetype=mime,conditional=True,etag=True,max_age=0)
+    @app.get('/api/cache/audio')
+    def cache_audio(): return jsonify(streams.stats())
+    @app.delete('/api/cache/audio')
+    def clear_audio(): return jsonify(streams.stats(clear=True))
     @app.get('/api/stream/<id>')
     def stream(id):
         t=lib.track(id)

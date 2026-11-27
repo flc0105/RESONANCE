@@ -16,5 +16,12 @@
   },
   "artwork": {
     "priority": "directory"
+  },
+  "streaming": {
+    "default_quality": "original",
+    "max_cache_mib": 512,
+    "ttl_hours": 24,
+    "prefetch": true,
+    "auto_clean": true
   }
 }

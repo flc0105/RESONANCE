@@ -76,3 +76,7 @@ npm run dev -- --host 0.0.0.0
 ## 验证范围
 
 本次只增加开发启动及安装入口，在 Linux 构建环境做语法、归档和启动配置检查。未在实际 macOS 13.5 上安装或联调；原版测试范围见 TEST-REPORT.md。
+
+## v0.1.8 音质转码
+
+Python 3.10.11 + Node 20.19.5 继续使用，不需要升级。确认 `ffmpeg -version` 和 `ffprobe -version` 可执行。若未安装，可尝试 `brew install ffmpeg`（macOS 13.5 的 Homebrew 支持情况需确认）。不安装也可以用 Original。停止服务、应用补丁后，仍用 `source .venv/bin/activate && python3 dev.py` 启动后端；前端 `npm run dev -- --port 5174`。
