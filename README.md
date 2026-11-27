@@ -1,10 +1,10 @@
-# RESONANCE 0.1.0 · Personal Music Archive
+# RESONANCE 0.1.8 · Personal Music Archive
 
 单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
 
 ## 安装与运行（Linux）
 
-要求 Python 3.10+、venv、Node.js 20.19+ 或 22.12+（建议 LTS）、npm、unzip；首次安装需能访问 PyPI / npm registry。FFmpeg 只用于开发测试生成样本，不是第一版播放的运行时依赖。
+要求 Python 3.10+、venv、Node.js 20.19+ 或 22.12+（建议 LTS）、npm、unzip；首次安装需能访问 PyPI / npm registry。Original 播放不需要 FFmpeg；其他音质档位需要系统可执行的 FFmpeg 和 FFprobe。
 
 ```bash
 unzip resonance-v0.1.0.zip
@@ -45,9 +45,9 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## 第一版的约定
 
-- Original only：Flask `send_file(..., conditional=True)` 提供原始 FLAC / AAC / MP3 等音频文件，浏览器原生解码。实际支持取决于浏览器；24-bit/96kHz FLAC 不表示最终 DAC 输出 bit-perfect。没有服务端转码、升采样或音质选择，Signal Path 明确展示限制。
+- Original：Flask `send_file(..., conditional=True)` 提供原始 FLAC / AAC / MP3 等音频文件，浏览器原生解码。实际支持取决于浏览器；24-bit/96kHz FLAC 不表示最终 DAC 输出 bit-perfect。其他音质可按需转码至独立临时缓存，Signal Path 展示实际媒体规格；不升采样。
 - 不调用 Mutagen `save()`，不写入任何音频、歌词、目录，不自动补标签。只在 `data/` 内写 SQLite、配置、缩略图。原始标签只读展示；FLAC Vorbis Comment 列表保持原有大小写、顺序及重复字段。MP4/ID3 的只读提取只是首版通用适配，尚未逐格式完整覆盖所有原始块。
-- 专辑以根目录 ID + albumartist + album + date + 来源 + 已有发行 ID 归类，**不要求特殊文件夹命名**；无专辑字段的音频按单曲展示。不同发行版如果所有这些字段完全相同，可能归在同一张专辑，这是第一版保守的待完善点。来源识别仅根据已有字段、URL 与明确的 `[平台]` 目录标记做初步索引，未确认的显示 Unknown；不把推断写回音乐文件。待用户提供工具源码后替换规则。
+- 专辑以根目录 ID + albumartist + album + date + 来源 + 已有发行 ID 归类，**不要求特殊文件夹命名**；无专辑字段的音频按单曲展示。不同发行版如果所有这些字段完全相同，可能归在同一张专辑，这是第一版保守的待完善点。来源识别优先使用 mora / OTOTOY / Qobuz 的原始平台字段，其次使用明确的 `[平台]` 目录标记，未确认的显示 Unknown；不把推断写回音乐文件。待用户提供工具源码后替换规则。
 - 路径基于根目录 ID 与相对路径索引。扫描跳过符号链接；目录访问检查根路径边界；离线或移除文件保留索引和歌单引用、标记 unavailable，重新挂载并扫描可恢复。移动/改名后视为新 ID，暂未做跨路径跟踪。数据库索引可重建，但歌单和配置不可从音频重建，必须备份。
 - 歌词只读取一个 LRC 文件：相邻两行时间戳相同且非空则第二行作为译文。不拆分 `.zh.lrc` / `.en.lrc`。支持 UTF-8 BOM、UTF-16 BOM、毫秒/百分秒/十分秒、重复时间戳、`[offset:...]`（本实现将 offset 加到时间戳），原文空行、点击跳转、跟随滚动、译文开关和临时偏移。独立目录只做 `ARTIST - TITLE.lrc` 精确匹配（Unicode NFC、大小写容错；歧义不自动猜测），暂不做非法字符替换或递归独立目录搜索。具体解析和文件名规范待原工具源码对齐。
 - 音乐库列表按页查询；点播放结果/播放整专辑/目录会收集所有对应在线曲目，单行播放则以当前已加载列表建立队列。歌单保存在 SQLite，播放队列和进度目前只保留在当前页面生命周期，主题与音量偏好存在本地浏览器。锁屏行为、后台连续切歌、Safari 实际音频输出需真机验证。
@@ -74,7 +74,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## 预留下一阶段
 
-完整 FLACTagEditor 原样迁移（以用户实际代码和测试样本为基准）、来源字段及目录规范适配、精确 LRC 旧规则对齐、按需 AAC/FLAC 转码、DAC 可获取信息、播放状态持久化、自动目录监听和性能优化。现在不实现任何原始元数据写入 API。
+完整 FLACTagEditor 原样迁移（以用户实际代码和测试样本为基准）、来源字段及目录规范适配、精确 LRC 旧规则对齐、更完善的 DAC 可获取信息、播放状态持久化、自动目录监听和性能优化。现在不实现任何原始元数据写入 API。
 
 ### v0.1.1 认证补丁
 
@@ -90,3 +90,14 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 - 顶部搜索按钮宽度、等宽库统计、曲目按钮间距；目录路径栏紧凑化、默认树宽 224px（桌面拖拽或键盘左右键调整，记住偏好）、当前目录及条目右键/省略号菜单；桌面播放详情采用自适应双栏，手机保持纵向。
 
 回归：`python -m unittest discover -s tests -v`；`cd frontend && node --test tests/playback-context.test.js`。
+
+## v0.1.8 音质与缓存
+
+- 在 Signal Path 或设置中选择 Original、FLAC 最高 24/96、24/48、16/44.1、AAC-LC 320/256/128 kbps。宽屏底部播放器也提供快捷选择。默认 Original；可为每个浏览器选择独立音质或跟随服务器默认。
+- macOS: 先运行 `ffmpeg -version`、`ffprobe -version`。若没有安装，使用兼容 macOS 13.5 的现有 FFmpeg 二进制或 `brew install ffmpeg`（Homebrew 对旧 macOS 的支持和预编译包情况需自行确认）。Ubuntu/Debian: `sudo apt update && sudo apt install ffmpeg`。两项命令须在启动 Flask 的同一环境 PATH 中可见。
+- 转码由单工作线程完整生成 M4A/FLAC，再通过带认证的 HTTP Range 传输。正在执行的预转码不会被中途强杀，等待中的当前曲目优先。下一首预转码使用实际播放队列和随机计划；不预转码整张专辑。
+- 独立缓存目录为 `DATA_DIR/cache/audio`（默认 `data/cache/audio`），不属于音乐库。默认 512 MiB、最后访问 24 小时、LRU+TTL；允许手动清除未使用缓存。播放/准备时的短期租约（180 秒；客户端每 45 秒续租）保护文件，后台暂停计时器可能失效，资源失效后点击播放可重新准备。容量是回收目标，不是硬磁盘配额：生成中、受保护文件可能临时超出。仅完成文件纳入容量显示；FFmpeg 任务最多 900 秒。保持单进程部署。
+- 已兼容的低规格 FLAC/AAC 不重复编码；有损音源选择 FLAC 档位保留原编码，不制造伪无损。AAC 的 kbps 是编码目标，实际值及文件大小来自 FFprobe/磁盘。多声道 AAC 转码限制为最多双声道。FLAC 降位深使用三角 dithering。
+- 首次冷缓存需等待完整转码；失败不自动回退 Original。Safari 在异步准备后可能需要再按一次播放。浏览器能报告缓冲、readyState、格式支持提示及获授权的设备名称，不代表 DAC 实际 PCM/bit-perfect。
+- 不需要数据库迁移或重扫。原始文件、标签、封面/歌词规则、歌单、认证均不写入或改变。配置缺省字段自动兼容。
+- 验证命令：`python3 -m unittest discover -s tests -p 'test_*.py'`；`node --test tests/*.mjs`。

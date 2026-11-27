@@ -1,3 +1,17 @@
+# RESONANCE · v0.1.8
+
+Commit: `feat(streaming): add quality profiles, transcoding cache and live signal path`
+
+基于 v0.1.7。新增 FFmpeg/FFprobe 可选系统运行依赖（Original 不需要）；无新增 npm/Python 依赖或数据库迁移。
+
+- 曲目表固定列宽、长名称省略、操作图标同行，窄容器隐藏次要列；Teleport 浮层避免裁切。
+- 七档规格上限、按需完整文件转码、缓存复用/失效、单工作线程、下一首预转码、设置中的容量/TTL/手动清理、浏览器独立音质偏好。原音频不写入。
+- Signal Path 的 SOURCE 和 STREAM 独立读取实际规格及体积，Original 无 FFprobe 时使用索引；浏览器状态及设备名称仅展示可观测信息。
+- 切换音质保留播放位置、暂停/播放意图和计数会话，异步旧请求不得替换当前音频。
+- 冷缓存需要完整转码；正在运行的预转码不抢占；租约保护期间可临时超容量。iOS 的后台计时器/自动播放行为仍需真机验证。
+
+---
+
 # RESONANCE · v0.1.7
 
 Commit: `fix(ui): reject duplicate playlist tracks, dismiss menus and soften search fields`

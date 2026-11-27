@@ -1,0 +1,5 @@
+export const qualityOptions=[{value:'original',label:'Original · 原始文件'},{value:'flac96',label:'Hi-Res 96 · FLAC 24/96'},{value:'flac48',label:'Hi-Res 48 · FLAC 24/48'},{value:'flac44',label:'CD Quality · FLAC 16/44.1'},{value:'aac320',label:'AAC 320'},{value:'aac256',label:'AAC 256'},{value:'aac128',label:'AAC 128'}]
+export function streamLabel(s){if(!s)return '—';if(s.codec==='AAC')return `AAC${s.bitrate?' '+Math.round(s.bitrate/1000)+' kbps':''}`;return `${s.codec||'Unknown'}${s.bits?' '+s.bits:''}${s.rate?'/'+s.rate/1000:''}`}
+export function fileSize(n){return Number.isFinite(n)&&n>=0?`${(n/1024**2).toFixed(2)} MiB`:'未知'}
+export const defaultStreaming={default_quality:'original',prefetch:true,max_cache_mib:512,ttl_hours:24,auto_clean:true}
+export function nextIndex(queue,index,shuffle,repeat,planned=-1,random=Math.random){if(!queue.length)return -1;if(index<0)return 0;if(shuffle&&queue.length>1){if(planned>=0&&planned<queue.length&&planned!==index)return planned;return (index+1+Math.floor(random()*(queue.length-1)))%queue.length}return index+1<queue.length?index+1:repeat==='all'?0:-1}

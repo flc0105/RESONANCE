@@ -6,6 +6,7 @@ from mutagen import File
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 from .collections import Collections
+from .streaming import settings as streaming_settings
 from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
 
@@ -68,6 +69,7 @@ class Library:
     def config(self):
         cfg=json.loads(self.config_file.read_text(encoding='utf-8')) if self.config_file.exists() else {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
         cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
+        cfg['streaming']=streaming_settings(cfg.get('streaming'))
         return cfg
     def roots(self):
         return [dict(r, id=ident(r['path']), online=Path(r['path']).is_dir()) for r in self.config().get('roots',[])]
@@ -90,7 +92,7 @@ class Library:
             directory=str(p.resolve())
         artwork=v.get('artwork',self.config()['artwork'])
         if not isinstance(artwork,dict) or artwork.get('priority') not in ('directory','embedded'): raise ValueError('Invalid artwork priority')
-        out={'artwork':{'priority':artwork['priority']},'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
+        out={'streaming':streaming_settings(v.get('streaming',self.config()['streaming'])),'artwork':{'priority':artwork['priority']},'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
         with self.lock:
             atomic_json(self.config_file,out)
             ids=[ident(r['path']) for r in roots]
