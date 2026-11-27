@@ -16,3 +16,12 @@
 @media(max-width:740px){.track-row-actions .compact-add{display:none}}
 
 .mobile-play-count{display:none}@media(max-width:740px){.mobile-play-count{display:inline}}
+
+/* v0.1.7 · Search inputs use a quiet surface rather than the deeper form fill. */
+:root{--search-bg:#1b1f24;--search-border:#303640;--search-hover:#1e2329}
+:root[data-theme="light"]{--search-bg:#fcfcfd;--search-border:#dfe1e7;--search-hover:#ffffff}
+.live-app .field.search-field,.live-app .live-search{background:var(--search-bg);border:1px solid var(--search-border);transition:background .15s,border-color .15s}
+.live-app .field.search-field:hover,.live-app .live-search:hover{background:var(--search-hover)}
+.live-app .field.search-field:focus,.live-app .live-search:focus-within{background:var(--search-hover);border-color:var(--accent);outline:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 17%,transparent)}
+.live-app .field.search-field::placeholder,.live-app .live-search input::placeholder{color:var(--muted)}
+.live-app input[type="search"]{-webkit-appearance:none;appearance:none}

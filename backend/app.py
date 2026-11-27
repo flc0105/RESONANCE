@@ -2,7 +2,7 @@ import os, secrets, time, threading, hmac, mimetypes
 from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort
 from werkzeug.exceptions import HTTPException
-from .library import Library
+from .library import Library, DuplicatePlaylistTrack
 from .lyrics import resolve
 from .auth import AuthStore, USERNAME, verify_password
 
@@ -56,6 +56,7 @@ def create_app(test_config=None):
         if isinstance(e,HTTPException): return jsonify(error=e.description),e.code
         if isinstance(e,KeyError): return jsonify(error=str(e.args[0])),404
         if isinstance(e,(FileNotFoundError,NotADirectoryError)): return jsonify(error='File or directory unavailable'),404
+        if isinstance(e,DuplicatePlaylistTrack): return jsonify(error=str(e),code='duplicate_playlist_track'),409
         if isinstance(e,(ValueError,TypeError)): return jsonify(error=str(e)),400
         if isinstance(e,PermissionError): return jsonify(error='Permission denied'),403
         app.logger.exception('Request failed'); return jsonify(error='Internal server error'),500

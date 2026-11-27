@@ -1,3 +1,17 @@
+# RESONANCE · v0.1.7
+
+Commit: `fix(ui): reject duplicate playlist tracks, dismiss menus and soften search fields`
+
+基于 v0.1.6。重启 Flask；Vite 热更新或刷新页面，无新增依赖，无需重扫或数据库迁移。
+
+- 同一歌单按 track_id 拒绝重复添加，包括批量请求中的重复及并发重复请求；HTTP 409 / duplicate_playlist_track，弹窗保留并显示中文错误。批量冲突整批不写入；历史重复项不自动删除；不同歌单可包含同一首歌。
+- 文件目录右键菜单与曲目更多菜单共享捕获阶段的外部点击及 Esc 关闭监听；曲目操作执行后关闭菜单，卸载时移除监听。
+- 所有音乐库搜索框及顶部全局搜索采用更柔和的主题背景、边框和焦点样式，不修改通用设置输入框。
+- 音频链路实测及转码仅作设计评估，本补丁没有引入 FFmpeg 依赖或改变播放流程。
+- 验证：21 项 Python 核心测试通过，5 项 Flask API 测试因缺 Flask 跳过；7 项 Node 测试通过；22 个 Vue 模板编译、JS 语法检查通过；Chromium 深浅主题桌面/手机尺寸下验证实际 TrackTable 组件（模拟 store）菜单与搜索样式，文件目录使用实际关闭逻辑及 DOM 测试夹具。未执行完整 Vite 构建或真实 Safari 联调。
+
+---
+
 # RESONANCE · v0.1.6
 
 Commit: `feat(collections): add playlist dialogs, favorites and play counts`

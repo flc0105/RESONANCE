@@ -2,7 +2,7 @@ import tempfile, unittest, shutil, subprocess, hashlib, io, os, unicodedata
 from pathlib import Path
 from mutagen.flac import FLAC, Picture
 from PIL import Image
-from backend.library import Library, safe_path
+from backend.library import Library, safe_path, DuplicatePlaylistTrack
 from backend.lyrics import parse_lrc, resolve
 
 @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg needed for synthetic fixture')
@@ -54,7 +54,13 @@ class LibraryTests(unittest.TestCase):
         cfg=self.lib.config();cfg['lyrics']['priority']='directory';self.lib.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'][0]['translation'],'external')
         cfg['lyrics']['sidecar']=False;cfg['lyrics']['directory']='';self.lib.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'],[])
     def test_playlists(self):
-        p=self.lib.create_playlist('お気に入り');i=p['id'];self.lib.add_items(i,[self.track['id'],self.track['id']]);rows=self.lib.playlist(i)['items'];self.assertEqual(len(rows),2)
+        p=self.lib.create_playlist('お気に入り');i=p['id'];t=self.track['id']
+        with self.lib.db() as c: c.execute("INSERT INTO tracks(id,root,rel,title,available) VALUES('second','r','second.flac','Second',1)")
+        with self.assertRaises(DuplicatePlaylistTrack):self.lib.add_items(i,[t,t])
+        self.assertEqual(self.lib.playlist(i)['items'],[])
+        self.lib.add_items(i,[t,'second']);rows=self.lib.playlist(i)['items'];self.assertEqual(len(rows),2)
+        with self.assertRaises(DuplicatePlaylistTrack):self.lib.add_items(i,[t])
+        self.assertEqual(self.lib.playlist(i)['items'],rows)
         ids=[r['item_id'] for r in rows];self.lib.reorder(i,ids[::-1]);self.assertEqual(self.lib.playlist(i)['items'][0]['item_id'],ids[1]);self.lib.remove_item(i,ids[0]);self.lib.rename_playlist(i,'Test');self.assertEqual(self.lib.playlist(i)['name'],'Test');self.assertEqual(len(self.lib.playlist(i)['items']),1);self.lib.delete_playlist(i);self.assertEqual(self.lib.playlists(),[]);self.assertTrue(self.file.exists())
     def test_offline_preserves_index(self):
         p=self.lib.create_playlist('offline');self.lib.add_items(p['id'],[self.track['id']]);moved=self.music.with_name('Disconnected')
