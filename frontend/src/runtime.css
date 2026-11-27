@@ -176,12 +176,9 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 /* FLAC Manager entry remains available on compact album pages. */
 @media(max-width:740px){.live-app .hero-actions .flac-manage-entry{display:inline-flex!important}}
 
-/* v0.1.24: scrolling lyric content and a permanently reachable tool strip. */
+/* Mobile-only lyric workspace; desktop retains the v0.1.22 layout. */
+@media(max-width:740px){
 .live-app .playback-panel.is-lyrics.has-track{display:flex;overflow:hidden;scrollbar-gutter:auto}
-.lyrics-workspace{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);grid-template-rows:minmax(0,1fr) auto;column-gap:clamp(22px,4vw,58px);row-gap:12px;padding:clamp(18px,3vw,42px) clamp(24px,4vw,58px)}
-.live-app .playback-panel .lyrics-stage{display:contents}
-.live-app .playback-panel .lyric-left{grid-column:1;grid-row:1/3}
-.live-app .playback-panel .lyric-right{grid-column:2;grid-row:1;min-height:0}
 .lyric-meta-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;margin-top:10px}
 .lyric-meta-actions .quality-line{margin:0;min-width:0;align-items:center}
 .lyric-meta-actions .track-collection-actions{display:flex;flex:none;flex-wrap:nowrap;gap:2px;margin:0;align-items:center}
@@ -195,8 +192,8 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .lyric-tools .lyric-toggle:hover{background:var(--surface2)}
 .lyric-offset-group{border:1px solid var(--line2);border-radius:7px;gap:0}
 .lyric-offset-group output{font-size:12px;min-width:49px;text-align:center;white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums}
-@media(max-width:740px){
- .lyrics-workspace{display:flex;flex-direction:column;padding:0;gap:0;overflow:hidden}
+
+ .lyrics-workspace{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding:0;gap:0;overflow:hidden}
  .live-app .playback-panel.is-lyrics .lyrics-stage{display:flex;flex:1;min-height:0;height:auto;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:auto;padding:12px 13px 20px;gap:12px}
  .live-app .playback-panel .lyric-left{display:grid;grid-template-columns:56px minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:4px;align-items:center;width:100%;padding-bottom:10px;border-bottom:1px solid var(--line)}
  .live-app .playback-panel .lyric-cover{grid-column:1;grid-row:1/3;width:56px;min-width:0;max-width:56px;aspect-ratio:1;align-self:start;object-fit:cover}
@@ -213,15 +210,10 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
  .live-app .playback-panel .live-lyrics:has(>.empty-state){min-height:100px;overflow:visible}
  .lyric-tools{padding:5px 8px;gap:4px;background:var(--surface);z-index:1}
  .lyric-tools .icon-btn,.lyric-tools .lyric-toggle{width:34px;height:34px;min-height:34px}
+
+ .lyric-tools .lyric-tools-collapse{width:26px;margin-left:auto}
+ .lyric-tools-expand{position:absolute;right:8px;bottom:8px;z-index:2;width:30px;height:30px;padding:5px;border-radius:50%;background:var(--surface2);color:var(--muted);box-shadow:0 1px 5px #0002}
+ .lyric-tools-expand .ic{width:16px;height:16px}
 }
 @media(max-width:360px){.lyric-tools{padding-inline:5px;gap:3px}.lyric-tools .icon-btn,.lyric-tools .lyric-toggle{width:30px}.lyric-offset-group output{min-width:45px}.lyric-tools-actions{gap:0}}
-
-/* Keep the disclosure reachable while all lyric controls are collapsed. */
-.lyric-tools .lyric-tools-collapse{width:28px;margin-left:auto}
-.lyric-tools.is-collapsed{justify-content:flex-end;padding-block:0;gap:0}
-.lyric-tools.is-collapsed .lyric-tools-collapse{height:26px;min-height:26px}
-@media(max-width:740px){
- .lyric-tools .lyric-tools-collapse{width:26px}
- .lyric-tools.is-collapsed{padding-block:0}
-}
 @media(max-width:360px){.lyric-tools .lyric-tools-collapse{width:24px}}
