@@ -223,10 +223,23 @@ class Library:
         if not p.is_dir(): raise ValueError('Not a directory')
         entries=[]
         prefix=rel.rstrip('/')+'/' if rel else ''
-        with self.db() as c: tracks={r['rel']:self.public(r) for r in c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1))}
+        # Summarize indexed, available audio recursively in one database read.
+        # No recursive disk walk or Mutagen parsing on folder expansion.
+        totals={}
+        with self.db() as c:
+            rows=c.execute("SELECT rel,size FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?",(root,len(prefix),prefix))
+            for row in rows:
+                suffix=row['rel'][len(prefix):]
+                head,sep,_=suffix.partition('/')
+                if sep:
+                    count,size=totals.get(head,(0,0))
+                    totals[head]=(count+1,size+(row['size'] or 0))
+            tracks={r['rel']:self.public(r) for r in c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1))}
         for f in sorted(p.iterdir(),key=lambda x:(not x.is_dir(),norm(x.name))):
             if f.is_symlink() or f.name.startswith('.'): continue
             path=(Path(rel)/f.name).as_posix(); entry={'name':f.name,'rel':path,'directory':f.is_dir()}
+            if entry['directory']:
+                count,size=totals.get(f.name,(0,0));entry.update(music_count=count,music_size=size)
             if path in tracks: entry['track']=tracks[path]
             entries.append(entry)
         return entries

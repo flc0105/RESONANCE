@@ -1,13 +1,14 @@
-# RESONANCE · v0.1.4
+# RESONANCE · v0.1.5
 
-Commit: `fix(library): use native source tags and configurable artwork; refine folder and lyrics layout`
+Commit: `fix(ui): stabilize folder tree and extract reusable settings controls`
 
-基于 v0.1.3。无新增依赖，保留 Vite 配置、lockfile、.env 和 data/。停止服务后应用补丁，启动后在设置 → 音乐库索引中执行一次增量扫描；如需更改封面优先级，可在设置 → 专辑封面选择并保存并更新封面。
+基于 v0.1.4。无新增依赖、数据库迁移或配置格式变化。重启 Flask 与 Vite，不需要重新扫描（目录统计使用已有 SQLite 索引）。
 
-- `backend/sources.py`：注册式平台适配器，优先按原始标签识别 mora、OTOTOY、Qobuz；不读取自定义 SOURCE/SOURCE_URL，不从普通备注中猜测平台；未识别时仅匹配所在目录的 `[平台]`，最近父目录优先。保留 Apple Music、YouTube、Bilibili 目录 fallback。未知仍为 Unknown，Qobuz 沿用现有显示名。
-- `backend/artwork.py`：默认 cover.jpg 等同目录文件优先，失败后尝试内嵌图片；可反转优先级，损坏或过大的图片自动跳过。缩略图仍独立保存于 data/artwork。相同目录图片在一次扫描中复用处理结果。Mutagen 仍需读取 FLAC metadata blocks；外部封面优先不意味着完全跳过内嵌图读取。
-- SQLite 启动时自动为 tracks 新增 index_stamp 字段；首次增量扫描会重新索引旧记录。封面优先级、同目录图片文件签名（大小/时间/ inode）或规则版本变化时可自动重索引，不必修改原始文件时间戳。保留曲目 ID、歌单、登录凭据。音源变化可能导致专辑重新分组；旧的专辑 ID 链接可能变化。旧缩略图保留，不做自动清理。
-- 文件目录：固定标题及路径栏，文件列表和目录树独立滚动，桌面两侧等高，手机仍纵向布局；保留可关闭树和 .. 导航。
-- 歌词：左侧封面在自身列中居中，译文开关与时间偏移控件右边缘对齐，去掉重复进度条；保留全局播放器进度和四页签共用外框。
+- 目录树：同一目录、同一索引版本的请求由树与文件列表共享；索引刷新时保留已渲染数据，过期请求不得覆盖新数据；收起节点及隐藏目录树不再销毁子节点；无子目录不插入临时加载行。打开叶子节点后隐藏无效展开图标，保留缩进。失败可重试。
+- 文件列表：目录、音频、附属文件与 `..` 统一行高。目录显示包含子目录的已索引可用音乐数量与总字节数；音频文件显示自身大小。统计来自 SQLite，不包含封面、LRC、未索引音频或其他附件，不实时递归读取磁盘。
+- 曲目信息：规格标记和播放按钮共用对齐的操作行；小屏允许必要换行。
+- 播放空状态：无曲目时使用单一中性面板，移除封面/歌词渐变和嵌套空状态边框，空状态居中，保留四页签外框。
+- 设置：统一卡片、标题/说明、表单标签与控制列、按钮区间距，响应式适配。新增 components/ui/UiSelect.vue、UiCheckbox.vue、SettingsPanel.vue、SettingField.vue 与共享 ui.css。Select 使用 Vue、Teleport、原生 button、自定义 listbox；支持鼠标/触屏点击、键盘方向键、Home/End、Enter/Esc、点击外部关闭。替换歌词优先级、封面优先级及音乐库选择中的原生 select；Checkbox 仍保留原生输入语义并统一主题样式。
+- 不涉及音源/封面识别规则、播放器引擎、认证、Vite 自定义端口或运行数据。
 
-验证：15 项 Python 测试通过（3 项 Flask API 测试因环境缺少 Flask 跳过）；14 个 Vue 模板编译、JS/Python 3.10 语法检查通过。Chromium 使用实际模板/CSS 和模拟状态验证 1695×855、1280×720、1024×768、390×844 两种主题的边界、目录滚动及控件对齐；尚未进行完整 Vite 构建或真实 Safari 联调。
+验证：16 项 Python 核心测试通过（3 项 Flask API 测试因环境缺少 Flask 跳过）；6 项 Node 测试通过；18 个 Vue 模板编译及 JS 语法检查通过。Chromium 使用实际 Vue 模板/CSS 和模拟状态验证双主题、四种窗口尺寸的播放外框、空状态、行高及目录滚动，使用组件脚本与模拟服务验证目录树延迟响应、收起/刷新以及 Select/Checkbox 的点击与键盘操作。尚未完成完整 Vite 构建、Flask API 联调或真实 macOS/iOS Safari 测试。

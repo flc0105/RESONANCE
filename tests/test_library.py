@@ -36,6 +36,19 @@ class LibraryTests(unittest.TestCase):
         try:
             with self.assertRaises(ValueError):safe_path(self.music,'escape')
         finally:link.unlink()
+    def test_folder_recursive_summary(self):
+        root=self.track['root']; size=self.file.stat().st_size
+        row=self.lib.folder(root,'')[0]
+        self.assertEqual((row['music_count'],row['music_size']),(1,size))
+        row=self.lib.folder(root,'Japanese/Artist')[0]
+        self.assertEqual((row['music_count'],row['music_size']),(1,size))
+        empty=self.album/'附属资料';empty.mkdir()
+        try:
+            (empty/'info.txt').write_text('not audio')
+            row=next(x for x in self.lib.folder(root,'Japanese/Artist/Record [mora]') if x['directory'])
+            self.assertEqual((row['music_count'],row['music_size']),(0,0))
+        finally:shutil.rmtree(empty)
+        self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
     def test_lyrics(self):
         r=resolve(self.lib,self.track['id']);self.assertEqual(r['mode'],'sidecar');self.assertEqual(r['lines'][0],{'time_ms':200,'text':'原文','translation':'译文'})
         cfg=self.lib.config();cfg['lyrics']['priority']='directory';self.lib.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'][0]['translation'],'external')
