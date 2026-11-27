@@ -1,3 +1,11 @@
+# RESONANCE · v0.1.22
+
+Commit: `fix(library): add FLAC action icons and album year fallback`
+
+- 所有管理 FLAC 入口统一使用 FileAudio 图标。
+- 专辑列表及详情显示年份：YEAR、DATE、ORIGINALDATE 优先，缺少有效年份时从最近的上级目录 `(YYYY)` 获取。不读取曲目文件名。
+- 从现有索引计算显示年份，不修改原始标签、日期、专辑 ID 或数据库结构，无需重新扫描。
+
 # RESONANCE · v0.1.21
 
 Commit: `fix(ui): slim sidebar scrollbar and compact track filters`

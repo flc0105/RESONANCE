@@ -1,6 +1,6 @@
 """Source library index. Original writes are isolated in the explicit FLAC Manager."""
 import hashlib, json, os, re, sqlite3, unicodedata, threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from contextlib import contextmanager
 from mutagen import File
 from mutagen.flac import FLAC
@@ -18,6 +18,32 @@ def scan_stamp(path, priority): return f"{SOURCE_POLICY_VERSION}:{index_stamp(pa
 def number(s):
     m = re.match(r'\s*(\d+)', str(s or ''))
     return int(m.group(1)) if m else 0
+
+
+def album_year_key(raw_tags, date, rel):
+    """Rank a display year without changing stored dates or album identities."""
+    def year(value):
+        match = re.match(r'^([0-9]{4})(?=$|[-/. T])', str(value or '').strip())
+        return match[1] if match and match[1] != '0000' else ''
+
+    fields = {}
+    aliases = {'©day': 'date', 'tdrc': 'date', 'tyer': 'year', 'tdor': 'originaldate'}
+    for key, value in json.loads(raw_tags or '[]'):
+        key = norm(key)
+        fields.setdefault(aliases.get(key, key), []).append(value)
+    for rank, key in enumerate(('year', 'date', 'originaldate')):
+        for value in fields.get(key, []):
+            if result := year(value):
+                return str(rank) + result
+    if result := year(date):
+        return '3' + result
+    # Same closest-directory fallback as source detection; never inspect filenames.
+    for part in reversed(PurePosixPath(rel).parts[:-1]):
+        for result in re.findall(r'\(([0-9]{4})\)', part):
+            if result != '0000':
+                return '4' + result
+    return None
+
 
 def safe_path(root, rel):
     base = Path(root).resolve(strict=True)
@@ -214,14 +240,25 @@ class Library:
             order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
             if sort=='plays': order='(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,'+order
             rows=c.execute('SELECT * FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
-        return {'items':[self.public(x) for x in rows],'total':total}
+            year=self.album_years(c,[album]).get(album,'') if album else ''
+        result={'items':[self.public(x) for x in rows],'total':total}
+        if album: result['year']=year
+        return result
+    def album_years(self,c,ids):
+        if not ids: return {}
+        c.create_function('album_year_key',3,album_year_key,deterministic=True)
+        placeholders=','.join('?'*len(ids))
+        return {row['album_id']:(row['year_key'] or '')[1:] for row in c.execute(
+            f"SELECT album_id,min(album_year_key(tags,date,rel)) AS year_key FROM tracks WHERE available=1 AND album_id IN ({placeholders}) GROUP BY album_id",ids)}
     def albums(self,q='',limit=100,offset=0):
         where='available=1'; args=[]
         if q: where+=" AND search LIKE ? ESCAPE '\\'"; args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
         with self.db() as c:
             total=c.execute('SELECT count(DISTINCT album_id) FROM tracks WHERE '+where,args).fetchone()[0]
             rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
-        return {'items':[dict(x) for x in rows],'total':total}
+            # Include all tracks of each displayed album, not just search matches.
+            years=self.album_years(c,[row['id'] for row in rows])
+        return {'items':[dict(x,year=years.get(x['id'],'')) for x in rows],'total':total}
     def facets(self,field):
         assert field in ('artist','source')
         with self.db() as c: return [dict(x) for x in c.execute(f'SELECT {field} AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY {field} ORDER BY {field} COLLATE NOCASE')]
