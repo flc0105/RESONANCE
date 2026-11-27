@@ -1,0 +1,130 @@
+import os, secrets, time, threading, hmac, mimetypes
+from pathlib import Path
+from flask import Flask, request, jsonify, session, send_file, abort
+from werkzeug.exceptions import HTTPException
+from .library import Library
+from .lyrics import resolve
+
+BASE=Path(__file__).resolve().parents[1]
+
+def create_app(test_config=None):
+    app=Flask(__name__,static_folder=None)
+    token=os.environ.get('ADMIN_TOKEN','')
+    secret=os.environ.get('SESSION_SECRET','')
+    app.config.update(ADMIN_TOKEN=token, SECRET_KEY=secret, DATA_DIR=os.environ.get('DATA_DIR',str(BASE/'data')), CONFIG_FILE=os.environ.get('CONFIG_FILE',str(Path(os.environ.get('DATA_DIR',str(BASE/'data')))/'config.json')), DIST=str(BASE/'frontend/dist'), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict', SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE','1')!='0', PERMANENT_SESSION_LIFETIME=86400*30, MAX_CONTENT_LENGTH=1024*1024)
+    if test_config: app.config.update(test_config)
+    if len(app.config['ADMIN_TOKEN'])<24 or len(app.config['SECRET_KEY'] or '')<32: raise RuntimeError('Set ADMIN_TOKEN (24+ characters) and SESSION_SECRET (32+ characters)')
+    lib=Library(app.config['DATA_DIR'],app.config['CONFIG_FILE']); app.extensions['library']=lib
+    fingerprint=hmac.new(app.config['SECRET_KEY'].encode(),app.config['ADMIN_TOKEN'].encode(),'sha256').hexdigest()
+    login_lock=threading.Lock(); failures={}
+    def valid_token(value): return isinstance(value,str) and hmac.compare_digest(value.encode(),app.config['ADMIN_TOKEN'].encode())
+    def bearer(): return valid_token(request.headers.get('Authorization','').removeprefix('Bearer '))
+    def logged_in(): return session.get('auth')==fingerprint or bearer()
+    @app.before_request
+    def guard():
+        if not request.path.startswith('/api/'): return
+        if request.path not in ('/api/login','/api/session') and not logged_in(): abort(401,description='Authentication required')
+        if request.method not in ('GET','HEAD','OPTIONS') and not bearer():
+            if request.headers.get('X-Resonance-Request')!='1': abort(403,description='Missing request header')
+            if request.headers.get('Sec-Fetch-Site')=='cross-site': abort(403)
+    @app.after_request
+    def headers(resp):
+        resp.headers['X-Content-Type-Options']='nosniff'; resp.headers['Referrer-Policy']='no-referrer'; resp.headers['X-Frame-Options']='DENY'
+        if request.path.startswith('/api/') and not request.path.startswith('/api/artwork/'): resp.headers['Cache-Control']='private, no-store'
+        return resp
+    @app.errorhandler(Exception)
+    def errors(e):
+        if isinstance(e,HTTPException): return jsonify(error=e.description),e.code
+        if isinstance(e,KeyError): return jsonify(error=str(e.args[0])),404
+        if isinstance(e,(FileNotFoundError,NotADirectoryError)): return jsonify(error='File or directory unavailable'),404
+        if isinstance(e,(ValueError,TypeError)): return jsonify(error=str(e)),400
+        if isinstance(e,PermissionError): return jsonify(error='Permission denied'),403
+        app.logger.exception('Request failed'); return jsonify(error='Internal server error'),500
+    def body():
+        v=request.get_json()
+        if not isinstance(v,dict): raise ValueError('JSON object required')
+        return v
+    def paging(maximum=500): return dict(limit=max(1,min(maximum,request.args.get('limit',100,type=int))),offset=max(0,request.args.get('offset',0,type=int)))
+    @app.get('/api/session')
+    def auth_status(): return jsonify(authenticated=logged_in())
+    @app.post('/api/login')
+    def login():
+        now=time.monotonic(); ip=request.remote_addr or 'unknown'
+        with login_lock:
+            for k in list(failures):
+                if now-failures[k][0]>300: failures.pop(k,None)
+            if failures.get(ip,(now,0))[1]>=10: abort(429,description='Too many attempts; retry after five minutes')
+            if not valid_token(body().get('token')):
+                start,count=failures.get(ip,(now,0)); failures[ip]=(start,count+1); abort(401,description='Invalid admin token')
+            failures.pop(ip,None)
+        session.clear(); session['auth']=fingerprint; session.permanent=True; return jsonify(ok=True)
+    @app.post('/api/logout')
+    def logout(): session.clear(); return jsonify(ok=True)
+    @app.get('/api/settings')
+    def settings(): return jsonify(lib.config())
+    @app.put('/api/settings')
+    def save_settings():
+        if lib.scan_status()['running']: abort(409,description='Wait for current scan')
+        return jsonify(lib.set_config(body()))
+    @app.get('/api/stats')
+    def stats(): return jsonify(lib.stats())
+    @app.get('/api/scan')
+    def scan_status(): return jsonify(lib.scan_status())
+    @app.post('/api/scan')
+    def scan():
+        if not lib.start_scan(bool(body().get('force',False))): abort(409,description='Scan already running')
+        return jsonify(lib.scan_status()),202
+    @app.get('/api/albums')
+    def albums(): return jsonify(lib.albums(request.args.get('q',''),**paging()))
+    @app.get('/api/tracks')
+    def tracks():
+        return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist=request.args.get('artist',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),**paging(1000)))
+    @app.get('/api/tracks/<id>')
+    def track(id): return jsonify(lib.track(id,True))
+    @app.get('/api/artists')
+    def artists(): return jsonify(lib.facets('artist'))
+    @app.get('/api/sources')
+    def sources(): return jsonify(lib.facets('source'))
+    @app.get('/api/folders/<root>')
+    def folder(root): return jsonify(lib.folder(root,request.args.get('path','')))
+    @app.get('/api/stream/<id>')
+    def stream(id):
+        t=lib.track(id)
+        if not t['available']: abort(404,description='Track offline; scan library')
+        p=lib.path(t)
+        mime={'FLAC':'audio/flac','AAC':'audio/mp4' if p.suffix.lower() in ('.m4a','.mp4') else 'audio/aac','ALAC':'audio/mp4','MP3':'audio/mpeg','WAV':'audio/wav','OGG':'audio/ogg','OPUS':'audio/ogg'}.get(t['codec'],mimetypes.guess_type(p.name)[0] or 'application/octet-stream')
+        return send_file(p,mimetype=mime,conditional=True,etag=True,max_age=0)
+    @app.get('/api/artwork/<key>')
+    def artwork(key):
+        if len(key)!=64 or any(x not in '0123456789abcdef' for x in key): abort(404)
+        p=lib.art/(key+'.jpg')
+        if not p.is_file(): abort(404)
+        resp=send_file(p,mimetype='image/jpeg',conditional=True,max_age=86400); resp.headers['Cache-Control']='private, max-age=86400'; return resp
+    @app.get('/api/lyrics/<id>')
+    def lyrics(id): return jsonify(resolve(lib,id))
+    @app.get('/api/playlists')
+    def playlists(): return jsonify(lib.playlists())
+    @app.post('/api/playlists')
+    def create_playlist(): return jsonify(lib.create_playlist(body().get('name',''))),201
+    @app.get('/api/playlists/<int:id>')
+    def playlist(id): return jsonify(lib.playlist(id))
+    @app.patch('/api/playlists/<int:id>')
+    def rename(id): lib.rename_playlist(id,body().get('name','')); return jsonify(lib.playlist(id))
+    @app.delete('/api/playlists/<int:id>')
+    def delete(id): lib.delete_playlist(id); return jsonify(ok=True)
+    @app.post('/api/playlists/<int:id>/items')
+    def add(id): lib.add_items(id,body().get('track_ids')); return jsonify(lib.playlist(id))
+    @app.delete('/api/playlists/<int:id>/items/<int:item>')
+    def remove(id,item): lib.remove_item(id,item); return jsonify(lib.playlist(id))
+    @app.put('/api/playlists/<int:id>/order')
+    def reorder(id): lib.reorder(id,body().get('item_ids')); return jsonify(lib.playlist(id))
+    @app.get('/')
+    @app.get('/<path:path>')
+    def frontend(path=''):
+        if path.startswith('api/'): abort(404)
+        dist=Path(app.config['DIST']).resolve(); p=(dist/path).resolve()
+        if not p.is_relative_to(dist): abort(404)
+        if path and p.is_file(): return send_file(p,conditional=True)
+        if not (dist/'index.html').exists(): return 'Frontend not built. Run ./setup.sh',503
+        return send_file(dist/'index.html',max_age=0)
+    return app

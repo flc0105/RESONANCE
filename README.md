@@ -1,0 +1,77 @@
+# RESONANCE 0.1.0 · Personal Music Archive
+
+单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
+
+## 安装与运行（Linux）
+
+要求 Python 3.10+、venv、Node.js 20.19+ 或 22.12+（建议 LTS）、npm、unzip；首次安装需能访问 PyPI / npm registry。FFmpeg 只用于开发测试生成样本，不是第一版播放的运行时依赖。
+
+```bash
+unzip resonance-v0.1.0.zip
+cd resonance
+chmod +x setup.sh start.sh
+./setup.sh
+# 只在自己的 SSH 终端查看，不要分享 token
+grep '^ADMIN_TOKEN=' .env
+```
+
+### 公网部署（推荐，同源 HTTPS，不需要 VPN）
+
+`./start.sh` 默认监听 `127.0.0.1:8080`、Cookie Secure 开启。使用已有 HTTPS 反向代理，将整个站点转发到这个地址。若已有 Caddy，配置示例：
+
+```caddyfile
+music.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+把域名换成自己的、正确解析 DNS，允许 Caddy 的 HTTPS 端口，浏览器访问 `https://music.example.com`。无需独立 Vite 服务。反代不得剥除 Range / If-Range 响应请求头。使用一个 Waitress 进程，内部 12 个线程；扫描状态保存在进程内，不能随意启动多个应用实例共享同一个数据库。可使用 `nohup ./start.sh > resonance.log 2>&1 &`，或自行配置 systemd。不要用 root 用户运行，音乐目录只给应用用户读取权限。
+
+### 仅在可信局域网的临时预览
+
+```bash
+HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
+```
+
+在手机访问 `http://服务器内网IP:8080`。不加 TLS 会明文传输管理员 token、认证 Cookie 和文件内容，**不能在开放公网使用此方式**。结束按 Ctrl+C。
+
+## 初次使用
+
+1. 输入 `.env` 中自动生成的 `ADMIN_TOKEN`。不用创建用户。Web 通过 HttpOnly Cookie 认证，外部脚本可用 `Authorization: Bearer <token>`，媒体原生 Range 请求无需把 token 放进 URL。Cookie 同源 SameSite=Strict，有效期 30 天，退出登录清除浏览器 Cookie；更换管理员 Token 并重启会使旧会话失效。
+2. 设置 → 添加音乐目录，填写服务端绝对路径，例如 `/mnt/music`，可以多个不重叠的根目录。USB/NAS/SMB/NFS 挂载由 Linux 管理，播放器不负责远程挂载，也不访问手机本地文件。建议操作系统层使用只读挂载或只读权限。
+3. 设置 → 同步歌词：勾选同目录同名 LRC，填写可选独立目录，选择优先级。
+4. 保存并扫描；扫描在后台线程运行，页面可随时切换。扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后手动增量扫描；如封面 sidecar 修改但音频文件时间没变化，执行完整重扫。
+5. 在专辑或目录点击播放。底部播放器始终存在，进度拖动、暂停、切歌、队列、随机、循环、桌面音量、Media Session（系统支持时）均已实现。单曲行的 `···` 菜单可查看信息、加入队列或歌单。歌单可创建、重命名、删除、增删曲目、上下移动。
+
+## 第一版的约定
+
+- Original only：Flask `send_file(..., conditional=True)` 提供原始 FLAC / AAC / MP3 等音频文件，浏览器原生解码。实际支持取决于浏览器；24-bit/96kHz FLAC 不表示最终 DAC 输出 bit-perfect。没有服务端转码、升采样或音质选择，Signal Path 明确展示限制。
+- 不调用 Mutagen `save()`，不写入任何音频、歌词、目录，不自动补标签。只在 `data/` 内写 SQLite、配置、缩略图。原始标签只读展示；FLAC Vorbis Comment 列表保持原有大小写、顺序及重复字段。MP4/ID3 的只读提取只是首版通用适配，尚未逐格式完整覆盖所有原始块。
+- 专辑以根目录 ID + albumartist + album + date + 来源 + 已有发行 ID 归类，**不要求特殊文件夹命名**；无专辑字段的音频按单曲展示。不同发行版如果所有这些字段完全相同，可能归在同一张专辑，这是第一版保守的待完善点。来源识别仅根据已有字段、URL 与明确的 `[平台]` 目录标记做初步索引，未确认的显示 Unknown；不把推断写回音乐文件。待用户提供工具源码后替换规则。
+- 路径基于根目录 ID 与相对路径索引。扫描跳过符号链接；目录访问检查根路径边界；离线或移除文件保留索引和歌单引用、标记 unavailable，重新挂载并扫描可恢复。移动/改名后视为新 ID，暂未做跨路径跟踪。数据库索引可重建，但歌单和配置不可从音频重建，必须备份。
+- 歌词只读取一个 LRC 文件：相邻两行时间戳相同且非空则第二行作为译文。不拆分 `.zh.lrc` / `.en.lrc`。支持 UTF-8 BOM、UTF-16 BOM、毫秒/百分秒/十分秒、重复时间戳、`[offset:...]`（本实现将 offset 加到时间戳），原文空行、点击跳转、跟随滚动、译文开关和临时偏移。独立目录只做 `ARTIST - TITLE.lrc` 精确匹配（Unicode NFC、大小写容错；歧义不自动猜测），暂不做非法字符替换或递归独立目录搜索。具体解析和文件名规范待原工具源码对齐。
+- 音乐库列表按页查询；点播放结果/播放整专辑/目录会收集所有对应在线曲目，单行播放则以当前已加载列表建立队列。歌单保存在 SQLite，播放队列和进度目前只保留在当前页面生命周期，主题与音量偏好存在本地浏览器。锁屏行为、后台连续切歌、Safari 实际音频输出需真机验证。
+- UI 的中文标签与英语术语混用，依照原型。无需额外组件库；基础按钮、封面、目录树、曲目表格、进度条和播放控制为独立 Vue 组件。当前排序使用上下按钮，拖拽、完善键盘菜单和虚拟列表可按需迭代。
+
+## 数据位置和更新
+
+默认 `.env`（管理员 token 和会话密钥）、`data/config.json`、`data/library.sqlite3`、`data/artwork/`。`DATA_DIR`、`CONFIG_FILE`、`HOST`、`PORT`、`COOKIE_SECURE` 可通过环境变量覆盖。也可以复制 `config.example.json` 为 `data/config.json` 后修改；建议由界面保存，切勿把数据目录放进音乐目录。`frontend/dist` 由 Vite 构建，Flask 同源提供静态页面及 API。
+
+后续增量 ZIP 只覆盖明确列出的源码，停止服务、备份 `.env` 和整个 `data/`（SQLite WAL 文件也包含在内，最好停止服务后再备份）、解压覆盖、重新运行 `./setup.sh` 构建前端，再启动。setup 不会重建已有 `.env`。数据库当前 schema version 1，升级时应写迁移而非删除数据库。建议保存部署时生成的 `frontend/package-lock.json`，首次生成后 setup 使用 `npm ci`。当前包未生成 lockfile / dist，因为交付环境不能联网安装依赖。
+
+## API
+
+认证 `/api/login`、`/api/logout`、`/api/session`；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET/POST；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；Bearer API 不需要该标头。所有库和媒体 API 都要求认证。
+
+## 测试与交付边界
+
+```bash
+# 需要 ffmpeg；会在临时目录生成 FLAC，不会触碰你的音乐库
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+交付环境已运行 Python 核心测试：实际 24/96 FLAC、标签重复顺序、内嵌封面、扫描前后原始文件 SHA-256、搜索、目录防越界、离线恢复、双行歌词、歌单持久化。Flask API 测试也包含在包中，但本次环境缺少 Flask 且无法联网安装，因此该项跳过。Vue 单文件组件的模板使用环境现有 Vue 3.5.13 编译器检查，JS/Python 语法检查通过；没有在本环境完成 npm build、真实 API 与 Vue 全链路联调或 iOS Safari 真机测试。首次部署请运行上述测试并试播一首真实 FLAC。具体结果见 TEST-REPORT.md。
+
+## 预留下一阶段
+
+完整 FLACTagEditor 原样迁移（以用户实际代码和测试样本为基准）、来源字段及目录规范适配、精确 LRC 旧规则对齐、按需 AAC/FLAC 转码、DAC 可获取信息、播放状态持久化、自动目录监听和性能优化。现在不实现任何原始元数据写入 API。

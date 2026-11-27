@@ -1,0 +1,277 @@
+"""Read-only source library. The only writes are to the application data directory."""
+import hashlib, json, os, re, sqlite3, unicodedata, io, threading
+from pathlib import Path
+from contextlib import contextmanager
+from mutagen import File
+from mutagen.flac import FLAC
+from mutagen.mp4 import MP4
+from PIL import Image, ImageOps
+
+EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
+
+def norm(s): return unicodedata.normalize('NFC', str(s)).casefold()
+def ident(*parts): return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()[:32]
+def number(s):
+    m = re.match(r'\s*(\d+)', str(s or ''))
+    return int(m.group(1)) if m else 0
+
+def safe_path(root, rel):
+    base = Path(root).resolve(strict=True)
+    rel = Path(rel)
+    if rel.is_absolute() or '..' in rel.parts: raise ValueError('Invalid path')
+    p = (base / rel).resolve(strict=True)
+    if not p.is_relative_to(base): raise ValueError('Path outside library')
+    return p
+
+def atomic_json(p, data):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    os.replace(tmp, p)
+
+class Library:
+    def __init__(self, data, config):
+        self.data = Path(data).resolve(); self.data.mkdir(parents=True, exist_ok=True)
+        self.art = self.data / 'artwork'; self.art.mkdir(exist_ok=True)
+        self.config_file = Path(config).resolve()
+        self.lock = threading.Lock(); self.status_lock = threading.Lock()
+        self.status = dict(running=False, processed=0, indexed=0, errors=[], error_count=0, message='Ready')
+        with self.db() as c:
+            c.executescript('''
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, root TEXT NOT NULL, rel TEXT NOT NULL, size INTEGER, mtime INTEGER, title TEXT, artist TEXT, album TEXT, albumartist TEXT, date TEXT, disc INTEGER, track INTEGER, duration REAL, codec TEXT, bits INTEGER, rate INTEGER, channels INTEGER, bitrate INTEGER, cover TEXT, album_id TEXT, source TEXT, search TEXT, tags TEXT, lyrics_artist TEXT, available INTEGER DEFAULT 1);
+            CREATE INDEX IF NOT EXISTS ix_album ON tracks(album_id,disc,track);
+            CREATE INDEX IF NOT EXISTS ix_root ON tracks(root,rel);
+            CREATE INDEX IF NOT EXISTS ix_artist ON tracks(artist);
+            CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);
+            PRAGMA user_version=1;
+            ''')
+    @contextmanager
+    def db(self):
+        c = sqlite3.connect(self.data/'library.sqlite3', timeout=30); c.row_factory=sqlite3.Row
+        c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=30000')
+        try:
+            with c: yield c
+        finally: c.close()
+    def config(self):
+        if not self.config_file.exists(): return {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
+        return json.loads(self.config_file.read_text(encoding='utf-8'))
+    def roots(self):
+        return [dict(r, id=ident(r['path']), online=Path(r['path']).is_dir()) for r in self.config().get('roots',[])]
+    def set_config(self, v):
+        if not isinstance(v,dict) or not isinstance(v.get('roots'),list): raise ValueError('roots must be a list')
+        roots=[]; seen=set()
+        for r in v['roots']:
+            if not isinstance(r,dict) or not isinstance(r.get('path'),str) or not r['path'].strip(): raise ValueError('Invalid root')
+            p=Path(r['path']).expanduser()
+            if not p.is_absolute(): raise ValueError('Use absolute paths')
+            p=str(p.resolve()); name=str(r.get('name') or Path(p).name or p).strip()
+            if p in seen: continue
+            if Path(p)==self.data or self.data.is_relative_to(Path(p)) or Path(p).is_relative_to(self.data) or self.config_file.is_relative_to(Path(p)): raise ValueError('Library and application data must be separate')
+            if any(Path(p).is_relative_to(Path(q)) or Path(q).is_relative_to(Path(p)) for q in seen): raise ValueError('Music roots must not overlap')
+            roots.append({'name':name,'path':p}); seen.add(p)
+        l=v.get('lyrics',{}); directory=str(l.get('directory','')).strip()
+        if directory:
+            p=Path(directory).expanduser()
+            if not p.is_absolute(): raise ValueError('Lyrics directory must be absolute')
+            directory=str(p.resolve())
+        out={'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
+        with self.lock:
+            atomic_json(self.config_file,out)
+            ids=[ident(r['path']) for r in roots]
+            with self.db() as c:
+                if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
+                else: c.execute('UPDATE tracks SET available=0')
+        return out
+    def get_root(self, root):
+        r=next((r for r in self.roots() if r['id']==root),None)
+        if not r: raise KeyError('Unknown root')
+        return r
+    def path(self,t): return safe_path(self.get_root(t['root'])['path'],t['rel'])
+    def cover(self, audio, p):
+        raw=None
+        if isinstance(audio,FLAC) and audio.pictures:
+            raw=next((x.data for x in audio.pictures if x.type==3),audio.pictures[0].data)
+        elif isinstance(audio,MP4):
+            pics=(audio.tags or {}).get('covr',[]); raw=bytes(pics[0]) if pics else None
+        elif audio.tags and hasattr(audio.tags,'getall'):
+            pics=audio.tags.getall('APIC'); raw=next((x.data for x in pics if x.type==3),pics[0].data if pics else None)
+        if not raw:
+            for n in ('cover.jpg','folder.jpg','cover.png','folder.png','Cover.jpg','front.jpg'):
+                f=p.parent/n
+                if f.is_file() and not f.is_symlink() and f.stat().st_size<=32*1024**2: raw=f.read_bytes(); break
+        if not raw or len(raw)>32*1024**2: return ''
+        key=hashlib.sha256(raw).hexdigest(); target=self.art/(key+'.jpg')
+        if not target.exists():
+            try:
+                with Image.open(io.BytesIO(raw)) as im:
+                    im=ImageOps.exif_transpose(im); im.thumbnail((640,640)); im.convert('RGB').save(target,'JPEG',quality=88)
+            except (OSError,ValueError,Image.DecompressionBombError): return ''
+        return key
+    def read_track(self, p, r, rel, st):
+        a=File(p)
+        if a is None or not getattr(a,'info',None): raise ValueError('Unsupported audio')
+        tags=a.tags or []; raw=[]; fields={}
+        if isinstance(a,FLAC):
+            for k,v in tags: raw.append([k,str(v)]); fields.setdefault(norm(k),[]).append(str(v))
+        else:
+            aliases={'©nam':'title','©ART':'artist','aART':'albumartist','©alb':'album','©day':'date','trkn':'tracknumber','disk':'discnumber','TIT2':'title','TPE1':'artist','TPE2':'albumartist','TALB':'album','TDRC':'date','TRCK':'tracknumber','TPOS':'discnumber','COMM':'comment','©cmt':'comment'}
+            if hasattr(tags,'items'):
+                for k,v in tags.items():
+                    if k=='covr' or str(k).startswith('APIC'): continue
+                    values=getattr(v,'text',v); values=values if isinstance(values,list) else [values]
+                    for val in values:
+                        if isinstance(val,bytes): continue
+                        val='/'.join(map(str,val)) if isinstance(val,tuple) else str(val)
+                        raw.append([str(k),val]); fields.setdefault(norm(aliases.get(k,k)),[]).append(val)
+        def get(*keys, default=''):
+            return next((fields[k][0] for k in keys if fields.get(k) and fields[k][0]),default)
+        artist=' / '.join(fields.get('artist',[])) or 'Unknown Artist'; title=get('title',default=p.stem)
+        album=get('album'); aa=get('albumartist','album artist',default=artist); date=get('date','year','originaldate')
+        info=a.info; bits=int(getattr(info,'bits_per_sample',0) or 0); rate=int(getattr(info,'sample_rate',0) or 0)
+        codec='FLAC' if isinstance(a,FLAC) else ('ALAC' if 'alac' in str(getattr(info,'codec','')).lower() else 'AAC') if isinstance(a,MP4) else p.suffix[1:].upper()
+        duration=float(getattr(info,'length',0) or 0); bitrate=int(getattr(info,'bitrate',0) or (st.st_size*8/duration if duration else 0))
+        source=''; evidence=' '.join([get('source'),get('source_url'),get('comment'),get('url')])
+        for name,pattern in [('mora',r'\bmora\b'),('OTOTOY',r'\bototoy\b'),('Qobuz',r'\bqobuz\b'),('Apple Music',r' music\.apple\.com|\bapple music\b'),('YouTube',r'youtube\.com|youtu\.be|\byoutube\b'),('Bilibili',r'bilibili\.com|\bbilibili\b')]:
+            if re.search(pattern,evidence,re.I) or re.search(r'\['+re.escape(name)+r'\]',rel,re.I): source=name; break
+        release=get('musicbrainz_albumid','albumid','album_id','upc','barcode')
+        # Metadata-driven grouping, no required directory naming. Missing album becomes a single.
+        album_id=ident(r['id'],norm(aa),norm(album),date,source,release) if album else ident(r['id'],rel)
+        album=album or title
+        return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,title=title,artist=artist,album=album,albumartist=aa,date=date,disc=number(get('discnumber','disc')),track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,cover=self.cover(a,p),album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),tags=json.dumps(raw,ensure_ascii=False),lyrics_artist=get('artist',default=artist),available=1)
+    def _update(self, **v):
+        with self.status_lock: self.status.update(v)
+    def _error(self,msg):
+        with self.status_lock:
+            self.status['error_count']+=1
+            if len(self.status['errors'])<100: self.status['errors'].append(str(msg))
+    def scan_status(self):
+        with self.status_lock: return json.loads(json.dumps(self.status))
+    def start_scan(self, force=False):
+        if not self.lock.acquire(blocking=False): return False
+        self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
+        threading.Thread(target=self.scan,args=(force,True),daemon=True).start(); return True
+    def scan(self, force=False, locked=False):
+        if not locked:
+            self.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
+        try:
+            roots=self.roots(); ids=[r['id'] for r in roots]
+            with self.db() as c:
+                if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
+                else: c.execute('UPDATE tracks SET available=0')
+            processed=indexed=0
+            for r in roots:
+                base=Path(r['path']); seen=set(); walk_errors=[]
+                if not r['online']:
+                    with self.db() as c: c.execute('UPDATE tracks SET available=0 WHERE root=?',(r['id'],))
+                    self._error(f"Offline: {r['name']}"); continue
+                with self.db() as c: old={x['rel']:x for x in c.execute('SELECT rel,size,mtime FROM tracks WHERE root=?',(r['id'],))}
+                with self.db() as c:
+                    for parent,dirs,files in os.walk(base,followlinks=False,onerror=walk_errors.append):
+                        dirs[:]=[d for d in dirs if not (Path(parent)/d).is_symlink()]
+                        for f in files:
+                            p=Path(parent)/f
+                            if p.suffix.lower() not in EXT or p.is_symlink(): continue
+                            rel=p.relative_to(base).as_posix(); seen.add(rel); processed+=1
+                            try:
+                                st=p.stat(); prev=old.get(rel)
+                                if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime']:
+                                    c.execute('UPDATE tracks SET available=1 WHERE root=? AND rel=?',(r['id'],rel))
+                                else:
+                                    t=self.read_track(p,r,rel,st); keys=list(t)
+                                    c.execute(f"INSERT OR REPLACE INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))})",[t[k] for k in keys]); indexed+=1
+                            except Exception as e:
+                                self._error(f'{rel}: {e}'); c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel=?',(r['id'],rel))
+                            if processed%50==0: c.commit(); self._update(processed=processed,indexed=indexed)
+                    if not walk_errors and base.is_dir():
+                        c.executemany('UPDATE tracks SET available=0 WHERE root=? AND rel=?',[(r['id'],rel) for rel in old.keys()-seen])
+                    else:
+                        for e in walk_errors: self._error(e)
+                self._update(processed=processed,indexed=indexed)
+            self._update(message='Scan complete')
+        except Exception as e: self._error(e); self._update(message='Scan failed')
+        finally: self._update(running=False); self.lock.release()
+    def public(self,row, raw=False):
+        d=dict(row); d.pop('search',None); d.pop('lyrics_artist',None)
+        t=d.pop('tags',None)
+        if raw: d['tags']=json.loads(t or '[]')
+        return d
+    def track(self,id,raw=False):
+        with self.db() as c: row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
+        if not row: raise KeyError('Track not found')
+        return self.public(row,raw)
+    def tracks(self,q='',album='',artist='',source='',root='',folder=None,limit=100,offset=0):
+        clauses=['available=1']; args=[]
+        if q: clauses.append("search LIKE ? ESCAPE '\\'"); args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
+        for col,val in [('album_id',album),('artist',artist),('source',source),('root',root)]:
+            if val: clauses.append(col+'=?'); args.append(val)
+        if folder is not None:
+            clauses.append("rel LIKE ? ESCAPE '\\'"); args.append((folder.rstrip('/')+'/').replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%' if folder else '%')
+        where=' AND '.join(clauses)
+        with self.db() as c:
+            total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
+            order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
+            rows=c.execute('SELECT * FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+        return {'items':[self.public(x) for x in rows],'total':total}
+    def albums(self,q='',limit=100,offset=0):
+        where='available=1'; args=[]
+        if q: where+=" AND search LIKE ? ESCAPE '\\'"; args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
+        with self.db() as c:
+            total=c.execute('SELECT count(DISTINCT album_id) FROM tracks WHERE '+where,args).fetchone()[0]
+            rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+        return {'items':[dict(x) for x in rows],'total':total}
+    def facets(self,field):
+        assert field in ('artist','source')
+        with self.db() as c: return [dict(x) for x in c.execute(f'SELECT {field} AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY {field} ORDER BY {field} COLLATE NOCASE')]
+    def stats(self):
+        with self.db() as c: d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,count(DISTINCT artist) AS artists,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
+        return dict(d,roots=self.roots())
+    def folder(self,root,rel=''):
+        p=safe_path(self.get_root(root)['path'],rel)
+        if not p.is_dir(): raise ValueError('Not a directory')
+        entries=[]
+        prefix=rel.rstrip('/')+'/' if rel else ''
+        with self.db() as c: tracks={r['rel']:self.public(r) for r in c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1))}
+        for f in sorted(p.iterdir(),key=lambda x:(not x.is_dir(),norm(x.name))):
+            if f.is_symlink() or f.name.startswith('.'): continue
+            path=(Path(rel)/f.name).as_posix(); entry={'name':f.name,'rel':path,'directory':f.is_dir()}
+            if path in tracks: entry['track']=tracks[path]
+            entries.append(entry)
+        return entries
+    def playlists(self):
+        with self.db() as c: return [dict(x) for x in c.execute('SELECT p.*,count(i.id) AS count FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.id')]
+    def playlist(self,id):
+        with self.db() as c:
+            p=c.execute('SELECT * FROM playlists WHERE id=?',(id,)).fetchone()
+            if not p: raise KeyError('Playlist not found')
+            rows=c.execute('SELECT t.*,i.id AS item_id FROM playlist_items i JOIN tracks t ON t.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
+        return dict(p,items=[self.public(x) for x in rows])
+    def create_playlist(self,name):
+        name=str(name).strip()
+        if not name or len(name)>150: raise ValueError('Name must be 1–150 characters')
+        with self.db() as c: id=c.execute('INSERT INTO playlists(name) VALUES(?)',(name,)).lastrowid
+        return self.playlist(id)
+    def rename_playlist(self,id,name):
+        self.playlist(id); name=str(name).strip()
+        if not name or len(name)>150: raise ValueError('Invalid name')
+        with self.db() as c: c.execute('UPDATE playlists SET name=? WHERE id=?',(name,id))
+    def delete_playlist(self,id):
+        self.playlist(id)
+        with self.db() as c: c.execute('DELETE FROM playlists WHERE id=?',(id,))
+    def add_items(self,id,ids):
+        if not isinstance(ids,list) or len(ids)>10000: raise ValueError('Invalid track list')
+        self.playlist(id)
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE'); pos=c.execute('SELECT coalesce(max(position),-1)+1 FROM playlist_items WHERE playlist_id=?',(id,)).fetchone()[0]
+            for t in ids:
+                if not c.execute('SELECT 1 FROM tracks WHERE id=?',(t,)).fetchone(): raise KeyError('Track not found')
+                c.execute('INSERT INTO playlist_items(playlist_id,track_id,position) VALUES(?,?,?)',(id,t,pos)); pos+=1
+    def remove_item(self,id,item):
+        with self.db() as c: c.execute('DELETE FROM playlist_items WHERE playlist_id=? AND id=?',(id,item))
+    def reorder(self,id,items):
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE'); existing=[x[0] for x in c.execute('SELECT id FROM playlist_items WHERE playlist_id=?',(id,))]
+            if not isinstance(items,list) or sorted(existing)!=sorted(items): raise ValueError('Playlist changed; reload')
+            c.executemany('UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?',[(i,id,item) for i,item in enumerate(items)])

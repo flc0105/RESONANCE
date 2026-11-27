@@ -1,0 +1,7 @@
+{
+  "roots": [
+    {"name": "Music Collection", "path": "/mnt/music"},
+    {"name": "Downloaded Music", "path": "/mnt/downloaded-music"}
+  ],
+  "lyrics": {"sidecar": true, "directory": "/mnt/lyrics", "priority": "sidecar"}
+}

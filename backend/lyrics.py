@@ -1,0 +1,48 @@
+"""Same-file, same-timestamp original + translation LRC. Never writes sidecars."""
+import re, unicodedata
+from pathlib import Path
+from .library import norm, safe_path
+STAMP=re.compile(r'\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]')
+OFFSET=re.compile(r'^\[offset:\s*([+-]?\d+)\s*\]$',re.I)
+
+def parse_lrc(text):
+    events=[]; offset=0; previous=None
+    for line in text.splitlines():
+        line=line.strip('\ufeff\r\n'); off=OFFSET.match(line.strip())
+        if off: offset=int(off[1]); previous=None; continue
+        stamps=list(STAMP.finditer(line))
+        if not stamps: previous=None; continue
+        value=line[stamps[-1].end():].strip()
+        times=[int(m[1])*60000+int(m[2])*1000+int((m[3] or '0').ljust(3,'0')) for m in stamps]
+        if previous and previous[0]==times and previous[1] and value and not previous[2]:
+            for row in previous[3]: row['translation']=value
+            previous=(times,value,True,[]); continue
+        rows=[{'time_ms':t,'text':value,'translation':''} for t in times]; events.extend(rows); previous=(times,value,False,rows)
+    for row in events: row['time_ms']=max(0,row['time_ms']+offset)
+    return sorted(events,key=lambda x:x['time_ms'])
+
+def find_exact(parent,name):
+    if not parent.is_dir(): return None
+    if '/' in name or '\\' in name or '\x00' in name: return None
+    direct=parent/name
+    if direct.is_file() and not direct.is_symlink(): return direct
+    hits=[p for p in parent.iterdir() if norm(p.name)==norm(name) and p.is_file() and not p.is_symlink()]
+    return hits[0] if len(hits)==1 else None
+
+def resolve(library,id):
+    t=library.track(id); p=library.path(t); cfg=library.config().get('lyrics',{}); choices=[]
+    if cfg.get('sidecar',True): choices.append(('sidecar',p.parent,p.stem+'.lrc'))
+    directory=cfg.get('directory','')
+    if directory:
+        with library.db() as c: artist=c.execute('SELECT lyrics_artist FROM tracks WHERE id=?',(id,)).fetchone()[0]
+        choices.append(('directory',Path(directory),f'{artist} - {t["title"]}.lrc'))
+    if cfg.get('priority')=='directory': choices.reverse()
+    for mode,parent,name in choices:
+        f=find_exact(parent,name)
+        if f and f.stat().st_size<=2*1024**2:
+            data=f.read_bytes()
+            if data.startswith((b'\xff\xfe',b'\xfe\xff')): text=data.decode('utf-16')
+            else: text=data.decode('utf-8-sig')
+            lines=parse_lrc(text)
+            return {'mode':mode,'file':f.name,'lines':lines}
+    return {'mode':None,'file':None,'lines':[]}

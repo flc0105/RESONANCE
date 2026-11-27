@@ -1,0 +1,76 @@
+# RESONANCE v0.1.0 · macOS 本地开发
+
+本包在原 Linux v0.1.0 源码基础上只增加 macOS 开发安装脚本、Python 开发入口和文档；没有修改播放器功能、数据库结构、元数据或歌词规则。Linux 的 setup.sh / start.sh 原样保留。
+
+## 1. 环境
+
+macOS 13.5 建议使用 Python 3.12、Node.js 22 LTS（22.12 或以上），以及 npm。已有符合要求的版本不用重装。可使用你原有的 Homebrew、nvm 或官方安装包；这里不自动安装系统软件。
+
+- Python: https://www.python.org/downloads/macos/
+- Node.js 22: https://nodejs.org/en/download/archive/v22
+
+```bash
+python3 --version
+node --version
+npm --version
+```
+
+## 2. 首次安装（项目根目录）
+
+```bash
+unzip resonance-v0.1.0-mac.zip
+cd resonance
+chmod +x setup-mac.sh
+./setup-mac.sh
+```
+
+安装脚本创建或复用 `.venv`，安装 Python 与 npm 依赖，创建 `data/`，首次生成 `.env`。不会执行 `npm run build`，不会覆盖已有 `.env` 或音乐数据。首次安装需要 PyPI/npm 网络访问。若要指定解释器，例如已有 python3.12，可用 `PYTHON=python3.12 ./setup-mac.sh`；已有虚拟环境则继续使用它。
+
+## 3. 开发模式（两个终端）
+
+终端 A，在项目根目录：
+
+```bash
+source .venv/bin/activate
+python3 dev.py
+```
+
+终端 B，从项目根目录开始：
+
+```bash
+cd frontend
+npm run dev
+```
+
+打开 Vite 输出的地址（默认 http://localhost:5173）。Vite 已有 `/api` 代理，转发到 `http://127.0.0.1:8080`，包括音频 Range、封面和歌词请求。开发时浏览器只访问 Vite 端口，不需配置 CORS。后端默认关闭 Secure Cookie 以适配本地 HTTP，保留原有认证与 CSRF 校验。开发服务器默认仅监听回环地址。若 8080 已占用，请先停止其他实例；如改后端端口，需同步修改 `frontend/vite.config.js` 的代理地址。
+
+查看 token（项目根目录）：
+
+```bash
+grep '^ADMIN_TOKEN=' .env
+```
+
+Vue/CSS 修改由 Vite 热更新；Python 修改后在终端 A 按 Ctrl+C 再运行 `python3 dev.py`。开发入口故意禁用 Flask debugger 和自动重载，避免后台扫描状态重复。停止任一服务按 Ctrl+C。
+
+## 4. 手机同一可信局域网调试（可选）
+
+后端仍使用 `python3 dev.py`，保持仅本机监听。前端改为：
+
+```bash
+cd frontend
+npm run dev -- --host 0.0.0.0
+```
+
+手机打开 `http://Mac的局域网IP:5173`（若 Vite 换端口，以实际输出为准）。必要时允许 macOS 防火墙接收入站连接。仅限可信局域网，不要通过 FRP 或公网直接暴露开发服务器；公网用生产构建及 HTTPS。
+
+## 5. 音乐库映射
+
+设置中添加 Mac 上真实存在的绝对路径，例如 `/Volumes/T7/Music` 与 `/Users/flc/Desktop/Media/Music`（按实际用户名和磁盘路径填写），歌词目录同理。若 macOS 拒绝访问 Desktop 或外置磁盘，请检查终端或 IDE 的“隐私与安全性 → 文件与文件夹”权限。无需默认授予完全磁盘访问权限。原始文件始终只读扫描。
+
+## 6. 生产运行（可选）
+
+如需像 Linux 一样让 Flask 单端口提供前端与 API：停止开发服务器，在项目根目录执行 `./setup.sh` 完成生产构建，再执行 `COOKIE_SECURE=0 ./start.sh` 仅供本地 HTTP 测试。正常 HTTPS 反向代理部署使用 `./start.sh`，不关闭 Secure Cookie。生产模式不要使用 dev.py。
+
+## 验证范围
+
+本次只增加开发启动及安装入口，在 Linux 构建环境做语法、归档和启动配置检查。未在实际 macOS 13.5 上安装或联调；原版测试范围见 TEST-REPORT.md。

@@ -1,0 +1,3 @@
+import {Disc3,Users,Music,FolderTree,Database,AudioLines,MicVocal,ListMusic,Info,Settings,Ellipsis,PlayCircle,Library} from 'lucide-vue-next'
+export const groups=[{label:'LIBRARY',items:[['/albums','专辑',Disc3],['/artists','艺术家',Users],['/tracks','曲目',Music],['/folders','文件目录',FolderTree],['/sources','音源分类',Database]]},{label:'PLAYLISTS',items:[['/playlists','我的歌单',Library]]},{label:'PLAYBACK',items:[['/now-playing','正在播放',PlayCircle],['/lyrics','同步歌词',MicVocal],['/queue','播放队列',ListMusic]]},{label:'MANAGEMENT',items:[['/info','曲目信息',Info],['/signal','Signal Path',AudioLines],['/settings','设置',Settings]]}]
+export const mobile=[['/albums','音乐库',Disc3],['/folders','目录',FolderTree],['/lyrics','歌词',MicVocal],['/menu','更多',Ellipsis]]
