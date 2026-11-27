@@ -203,4 +203,6 @@ def create_app(test_config=None):
         if path.startswith('assets/') or Path(path).suffix: abort(404)
         if not (dist/'index.html').exists(): return 'Frontend not built. Run ./setup.sh',503
         return send_file(dist/'index.html',max_age=0)
+    from .flac_manager.routes import blueprint
+    app.register_blueprint(blueprint(lib))
     return app

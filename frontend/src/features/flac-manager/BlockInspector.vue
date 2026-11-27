@@ -1,0 +1,5 @@
+<script setup>
+import {ref,computed,watch} from 'vue'
+const props=defineProps({snapshot:Object});const index=ref(0);watch(()=>props.snapshot.id,()=>index.value=0);const block=computed(()=>props.snapshot.blocks[index.value]||props.snapshot.blocks[0])
+</script>
+<template><div class="fm-tab"><div class="fm-blocks"><button v-for="b in snapshot.blocks" :key="b.index" class="fm-block" :class="{selected:index===b.index}" @click="index=b.index"><span class="fm-code">{{String(b.code).padStart(2,'0')}}</span><span><strong>{{b.name}}</strong><small>#{{b.index+1}} · offset {{b.offset}}</small></span><span>{{b.length.toLocaleString()}} B</span><span v-if="b.last" class="pill">LAST</span></button></div><div class="panel fm-detail" v-if="block"><div class="panel-title">{{block.name}} · #{{block.index+1}}</div><dl class="kv"><div><dt>Payload SHA-256</dt><dd class="fm-hash">{{block.sha256}}</dd></div><div v-for="(value,key) in block.detail" :key="key"><dt>{{key}}</dt><dd><pre v-if="typeof value==='object'">{{JSON.stringify(value,null,2)}}</pre><template v-else>{{value}}</template></dd></div></dl></div></div></template>

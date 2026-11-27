@@ -1,4 +1,4 @@
-"""Read-only source library. The only writes are to the application data directory."""
+"""Source library index. Original writes are isolated in the explicit FLAC Manager."""
 import hashlib, json, os, re, sqlite3, unicodedata, threading
 from pathlib import Path
 from contextlib import contextmanager

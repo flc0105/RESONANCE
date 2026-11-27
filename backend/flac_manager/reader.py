@@ -1,0 +1,106 @@
+"""Native FLAC metadata reader. No Mutagen serialization or source writes."""
+from dataclasses import dataclass
+import hashlib
+import io
+import os
+import struct
+from pathlib import Path
+from PIL import Image
+
+NAMES = {0:'STREAMINFO',1:'PADDING',2:'APPLICATION',3:'SEEKTABLE',4:'VORBIS COMMENT',5:'CUESHEET',6:'PICTURE'}
+MAX_METADATA = 64 * 1024 * 1024
+MAX_BLOCK = 0xffffff
+
+class Conflict(ValueError):
+    pass
+
+def digest(data): return hashlib.sha256(data).hexdigest()
+def stat_key(st): return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+def exact(f,n):
+    data=f.read(n)
+    if len(data)!=n: raise ValueError('FLAC metadata truncated')
+    return data
+
+@dataclass(frozen=True)
+class Block:
+    code:int
+    data:bytes
+    offset:int=0
+    last:bool=False
+
+@dataclass
+class Snapshot:
+    path:Path
+    stat:os.stat_result
+    blocks:list
+    audio_offset:int
+    token:str
+    metadata_hash:str
+
+def read(path):
+    path=Path(path)
+    with path.open('rb') as f:
+        st=os.fstat(f.fileno()); h=hashlib.sha256()
+        magic=exact(f,4)
+        if magic!=b'fLaC': raise ValueError('Only native FLAC (fLaC at offset 0) is supported')
+        h.update(magic); blocks=[]
+        while True:
+            offset=f.tell(); header=exact(f,4); code=header[0]&127; last=bool(header[0]&128); n=int.from_bytes(header[1:],'big')
+            if code==127 or offset+4+n>MAX_METADATA or len(blocks)>=4096: raise ValueError('Invalid or oversized FLAC metadata')
+            data=exact(f,n); h.update(header); h.update(data); blocks.append(Block(code,data,offset,last))
+            if last: break
+        if blocks[0].code!=0 or len(blocks[0].data)!=34 or sum(b.code==0 for b in blocks)!=1: raise ValueError('Invalid STREAMINFO')
+        if sum(b.code==4 for b in blocks)>1: raise ValueError('Multiple VORBIS COMMENT blocks are not supported for editing')
+        offset=f.tell()
+        if stat_key(os.fstat(f.fileno()))!=stat_key(st) or stat_key(path.stat())!=stat_key(st): raise Conflict('File changed while reading; reload')
+    md=h.hexdigest(); token=digest(repr(stat_key(st)).encode()+bytes.fromhex(md))
+    return Snapshot(path,st,blocks,offset,token,md)
+
+def comments(data):
+    f=io.BytesIO(data)
+    def text(): return exact(f,int.from_bytes(exact(f,4),'little')).decode('utf-8')
+    vendor=text(); count=int.from_bytes(exact(f,4),'little')
+    if count>100000: raise ValueError('Too many tag rows')
+    rows=[]
+    for _ in range(count):
+        k,sep,v=text().partition('=')
+        if not sep: raise ValueError('Invalid Vorbis comment row')
+        rows.append([k,v])
+    if f.read(1): raise ValueError('Unexpected trailing Vorbis comment bytes')
+    return vendor,rows
+
+def tags(s):
+    b=next((b for b in s.blocks if b.code==4),None)
+    return comments(b.data) if b else ('',[])
+
+def streaminfo(b):
+    d=b.data; packed=int.from_bytes(d[10:18],'big'); rate=packed>>44; samples=packed&((1<<36)-1)
+    return dict(min_blocksize=int.from_bytes(d[:2],'big'),max_blocksize=int.from_bytes(d[2:4],'big'),min_framesize=int.from_bytes(d[4:7],'big'),max_framesize=int.from_bytes(d[7:10],'big'),sample_rate=rate,channels=((packed>>41)&7)+1,bits_per_sample=((packed>>36)&31)+1,total_samples=samples,duration=samples/rate if rate else 0,audio_md5=d[18:34].hex())
+
+def picture(data):
+    f=io.BytesIO(data)
+    def u(): return int.from_bytes(exact(f,4),'big')
+    kind=u(); mime=exact(f,u()).decode('ascii'); desc=exact(f,u()).decode('utf-8'); w,h,depth,colors=(u() for _ in range(4)); image=exact(f,u())
+    if f.read(1): raise ValueError('Unexpected trailing picture data')
+    return dict(type=kind,mime=mime,description=desc,width=w,height=h,depth=depth,colors=colors,size=len(image),sha256=digest(image)),image
+
+def block_summary(b,i):
+    detail={}
+    if b.code==0: detail=streaminfo(b)
+    elif b.code==1: detail={'padding_bytes':len(b.data)}
+    elif b.code==2: detail={'application_id_hex':b.data[:4].hex()}
+    elif b.code==3:
+        detail={'seekpoints':len(b.data)//18,'trailing_bytes':len(b.data)%18,'first_points':[{'sample':int.from_bytes(b.data[j:j+8],'big'),'offset':int.from_bytes(b.data[j+8:j+16],'big'),'samples':int.from_bytes(b.data[j+16:j+18],'big')} for j in range(0,min(len(b.data)//18,20)*18,18)]}
+    elif b.code==4:
+        vendor,rows=comments(b.data); detail={'vendor':vendor,'tag_count':len(rows)}
+    elif b.code==5:
+        detail={'catalog':b.data[:128].rstrip(b'\0').decode('ascii','replace'),'lead_in':int.from_bytes(b.data[128:136],'big'),'is_cd':bool(len(b.data)>136 and b.data[136]&128),'track_count':b.data[395] if len(b.data)>395 else None}
+    elif b.code==6:
+        detail,image=picture(b.data)
+        try:
+            with Image.open(io.BytesIO(image)) as im:
+                detail['image_width']=im.width; detail['image_height']=im.height; detail['image_format']=im.format; detail['image_mode']=im.mode
+        except (OSError,ValueError,Image.DecompressionBombError): pass
+    else: detail={'prefix_hex':b.data[:64].hex()}
+    return dict(index=i,code=b.code,name=NAMES.get(b.code,'UNKNOWN'),offset=b.offset,length=len(b.data),last=b.last,sha256=digest(b.data),detail=detail)
