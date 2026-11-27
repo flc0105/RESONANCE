@@ -81,12 +81,13 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
         </div>
       </div>
     </div>
-    <p class="folder-readonly muted small">只读访问 · 不会移动、重命名或修改任何原始文件。</p>
+    <p class="folder-readonly muted small">浏览目录不会修改原始文件。</p>
   </template>
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
     <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
+    <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu">管理 FLAC</RouterLink>
   </div></Teleport>
 </section>
 </template>

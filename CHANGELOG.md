@@ -1,3 +1,26 @@
+# RESONANCE · v0.1.13
+
+Commit: `fix(flac): restore Mutagen saves and correct manager alignment and row drops`
+
+基于 v0.1.12。无新增依赖或数据库迁移。
+
+- 恢复 Mutagen FLAC.save()；仅确认保存后在临时副本上调用，原始二进制读取用于只读检查和保存校验。标签继续使用有序行、Picture 使用 Mutagen Picture、Padding 使用显式回调。
+- 单个末尾 Padding 默认保持长度；Mutagen 会将多个或非末尾 Padding 归并到末尾，缺失 Padding 会生成零长度块，实际变化在预览的 padding_layout 中列出。非 Padding 未编辑 Payload 若不能保持，拒绝提交。
+- 修复标签行拖拽上下半区插入，显示插入线；桌面文件列表与工作区面板上下对齐。
+- 四个 Tab 暂时保留，后续 Block-centric 界面单独重构。
+
+# RESONANCE · v0.1.12
+
+Commit: `feat(flac): add isolated metadata manager with explicit verified saves`
+
+基于 v0.1.10（v0.1.11 TLS 补丁作废）。无新增依赖或数据库迁移。
+
+- FLAC Manager 懒加载路由；单曲、专辑、目录入口，标签/Block/技术信息/封面四个 Tab。
+- 精确保留有序标签、大小写和重复行；结构一致的批量编辑保留各文件未编辑值。添加、删除、多行移动、排序、撤销、还原。
+- 原始 Block 位置、长度、SHA-256、STREAMINFO、Vendor、Padding、原始 Picture 与目录封面、导入导出、手动完整性验证及原 mora 验证规则。
+- 不按音源类别限制编辑；无自动保存。预览签名和快照检查后，显式 Save 才创建临时文件并验证原压缩音频帧、STREAMINFO 和实际 metadata。定向更新索引。
+- 第一版不提供任意 Block 重排/删除、STREAMINFO 修改、M4A 编辑或批量归档。
+
 # RESONANCE · v0.1.10
 
 Commit: `fix(lyrics): expose upstream request errors and align HTTP headers`

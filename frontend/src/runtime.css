@@ -172,3 +172,6 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .live-app .playback-panel .lyric-translation.ui-checkbox{padding:0;gap:7px}
 .live-app .playback-panel .lyric-translation.ui-checkbox input{position:absolute;opacity:0;margin:0;width:17px;height:17px}
 .node-expand[aria-busy="true"] .ic{opacity:.45}
+
+/* FLAC Manager entry remains available on compact album pages. */
+@media(max-width:740px){.live-app .hero-actions .flac-manage-entry{display:inline-flex!important}}
