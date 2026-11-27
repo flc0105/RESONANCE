@@ -32,6 +32,10 @@ def atomic_json(p, data):
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
     os.replace(tmp, p)
 
+class DuplicatePlaylistTrack(ValueError):
+    """A request would insert a track more than once into the same playlist."""
+
+
 class Library:
     def __init__(self, data, config):
         self.data = Path(data).resolve(); self.data.mkdir(parents=True, exist_ok=True)
@@ -268,13 +272,22 @@ class Library:
         self.playlist(id)
         with self.db() as c: c.execute('DELETE FROM playlists WHERE id=?',(id,))
     def add_items(self,id,ids):
-        if not isinstance(ids,list) or len(ids)>10000: raise ValueError('Invalid track list')
-        self.playlist(id)
+        if not isinstance(ids,list) or len(ids)>10000 or any(not isinstance(t,str) or not t for t in ids):
+            raise ValueError('Invalid track list')
+        # Validate and insert under the same write transaction, including concurrent requests.
         with self.db() as c:
-            c.execute('BEGIN IMMEDIATE'); pos=c.execute('SELECT coalesce(max(position),-1)+1 FROM playlist_items WHERE playlist_id=?',(id,)).fetchone()[0]
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT 1 FROM playlists WHERE id=?',(id,)).fetchone(): raise KeyError('Playlist not found')
+            existing={row[0] for row in c.execute('SELECT track_id FROM playlist_items WHERE playlist_id=?',(id,))}
+            requested=set()
             for t in ids:
+                if t in requested or t in existing:
+                    raise DuplicatePlaylistTrack('歌单中已有相同曲目或本次选择包含重复曲目，不允许重复添加。此次未添加任何曲目。')
+                requested.add(t)
                 if not c.execute('SELECT 1 FROM tracks WHERE id=?',(t,)).fetchone(): raise KeyError('Track not found')
-                c.execute('INSERT INTO playlist_items(playlist_id,track_id,position) VALUES(?,?,?)',(id,t,pos)); pos+=1
+            pos=c.execute('SELECT coalesce(max(position),-1)+1 FROM playlist_items WHERE playlist_id=?',(id,)).fetchone()[0]
+            c.executemany('INSERT INTO playlist_items(playlist_id,track_id,position) VALUES(?,?,?)',
+                          [(id,t,pos+i) for i,t in enumerate(ids)])
     def remove_item(self,id,item):
         with self.db() as c: c.execute('DELETE FROM playlist_items WHERE playlist_id=? AND id=?',(id,item))
     def reorder(self,id,items):

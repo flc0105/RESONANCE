@@ -1,6 +1,6 @@
 import tempfile, unittest, uuid
 from pathlib import Path
-from backend.library import Library
+from backend.library import Library, DuplicatePlaylistTrack
 from backend.collections import play_threshold
 
 class CollectionsTests(unittest.TestCase):
@@ -32,6 +32,20 @@ class CollectionsTests(unittest.TestCase):
         lib=Library(self.base/'data',self.base/'config.json')
         self.assertEqual(lib.collections.state(),{'favorites':['a'],'counts':{'a':1}})
         self.assertEqual(lib.tracks(favorite=True)['items'][0]['available'],0)
+    def test_playlist_duplicates_atomic_and_concurrent(self):
+        from concurrent.futures import ThreadPoolExecutor
+        p=self.lib.create_playlist('One')['id'];q=self.lib.create_playlist('Two')['id']
+        self.lib.add_items(p,['a']);self.lib.add_items(q,['a'])
+        with self.assertRaises(DuplicatePlaylistTrack):self.lib.add_items(p,['b','a'])
+        self.assertEqual([t['id'] for t in self.lib.playlist(p)['items']],['a'])
+        def add():
+            try:self.lib.add_items(p,['b']);return True
+            except DuplicatePlaylistTrack:return False
+        with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda _:add(),range(2)))
+        self.assertEqual(sorted(results),[False,True])
+        self.assertEqual([t['id'] for t in self.lib.playlist(p)['items']],['a','b'])
+        with self.assertRaises(KeyError):self.lib.add_items(p,['c','missing'])
+        self.assertEqual(len(self.lib.playlist(p)['items']),2)
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError): self.c.favorite('a','true')
         with self.assertRaises(KeyError): self.c.favorite('missing',True)

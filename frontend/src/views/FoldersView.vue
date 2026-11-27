@@ -7,6 +7,7 @@ import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
 import FolderNode from '../components/FolderNode.vue'
 import UiSelect from '../components/ui/UiSelect.vue'
+import {listenForMenuDismiss} from '../components/ui/dismiss-menu.js'
 import {createFolderLoader,folderSummary,folderSize} from '../folder-data.js'
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
@@ -41,7 +42,7 @@ function closeMenu(){menu.value=null}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
 function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name})}
 function rowMenu(e,f){if(f.directory||f.track)openMenu(e,{root:root.value.id,path:f.rel,name:f.name,track:f.track})}
-function outside(e){if(menu.value&&!menuBox.value?.contains(e.target)&&!e.target.closest?.('.folder-menu-trigger'))closeMenu()}
+function outside(e){if(menu.value&&!menuBox.value?.contains(e.target))closeMenu()}
 function key(e){if(e.key==='Escape')closeMenu()}
 function setWidth(n){const max=Math.max(160,Math.min(520,(layout.value?.clientWidth||800)-280));treeWidth.value=Math.round(Math.max(160,Math.min(max,n)))}
 function saveWidth(){try{localStorage.setItem('resonance.folderWidth',String(treeWidth.value))}catch{}}
@@ -49,8 +50,9 @@ function startResize(e){if(e.button!==0)return;drag={x:e.clientX,width:layout.va
 function moveResize(e){if(drag)setWidth(drag.width+e.clientX-drag.x)}
 function stopResize(){if(drag){drag=null;saveWidth()}}
 function keyResize(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();setWidth(e.key==='Home'?160:e.key==='End'?520:treeWidth.value+(e.key==='ArrowLeft'?-16:16));saveWidth()}
-onMounted(()=>{document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);window.addEventListener('scroll',closeMenu,true)})
-onUnmounted(()=>{seq++;document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',closeMenu,true)})
+let stopDismiss
+onMounted(()=>{stopDismiss=listenForMenuDismiss({outside,escape:key});window.addEventListener('resize',closeMenu);window.addEventListener('scroll',closeMenu,true)})
+onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',closeMenu,true)})
 </script>
 <template>
 <section class="view runtime-view" id="folders">

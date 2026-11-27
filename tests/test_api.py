@@ -18,6 +18,14 @@ class ApiTests(unittest.TestCase):
         path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()
         self.assertEqual(self.c.post('/api/playlists',json={'name':'Test'}).status_code,403);r=self.c.post('/api/playlists',json={'name':'Test'},headers=self.h);self.assertEqual(r.status_code,201);self.assertEqual(self.c.post('/api/playlists/'+str(r.json['id'])+'/items',json={'track_ids':[self.track['id']]},headers=self.h).status_code,200)
         self.assertEqual(self.c.post('/api/logout',json={},headers=self.h).status_code,200);self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.get(path,headers={'Authorization':'Bearer '+self.token,'Range':'bytes=0-9'}).status_code,206)
+    def test_playlist_duplicate_conflict(self):
+        h={'Authorization':'Bearer '+self.token};t=self.track['id']
+        pl=self.c.post('/api/playlists',json={'name':'Duplicates'},headers=h).json
+        url='/api/playlists/'+str(pl['id'])+'/items'
+        self.assertEqual(self.c.post(url,json={'track_ids':[t]},headers=h).status_code,200)
+        r=self.c.post(url,json={'track_ids':[t]},headers=h)
+        self.assertEqual(r.status_code,409);self.assertEqual(r.json['code'],'duplicate_playlist_track')
+        self.assertEqual(len(self.c.get('/api/playlists/'+str(pl['id']),headers=h).json['items']),1)
     def test_collections_api(self):
         import uuid
         h={'Authorization':'Bearer '+self.token};id=self.track['id']
