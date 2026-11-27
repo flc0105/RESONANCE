@@ -9,7 +9,7 @@ from pathlib import Path
 
 USERNAME = 'admin'
 ITERATIONS = 600_000
-MIN_PASSWORD_LENGTH = 12
+MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_BYTES = 1024
 
 
@@ -94,7 +94,7 @@ class AuthStore:
 
     def change(self, current, new):
         if _password_bytes(new) is None or len(new) < MIN_PASSWORD_LENGTH:
-            raise ValueError('New password must have at least 12 characters and at most 1024 UTF-8 bytes')
+            raise ValueError(f'New password must have at least {MIN_PASSWORD_LENGTH} characters and at most {MAX_PASSWORD_BYTES} UTF-8 bytes')
         state = self.state()
         if not verify_password(current, state['password_hash']):
             raise ValueError('Current password is incorrect')

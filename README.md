@@ -37,7 +37,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## 初次使用
 
-1. 启动后端时查看首次启动日志中的 `Username: admin` 和 `Initial password:`。首次登录必须输入旧密码并设置至少 12 个字符的新密码，之后才能使用音乐库。密码使用带随机盐的 PBKDF2-SHA256（600,000 次迭代）存入独立的 `data/auth.sqlite3`（权限 0600）。没有注册或多用户。Web 使用 HttpOnly、SameSite=Strict 的 Flask Session Cookie（默认 30 天），媒体原生 Range 请求不需要 Token。`.env` 中的 `ADMIN_TOKEN` 仅供外部脚本通过 `Authorization: Bearer <token>` 使用，不会建立 Web Session。修改密码后旧浏览器会话失效，外部 API Token 不变；修改密码可在设置完成。
+1. 启动后端时查看首次启动日志中的 `Username: admin` 和 `Initial password:`。首次登录必须输入旧密码并设置至少 8 个字符的新密码，之后才能使用音乐库。密码使用带随机盐的 PBKDF2-SHA256（600,000 次迭代）存入独立的 `data/auth.sqlite3`（权限 0600）。没有注册或多用户。Web 使用 HttpOnly、SameSite=Strict 的 Flask Session Cookie（默认 30 天），媒体原生 Range 请求不需要 Token。`.env` 中的 `ADMIN_TOKEN` 仅供外部脚本通过 `Authorization: Bearer <token>` 使用，不会建立 Web Session。修改密码后旧浏览器会话失效，外部 API Token 不变；修改密码可在设置完成。
 2. 设置 → 添加音乐目录，填写服务端绝对路径，例如 `/mnt/music`，可以多个不重叠的根目录。USB/NAS/SMB/NFS 挂载由 Linux 管理，播放器不负责远程挂载，也不访问手机本地文件。建议操作系统层使用只读挂载或只读权限。
 3. 设置 → 同步歌词：勾选同目录同名 LRC，填写可选独立目录，选择优先级。
 4. 保存并扫描；扫描在后台线程运行，页面可随时切换。扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后手动增量扫描；如封面 sidecar 修改但音频文件时间没变化，执行完整重扫。
@@ -79,3 +79,14 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 ### v0.1.1 认证补丁
 
 从 v0.1.0（Mac/Linux）停止服务后覆盖补丁即可，依赖未变。保留 `.env`、原 `data/` 和 `frontend/package-lock.json`；新建 `data/auth.sqlite3`，旧 Token 登录 Cookie 自动失效。开发环境重启 `python3 dev.py` 和 Vite；生产环境执行 `cd frontend && npm run build` 后重启 `./start.sh`。首次密码只打印一次，请保留在私人启动日志中，建议使用 `umask 077` 限制日志权限，改密后可删除包含初始密码的旧日志。若忘记密码，在停止服务并备份 `data/` 后，将 `data/auth.sqlite3` 移到受保护的其他位置，再启动生成新密码（原会话失效；不影响音乐索引、歌单或 API Token）。若配置了 `DATA_DIR`，使用实际目录。不要删除 `data/library.sqlite3`。
+
+### v0.1.2 · 路由、曲目上下文与 UI 优化
+
+基于 v0.1.1 的增量补丁，无新增依赖、无数据库迁移。停止服务后应用，开发模式重启前后端；生产模式重新运行 `npm run build` 后重启服务。保留现有 Vite 端口配置与 `.env`、`data/`、lockfile。
+
+- Vue Router History 模式：`/albums`、`/folders`、`/info?id=...` 等路径可直接打开及刷新；旧 `/#/...` 入口会迁移。Flask 返回 SPA 入口，缺失的静态文件与 API 保持 404（API 未认证时仍为 401）。反向代理应将页面和 `/api` 均转发至 Flask。
+- 从列表检查某首曲目时，四个播放详情页签保留该曲目 ID，不隐式改变当前播放或队列。未播放的曲目可查看封面、标签、LRC 和预期 Signal Path；主动播放后才同步时间轴。底部播放器始终反映实际播放。普通播放页无 ID 时跟随当前播放曲目。
+- 密码最短 8 字符，首次改密与日常改密均生效，既有密码哈希不变。
+- 顶部搜索按钮宽度、等宽库统计、曲目按钮间距；目录路径栏紧凑化、默认树宽 224px（桌面拖拽或键盘左右键调整，记住偏好）、当前目录及条目右键/省略号菜单；桌面播放详情采用自适应双栏，手机保持纵向。
+
+回归：`python -m unittest discover -s tests -v`；`cd frontend && node --test tests/playback-context.test.js`。

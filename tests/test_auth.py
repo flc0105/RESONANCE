@@ -45,6 +45,12 @@ class AuthStoreTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(AuthStore(self.tmp.name).state(), after)
 
+    def test_password_minimum_eight(self):
+        with self.assertRaises(ValueError):
+            self.auth.change(self.initial, '1234567')
+        self.auth.change(self.initial, '12345678')
+        self.assertTrue(verify_password('12345678', self.auth.state()['password_hash']))
+
     def test_invalid_passwords(self):
         digest = self.auth.state()['password_hash']
         for invalid in [None, 4, {}, 'a'*1025, '\ud800']:
