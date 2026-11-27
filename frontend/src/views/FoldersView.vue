@@ -87,7 +87,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
     <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
-    <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu">管理 FLAC</RouterLink>
+    <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu"><FileAudio class="ic"/>管理 FLAC</RouterLink>
   </div></Teleport>
 </section>
 </template>
