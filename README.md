@@ -11,7 +11,7 @@ unzip resonance-v0.1.0.zip
 cd resonance
 chmod +x setup.sh start.sh
 ./setup.sh
-# 只在自己的 SSH 终端查看，不要分享 token
+# 仅外部 API 客户端需要 Token；网页登录密码首次启动打印
 grep '^ADMIN_TOKEN=' .env
 ```
 
@@ -33,11 +33,11 @@ music.example.com {
 HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 ```
 
-在手机访问 `http://服务器内网IP:8080`。不加 TLS 会明文传输管理员 token、认证 Cookie 和文件内容，**不能在开放公网使用此方式**。结束按 Ctrl+C。
+在手机访问 `http://服务器内网IP:8080`。不加 TLS 会明文传输管理员密码、API Token、认证 Cookie 和文件内容，**不能在开放公网使用此方式**。结束按 Ctrl+C。
 
 ## 初次使用
 
-1. 输入 `.env` 中自动生成的 `ADMIN_TOKEN`。不用创建用户。Web 通过 HttpOnly Cookie 认证，外部脚本可用 `Authorization: Bearer <token>`，媒体原生 Range 请求无需把 token 放进 URL。Cookie 同源 SameSite=Strict，有效期 30 天，退出登录清除浏览器 Cookie；更换管理员 Token 并重启会使旧会话失效。
+1. 启动后端时查看首次启动日志中的 `Username: admin` 和 `Initial password:`。首次登录必须输入旧密码并设置至少 12 个字符的新密码，之后才能使用音乐库。密码使用带随机盐的 PBKDF2-SHA256（600,000 次迭代）存入独立的 `data/auth.sqlite3`（权限 0600）。没有注册或多用户。Web 使用 HttpOnly、SameSite=Strict 的 Flask Session Cookie（默认 30 天），媒体原生 Range 请求不需要 Token。`.env` 中的 `ADMIN_TOKEN` 仅供外部脚本通过 `Authorization: Bearer <token>` 使用，不会建立 Web Session。修改密码后旧浏览器会话失效，外部 API Token 不变；修改密码可在设置完成。
 2. 设置 → 添加音乐目录，填写服务端绝对路径，例如 `/mnt/music`，可以多个不重叠的根目录。USB/NAS/SMB/NFS 挂载由 Linux 管理，播放器不负责远程挂载，也不访问手机本地文件。建议操作系统层使用只读挂载或只读权限。
 3. 设置 → 同步歌词：勾选同目录同名 LRC，填写可选独立目录，选择优先级。
 4. 保存并扫描；扫描在后台线程运行，页面可随时切换。扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后手动增量扫描；如封面 sidecar 修改但音频文件时间没变化，执行完整重扫。
@@ -55,13 +55,13 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## 数据位置和更新
 
-默认 `.env`（管理员 token 和会话密钥）、`data/config.json`、`data/library.sqlite3`、`data/artwork/`。`DATA_DIR`、`CONFIG_FILE`、`HOST`、`PORT`、`COOKIE_SECURE` 可通过环境变量覆盖。也可以复制 `config.example.json` 为 `data/config.json` 后修改；建议由界面保存，切勿把数据目录放进音乐目录。`frontend/dist` 由 Vite 构建，Flask 同源提供静态页面及 API。
+默认 `.env`（管理员 token 和会话密钥）、`data/auth.sqlite3`（管理员凭据）、`data/config.json`、`data/library.sqlite3`、`data/artwork/`。`DATA_DIR`、`CONFIG_FILE`、`HOST`、`PORT`、`COOKIE_SECURE` 可通过环境变量覆盖。也可以复制 `config.example.json` 为 `data/config.json` 后修改；建议由界面保存，切勿把数据目录放进音乐目录。`frontend/dist` 由 Vite 构建，Flask 同源提供静态页面及 API。
 
 后续增量 ZIP 只覆盖明确列出的源码，停止服务、备份 `.env` 和整个 `data/`（SQLite WAL 文件也包含在内，最好停止服务后再备份）、解压覆盖、重新运行 `./setup.sh` 构建前端，再启动。setup 不会重建已有 `.env`。数据库当前 schema version 1，升级时应写迁移而非删除数据库。建议保存部署时生成的 `frontend/package-lock.json`，首次生成后 setup 使用 `npm ci`。当前包未生成 lockfile / dist，因为交付环境不能联网安装依赖。
 
 ## API
 
-认证 `/api/login`、`/api/logout`、`/api/session`；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET/POST；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；Bearer API 不需要该标头。所有库和媒体 API 都要求认证。
+认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET/POST；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。
 
 ## 测试与交付边界
 
@@ -75,3 +75,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 ## 预留下一阶段
 
 完整 FLACTagEditor 原样迁移（以用户实际代码和测试样本为基准）、来源字段及目录规范适配、精确 LRC 旧规则对齐、按需 AAC/FLAC 转码、DAC 可获取信息、播放状态持久化、自动目录监听和性能优化。现在不实现任何原始元数据写入 API。
+
+### v0.1.1 认证补丁
+
+从 v0.1.0（Mac/Linux）停止服务后覆盖补丁即可，依赖未变。保留 `.env`、原 `data/` 和 `frontend/package-lock.json`；新建 `data/auth.sqlite3`，旧 Token 登录 Cookie 自动失效。开发环境重启 `python3 dev.py` 和 Vite；生产环境执行 `cd frontend && npm run build` 后重启 `./start.sh`。首次密码只打印一次，请保留在私人启动日志中，建议使用 `umask 077` 限制日志权限，改密后可删除包含初始密码的旧日志。若忘记密码，在停止服务并备份 `data/` 后，将 `data/auth.sqlite3` 移到受保护的其他位置，再启动生成新密码（原会话失效；不影响音乐索引、歌单或 API Token）。若配置了 `DATA_DIR`，使用实际目录。不要删除 `data/library.sqlite3`。

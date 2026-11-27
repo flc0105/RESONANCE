@@ -1,4 +1,4 @@
-import unittest, tempfile, shutil, subprocess, hashlib
+import unittest, tempfile, shutil, subprocess, hashlib, contextlib, io, re
 from pathlib import Path
 try:
     from backend.app import create_app
@@ -11,9 +11,25 @@ class ApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);p=Path(self.tmp.name);music=p/'music';music.mkdir();self.file=music/'test.flac';subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=2:sample_rate=96000','-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(self.file)],check=True)
         a=FLAC(self.file);a['title']='Test';a['artist']='Artist';a['album']='Album';a.save()
-        self.token='x'*32;self.app=create_app({'TESTING':True,'ADMIN_TOKEN':self.token,'SECRET_KEY':'z'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')});self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scan();self.track=self.lib.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
+        self.token='x'*32;output=io.StringIO()
+        with contextlib.redirect_stdout(output): self.app=create_app({'TESTING':True,'ADMIN_TOKEN':self.token,'SECRET_KEY':'z'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')})
+        self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scan();self.track=self.lib.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
     def test_auth_range_and_original_bytes(self):
-        path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['authenticated']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()
+        path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()
         self.assertEqual(self.c.post('/api/playlists',json={'name':'Test'}).status_code,403);r=self.c.post('/api/playlists',json={'name':'Test'},headers=self.h);self.assertEqual(r.status_code,201);self.assertEqual(self.c.post('/api/playlists/'+str(r.json['id'])+'/items',json={'track_ids':[self.track['id']]},headers=self.h).status_code,200)
         self.assertEqual(self.c.post('/api/logout',json={},headers=self.h).status_code,200);self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.get(path,headers={'Authorization':'Bearer '+self.token,'Range':'bytes=0-9'}).status_code,206)
+    def test_external_token_and_session_rotation(self):
+        token={'Authorization':'Bearer '+self.token}
+        self.assertEqual(self.c.get('/api/stats',headers=token).status_code,200)
+        self.assertFalse(self.c.get('/api/session',headers=token).json['authenticated'])
+        self.assertEqual(self.c.post('/api/password',json={'new_password':'new-password-123'},headers={**token,**self.h}).status_code,401)
+        other=self.app.test_client()
+        for client in (self.c,other):
+            self.assertEqual(client.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200)
+        self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200)
+        self.assertFalse(other.get('/api/session').json['authenticated'])
+        self.assertEqual(other.get('/api/stats').status_code,401)
+        self.assertEqual(other.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,401)
+        self.assertEqual(other.post('/api/login',json={'username':'admin','password':'new-password-123'},headers=self.h).status_code,200)
+        self.assertEqual(other.get('/api/stats').status_code,200)
 if __name__=='__main__':unittest.main()

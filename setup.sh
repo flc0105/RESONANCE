@@ -18,4 +18,4 @@ PY
     )
 fi
 chmod 600 .env
-printf '\nSetup complete. Read admin token with: grep ^ADMIN_TOKEN= .env\nStart locally: ./start.sh\n'
+printf '\nSetup complete. First startup logs the initial admin password; external API token: grep ^ADMIN_TOKEN= .env\nStart locally: ./start.sh\n'

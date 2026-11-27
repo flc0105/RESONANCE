@@ -2,9 +2,11 @@
 
 本包在原 Linux v0.1.0 源码基础上只增加 macOS 开发安装脚本、Python 开发入口和文档；没有修改播放器功能、数据库结构、元数据或歌词规则。Linux 的 setup.sh / start.sh 原样保留。
 
+后续 v0.1.1 认证补丁改用单管理员账号密码登录，详见 README.md。
+
 ## 1. 环境
 
-macOS 13.5 建议使用 Python 3.12、Node.js 22 LTS（22.12 或以上），以及 npm。已有符合要求的版本不用重装。可使用你原有的 Homebrew、nvm 或官方安装包；这里不自动安装系统软件。
+macOS 13.5 支持 Python 3.10+、Node.js 20.19+ 或 22.12+，以及 npm。现有 Python 3.10.11 / Node 20.19.5 / npm 10.8.2 可继续使用，无需升级。可使用你原有的 Homebrew、nvm 或官方安装包；这里不自动安装系统软件。
 
 - Python: https://www.python.org/downloads/macos/
 - Node.js 22: https://nodejs.org/en/download/archive/v22
@@ -39,12 +41,12 @@ python3 dev.py
 
 ```bash
 cd frontend
-npm run dev
+npm run dev -- --port 5174
 ```
 
 打开 Vite 输出的地址（默认 http://localhost:5173）。Vite 已有 `/api` 代理，转发到 `http://127.0.0.1:8080`，包括音频 Range、封面和歌词请求。开发时浏览器只访问 Vite 端口，不需配置 CORS。后端默认关闭 Secure Cookie 以适配本地 HTTP，保留原有认证与 CSRF 校验。开发服务器默认仅监听回环地址。若 8080 已占用，请先停止其他实例；如改后端端口，需同步修改 `frontend/vite.config.js` 的代理地址。
 
-查看 token（项目根目录）：
+首次启动终端显示 `Username: admin` 与 `Initial password:`（仅一次）。网页登录后必须先改密码。外部 API Token 独立保留，仅外部脚本需要查看：
 
 ```bash
 grep '^ADMIN_TOKEN=' .env
