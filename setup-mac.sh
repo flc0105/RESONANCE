@@ -22,4 +22,4 @@ PY
     )
 fi
 chmod 600 .env
-printf '\nDevelopment setup complete.\nBackend (project root): source .venv/bin/activate && python3 dev.py\nFrontend (another terminal): cd frontend && npm run dev\nOpen http://localhost:5173 (use the URL printed by Vite).\nAdmin token: grep ^ADMIN_TOKEN= .env\n'
+printf '\nDevelopment setup complete.\nBackend (project root): source .venv/bin/activate && python3 dev.py\nFrontend (another terminal): cd frontend && npm run dev\nOpen http://localhost:5173 (use the URL printed by Vite).\nFirst startup logs the initial admin password; external API token: grep ^ADMIN_TOKEN= .env\n'
