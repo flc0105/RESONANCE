@@ -1,3 +1,24 @@
+# RESONANCE · v0.1.10
+
+Commit: `fix(lyrics): expose upstream request errors and align HTTP headers`
+
+基于 v0.1.9。无新增依赖、无数据库迁移。重启后端，刷新前端。
+
+- 保留原 GET 接口、参数、歌词转换、文件保存及更新逻辑；补充 Accept、User-Agent、Referer，使用百分号编码搜索参数。
+- 分别报告 HTTP 状态、TLS 证书、DNS、超时、其他网络错误、JSON 格式及 API 错误代码。后端日志不记录搜索词、响应正文或歌词。保持 TLS 证书校验。
+- 当前环境无法解析 music.163.com，未验证远端实际请求；使用模拟响应测试诊断分支。
+
+# RESONANCE · v0.1.9
+
+Commit: `feat(lyrics): port manual online search, preview, save and update checks`
+
+基于 v0.1.8。无新增 npm/Python 依赖、无数据库迁移。重启前后端；无需重新扫描。
+
+- 使用用户提供的 Lyrics.zip 中 LyricsSearchView.swift、Utilities.swift 和 LyricsView.swift 的网易云接口、转换算法、文件命名及版本比较逻辑；保留原文/译文同文件、原始排序及空行过滤、两位小数时间戳、远端歌曲头和贡献者/song_id/version 标记。不自动搜索或检查更新。
+- 歌词页在线搜索入口：当前查看曲目预填 ARTIST - TITLE、可修改关键词、显示前 30 个搜索结果及专辑/时长、点选预览完整 LRC、临时使用或保存。临时数据仅存在播放器 Pinia，切换曲目或刷新页面后释放。保存时以本地索引的首个 ARTIST 和 TITLE 命名，沿用 Swift 非法字符替换规则；只写配置的独立歌词目录，不写音频或自动改写 sidecar。已有同名文件需确认，文件指纹和目录变动检查，原子发布。保存后立即显示；后续曲目加载仍遵守现有歌词匹配优先级。
+- 手动检测更新只针对当前配置匹配的本地 LRC，读取 song_id/version，远端原文 version 更大才提供新版本预览。沿用原 Swift 更新时传本地 artist/title 和字面量 album 的头部行为。不自动覆盖。
+- 复用 UiDialog、UiCheckbox、Lucide、原生 CSS；使用 Python urllib，不增加网络依赖。在线访问由 Flask 服务器发起，可能受接口变动、地域、限流影响。
+
 # RESONANCE · v0.1.8
 
 Commit: `feat(streaming): add quality profiles, transcoding cache and live signal path`

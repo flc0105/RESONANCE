@@ -16,7 +16,7 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
         </SettingsPanel>
         <SettingsPanel title="同步歌词" description="同一 LRC 文件内相邻相同时间戳的两行识别为原文和译文。">
           <SettingField label="同目录同名 LRC"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.sidecar">启用</UiCheckbox></template></SettingField>
-          <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" class="field" placeholder="/mnt/lyrics"></template></SettingField>
+          <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc · 在线歌词保存位置（手动保存）"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" class="field" placeholder="/mnt/lyrics"></template></SettingField>
           <SettingField label="匹配优先级"><template #default="{id}"><UiSelect :id="id" aria-label="匹配优先级" v-model="cfg.lyrics.priority" :options="lyricOptions"/></template></SettingField>
           <template #footer><button class="btn primary" :disabled="busy||l.scan.running" @click="save()">保存设置</button></template>
         </SettingsPanel>

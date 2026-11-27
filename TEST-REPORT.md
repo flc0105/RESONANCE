@@ -20,3 +20,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node 测试：原有计数 4 个场景、音质/随机队列 2 项、模拟 Audio/API 的实际 store 3 项（切音质保留位置和暂停、旧异步请求、下一首预缓存及失败不回退）通过。
 - 24 个 Vue 模板编译、JS/Python 语法检查；Chromium 使用实际 TrackTable 组件脚本、模板、CSS，模拟数据和子组件，在 320、390、530、760、1120 px 双主题下验证无横向溢出、图标同行、长标题截断、浮层外部关闭。
 - 未完成 Flask HTTP Range 集成测试、Vite 正式构建及实际 macOS/iOS Safari 播放联调。
+
+## v0.1.9
+
+- 37 Python 核心测试通过（含 9 个新增歌词测试）；7 个 Flask HTTP API 测试因无 Flask 跳过。用实际提取的原 Swift parseLyric、DateFormatter 辅助函数和 download 转换语句在 Linux Swift 上对合成日中双行 fixture 执行，输出与 Python 测试期望逐字节相同。覆盖冒号毫秒、三位及更多小数截断、空行、重复时间戳、多时间戳首项、原/译排序、原始 API 参数、远端头标记、本地文件名、覆盖冲突、符号链接、更新检测、原文件哈希及匹配优先级。不是对全部真实网易云返回的字节级保证。
+- 9 个既有 Node 场景通过；Vue script setup 的 JS 语法检查通过。未完成 Vite 构建、Vue 模板编译、Safari/Chrome UI 联调或真实网易云 API 请求验证。
