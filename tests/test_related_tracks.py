@@ -1,0 +1,33 @@
+import tempfile, unittest
+from pathlib import Path
+from backend.library import Library
+
+class RelatedTracksTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.lib=Library(Path(tmp.name)/'data',Path(tmp.name)/'config.json')
+        entries=[('a','Artist','Song','A',1),('b','Artist','Song','B',1),('c','Artist','Song','A',1),('d','Other','Song','B',1),('e','Artist','Other song','B',1),('f','Artist','Song','C',0),('g','artist','Song','C',1),('h','','Song','D',1),('i','','Song','E',1)]
+        with self.lib.db() as c:
+            c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,album_id,available) VALUES(?,?,?,?,?,?,?,?)', [(i,'r',i+'.flac',artist,title,album,album,available) for i,artist,title,album,available in entries])
+    def test_matches_all_library_including_same_album(self):
+        self.assertEqual({x['id'] for x in self.lib.related_tracks('a')},{'b','c'})
+        self.assertEqual({x['id'] for x in self.lib.related_tracks('b')},{'a','c'})
+        self.assertEqual(self.lib.related_tracks('d'),[])
+        self.assertEqual(self.lib.related_tracks('g'),[])
+        self.assertEqual(self.lib.related_tracks('h'),[])
+        with self.assertRaises(KeyError): self.lib.related_tracks('missing')
+    def test_counts_not_limited_by_page_or_filter(self):
+        result=self.lib.tracks(album='B',limit=1)
+        self.assertEqual(result['items'][0]['id'],'b')
+        self.assertEqual(result['items'][0]['related_count'],2)
+        all_rows={x['id']:x for x in self.lib.tracks()['items']}
+        self.assertEqual({k:all_rows[k]['related_count'] for k in ('a','b','c','d','e','g','h','i')},{'a':2,'b':2,'c':2,'d':0,'e':0,'g':0,'h':0,'i':0})
+    def test_playlist_and_live_updates(self):
+        playlist=self.lib.create_playlist('Test')
+        self.lib.add_items(playlist['id'],['a'])
+        self.assertEqual(self.lib.playlist(playlist['id'])['items'][0]['related_count'],2)
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET available=0 WHERE id='b'")
+            c.execute("UPDATE tracks SET title='Different' WHERE id='c'")
+        self.assertEqual(self.lib.related_tracks('a'),[])
+        self.assertEqual(self.lib.playlist(playlist['id'])['items'][0]['related_count'],0)

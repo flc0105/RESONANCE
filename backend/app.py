@@ -120,6 +120,8 @@ def create_app(test_config=None):
         return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist=request.args.get('artist',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
+    @app.get('/api/tracks/<id>/related')
+    def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')
     def artists(): return jsonify(lib.facets('artist'))
     @app.get('/api/sources')
@@ -142,12 +144,14 @@ def create_app(test_config=None):
     @app.delete('/api/cache/audio')
     def clear_audio(): return jsonify(streams.stats(clear=True))
     @app.get('/api/stream/<id>')
+    @app.get('/api/download/<id>')
     def stream(id):
         t=lib.track(id)
         if not t['available']: abort(404,description='Track offline; scan library')
         p=lib.path(t)
         mime={'FLAC':'audio/flac','AAC':'audio/mp4' if p.suffix.lower() in ('.m4a','.mp4') else 'audio/aac','ALAC':'audio/mp4','MP3':'audio/mpeg','WAV':'audio/wav','OGG':'audio/ogg','OPUS':'audio/ogg'}.get(t['codec'],mimetypes.guess_type(p.name)[0] or 'application/octet-stream')
-        return send_file(p,mimetype=mime,conditional=True,etag=True,max_age=0)
+        return send_file(p,mimetype=mime,conditional=True,etag=True,max_age=0,
+                         as_attachment=request.path.startswith('/api/download/'),download_name=p.name)
     @app.get('/api/artwork/<key>')
     def artwork(key):
         if len(key)!=64 or any(x not in '0123456789abcdef' for x in key): abort(404)

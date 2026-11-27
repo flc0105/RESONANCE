@@ -77,6 +77,7 @@ class Library:
             CREATE INDEX IF NOT EXISTS ix_album ON tracks(album_id,disc,track);
             CREATE INDEX IF NOT EXISTS ix_root ON tracks(root,rel);
             CREATE INDEX IF NOT EXISTS ix_artist ON tracks(artist);
+            CREATE INDEX IF NOT EXISTS ix_track_identity ON tracks(artist,title,available);
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);
@@ -226,6 +227,23 @@ class Library:
         with self.db() as c: row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
         if not row: raise KeyError('Track not found')
         return self.public(row,raw)
+    # Exact stored artist/title equality; no album, source or checksum constraint.
+    # The covering index keeps this lookup independent of the displayed page.
+    RELATED_COUNT = """(SELECT count(*) FROM tracks other
+        WHERE other.available=1 AND other.artist=tracks.artist AND other.title=tracks.title
+        AND other.id<>tracks.id AND trim(tracks.artist)<>'' AND trim(tracks.title)<>'') AS related_count"""
+
+    def related_tracks(self,id):
+        with self.db() as c:
+            row=c.execute('SELECT artist,title FROM tracks WHERE id=?',(id,)).fetchone()
+            if not row: raise KeyError('Track not found')
+            if not (row['artist'] or '').strip() or not (row['title'] or '').strip(): return []
+            rows=c.execute("""SELECT id,album_id,album,albumartist,artist,title,source,cover,codec,bits,rate,disc,track,rel
+                FROM tracks WHERE available=1 AND artist=? AND title=? AND id<>?
+                ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,album_id,disc,track,rel,id""",
+                (row['artist'],row['title'],id)).fetchall()
+        return [dict(x) for x in rows]
+
     def tracks(self,q='',album='',artist='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
         clauses=[] if favorite else ['available=1']; args=[]
         if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
@@ -239,7 +257,7 @@ class Library:
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
             if sort=='plays': order='(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,'+order
-            rows=c.execute('SELECT * FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+            rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             year=self.album_years(c,[album]).get(album,'') if album else ''
         result={'items':[self.public(x) for x in rows],'total':total}
         if album: result['year']=year
@@ -296,7 +314,7 @@ class Library:
         with self.db() as c:
             p=c.execute('SELECT * FROM playlists WHERE id=?',(id,)).fetchone()
             if not p: raise KeyError('Playlist not found')
-            rows=c.execute('SELECT t.*,i.id AS item_id FROM playlist_items i JOIN tracks t ON t.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
+            rows=c.execute('SELECT tracks.*,i.id AS item_id, '+self.RELATED_COUNT+' FROM playlist_items i JOIN tracks ON tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
         return dict(p,items=[self.public(x) for x in rows])
     def create_playlist(self,name):
         name=str(name).strip()
