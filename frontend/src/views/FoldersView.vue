@@ -21,7 +21,7 @@ const showTree=ref(initialTree)
 function toggleTree(){closeMenu();showTree.value=!showTree.value;try{localStorage.setItem('resonance.folderTreeVisible',String(showTree.value))}catch{}}
 
 const root=computed(()=>l.stats.roots.find(x=>x.id===r.query.root)||l.stats.roots[0])
-const path=computed(()=>String(r.query.path||'')),segments=computed(()=>path.value.split('/').filter(Boolean))
+const path=computed(()=>r.query.root&&root.value?.id!==r.query.root?'':String(r.query.path||'')),segments=computed(()=>path.value.split('/').filter(Boolean))
 const parentPath=computed(()=>segments.value.slice(0,-1).join('/'))
 const crumbs=computed(()=>segments.value.map((n,i)=>({name:n,path:segments.value.slice(0,i+1).join('/')})))
 const tracks=computed(()=>items.value.filter(x=>x.track).map(x=>x.track))
@@ -34,6 +34,7 @@ async function load(){
   if(changed){items.value=[];visibleKey=key;busy.value=true}
   try{const rows=await loader.load(id,rel,l.revision);if(n===seq)items.value=rows}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}
 }
+watch([()=>root.value?.id,()=>r.query.root],([id,requested])=>{if(r.path==='/folders'&&id&&requested&&id!==requested)router.replace({path:'/folders',query:{root:id}})},{immediate:true})
 watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
 watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
