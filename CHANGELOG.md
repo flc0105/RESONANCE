@@ -1,3 +1,24 @@
+## v0.1.25
+
+- Add collapsible lyric toolbar with a compact disclosure button; reduce control height from 36px to 34px.
+- Keep offset, translation and follow state across toolbar collapse, and retain mobile lyric scrolling.
+- Set mobile viewport scaling preferences while retaining viewport-fit=cover.
+- Add an online-only standalone web app manifest and app icons for home screen / Chrome installation; no service worker, API cache or offline storage.
+
+## v0.1.24
+
+- Separate mobile lyric content scrolling from the persistent one-row lyric toolbar; align source tags and compact collection controls.
+- Keep translation, online search, follow and ±0.25 s offset available while scrolling.
+
+# RESONANCE · v0.1.23
+
+Commit: `fix(lyrics): allow full mobile lyric scrolling and compact controls`
+
+- 手机端歌词面板整体滚动，取消歌词列表的零高度弹性限制；封面、歌曲信息、工具栏随内容滚动，收藏与歌单入口使用紧凑图标。
+- 自动跟随按设备宽度选择正确滚动容器，手动滚动暂停跟随；桌面仍独立滚动歌词列表。保留在线歌词、译文、时间偏移和点击跳转。
+- 无后端修改、新增依赖或数据库迁移。
+- 验证：Node 回归与 Chromium 深浅主题 DOM 布局夹具通过；未执行完整 Vue/Vite 构建或真实 iOS Safari 联调。
+
 # RESONANCE · v0.1.22
 
 Commit: `fix(library): add FLAC action icons and album year fallback`
