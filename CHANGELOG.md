@@ -1,3 +1,8 @@
+## v0.1.26
+
+- Restore v0.1.22 desktop lyrics layout and controls.
+- Mobile-only collapsible lyric tools: remove the entire bar from layout when closed, leaving a floating disclosure.
+
 ## v0.1.25
 
 - Add collapsible lyric toolbar with a compact disclosure button; reduce control height from 36px to 34px.
