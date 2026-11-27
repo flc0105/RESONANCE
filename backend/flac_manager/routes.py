@@ -18,11 +18,15 @@ def blueprint(lib):
         if not isinstance(result,list) or not isinstance(images,list): raise ValueError('Invalid edits')
         for e in result:
             if not isinstance(e,dict) or not isinstance(e.get('changes'),dict): raise ValueError('Invalid edit')
-            p=e['changes'].get('picture')
-            if isinstance(p,dict) and 'upload' in p:
-                i=p.pop('upload')
-                if type(i)!=int or not 0<=i<len(images): raise ValueError('Invalid upload')
-                p['data']=images[i]
+            pictures=[e['changes'].get('picture')]
+            layout=e['changes'].get('layout',[])
+            if not isinstance(layout,list): raise ValueError('Invalid layout')
+            pictures.extend(b.get('picture') for b in layout if isinstance(b,dict))
+            for p in pictures:
+                if isinstance(p,dict) and 'upload' in p:
+                    i=p.pop('upload')
+                    if type(i)!=int or not 0<=i<len(images): raise ValueError('Invalid upload')
+                    p['data']=images[i]
         return result
     @bp.get('/files')
     def files(): return jsonify(items=manager.files(**{k:request.args.get(k) for k in ('scope','id','album','root','folder')}))

@@ -101,6 +101,40 @@ class ManagerTests(unittest.TestCase):
             self.assertUnchanged()
     def test_directory_cover_readonly(self):
         cover=self.music/'cover.png';cover.write_bytes(base64.b64decode(self.image));s=self.m.inspect(self.ids[0]);meta,data=self.m.directory_artwork(s['id'],s['token']);self.assertEqual(meta['name'],'cover.png');self.assertEqual(data,cover.read_bytes());cover.unlink();self.assertUnchanged()
+    def layout(self,i=0):
+        return [dict(index=b['index'],code=b['code']) for b in self.m.inspect(self.ids[i])['blocks']]
+    def test_block_layout_reorder_insert_delete_and_multiple_pictures(self):
+        original=read(self.paths[0]); layout=self.layout()
+        layout[1]['tags']=[['ARTIST','A'],['ARTIST','B'],['artist','C'],['TITLE','Layout edit']]
+        layout[1]['vendor']='New vendor'
+        layout[2]['picture']={'description':'first'}
+        layout[5]['picture']={'description':'second'}
+        layout=[layout[0],layout[5],layout[1],layout[2],{'index':None,'code':6,'picture':{'data':self.image,'type':5}}, {'index':None,'code':1,'length':8192}]
+        e=self.edit(layout=layout)
+        real_save=FLAC.save
+        with patch.object(FLAC,'save',autospec=True,side_effect=real_save) as save:
+            pr=self.m.preview([e]); self.assertUnchanged(); self.assertEqual(save.call_count,0)
+            self.assertIn('block_layout',pr['files'][0]['diff']);self.assertIn('padding_layout',pr['files'][0]['diff'])
+            self.m.save([e],pr['token'],True); self.assertEqual(save.call_count,1)
+        after=read(self.paths[0]);self.assertEqual([b.code for b in after.blocks],[0,6,4,6,6,1]);self.assertEqual(tags(after),('New vendor',layout[2]['tags']))
+        self.assertEqual([picture(b.data)[0]['description'] for b in after.blocks if b.code==6],['second','first',''])
+        self.assertEqual(len(after.blocks[-1].data),8192);self.assertEqual(after.blocks[0].data,original.blocks[0].data);self.assertEqual(self.paths[0].read_bytes()[after.audio_offset:],self.frames)
+    def test_block_layout_remove_vorbis_and_padding_then_insert(self):
+        e=self.edit(layout=[r for r in self.layout() if r['code'] not in (1,4)])
+        pr=self.m.preview([e]);self.assertUnchanged(); self.m.save([e],pr['token'],True)
+        s=read(self.paths[0]);self.assertNotIn(4,[b.code for b in s.blocks]);self.assertEqual(len(s.blocks[-1].data),0)
+        layout=self.layout();layout.insert(1,{'index':None,'code':4,'tags':[['TITLE','Restored']],'vendor':'Custom'})
+        e=self.edit(layout=layout);pr=self.m.preview([e]);self.m.save([e],pr['token'],True)
+        self.assertEqual(tags(read(self.paths[0])),('Custom',[['TITLE','Restored']]))
+    def test_layout_rejects_invalid_and_noop_edits(self):
+        layout=self.layout()
+        for bad in [layout,layout[1:],layout+[layout[0]],layout+[{'index':None,'code':6}],layout+[{'index':None,'code':4}],layout+[{'index':None,'code':3}], [dict(layout[0],tags=[])]+layout[1:]]:
+            with self.assertRaises(ValueError):self.m.preview([self.edit(layout=bad)])
+            self.assertUnchanged()
+    def test_layout_deleting_seektable_does_not_restore_it(self):
+        s=read(self.paths[0]);self.paths[0].write_bytes(serialize([s.blocks[0],Block(3,b'\0'*18),*s.blocks[1:]])+self.frames)
+        e=self.edit(layout=[r for r in self.layout() if r['code']!=3]);pr=self.m.preview([e]);self.m.save([e],pr['token'],True)
+        self.assertNotIn(3,[b.code for b in read(self.paths[0]).blocks])
     def test_scope(self):
         t=self.lib.track(self.ids[0]);self.assertEqual(len(self.m.files('album',album=t['album_id'])),2);self.assertEqual(len(self.m.files('folder',root=t['root'],folder='')),2);self.assertEqual(len(self.m.files('track',id=t['id'])),1)
     def test_non_original_source_is_not_a_write_gate(self):

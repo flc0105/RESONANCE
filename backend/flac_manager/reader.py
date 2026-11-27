@@ -6,6 +6,8 @@ import os
 import struct
 from pathlib import Path
 from PIL import Image
+from mutagen.flac import CueSheet
+from mutagen import MutagenError
 
 NAMES = {0:'STREAMINFO',1:'PADDING',2:'APPLICATION',3:'SEEKTABLE',4:'VORBIS COMMENT',5:'CUESHEET',6:'PICTURE'}
 MAX_METADATA = 64 * 1024 * 1024
@@ -95,7 +97,11 @@ def block_summary(b,i):
     elif b.code==4:
         vendor,rows=comments(b.data); detail={'vendor':vendor,'tag_count':len(rows)}
     elif b.code==5:
-        detail={'catalog':b.data[:128].rstrip(b'\0').decode('ascii','replace'),'lead_in':int.from_bytes(b.data[128:136],'big'),'is_cd':bool(len(b.data)>136 and b.data[136]&128),'track_count':b.data[395] if len(b.data)>395 else None}
+        try:
+            cue=CueSheet(b.data)
+            detail={'catalog':cue.media_catalog_number.decode('ascii','replace'),'lead_in':cue.lead_in_samples,'is_cd':cue.compact_disc,'track_count':len(cue.tracks),'tracks':[{'number':t.track_number,'sample_offset':t.start_offset,'isrc':t.isrc.decode('ascii','replace'),'type':t.type,'pre_emphasis':t.pre_emphasis,'indexes':[{'number':i.index_number,'sample_offset':i.index_offset} for i in t.indexes]} for t in cue.tracks]}
+        except (MutagenError,ValueError,struct.error) as exc:
+            detail={'parse_error':str(exc),'prefix_hex':b.data[:64].hex()}
     elif b.code==6:
         detail,image=picture(b.data)
         try:
