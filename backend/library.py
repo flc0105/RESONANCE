@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from mutagen import File
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
+from .collections import Collections
 from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
 
@@ -52,6 +53,7 @@ class Library:
             ''')
             if 'index_stamp' not in {row['name'] for row in c.execute('PRAGMA table_info(tracks)')}:
                 c.execute("ALTER TABLE tracks ADD COLUMN index_stamp TEXT NOT NULL DEFAULT ''")
+        self.collections = Collections(self)
     @contextmanager
     def db(self):
         c = sqlite3.connect(self.data/'library.sqlite3', timeout=30); c.row_factory=sqlite3.Row
@@ -192,8 +194,9 @@ class Library:
         with self.db() as c: row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
         if not row: raise KeyError('Track not found')
         return self.public(row,raw)
-    def tracks(self,q='',album='',artist='',source='',root='',folder=None,limit=100,offset=0):
-        clauses=['available=1']; args=[]
+    def tracks(self,q='',album='',artist='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
+        clauses=[] if favorite else ['available=1']; args=[]
+        if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
         if q: clauses.append("search LIKE ? ESCAPE '\\'"); args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
         for col,val in [('album_id',album),('artist',artist),('source',source),('root',root)]:
             if val: clauses.append(col+'=?'); args.append(val)
@@ -203,6 +206,7 @@ class Library:
         with self.db() as c:
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
+            if sort=='plays': order='(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,'+order
             rows=c.execute('SELECT * FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
         return {'items':[self.public(x) for x in rows],'total':total}
     def albums(self,q='',limit=100,offset=0):
