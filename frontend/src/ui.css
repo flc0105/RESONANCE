@@ -81,3 +81,23 @@
   .live-app .track-library-toolbar .track-play-results{padding:0 8px;gap:4px;font-size:12px}
   .track-filter-popup button{min-height:40px}
 }
+
+/* Player quality uses a light outline rather than the filled form control. */
+.quality-selector.compact .ui-select{appearance:none;background:transparent;border-color:var(--line);border-radius:6px;color:var(--muted);font-weight:500}
+.quality-selector.compact .ui-select:hover,.quality-selector.compact .ui-select-open{background:var(--surface);border-color:var(--accent);color:var(--text)}
+/* Other versions: a single small book alongside the track, never nested in Play. */
+.track-title-cell{display:flex;align-items:center;gap:4px;min-width:0}
+.live-app .track-title-cell .track-title{flex:1 1 auto;width:auto;min-width:0}
+.track-title-cell .track-related{width:22px;height:26px;padding:3px;opacity:.78}
+.track-title-cell .track-related .ic{width:15px;height:15px;stroke-width:1.6}
+.track-title-cell .track-related:hover,.track-title-cell .track-related[aria-expanded=true]{opacity:1;color:var(--accent)}
+.track-related-menu{width:min(310px,calc(100vw - 16px));max-height:min(440px,calc(100dvh - 16px));overflow:auto;overscroll-behavior:contain}
+.track-related-menu .related-heading{padding:7px 8px;border-bottom:1px solid var(--line);min-width:0}
+.track-related-menu .related-heading strong,.track-related-menu strong{display:block;font-size:12px;font-weight:550;white-space:normal;overflow-wrap:anywhere}
+.track-related-menu small{display:block;color:var(--muted);font-size:11px;white-space:normal;overflow-wrap:anywhere;margin-top:3px}
+.track-related-menu .related-current,.track-related-menu a{display:flex;align-items:center;gap:9px;padding:8px;min-width:0}
+.track-related-menu .related-current{border-bottom:1px solid var(--line);color:var(--muted)}
+.track-related-menu .tiny{width:32px;height:32px;flex:0 0 32px;border-radius:4px;overflow:hidden}
+.track-related-menu .tiny svg{width:20px;height:20px}
+.track-related-menu a>div,.track-related-menu .related-current>div{min-width:0;flex:1}
+.track-related-menu .related-message{padding:8px;color:var(--muted);white-space:normal}

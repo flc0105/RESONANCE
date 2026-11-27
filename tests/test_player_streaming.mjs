@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import * as quality from '../frontend/src/stream-quality.js'
 import {ListeningSession} from '../frontend/src/listening.js'
+import {playbackPersistence} from '../frontend/src/session-state.js'
 import {webcrypto} from 'node:crypto'
 const text=(await readFile(new URL('../frontend/src/stores/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn {usePlayer,audio}'
 function setup(){
@@ -13,7 +14,7 @@ function setup(){
  const defineStore=(_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state}
  const lib=()=>({recordPlay:async()=>{}});const win={addEventListener(){}};const nav={};const local={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
- const {usePlayer,audio}=new Function('defineStore','markRaw','useLibrary','ListeningSession','api','qualityOptions','defaultStreaming','nextIndex','Audio','localStorage','navigator','window','setInterval',text)(defineStore,v=>v,lib,ListeningSession,api,quality.qualityOptions,quality.defaultStreaming,quality.nextIndex,FakeAudio,local,nav,win,()=>0)
+ const {usePlayer,audio}=new Function('defineStore','markRaw','useLibrary','ListeningSession','api','qualityOptions','defaultStreaming','nextIndex','Audio','localStorage','navigator','window','setInterval','watch','document','browserStorage','playbackPersistence',text)(defineStore,v=>v,lib,ListeningSession,api,quality.qualityOptions,quality.defaultStreaming,quality.nextIndex,FakeAudio,local,nav,win,()=>0,()=>{},win,()=>local,playbackPersistence)
  const p=usePlayer();p.init();return {p,audio,requests,gates}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}

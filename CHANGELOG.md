@@ -1,3 +1,9 @@
+## v0.1.29
+
+- Light outline treatment for the compact playback quality selector.
+- Add original-file attachment downloads only in the file browser audio menu.
+- Show a small book icon for exact artist/title matches across the available library, including different albums; open a version list with album links.
+
 ## v0.1.28
 
 - Persist the playback queue, active track, position, shuffle and repeat locally. Restore paused after authentication; defer loading audio until explicit playback.
