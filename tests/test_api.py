@@ -18,6 +18,18 @@ class ApiTests(unittest.TestCase):
         path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()
         self.assertEqual(self.c.post('/api/playlists',json={'name':'Test'}).status_code,403);r=self.c.post('/api/playlists',json={'name':'Test'},headers=self.h);self.assertEqual(r.status_code,201);self.assertEqual(self.c.post('/api/playlists/'+str(r.json['id'])+'/items',json={'track_ids':[self.track['id']]},headers=self.h).status_code,200)
         self.assertEqual(self.c.post('/api/logout',json={},headers=self.h).status_code,200);self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.get(path,headers={'Authorization':'Bearer '+self.token,'Range':'bytes=0-9'}).status_code,206)
+    def test_history_fallback(self):
+        dist=Path(self.tmp.name)/'dist';dist.mkdir();(dist/'assets').mkdir()
+        (dist/'index.html').write_text('<html>RESONANCE</html>')
+        (dist/'assets/app.js').write_text('console.log(1)')
+        self.app.config['DIST']=str(dist)
+        for url in ('/','/albums','/albums/abc','/info?id=abc','/signal?id=abc','/lyrics','/folders','/playlists/1','/settings'):
+            r=self.c.get(url);self.assertEqual(r.status_code,200,url);self.assertIn(b'RESONANCE',r.data);r.close()
+        r=self.c.get('/assets/app.js');self.assertEqual(r.status_code,200);self.assertIn(b'console.log',r.data);r.close()
+        self.assertEqual(self.c.get('/assets/missing.js').status_code,404)
+        self.assertEqual(self.c.get('/api').status_code,404)
+        self.assertEqual(self.c.get('/api/missing',headers={'Authorization':'Bearer '+self.token}).status_code,404)
+
     def test_external_token_and_session_rotation(self):
         token={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.get('/api/stats',headers=token).status_code,200)

@@ -1,9 +1,79 @@
 <script setup>
-import {ref,computed,watch} from 'vue';import {useRoute,useRouter} from 'vue-router';import {Folder,FolderOpen,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus} from 'lucide-vue-next';import {api,query,quality,time} from '../api';import {useLibrary} from '../stores/library';import {usePlayer} from '../stores/player';import IconButton from '../components/IconButton.vue';import FolderNode from '../components/FolderNode.vue'
-const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer();const items=ref([]),err=ref(''),busy=ref(false);let seq=0;const root=computed(()=>l.stats.roots.find(x=>x.id===r.query.root)||l.stats.roots[0]);const path=computed(()=>String(r.query.path||''));const segments=computed(()=>path.value.split('/').filter(Boolean));const crumbs=computed(()=>segments.value.map((n,i)=>({name:n,path:segments.value.slice(0,i+1).join('/')})));const tracks=computed(()=>items.value.filter(x=>x.track).map(x=>x.track))
-function go(id,rel=''){router.push({path:'/folders',query:{root:id,path:rel||undefined}})}
-async function load(){let n=++seq;items.value=[];err.value='';if(!root.value)return;busy.value=true;try{let a=await api('/folders/'+root.value.id+'?'+query({path:path.value}));if(n===seq)items.value=a}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}}
-watch([()=>r.fullPath,()=>l.revision],load,{immediate:true});async function whole(kind){try{let a=[],offset=0;while(true){const result=await api('/tracks?'+query({root:root.value.id,folder:path.value,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else l.choose(a)}catch(e){l.fail(e)}}
+import {ref,computed,watch,onMounted,onUnmounted,nextTick} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen} from 'lucide-vue-next'
+import {api,query,quality,time} from '../api'
+import {useLibrary} from '../stores/library'
+import {usePlayer} from '../stores/player'
+import FolderNode from '../components/FolderNode.vue'
+const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer()
+const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null)
+let seq=0,drag=null,initialWidth=224
+try{initialWidth=Number(localStorage.getItem('resonance.folderWidth'))||224}catch{}
+const treeWidth=ref(Math.max(160,Math.min(520,initialWidth)))
+let initialTree=typeof matchMedia==='function'?!matchMedia('(max-width:740px)').matches:true
+try{const saved=localStorage.getItem('resonance.folderTreeVisible');if(saved!==null)initialTree=saved==='true'}catch{}
+const showTree=ref(initialTree)
+function toggleTree(){closeMenu();showTree.value=!showTree.value;try{localStorage.setItem('resonance.folderTreeVisible',String(showTree.value))}catch{}}
+
+const root=computed(()=>l.stats.roots.find(x=>x.id===r.query.root)||l.stats.roots[0])
+const path=computed(()=>String(r.query.path||'')),segments=computed(()=>path.value.split('/').filter(Boolean))
+const parentPath=computed(()=>segments.value.slice(0,-1).join('/'))
+const crumbs=computed(()=>segments.value.map((n,i)=>({name:n,path:segments.value.slice(0,i+1).join('/')})))
+const tracks=computed(()=>items.value.filter(x=>x.track).map(x=>x.track))
+function go(id,rel=''){closeMenu();router.push({path:'/folders',query:{root:id,path:rel||undefined}})}
+async function load(){const n=++seq;items.value=[];err.value='';busy.value=false;closeMenu();const id=root.value?.id;if(!id)return;busy.value=true;try{const a=await api('/folders/'+id+'?'+query({path:path.value}));if(n===seq)items.value=a}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}}
+watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
+async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else l.choose(a)}catch(e){l.fail(e)}}
+function closeMenu(){menu.value=null}
+async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
+function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name})}
+function rowMenu(e,f){if(f.directory||f.track)openMenu(e,{root:root.value.id,path:f.rel,name:f.name,track:f.track})}
+function outside(e){if(menu.value&&!menuBox.value?.contains(e.target)&&!e.target.closest?.('.folder-menu-trigger'))closeMenu()}
+function key(e){if(e.key==='Escape')closeMenu()}
+function setWidth(n){const max=Math.max(160,Math.min(520,(layout.value?.clientWidth||800)-280));treeWidth.value=Math.round(Math.max(160,Math.min(max,n)))}
+function saveWidth(){try{localStorage.setItem('resonance.folderWidth',String(treeWidth.value))}catch{}}
+function startResize(e){if(e.button!==0)return;drag={x:e.clientX,width:layout.value?.querySelector('.tree')?.getBoundingClientRect().width||treeWidth.value};e.currentTarget.setPointerCapture(e.pointerId)}
+function moveResize(e){if(drag)setWidth(drag.width+e.clientX-drag.x)}
+function stopResize(){if(drag){drag=null;saveWidth()}}
+function keyResize(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();setWidth(e.key==='Home'?160:e.key==='End'?520:treeWidth.value+(e.key==='ArrowLeft'?-16:16));saveWidth()}
+onMounted(()=>{document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key);window.addEventListener('resize',closeMenu);window.addEventListener('scroll',closeMenu,true)})
+onUnmounted(()=>{seq++;document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key);window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',closeMenu,true)})
 </script>
-<template><section class="view runtime-view" id="folders"><div class="section-head"><div><div class="eyebrow">FILE SYSTEM</div><h1>文件目录</h1><p>完整保留音乐库原始目录结构</p></div></div><div v-if="!root" class="panel empty-state"><RouterLink class="btn primary" to="/settings">添加音乐目录</RouterLink></div><template v-else><div class="pathbar"><button class="btn" @click="go(root.id,segments.slice(0,-1).join('/'))" :disabled="!path"><ArrowUp class="ic"/></button><button class="plain-button" @click="go(root.id)">{{root.name}}</button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)">{{c.name}}</button></template></div><div class="folder-layout"><div class="tree panel"><div class="panel-title">音乐库</div><FolderNode v-for="x in l.stats.roots" :key="x.id" :root="x" :name="x.name+(x.online?'':' · Offline')" :selected-root="root.id" :selected-path="path" @navigate="go"/></div><div class="folder-content"><div class="section-title"><h2>{{segments.at(-1)||root.name}}</h2><span>{{items.length}} 项</span></div><div class="hero-actions"><button class="btn primary" @click="whole('play')"><Play class="ic"/>播放目录</button><button class="btn" @click="whole('queue')"><ListPlus class="ic"/>队列</button><button class="btn" @click="whole('playlist')"><Plus class="ic"/>歌单</button></div><div v-if="busy" class="empty-state">正在加载…</div><div v-if="err" class="notice error-text">{{err}}</div><div class="file-list"><button v-for="f in items" :key="f.rel" class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic"/><div><strong>{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}}</small><small v-else-if="!f.directory">未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button></div></div></div><div class="panel note-panel">只读访问。不会移动、重命名或修改任何原始文件。</div></template></section></template>
+<template>
+<section class="view runtime-view" id="folders">
+  <div class="section-head"><div><div class="eyebrow">FILE SYSTEM</div><h1>文件目录</h1><p>完整保留音乐库原始目录结构</p></div></div>
+  <div v-if="!root" class="panel empty-state"><RouterLink class="btn primary" to="/settings">添加音乐目录</RouterLink></div>
+  <template v-else>
+    <div class="pathbar compact-path" @contextmenu.prevent="folderMenu($event,root.id,path,segments.at(-1)||root.name)">
+      <button class="icon-btn path-up" @click="go(root.id,parentPath)" :disabled="!path" aria-label="上一级"><ArrowUp class="ic"/></button>
+      <button class="icon-btn tree-toggle" :class="{active:showTree}" :aria-pressed="showTree" :aria-label="showTree?'隐藏目录树':'显示目录树'" :title="showTree?'隐藏目录树':'显示目录树'" @click="toggleTree"><component :is="showTree?PanelLeftClose:PanelLeftOpen" class="ic"/></button>
+      <div class="path-crumbs"><select v-if="l.stats.roots.length>1" class="folder-root-select" aria-label="切换音乐库" :value="root.id" @change="go($event.target.value)"><option v-for="x in l.stats.roots" :key="x.id" :value="x.id">{{x.name}}</option></select><button v-else class="plain-button" @click="go(root.id)">{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><Folder class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
+      <span v-if="!busy&&!err" class="folder-count">{{items.length}} 项</span>
+      <button class="icon-btn folder-menu-trigger" aria-label="当前目录操作" @click="folderMenu($event,root.id,path,segments.at(-1)||root.name)"><Ellipsis class="ic"/></button>
+    </div>
+    <div ref="layout" class="folder-layout resizable-folders" :class="{'tree-hidden':!showTree}" :style="{'--tree-width':treeWidth+'px'}">
+      <div v-if="showTree" class="tree panel"><div class="panel-title">音乐库</div><FolderNode v-for="x in l.stats.roots" :key="x.id" :root="x" :name="x.name+(x.online?'':' · Offline')" :selected-root="root.id" :selected-path="path" @navigate="go" @folder-menu="folderMenu"/></div>
+      <div v-if="showTree" class="tree-splitter" role="separator" tabindex="0" aria-label="调整目录树宽度" aria-orientation="vertical" :aria-valuenow="treeWidth" aria-valuemin="160" aria-valuemax="520" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="keyResize"></div>
+      <div class="folder-content">
+        <div v-if="busy" class="empty-state">正在加载…</div><div v-if="err" class="notice error-text">{{err}}</div>
+        <div v-if="!busy" class="file-list">
+          <div v-if="segments.length" class="folder-file-row parent-folder-row"><button class="file-row plain-button" aria-label="返回上一级目录" @click="go(root.id,parentPath)"><ArrowUp class="ic folder-icon"/><div><strong>..</strong><small>返回上一级目录</small></div><ChevronRight class="ic"/></button></div>
+          <div v-for="f in items" :key="f.rel" class="folder-file-row" @contextmenu.prevent="rowMenu($event,f)">
+            <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}}</small><small v-else-if="!f.directory">未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
+            <button v-if="f.directory||f.track" class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f)"><Ellipsis class="ic"/></button>
+          </div>
+          <div v-if="!items.length&&!err" class="empty-state">目录为空</div>
+        </div>
+      </div>
+    </div>
+    <p class="folder-readonly muted small">只读访问 · 不会移动、重命名或修改任何原始文件。</p>
+  </template>
+  <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
+    <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
+    <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
+    <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
+  </div></Teleport>
+</section>
+</template>
