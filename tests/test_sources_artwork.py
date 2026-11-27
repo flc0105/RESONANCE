@@ -1,0 +1,69 @@
+import hashlib
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from shutil import which
+
+from mutagen.flac import FLAC, Picture
+from PIL import Image
+from backend.sources import detect_source
+from backend.library import Library
+
+
+class SourceTests(unittest.TestCase):
+    def test_platform_rules_before_folders(self):
+        cases = [({'45b1d925-1448-5784-b4da-b89901050a13':['10006001']}, 'mora'),
+                 ({'comment':['Brought to you by OTOTOY.JP']}, 'OTOTOY'),
+                 ({'description':['Interprètes : Artist']}, 'Qobuz')]
+        for fields, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(detect_source(fields,'Album [YouTube]/track.flac'),expected)
+        self.assertEqual(detect_source({'comment':['Brought to you by OTOTOY.JP x'],'description':['Interprètes']},'a.flac'),'OTOTOY')
+
+    def test_fallback_only_directory(self):
+        self.assertEqual(detect_source({'source':['mora'],'source_url':['qobuz.com'],'comment':['mora']},'a.flac'),'')
+        self.assertEqual(detect_source({},'Japanese/Album [ototoy]/x.flac'),'OTOTOY')
+        self.assertEqual(detect_source({},'x [mora].flac'),'')
+        self.assertEqual(detect_source({},'Outer [mora]/Inner [Qobuz]/x.flac'),'Qobuz')
+        self.assertEqual(detect_source({'comment':['not Brought to you by OTOTOY.JP'],'description':['other Interprètes']},'a.flac'),'')
+
+
+@unittest.skipUnless(which('ffmpeg'),'ffmpeg needed for synthetic fixture')
+class ArtworkTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); base=Path(temp.name)
+        self.music=base/'music'; self.album=self.music/'Album [mora]'; self.album.mkdir(parents=True)
+        self.file=self.album/'01.flac'; self.external=self.album/'cover.jpg'
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=0.1','-c:a','flac',str(self.file)],check=True)
+        a=FLAC(self.file); a['TITLE']='Title'; a['ALBUM']='Album'; a['COMMENT']='Brought to you by OTOTOY.JP original'
+        b=io.BytesIO(); Image.new('RGB',(100,100),'blue').save(b,'PNG'); pic=Picture(); pic.type=3; pic.data=b.getvalue(); pic.mime='image/png'; pic.width=100; pic.height=100; pic.depth=24; a.add_picture(pic); a.save()
+        self.embedded=hashlib.sha256(pic.data).hexdigest(); self.digest=hashlib.sha256(self.file.read_bytes()).hexdigest()
+        self.lib=Library(base/'data',base/'config.json'); self.lib.set_config({'roots':[{'path':str(self.music),'name':'Music'}]})
+    def make_cover(self,color):
+        Image.new('RGB',(32,32),color).save(self.external,'JPEG'); return hashlib.sha256(self.external.read_bytes()).hexdigest()
+    def scan(self):
+        self.lib.scan(); self.assertEqual(self.lib.scan_status()['error_count'],0); track=self.lib.tracks()['items'][0]; self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest); self.assertEqual(track['source'],'OTOTOY'); return track
+    def test_priority_and_incremental_changes(self):
+        first=self.make_cover('red'); t=self.scan(); self.assertEqual(t['cover'],first)
+        self.scan(); self.assertEqual(self.lib.scan_status()['indexed'],0)
+        second=self.make_cover('green'); self.assertNotEqual(first,second); self.assertEqual(self.scan()['cover'],second)
+        cfg=self.lib.config(); cfg['artwork']['priority']='embedded'; self.lib.set_config(cfg); self.assertEqual(self.scan()['cover'],self.embedded)
+        cfg['artwork']['priority']='directory'; self.lib.set_config(cfg); self.assertEqual(self.scan()['cover'],second)
+        self.external.write_bytes(b'invalid image'); self.assertEqual(self.scan()['cover'],self.embedded)
+        self.external.unlink(); self.assertEqual(self.scan()['cover'],self.embedded)
+        self.assertEqual(self.scan()['id'],t['id'])
+    def test_existing_index_and_config_migration(self):
+        cfg=self.lib.config(); cfg.pop('artwork'); self.lib.config_file.write_text(json.dumps(cfg))
+        self.assertEqual(self.lib.config()['artwork']['priority'],'directory')
+        self.scan()
+        # Simulate v0.1.3 database shape without touching audio or playlist rows.
+        with self.lib.db() as db:
+            db.execute('ALTER TABLE tracks DROP COLUMN index_stamp')
+            db.execute("UPDATE tracks SET source='mora'")
+        self.lib=Library(self.lib.data,self.lib.config_file)
+        self.assertEqual(self.scan()['source'],'OTOTOY'); self.assertEqual(self.lib.scan_status()['indexed'],1)
+
+if __name__=='__main__': unittest.main()

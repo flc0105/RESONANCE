@@ -1,16 +1,18 @@
 """Read-only source library. The only writes are to the application data directory."""
-import hashlib, json, os, re, sqlite3, unicodedata, io, threading
+import hashlib, json, os, re, sqlite3, unicodedata, threading
 from pathlib import Path
 from contextlib import contextmanager
 from mutagen import File
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
-from PIL import Image, ImageOps
+from .sources import detect_source, SOURCE_POLICY_VERSION
+from .artwork import index_stamp, select_cover
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
 
 def norm(s): return unicodedata.normalize('NFC', str(s)).casefold()
 def ident(*parts): return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()[:32]
+def scan_stamp(path, priority): return f"{SOURCE_POLICY_VERSION}:{index_stamp(path,priority)}"
 def number(s):
     m = re.match(r'\s*(\d+)', str(s or ''))
     return int(m.group(1)) if m else 0
@@ -48,6 +50,8 @@ class Library:
             CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);
             PRAGMA user_version=1;
             ''')
+            if 'index_stamp' not in {row['name'] for row in c.execute('PRAGMA table_info(tracks)')}:
+                c.execute("ALTER TABLE tracks ADD COLUMN index_stamp TEXT NOT NULL DEFAULT ''")
     @contextmanager
     def db(self):
         c = sqlite3.connect(self.data/'library.sqlite3', timeout=30); c.row_factory=sqlite3.Row
@@ -56,8 +60,9 @@ class Library:
             with c: yield c
         finally: c.close()
     def config(self):
-        if not self.config_file.exists(): return {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
-        return json.loads(self.config_file.read_text(encoding='utf-8'))
+        cfg=json.loads(self.config_file.read_text(encoding='utf-8')) if self.config_file.exists() else {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
+        cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
+        return cfg
     def roots(self):
         return [dict(r, id=ident(r['path']), online=Path(r['path']).is_dir()) for r in self.config().get('roots',[])]
     def set_config(self, v):
@@ -77,7 +82,9 @@ class Library:
             p=Path(directory).expanduser()
             if not p.is_absolute(): raise ValueError('Lyrics directory must be absolute')
             directory=str(p.resolve())
-        out={'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
+        artwork=v.get('artwork',self.config()['artwork'])
+        if not isinstance(artwork,dict) or artwork.get('priority') not in ('directory','embedded'): raise ValueError('Invalid artwork priority')
+        out={'artwork':{'priority':artwork['priority']},'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
         with self.lock:
             atomic_json(self.config_file,out)
             ids=[ident(r['path']) for r in roots]
@@ -90,27 +97,11 @@ class Library:
         if not r: raise KeyError('Unknown root')
         return r
     def path(self,t): return safe_path(self.get_root(t['root'])['path'],t['rel'])
-    def cover(self, audio, p):
-        raw=None
-        if isinstance(audio,FLAC) and audio.pictures:
-            raw=next((x.data for x in audio.pictures if x.type==3),audio.pictures[0].data)
-        elif isinstance(audio,MP4):
-            pics=(audio.tags or {}).get('covr',[]); raw=bytes(pics[0]) if pics else None
-        elif audio.tags and hasattr(audio.tags,'getall'):
-            pics=audio.tags.getall('APIC'); raw=next((x.data for x in pics if x.type==3),pics[0].data if pics else None)
-        if not raw:
-            for n in ('cover.jpg','folder.jpg','cover.png','folder.png','Cover.jpg','front.jpg'):
-                f=p.parent/n
-                if f.is_file() and not f.is_symlink() and f.stat().st_size<=32*1024**2: raw=f.read_bytes(); break
-        if not raw or len(raw)>32*1024**2: return ''
-        key=hashlib.sha256(raw).hexdigest(); target=self.art/(key+'.jpg')
-        if not target.exists():
-            try:
-                with Image.open(io.BytesIO(raw)) as im:
-                    im=ImageOps.exif_transpose(im); im.thumbnail((640,640)); im.convert('RGB').save(target,'JPEG',quality=88)
-            except (OSError,ValueError,Image.DecompressionBombError): return ''
-        return key
-    def read_track(self, p, r, rel, st):
+    def cover(self, audio, p, priority=None, memo=None):
+        return select_cover(audio,p,self.art,priority or self.config()['artwork']['priority'],memo)
+    def read_track(self, p, r, rel, st, priority=None, stamp=None, memo=None):
+        priority=priority or self.config()['artwork']['priority']
+        stamp=stamp if stamp is not None else scan_stamp(p,priority)
         a=File(p)
         if a is None or not getattr(a,'info',None): raise ValueError('Unsupported audio')
         tags=a.tags or []; raw=[]; fields={}
@@ -133,14 +124,12 @@ class Library:
         info=a.info; bits=int(getattr(info,'bits_per_sample',0) or 0); rate=int(getattr(info,'sample_rate',0) or 0)
         codec='FLAC' if isinstance(a,FLAC) else ('ALAC' if 'alac' in str(getattr(info,'codec','')).lower() else 'AAC') if isinstance(a,MP4) else p.suffix[1:].upper()
         duration=float(getattr(info,'length',0) or 0); bitrate=int(getattr(info,'bitrate',0) or (st.st_size*8/duration if duration else 0))
-        source=''; evidence=' '.join([get('source'),get('source_url'),get('comment'),get('url')])
-        for name,pattern in [('mora',r'\bmora\b'),('OTOTOY',r'\bototoy\b'),('Qobuz',r'\bqobuz\b'),('Apple Music',r' music\.apple\.com|\bapple music\b'),('YouTube',r'youtube\.com|youtu\.be|\byoutube\b'),('Bilibili',r'bilibili\.com|\bbilibili\b')]:
-            if re.search(pattern,evidence,re.I) or re.search(r'\['+re.escape(name)+r'\]',rel,re.I): source=name; break
+        source=detect_source(fields,rel)
         release=get('musicbrainz_albumid','albumid','album_id','upc','barcode')
         # Metadata-driven grouping, no required directory naming. Missing album becomes a single.
         album_id=ident(r['id'],norm(aa),norm(album),date,source,release) if album else ident(r['id'],rel)
         album=album or title
-        return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,title=title,artist=artist,album=album,albumartist=aa,date=date,disc=number(get('discnumber','disc')),track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,cover=self.cover(a,p),album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),tags=json.dumps(raw,ensure_ascii=False),lyrics_artist=get('artist',default=artist),available=1)
+        return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,title=title,artist=artist,album=album,albumartist=aa,date=date,disc=number(get('discnumber','disc')),track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),tags=json.dumps(raw,ensure_ascii=False),lyrics_artist=get('artist',default=artist),available=1)
     def _update(self, **v):
         with self.status_lock: self.status.update(v)
     def _error(self,msg):
@@ -162,12 +151,13 @@ class Library:
                 if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
                 else: c.execute('UPDATE tracks SET available=0')
             processed=indexed=0
+            priority=self.config()['artwork']['priority']; artwork_memo={}
             for r in roots:
                 base=Path(r['path']); seen=set(); walk_errors=[]
                 if not r['online']:
                     with self.db() as c: c.execute('UPDATE tracks SET available=0 WHERE root=?',(r['id'],))
                     self._error(f"Offline: {r['name']}"); continue
-                with self.db() as c: old={x['rel']:x for x in c.execute('SELECT rel,size,mtime FROM tracks WHERE root=?',(r['id'],))}
+                with self.db() as c: old={x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp FROM tracks WHERE root=?',(r['id'],))}
                 with self.db() as c:
                     for parent,dirs,files in os.walk(base,followlinks=False,onerror=walk_errors.append):
                         dirs[:]=[d for d in dirs if not (Path(parent)/d).is_symlink()]
@@ -176,11 +166,11 @@ class Library:
                             if p.suffix.lower() not in EXT or p.is_symlink(): continue
                             rel=p.relative_to(base).as_posix(); seen.add(rel); processed+=1
                             try:
-                                st=p.stat(); prev=old.get(rel)
-                                if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime']:
+                                st=p.stat(); prev=old.get(rel); stamp=scan_stamp(p,priority)
+                                if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime'] and stamp==prev['index_stamp']:
                                     c.execute('UPDATE tracks SET available=1 WHERE root=? AND rel=?',(r['id'],rel))
                                 else:
-                                    t=self.read_track(p,r,rel,st); keys=list(t)
+                                    t=self.read_track(p,r,rel,st,priority,stamp,artwork_memo); keys=list(t)
                                     c.execute(f"INSERT OR REPLACE INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))})",[t[k] for k in keys]); indexed+=1
                             except Exception as e:
                                 self._error(f'{rel}: {e}'); c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel=?',(r['id'],rel))
@@ -194,7 +184,7 @@ class Library:
         except Exception as e: self._error(e); self._update(message='Scan failed')
         finally: self._update(running=False); self.lock.release()
     def public(self,row, raw=False):
-        d=dict(row); d.pop('search',None); d.pop('lyrics_artist',None)
+        d=dict(row); d.pop('search',None); d.pop('lyrics_artist',None); d.pop('index_stamp',None)
         t=d.pop('tags',None)
         if raw: d['tags']=json.loads(t or '[]')
         return d
