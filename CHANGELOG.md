@@ -1,3 +1,54 @@
+# RESONANCE · v0.1.19
+
+Commit: `fix(flac): align artwork and anchor image menus to pointer`
+
+- 桌面 Picture 区图片及简短说明与右侧表单共享高度；SHA-256 使用 MIME 旁的小图标悬浮查看。
+- 图片操作菜单按点击坐标定位，支持右键，视口边缘自动调整。
+- 恢复底部计算信息和结构验证文字按钮及保存状态图标。无后端修改。
+
+# RESONANCE · v0.1.18
+
+Commit: `fix(flac): simplify artwork metadata and format byte sizes`
+
+- 移除重复的保存状态盾牌图标；保留结构验证入口。
+- Picture 原图信息合并为轻量说明，图片 SHA-256 可展开；图片和编辑区顶部对齐，宽高及深度/色数分组。
+- FLAC Manager 文件、图片、Block、计算信息及保存预览的大小统一采用 B / KB / MB / GB，悬停可查看精确字节；Padding 编辑和偏移仍使用原始数值。无后端修改。
+
+# RESONANCE · v0.1.17
+
+Commit: `fix(flac): refine empty states, headers and picture controls`
+
+- 空状态使用独立 Empty 组件，无选中文件时隐藏保存栏；选择计数移到文件标题，文件和 Block 按钮略微降低高度，保留文字及位置。
+- 当前 Block 标题合并文件名，计算及验证工具移至底部左侧，继续使用独立弹窗。
+- 封面操作封装为图片点击组件，隐藏原生上传控件；原图只读信息放在图片下方，可编辑属性放右侧。无后端变更。
+
+# RESONANCE · v0.1.16
+
+Commit: `fix(flac): split desktop navigation and expand block editor`
+
+- 桌面端文件列表与 Block 列表分别位于左上、左下，内部滚动；右侧完整编辑区独立滚动，底部保存栏固定。
+- 根据实际工作区宽度切换布局，窄屏保留纵向布局并支持折叠文件列表。
+- 保留输入框、草稿、拖拽、工具弹窗和 Mutagen 保存逻辑。
+
+# RESONANCE · v0.1.15
+
+Commit: `fix(flac): restore spacious block layout and separate file tools`
+
+- FLAC Manager 恢复页面自然滚动，Block 列表和详情不再限制高度或内部滚动；所有块完整展示，左右面板对齐。
+- Computed Information / Structure Validation 移至文件头部独立工具按钮，各自打开对话框，不影响当前选中 Block。
+- STREAMINFO 使用可读字段名称及宽屏双列信息布局；原始 Payload Hash 放在详情尾部。标签输入框和全部保存逻辑不变。
+
+# RESONANCE · v0.1.14
+
+Commit: `feat(flac): organize metadata editing around blocks`
+
+基于 v0.1.13。无新增依赖或数据库迁移。
+
+- 取消四个平级 Tab，改为 Block 列表及下方详情；文件树、Block 列表、详情独立滚动，桌面统一固定工作区和保存栏。
+- STREAMINFO 原始字段、Vorbis Comment 标签与 Vendor、Picture 与 Padding 分别归属对应 Block；计算信息和结构验证独立显示，目录封面入口移出。保留 Field Name / Value 输入框及标签撤销。
+- 支持 Block 草稿插入、删除、拖拽重排及多个 Picture 的独立修改。批量结构一致才允许编辑，STREAMINFO 固定不改。新增支持 Picture、Padding、Vorbis Comment；Mutagen 始终合并 Padding 至末尾，删除全部 Padding 后写入零长度块，实际布局在预览明确显示。
+- 保存仍由 Mutagen FLAC.save() 在临时副本执行；签名确认、校验及原子替换机制保持不变。读取、编辑、预览不写原始文件。
+
 # RESONANCE · v0.1.13
 
 Commit: `fix(flac): restore Mutagen saves and correct manager alignment and row drops`

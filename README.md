@@ -106,12 +106,12 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 进入同步歌词 → 在线搜索。默认用当前曲目本地 ARTIST - TITLE 搜索，可修改关键词；选中网易云结果后预览完整双行 LRC，选择仅本次使用或保存并使用。保存目录沿用设置 → 同步歌词 → 独立歌词目录（应为已存在、可写的绝对路径）；已有同名文件需确认覆盖。无需修改 FLAC 或重新扫描。若同目录优先且已有 sidecar，保存的独立歌词会立即显示，下一次加载仍以设置的优先级为准。检测本地歌词更新是手动操作，仅比较当前匹配 LRC 中 song_id/version 与远端原文版本；不会自动下载覆盖。临时歌词不持久化。
 
-## FLAC Manager（v0.1.13）
+## FLAC Manager（v0.1.14）
 
-在曲目菜单、文件目录菜单、专辑详情或曲目信息中选择「管理 FLAC」。独立工作区支持有序原始标签、重复项、批量编辑、Vendor、Padding、Picture、Block Inspector、MD5/SHA-256 及 mora 结构检查。所有来源都允许手动编辑。
+在曲目菜单、文件目录菜单、专辑详情或曲目信息中选择「管理 FLAC」。独立 Block 中心工作区：选择原始 Metadata Block 即可在下方查看或编辑。Vorbis Comment 管理 Vendor 和有序标签，Picture 管理对应图片，Padding 管理长度，STREAMINFO 只读；计算信息和 mora 结构验证各自独立。所有来源都允许手动编辑。
 
 - 检查、编辑草稿、取消、预览均不写音乐文件。Review & Save 打开差异预览，只有弹窗内 Save 才提交。后端以源文件快照和签名绑定预览。
-- 仅支持已索引、可访问且原生 fLaC 头的 FLAC。每次选取最多 100 个文件；批量标签需要字段大小写和顺序一致；单次保存每个文件可修改一个 Padding 和一个 Picture Block。目录封面只读查看/导出。
-- 显式保存时创建同目录临时副本，使用 Mutagen FLAC.save(padding=...) 写入，再验证 STREAMINFO、未修改的非 Padding Block payload 和压缩音频数据，校验后逐文件原子替换。单个末尾 Padding 默认保留长度；多个/非末尾 Padding 会归并至末尾，缺失 Padding 会新增零长度块，预览明确显示变化。若 Mutagen 不能保留未修改的非 Padding Block，则拒绝保存。全部临时文件预先验证，批量替换不是跨文件事务；若中途失败，报告已经保存及未保存的文件。暂不保留完整自动备份。硬链接文件不支持此版本的替换。
+- 仅支持已索引、可访问且原生 fLaC 头的 FLAC。每次选取最多 100 个文件；批量 Block 编辑需要 Block Code 序列一致，批量标签还需字段大小写和顺序一致。支持删除、重排非 STREAMINFO Block，新增 Picture、Padding、缺失的 Vorbis Comment；可在一次保存中编辑多个 Picture。目录封面不再属于管理工作区。
+- 显式保存时创建同目录临时副本，使用 Mutagen FLAC.save(padding=...) 写入，再验证 STREAMINFO、未修改的非 Padding Block payload 和压缩音频数据，校验后逐文件原子替换。单个末尾 Padding 默认保留长度；多个/非末尾 Padding 会归并至末尾，缺失或删除全部 Padding 会新增零长度块，预览明确显示变化。若 Mutagen 不能保留未修改的非 Padding Block，则拒绝保存。全部临时文件预先验证，批量替换不是跨文件事务；若中途失败，报告已经保存及未保存的文件。暂不保留完整自动备份。硬链接文件不支持此版本的替换。
 - 保存后定向刷新索引，Track ID、收藏、歌单不改变。专辑字段修改可能导致专辑重新分组。文件系统 ACL、所有者、macOS 特殊扩展属性等未承诺逐项保留。
 - File MD5 和音频帧 SHA-256 按需计算，PCM 完整性使用 flac CLI（可选）或 FFmpeg（8/16/24/32 bit）。没有新 Python/npm 依赖。

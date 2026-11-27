@@ -9,8 +9,8 @@ import tempfile
 from dataclasses import dataclass
 from PIL import Image
 from mutagen import MutagenError
-from mutagen.flac import FLAC, Picture
-from .reader import Conflict, MAX_BLOCK, MAX_METADATA, read, tags, picture, stat_key, digest
+from mutagen.flac import FLAC, Picture, Padding, VCFLACDict
+from .reader import Conflict, MAX_BLOCK, MAX_METADATA, read, tags, picture, stat_key, digest, NAMES
 
 @dataclass
 class SavePlan:
@@ -60,9 +60,92 @@ def make_picture(change,old=None):
     return pic
 
 
+def apply_layout(audio, s, layout):
+    """Ordered block draft. All serialization remains Mutagen's responsibility."""
+    if not isinstance(layout,list) or not 1<=len(layout)<=4096:
+        raise ValueError('Invalid block layout')
+    original=list(audio.metadata_blocks)
+    if [b.code for b in original]!=[b.code for b in s.blocks]:
+        raise ValueError('Mutagen block layout differs from raw inspection')
+    seen=set(); result=[]; diff={}; requested=[]; pads=[]; length=0
+    for pos,entry in enumerate(layout):
+        if not isinstance(entry,dict) or set(entry)-{'index','code','tags','vendor','length','picture'}:
+            raise ValueError('Invalid block entry')
+        idx=entry.get('index'); code=entry.get('code')
+        if type(code)!=int or not 0<=code<127: raise ValueError('Invalid block code')
+        if pos==0 and (idx!=0 or code!=0) or pos>0 and code==0:
+            raise ValueError('STREAMINFO must remain first and unchanged')
+        old=None
+        if idx is not None:
+            if type(idx)!=int or not 0<=idx<len(original) or idx in seen or original[idx].code!=code:
+                raise ValueError('Invalid or duplicate original block reference')
+            seen.add(idx); old=s.blocks[idx]; obj=original[idx]
+        elif code==4: obj=VCFLACDict()
+        elif code==1: obj=Padding()
+        elif code==6: obj=None
+        else: raise ValueError('Only VORBIS COMMENT, PICTURE and PADDING can be inserted')
+        allowed={4:{'tags','vendor'},1:{'length'},6:{'picture'}}.get(code,set())
+        if set(entry)-{'index','code'}-allowed: raise ValueError('Invalid fields for this block')
+        label=f'{NAMES.get(code,"UNKNOWN")} #{idx+1 if idx is not None else "new-"+str(pos+1)}'
+        requested.append(dict(index=idx,code=code))
+        changed=False
+        if code==4:
+            old_vendor,old_rows=tags(s) if old else ('',[])
+            rows=entry.get('tags',old_rows); vendor=entry.get('vendor',old_vendor if old else obj.vendor)
+            validate_rows(rows)
+            if not isinstance(vendor,str): raise ValueError('Expected vendor text')
+            if old is None or rows!=old_rows or vendor!=old_vendor:
+                obj.clear(); obj.extend(tuple(r) for r in rows); obj.vendor=vendor; changed=True
+                if rows!=old_rows or old is None: diff['tags']={'before':old_rows,'after':rows}
+                if vendor!=old_vendor or old is None: diff['vendor']={'before':old_vendor,'after':vendor}
+        elif code==6:
+            if 'picture' in entry or old is None:
+                ch=entry.get('picture',{})
+                obj=make_picture(ch,old.data if old else None)
+                if old is None or obj.write()!=old.data:
+                    changed=True; diff[label]={'before':picture(old.data)[0] if old else None,'after':picture(obj.write())[0]}
+        elif code==1:
+            n=entry.get('length',len(old.data) if old else 8192)
+            if type(n)!=int or not 0<=n<=MAX_BLOCK: raise ValueError('Invalid padding length')
+            obj.length=n; length+=n; pads.append({'index':idx,'length':n})
+            if old is None or n!=len(old.data): diff[label]={'before':len(old.data) if old else None,'after':n}
+        if old and code!=1 and not changed and obj.write()!=old.data:
+            raise ValueError(f'Mutagen would change unedited block {code} at offset {old.offset}; save refused')
+        result.append(obj)
+    if sum(b.code==4 for b in result)>1 or sum(b.code==3 for b in result)>1 or sum(b.code==5 for b in result)>1:
+        raise ValueError('Duplicate singleton metadata block')
+    before=[dict(index=i,code=b.code) for i,b in enumerate(s.blocks)]
+    if requested!=before:
+        diff['block_layout']={'before':before,'after':requested}
+    if not diff: return [],length,diff
+    if length>MAX_BLOCK: raise ValueError('Combined padding exceeds FLAC block limit')
+    # Mutagen always emits one terminal PADDING, even at zero length.
+    actual_layout=[r for r in requested if r['code']!=1]+[{'index':None,'code':1}]
+    original_pads=[{'index':i,'length':len(b.data)} for i,b in enumerate(s.blocks) if b.code==1]
+    if len(pads)!=1 or requested[-1]['code']!=1 or len(original_pads)!=1 or original_pads[0]['index']!=len(s.blocks)-1:
+        diff['padding_layout']={'before':original_pads,'requested':pads,'after':[{'position':len(actual_layout),'length':length}], 'note':'Mutagen writes one terminal Padding block (0 bytes when removed).'}
+    if 'block_layout' in diff:
+        diff['block_layout']['after']=[dict(r, name=NAMES.get(r['code'],'UNKNOWN')) for r in actual_layout]
+        diff['block_layout']['before']=[dict(r,name=NAMES.get(r['code'],'UNKNOWN')) for r in before]
+    audio.metadata_blocks[:]=result
+    # FLAC.save otherwise re-inserts a removed seektable/cuesheet from its attributes.
+    audio.tags=next((b for b in result if b.code==4),None)
+    audio.seektable=next((b for b in result if b.code==3),None)
+    audio.cuesheet=next((b for b in result if b.code==5),None)
+    expected=[]
+    for b in result:
+        if b.code==1: continue
+        data=b.write()
+        if len(data)>MAX_BLOCK: raise ValueError('Metadata block exceeds FLAC size limit')
+        expected.append((b.code,len(data),digest(data)))
+    expected.append((1,length,digest(b'\0'*length)))
+    return expected,length,diff
+
+
 def apply_changes(audio,s,changes):
     """Use Mutagen objects, never reserialize FLAC headers or write source data."""
     if [b.code for b in audio.metadata_blocks]!=[b.code for b in s.blocks]: raise ValueError('Mutagen block layout differs from raw inspection')
+    if 'layout' in changes: return apply_layout(audio,s,changes['layout'])
     original_vendor,original_rows=tags(s); diff={}
     original=list(audio.metadata_blocks); changed=set()
     if 'tags' in changes or 'vendor' in changes:
@@ -125,7 +208,7 @@ def apply_changes(audio,s,changes):
     return expected,length,diff
 
 def plan(s,changes):
-    if not isinstance(changes,dict) or set(changes)-{'tags','vendor','padding','picture'}: raise ValueError('Unknown edit operation')
+    if not isinstance(changes,dict) or set(changes)-{'tags','vendor','padding','picture','layout'} or ('layout' in changes and len(changes)!=1): raise ValueError('Unknown edit operation')
     # Load only the original metadata into memory. No save() or temporary file during preview.
     with s.path.open('rb') as f:
         prefix=f.read(s.audio_offset)
