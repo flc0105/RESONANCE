@@ -7,7 +7,7 @@ import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
 import FolderNode from '../components/FolderNode.vue'
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer()
-const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null)
+const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
 let seq=0,drag=null,initialWidth=224
 try{initialWidth=Number(localStorage.getItem('resonance.folderWidth'))||224}catch{}
 const treeWidth=ref(Math.max(160,Math.min(520,initialWidth)))
@@ -24,6 +24,7 @@ const tracks=computed(()=>items.value.filter(x=>x.track).map(x=>x.track))
 function go(id,rel=''){closeMenu();router.push({path:'/folders',query:{root:id,path:rel||undefined}})}
 async function load(){const n=++seq;items.value=[];err.value='';busy.value=false;closeMenu();const id=root.value?.id;if(!id)return;busy.value=true;try{const a=await api('/folders/'+id+'?'+query({path:path.value}));if(n===seq)items.value=a}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}}
 watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
+watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
 async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else l.choose(a)}catch(e){l.fail(e)}}
 function closeMenu(){menu.value=null}
@@ -58,7 +59,7 @@ onUnmounted(()=>{seq++;document.removeEventListener('pointerdown',outside);docum
       <div v-if="showTree" class="tree-splitter" role="separator" tabindex="0" aria-label="调整目录树宽度" aria-orientation="vertical" :aria-valuenow="treeWidth" aria-valuemin="160" aria-valuemax="520" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="keyResize"></div>
       <div class="folder-content">
         <div v-if="busy" class="empty-state">正在加载…</div><div v-if="err" class="notice error-text">{{err}}</div>
-        <div v-if="!busy" class="file-list">
+        <div v-if="!busy" ref="fileList" class="file-list" tabindex="0" aria-label="当前目录文件列表">
           <div v-if="segments.length" class="folder-file-row parent-folder-row"><button class="file-row plain-button" aria-label="返回上一级目录" @click="go(root.id,parentPath)"><ArrowUp class="ic folder-icon"/><div><strong>..</strong><small>返回上一级目录</small></div><ChevronRight class="ic"/></button></div>
           <div v-for="f in items" :key="f.rel" class="folder-file-row" @contextmenu.prevent="rowMenu($event,f)">
             <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}}</small><small v-else-if="!f.directory">未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
