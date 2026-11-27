@@ -14,7 +14,7 @@ const block=computed(()=>layout.value.find(b=>b.id===active.value));const origin
 const tagsBlock=computed(()=>layout.value.find(b=>b.code===4));const vendors=computed(()=>[...new Set(props.drafts.map(d=>d.vendor))]);const currentPosition=computed(()=>layout.value.findIndex(b=>b.id===active.value))
 const choices=computed(()=>[{label:'06 · PICTURE',value:'6'},{label:'01 · PADDING',value:'1'},...(!tagsBlock.value?[{label:'04 · VORBIS COMMENT',value:'4'}]:[])])
 const padValues=computed(()=>block.value?.code===1?[...new Set(props.drafts.map(d=>{const b=d.layout.find(x=>x.id===block.value.id);return b?.length??d.original.blocks[b?.index]?.length??8192}))]:[])
-const fieldLabels={audio_md5:'Audio MD5',bits_per_sample:'Bits Per Sample',channels:'Channels',max_blocksize:'Maximum Block Size',min_blocksize:'Minimum Block Size',max_framesize:'Maximum Frame Size',min_framesize:'Minimum Frame Size',sample_rate:'Sample Rate (Hz)',total_samples:'Total Samples',first_points:'First 20 Seekpoints'}
+const fieldLabels={audio_md5:'Audio MD5',bits_per_sample:'Bits Per Sample',channels:'Channels',max_blocksize:'Maximum Block Size',min_blocksize:'Minimum Block Size',max_framesize:'Maximum Frame Size',min_framesize:'Minimum Frame Size',sample_rate:'Sample Rate (Hz)',total_samples:'Total Samples'}
 function fieldLabel(key){return fieldLabels[key]||key.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())}
 function changed(){emit('changed')}
 function select(id){active.value=id;error.value='';if(props.split&&detailPane.value)detailPane.value.scrollTop=0}
@@ -53,7 +53,14 @@ function padding(value){const n=Number(value);if(value.trim()===''||!Number.isIn
     </div>
     <ArtworkEditor v-if="block?.code===6" :key="block.id" :block="block" :snapshot="snapshot" :drafts="drafts" :editable="compatible" @changed="changed"/>
     <div v-if="block?.code===1" class="fm-tab fm-form"><label>Padding Length (bytes)<input class="field" type="number" min="0" max="16777215" step="1" :disabled="!compatible" :value="padValues.length===1?padValues[0]:''" :placeholder="padValues.length>1?'≪Multivalued≫':''" @change="padding($event.target.value)"></label><p class="muted small">Mutagen 保存时将 Padding 合并为末尾单块；全部删除后为 0 bytes。预览会展示最终布局。</p></div>
-    <div v-if="block&&![1,4,6].includes(block.code)&&original" class="fm-tab fm-detail"><dl class="kv" :class="{'fm-stream-grid':block.code===0}"><div v-for="(value,key) in original.detail" v-show="key!=='duration'" :key="key" :class="{'fm-wide-value':key==='audio_md5'}"><dt>{{fieldLabel(key)}}</dt><dd><pre v-if="typeof value==='object'">{{JSON.stringify(value,null,2)}}</pre><template v-else-if="['min_framesize','max_framesize','trailing_bytes'].includes(key)"><span :title="exactSize(value)">{{humanSize(value)}}</span></template><template v-else>{{value}}</template></dd></div></dl></div>
+    <div v-if="block?.code===3&&original" class="fm-tab fm-detail">
+      <dl class="kv">
+        <div><dt>Seekpoints</dt><dd>{{original.detail.seekpoints}}</dd></div>
+        <div v-if="original.detail.trailing_bytes"><dt>Trailing Bytes</dt><dd :title="exactSize(original.detail.trailing_bytes)">{{humanSize(original.detail.trailing_bytes)}}</dd></div>
+      </dl>
+      <p class="muted small">不提供 Seekpoint 详细预览。</p>
+    </div>
+    <div v-if="block&&![1,3,4,6].includes(block.code)&&original" class="fm-tab fm-detail"><dl class="kv" :class="{'fm-stream-grid':block.code===0}"><div v-for="(value,key) in original.detail" v-show="key!=='duration'" :key="key" :class="{'fm-wide-value':key==='audio_md5'}"><dt>{{fieldLabel(key)}}</dt><dd><pre v-if="typeof value==='object'">{{JSON.stringify(value,null,2)}}</pre><template v-else-if="['min_framesize','max_framesize','trailing_bytes'].includes(key)"><span :title="exactSize(value)">{{humanSize(value)}}</span></template><template v-else>{{value}}</template></dd></div></dl></div>
       <div v-if="original" class="fm-block-hash"><span class="muted small">Original Payload SHA-256</span><span class="fm-hash" :title="original.sha256">{{original.sha256}}</span></div>
     <p v-if="error" class="error-text">{{error}}</p>
   </div>

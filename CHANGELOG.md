@@ -1,3 +1,16 @@
+# RESONANCE · v0.1.21
+
+Commit: `fix(ui): slim sidebar scrollbar and compact track filters`
+
+- 全局导航使用与主内容区相同的轻量滚动条，支持深浅主题。
+- 曲目及收藏页搜索、筛选、排序、结果操作合并为响应式工具栏，窄屏按组换行；保留全部操作。
+
+# RESONANCE · v0.1.20
+
+Commit: `fix(flac): simplify seektable preview`
+
+- SEEKTABLE 仅显示 Seekpoint 总数及非零尾部字节数，不再展开原始 JSON；保留 Block 通用信息与管理功能。纯前端修改。
+
 # RESONANCE · v0.1.19
 
 Commit: `fix(flac): align artwork and anchor image menus to pointer`
