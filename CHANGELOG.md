@@ -1,3 +1,8 @@
+## v0.1.27
+
+- Compact track/favorites toolbar: integrated search, one filter/sort menu and play action. Move count to the heading; remove page-wide queue and playlist actions, retaining per-track actions.
+- Existing server-side sort options and query behavior retained.
+
 ## v0.1.26
 
 - Restore v0.1.22 desktop lyrics layout and controls.
