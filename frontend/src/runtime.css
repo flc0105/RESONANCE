@@ -217,3 +217,10 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 }
 @media(max-width:360px){.lyric-tools{padding-inline:5px;gap:3px}.lyric-tools .icon-btn,.lyric-tools .lyric-toggle{width:30px}.lyric-offset-group output{min-width:45px}.lyric-tools-actions{gap:0}}
 @media(max-width:360px){.lyric-tools .lyric-tools-collapse{width:24px}}
+
+/* Global Now Playing panel preference; keep mobile and dedicated wide views unchanged. */
+@media(min-width:1101px){
+ .live-app.rightbar-hidden{grid-template-columns:var(--sidebar-w) minmax(0,1fr) 0px}
+ .live-app.rightbar-hidden .main{grid-column:2/4}
+}
+@media(max-width:1100px){.live-app .rightbar-toggle{display:none}}

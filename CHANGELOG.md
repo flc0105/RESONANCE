@@ -1,3 +1,10 @@
+## v0.1.28
+
+- Persist the playback queue, active track, position, shuffle and repeat locally. Restore paused after authentication; defer loading audio until explicit playback.
+- Restore the last folder route when returning to the file browser.
+- Add a global, remembered Now Playing sidebar toggle on desktop; keep dedicated wide views and mobile unchanged.
+- Add rounded transparent desktop web app icons while retaining the existing iOS icon.
+
 ## v0.1.27
 
 - Compact track/favorites toolbar: integrated search, one filter/sort menu and play action. Move count to the heading; remove page-wide queue and playlist actions, retaining per-track actions.
