@@ -16,7 +16,7 @@ const canSubmit=computed(()=>!downloads.state.checking&&options.value.some(o=>o.
 async function submit(){if(canSubmit.value&&await downloads.submit())l.notify('已加入下载队列',{to:'/downloads',label:'查看下载'})}
 </script>
 <template>
-  <UiDialog v-model="open" title="下载到浏览器" :description="dialog?`${dialog.tracks.length} 首曲目`:undefined" :busy="downloads.state.checking">
+  <UiDialog v-model="open" title="缓存到浏览器" :description="dialog?`${dialog.tracks.length} 首曲目`:undefined" :busy="downloads.state.checking">
     <template v-if="dialog">
       <div v-if="dialog.tracks.length===1" class="download-target"><Cover class="tiny" :cover="dialog.tracks[0].cover"/><div><strong>{{dialog.tracks[0].title}}</strong><small>{{dialog.tracks[0].artist}} · {{dialog.tracks[0].album}}</small></div></div>
       <p v-else class="muted small">{{dialog.tracks[0].title}} 等 {{dialog.tracks.length}} 首曲目</p>

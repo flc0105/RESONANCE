@@ -89,8 +89,8 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
     <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
-    <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>下载到浏览器</button>
-    <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>Download</a>
+    <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>缓存到浏览器</button>
+    <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>下载</a>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
     <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu"><FileAudio class="ic"/>管理 FLAC</RouterLink>
   </div></Teleport>

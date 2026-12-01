@@ -151,3 +151,13 @@ test('shell refresh is explicit; no automatic login prefetch or obsolete URL rew
  assert.doesNotMatch(app,/warmShell/);assert.doesNotMatch(main,/location.hash.slice\(1\)/);assert.doesNotMatch(offline,/beforeNavigate/)
  assert.match(settings,/if\(await warmShell\(\)\)/);assert.match(settings,/if\(location.pathname==='\/'\)location.reload\(\);else location.replace\('\/'\)/);assert.doesNotMatch(settings,/history.replaceState/)
 })
+
+
+test('browser cache labels distinguish file downloads and mode toggle reuses the header icon button',async()=>{
+ const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
+ for(const file of ['features/offline/DownloadMenuItem.vue','features/offline/DownloadDialog.vue','views/FoldersView.vue','views/LibraryView.vue','views/PlaylistsView.vue']){const text=await src(file);assert.match(text,/缓存到浏览器/);assert.doesNotMatch(text,/下载到浏览器/)}
+ const folders=await src('views/FoldersView.vue'),app=await src('App.vue')
+ assert.match(folders,/<a v-if="menu.track&&menu.track.available!==0"[^>]+download[^>]*><Download class="ic"\/>下载<\/a>/)
+ assert.match(app,/<IconButton v-if="switchMode" class="offline-mode-toggle" :icon="offline\?WifiOff:Wifi" :label="offline\?'返回 Online':'进入 Offline'" @click="switchMode"\/>/)
+ assert.doesNotMatch(app,/\.offline-mode-toggle\s*\{[^}]*display:none/)
+})

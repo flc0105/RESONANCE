@@ -1,3 +1,7 @@
+## v0.1.39
+
+- Distinguish browser caching from original file downloads in menus and use the shared icon button for mode switching on desktop and mobile.
+
 ## v0.1.38
 
 - Separate network and local resource strategies from the shared player, and isolate complete-file caching as a network extension.
