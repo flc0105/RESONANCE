@@ -31,3 +31,14 @@ class RelatedTracksTests(unittest.TestCase):
             c.execute("UPDATE tracks SET title='Different' WHERE id='c'")
         self.assertEqual(self.lib.related_tracks('a'),[])
         self.assertEqual(self.lib.playlist(playlist['id'])['items'][0]['related_count'],0)
+    def test_collection_membership_is_not_a_version_and_unavailable_can_find_replacement(self):
+        p1=self.lib.create_playlist('First'); p2=self.lib.create_playlist('Second')
+        self.lib.add_items(p1['id'],['d','f']); self.lib.add_items(p2['id'],['d'])
+        with self.lib.db() as c:
+            c.execute("INSERT INTO favorites(track_id) VALUES('d')")
+        self.assertEqual(self.lib.tracks(favorite=True)['items'][0]['related_count'],0)
+        for p in (p1,p2):
+            self.assertEqual(self.lib.playlist(p['id'])['items'][0]['related_count'],0)
+        old=self.lib.playlist(p1['id'])['items'][1]
+        self.assertEqual((old['available'],old['related_count']),(0,3))
+        self.assertEqual({r['id'] for r in self.lib.related_tracks('f')},{'a','b','c'})
