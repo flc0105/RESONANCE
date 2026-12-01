@@ -173,32 +173,25 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .live-app .playback-panel .lyric-translation.ui-checkbox input{position:absolute;opacity:0;margin:0;width:17px;height:17px}
 .node-expand[aria-busy="true"] .ic{opacity:.45}
 
-/* FLAC Manager entry remains available on compact album pages. */
-@media(max-width:740px){.live-app .hero-actions .flac-manage-entry{display:inline-flex!important}}
-
-/* Mobile-only lyric workspace; desktop retains the v0.1.22 layout. */
+/* The mobile header stays outside the lyric scroller, including when following. */
 @media(max-width:740px){
-.live-app .playback-panel.is-lyrics.has-track{display:flex;overflow:hidden;scrollbar-gutter:auto}
-.lyric-meta-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;margin-top:10px}
-.lyric-meta-actions .quality-line{margin:0;min-width:0;align-items:center}
-.lyric-meta-actions .track-collection-actions{display:flex;flex:none;flex-wrap:nowrap;gap:2px;margin:0;align-items:center}
-.lyric-meta-actions .icon-btn{width:32px;height:32px;padding:5px}
-.lyric-meta-actions .icon-btn .ic{width:18px;height:18px}
- .lyrics-workspace{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding:0;gap:0;overflow:hidden}
- .live-app .playback-panel.is-lyrics .lyrics-stage{display:flex;flex:1;min-height:0;height:auto;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:auto;padding:12px 13px 20px;gap:12px}
- .live-app .playback-panel .lyric-left{display:grid;grid-template-columns:56px minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:4px;align-items:center;width:100%;padding-bottom:10px;border-bottom:1px solid var(--line)}
+ .live-app.playback-view-active .main:has(#lyrics){padding-top:8px}
+ .live-app.playback-view-active #lyrics.playback-view{gap:6px}
+ .live-app .playback-panel.is-lyrics.has-track{display:flex;overflow:hidden;scrollbar-gutter:auto}
+ .lyrics-workspace{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+ .live-app .playback-panel.is-lyrics .lyrics-stage{display:flex;flex:1;min-height:0;height:auto;overflow:hidden;padding:10px 13px 0;gap:8px}
+ .live-app .playback-panel .lyric-left{display:grid;grid-template-columns:56px minmax(0,1fr);grid-template-rows:1fr auto;column-gap:10px;row-gap:2px;align-items:center;width:100%;padding-bottom:8px;border-bottom:1px solid var(--line);flex:none}
  .live-app .playback-panel .lyric-cover{grid-column:1;grid-row:1/3;width:56px;min-width:0;max-width:56px;aspect-ratio:1;align-self:start;object-fit:cover}
- .lyric-song-text{grid-column:2;grid-row:1;min-width:0}
- .live-app .playback-panel .lyric-left h1{font-size:17px;line-height:1.25;margin:0;overflow-wrap:anywhere}
- .live-app .playback-panel .lyric-left p{font-size:12px;line-height:1.3;margin:3px 0 0;overflow-wrap:anywhere}
- .lyric-meta-actions{grid-column:2;grid-row:2;display:flex;align-items:center;gap:4px;margin:0;min-height:32px}
- .live-app .playback-panel .lyric-meta-actions .quality-line{margin:0;gap:4px;flex-wrap:wrap;align-self:center}
- .live-app .playback-panel .lyric-meta-actions .quality-line .pill{font-size:9px;padding:2px 5px;line-height:1.4;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
- .lyric-meta-actions .icon-btn{width:30px;height:32px;padding:5px}
+ .lyric-song-text{grid-column:2;grid-row:1;min-width:0;align-self:start}
+ .live-app .playback-panel .lyric-left h1{font-size:16px;line-height:1.2;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .live-app .playback-panel .lyric-left p{font-size:12px;line-height:1.2;margin:3px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .lyric-meta-actions{grid-column:2;grid-row:2;display:flex;align-items:center;gap:4px;margin:0;min-width:0;align-self:end}
+ .live-app .playback-panel .lyric-meta-actions .quality-line{margin:0;gap:4px;flex-wrap:wrap;align-items:center;min-width:0}
+ .live-app .playback-panel .lyric-meta-actions .quality-line .pill{font-size:9px;padding:2px 5px;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
  .live-app .playback-panel .lyric-left .preview-play{grid-column:1/-1;justify-self:start;width:auto;height:32px;min-height:32px;margin-top:4px;padding:0 10px;font-size:12px}
- .live-app .playback-panel .lyric-right{flex:none;height:auto;min-height:0;overflow:visible}
- .live-app .playback-panel .live-lyrics{flex:none;height:auto;min-height:0;max-height:none;overflow:visible;scrollbar-gutter:auto;overscroll-behavior:auto;padding:5px 0 66px!important;gap:16px}
- .live-app .playback-panel .live-lyrics:has(>.empty-state){min-height:100px;overflow:visible}
+ .live-app .playback-panel .lyric-right{flex:1;min-height:0;height:0;overflow:hidden}
+ .live-app .playback-panel .live-lyrics{flex:1;height:0;min-height:0;max-height:none;overflow:auto;scrollbar-gutter:auto;overscroll-behavior:contain;padding:5px 0 66px!important;gap:16px}
+ .live-app .playback-panel .live-lyrics:has(>.empty-state){min-height:0;overflow:hidden}
 }
 
 /* Global Now Playing panel preference; keep mobile and dedicated wide views unchanged. */

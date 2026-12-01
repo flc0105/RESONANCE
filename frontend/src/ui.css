@@ -29,7 +29,7 @@
 .live-app .track-table-wrap{container-type:inline-size;min-width:0;max-width:100%;overflow:clip}
 .live-app .track-table-wrap .tracks{table-layout:fixed;width:100%;min-width:0}
 .live-app .track-table-wrap th,.live-app .track-table-wrap td{padding:10px 8px;min-width:0;white-space:nowrap}
-.tracks .col-num{width:44px}.tracks .col-artist{width:18%;overflow:hidden;text-overflow:ellipsis}.tracks .col-quality{width:106px}.tracks .col-time{width:56px}.tracks .play-count-col{width:72px;text-align:right}.tracks .col-actions{width:106px;text-align:center}
+.tracks .col-num{width:44px;text-align:center}.tracks .col-artist{width:18%;overflow:hidden;text-overflow:ellipsis}.tracks .col-quality{width:106px}.tracks .col-time{width:56px}.tracks .play-count-col{width:72px;text-align:right}.tracks .col-actions{width:106px;text-align:center}
 .live-app .tracks .track-title{min-width:0;text-align:left;overflow:hidden}.tracks .track-title>.tiny{flex-shrink:0}.tracks .track-title>div{flex:1;min-width:0}.tracks .track-title strong,.tracks .track-title small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .live-app .track-row-actions,.live-app .track-row-actions .track-collection-actions{display:flex;flex-wrap:nowrap;white-space:nowrap;gap:2px;align-items:center;justify-content:flex-end}
 .live-app .track-row-actions .icon-btn{width:26px;height:28px;padding:4px;flex:0 0 26px}.live-app .track-row-actions .compact-add{display:inline-flex}.live-app .track-menu summary{padding:5px;white-space:nowrap}.live-app .track-menu .menu-pop{position:fixed;right:auto;bottom:auto;z-index:1000}
@@ -101,3 +101,25 @@
 .track-related-menu .tiny svg{width:20px;height:20px}
 .track-related-menu a>div,.track-related-menu .related-current>div{min-width:0;flex:1}
 .track-related-menu .related-message{padding:8px;color:var(--muted);white-space:normal}
+
+/* Album detail uses the same anchored action and filter controls as the library. */
+.album-track-toolbar{align-items:center;margin-bottom:12px}
+.album-hero .hero-actions>.btn{white-space:nowrap}
+@media(max-width:740px){
+ .live-app #album .album-hero{align-items:flex-start;gap:12px}
+ .live-app #album .hero-art{width:35%;max-width:144px;align-self:flex-start}
+ .live-app #album .hero-copy{flex:1;min-width:0}
+ .live-app #album .hero-copy .track-heading-line{display:flex;flex-wrap:nowrap;align-items:baseline;gap:6px}
+ .live-app #album .hero-copy h1{font-size:clamp(20px,5.5vw,28px);line-height:1.12;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;flex:0 1 auto}
+ .live-app #album .hero-copy .track-heading-count{flex:none}
+ .live-app #album .hero-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .live-app #album .hero-actions{flex-wrap:nowrap;margin-top:10px;gap:6px}
+ .live-app #album .hero-actions .btn{height:34px;min-width:0;white-space:nowrap}
+ .live-app #album .album-track-toolbar{margin-bottom:10px}
+}
+@container (max-width:530px){
+ .live-app .track-table-wrap .tracks th:last-child,.live-app .track-table-wrap .tracks td:last-child{padding-inline:4px}
+ .live-app .track-table-wrap .tracks .col-title{padding-left:43px}
+ .live-app .track-row-actions{justify-content:center}
+}
+@container (max-width:330px){.live-app .track-table-wrap .tracks .col-title{padding-left:4px}}

@@ -134,3 +134,19 @@ test('top bar follows routes and collection headings retain counts and capacity'
  for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
  assert.match(app,/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
 })
+
+
+test('album menu retains all original actions and uses the current album route',async()=>{
+ const text=await src('views/LibraryView.vue'),section=text.slice(text.indexOf("const albumActions="),text.indexOf('async function action(kind)'))
+ const route={params:{id:'a'}},busy=ref(false),items=ref([{id:'1'}]),calls=[],router={push:value=>calls.push(['route',value])},action=key=>calls.push(['action',key])
+ for(const downloads of [null,{}]){
+  const {albumActions,albumAction}=new Function('computed','busy','items','route','router','action','downloads','ListPlus','Plus','Download','FileAudio',section+'return {albumActions,albumAction}')(computed,busy,items,route,router,action,downloads,'ListPlus','Plus','Download','FileAudio')
+  assert.deepEqual(albumActions.value.map(x=>x.key),downloads?['queue','playlist','download','flac']:['queue','playlist','flac'])
+  if(downloads){assert.equal(albumActions.value.find(x=>x.key==='download').disabled,false);busy.value=true;assert.equal(albumActions.value.find(x=>x.key==='download').disabled,true);busy.value=false;items.value=[];assert.equal(albumActions.value.find(x=>x.key==='download').disabled,true);items.value=[{id:'1'}]}
+  calls.length=0;albumAction('queue');albumAction('playlist');if(downloads)albumAction('download');route.params.id='b';albumAction('flac');assert.deepEqual(calls,[['action','queue'],['action','playlist'],...(downloads?[['action','download']]:[]),['route',{path:'/flac-manager',query:{scope:'album',album:'b'}}]])
+ }
+ const template=text.slice(text.indexOf('<template><section'),text.indexOf('<template v-else><div class="section-head"'))
+ assert.match(template,/<UiActionMenu :key="route.params.id" outlined :items="albumActions"/)
+ assert.match(template,/<div class="section-title album-track-toolbar"><h2>曲目<\/h2><TrackFilterMenu show-favorite :favorite-only="favoriteOnly" :sort="sort" :sort-options="sortOptions" @change="setFilter"/)
+ assert.doesNotMatch(template,/collection-filter|flac-manage-entry|<UiCheckbox|<UiSelect/)
+})
