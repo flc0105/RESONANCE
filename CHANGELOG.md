@@ -1,3 +1,7 @@
+## v0.1.42
+
+- Simplify Signal Path labels and remove redundant explanatory text while preserving playback and output diagnostics.
+
 ## v0.1.41
 
 - Probe the default output preference on Signal Path without changing playback, and distinguish format support predictions from actual media readiness.
