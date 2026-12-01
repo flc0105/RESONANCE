@@ -9,7 +9,7 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
 </script>
 <template>
   <section class="view runtime-view settings-view" id="settings">
-    <div class="section-head"><div><div class="eyebrow">PREFERENCES</div><h1>设置</h1><p>RESONANCE · Personal Music Archive</p></div></div>
+    <div class="section-head"><div><div class="eyebrow">SETTINGS</div><h1>设置</h1><p>按你的喜好调整播放器</p></div></div>
     <div class="settings-stack">
       <template v-if="cfg">
         <SettingsPanel title="音乐库根目录" description="填写服务端实际可访问的绝对路径。外部挂载由系统负责，播放器只读扫描。">

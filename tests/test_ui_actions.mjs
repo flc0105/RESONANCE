@@ -103,5 +103,19 @@ test('floating lyric menu uses the existing search dialog and keeps desktop acti
  assert.match(text,/:hide-trigger="floating"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
  const view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue')
  assert.match(view,/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
- assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/scale\(1\.06\)/)
+ assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/scale\(1\.12\)/)
+})
+
+
+test('page counts share the title row and English captions follow the page type',async()=>{
+ const library=await src('views/LibraryView.vue'),folders=await src('views/FoldersView.vue'),playlist=await src('views/PlaylistsView.vue'),downloads=await src('features/offline/DownloadsView.vue'),playback=await src('views/PlaybackView.vue')
+ const mode=ref('albums'),defs=library.slice(library.indexOf('const headingEnglish='),library.indexOf('const q=computed'))
+ const {headingEnglish,headingUnit}=new Function('computed','mode',defs+'return {headingEnglish,headingUnit}')(computed,mode)
+ for(const [key,label,unit] of [['albums','ALBUM','张'],['artists','ARTIST','位'],['sources','SOURCE','类'],['tracks','TRACK','首'],['favorites','FAVORITES','首']]){mode.value=key;assert.equal(headingEnglish.value,label);assert.equal(headingUnit.value,unit)}
+ assert.match(library,/<h1>{{heading}}<\/h1><span v-if="!busy\|\|total" class="track-heading-count">{{total}} {{headingUnit}}/);assert.doesNotMatch(library,/YOUR MUSIC COLLECTION|{{total}} 项/)
+ assert.match(folders,/<h1>文件目录<\/h1><span v-if="root&&!busy&&!err" class="track-heading-count">{{items.length}} 项/);assert.doesNotMatch(folders,/class="folder-count"/)
+ assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
+ assert.match(playback,/<h1>播放队列<\/h1><span class="track-heading-count">{{p.queue.length}} 首/)
+ assert.match(await src('views/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('views/MenuView.vue'),/class="eyebrow">MORE/)
+ const tools=await src('components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background-color:rgba\(255,255,255,\.10\)/);assert.match(tools,/backdrop-filter:blur\(14px\) saturate\(150%\)/)
 })

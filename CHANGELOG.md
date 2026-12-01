@@ -1,3 +1,8 @@
+## v0.1.50
+
+- Align desktop lyric controls, refine the floating glass menu, and scale blurred cover backgrounds to 1.12.
+- Align collection counts with their headings and simplify page headings and descriptions.
+
 ## v0.1.49
 
 - Refine blurred cover scaling and translucent playback badges, give lyric follow and track information controls a defined button state.

@@ -29,14 +29,16 @@ function select(key){
 </template>
 <style scoped>
 .lyric-toolbar{display:flex;align-items:center;gap:8px;justify-self:end;flex:none}
-.lyric-follow{width:34px;height:34px}
+.lyric-follow,.lyric-toolbar:not(.floating) :deep(.action-menu-anchor>.icon-btn){width:34px;height:34px;border-radius:7px}
+.lyric-toolbar:not(.floating) :deep(.action-menu-anchor>.icon-btn){border:1px solid var(--line2)}
 .lyric-follow.active{color:var(--accent);background:var(--surface2)}
 .lyric-menu-offset{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
 .lyric-menu-offset output{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lyric-menu-offset .icon-btn{flex:none;justify-content:center;min-width:32px;padding:5px}
 @media(max-width:740px){
  .lyric-toolbar.floating{position:absolute;right:10px;bottom:10px;z-index:2}
- .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid color-mix(in srgb,var(--line2) 65%,transparent);border-radius:50%;background:color-mix(in srgb,var(--surface2) 62%,transparent);color:var(--text);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 2px 10px #0002}
+ .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid rgba(255,255,255,.20);border-radius:50%;background-color:rgba(255,255,255,.10);background-image:linear-gradient(145deg,rgba(255,255,255,.15),transparent 70%);color:var(--text);-webkit-backdrop-filter:blur(14px) saturate(150%);backdrop-filter:blur(14px) saturate(150%);box-shadow:0 3px 12px #0002,inset 0 1px 0 #ffffff22}
+ html[data-theme="light"] .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){background-color:rgba(255,255,255,.28);border-color:rgba(70,78,90,.20);box-shadow:0 3px 12px #0001,inset 0 1px 0 #ffffff88}
  .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn.active){color:var(--accent);border-color:var(--accent)}
 }
 </style>

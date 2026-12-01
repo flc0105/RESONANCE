@@ -45,7 +45,7 @@
 
 /* Track / favorites: one compact row, a single anchored filter menu. */
 .live-app .track-list-heading{margin-bottom:16px}
-.track-heading-line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.track-heading-line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:0}.track-heading-line>h1,.track-heading-line>h2{min-width:0;overflow-wrap:anywhere}
 .track-heading-count{font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .live-app .track-library-toolbar{display:flex;align-items:center;gap:8px;min-width:0;margin:0 0 16px}
 .track-search-form{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:2px;height:36px;margin:0;border:1px solid var(--search-border);border-radius:8px;background:var(--search-bg);color:var(--text)}
