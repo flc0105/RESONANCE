@@ -2,7 +2,7 @@
 import hashlib, json, os, re, sqlite3, unicodedata, threading
 from pathlib import Path, PurePosixPath
 from contextlib import contextmanager
-from mutagen import File
+from mutagen import File, MutagenError
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 from .collections import Collections
@@ -227,7 +227,16 @@ class Library:
     def track(self,id,raw=False):
         with self.db() as c: row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
         if not row: raise KeyError('Track not found')
-        return self.public(row,raw)
+        result=self.public(row,raw)
+        if raw and result['codec']=='FLAC' and result['available']:
+            # Read only the stored FLAC metadata; no PCM decoding or source writes.
+            try:
+                audio=FLAC(self.path(result))
+                result['audio_md5']=f'{audio.info.md5_signature:032x}'
+                result['vendor']=audio.tags.vendor if audio.tags is not None else ''
+            except (OSError, ValueError, KeyError, MutagenError):
+                pass  # Keep the indexed information usable when the file is unavailable.
+        return result
     # Exact stored artist/title equality; no album, source or checksum constraint.
     # The covering index keeps this lookup independent of the displayed page.
     RELATED_COUNT = """(SELECT count(*) FROM tracks other

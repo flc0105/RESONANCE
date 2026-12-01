@@ -1,3 +1,16 @@
+## v0.1.45
+
+- Remove local CoreAudio diagnostics and restore browser-only output probing.
+- Simplify track information labels, add date fallback and display stored FLAC audio MD5 and vendor string without modifying files.
+
+## v0.1.44
+
+- Keep local output display focused on device name, sample rate, channels and transport; retain resampling indication and underlying diagnostics.
+
+## v0.1.43
+
+- Read local macOS default output through CoreAudio HAL in Signal Path, with loopback-only access and browser fallback.
+
 ## v0.1.42
 
 - Simplify Signal Path labels and remove redundant explanatory text while preserving playback and output diagnostics.
