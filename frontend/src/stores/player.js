@@ -1,58 +1,140 @@
 import {defineStore} from 'pinia'
 import {markRaw,watch} from 'vue'
 import {browserStorage,playbackPersistence} from '../session-state'
-import {useLibrary} from './library'
-import {ListeningSession} from '../listening'
-import {api} from '../api'
-import {qualityOptions,defaultStreaming,nextIndex} from '../stream-quality'
+import {defaultStreaming,nextIndex} from '../stream-quality'
+import {createPlaybackSource,networkQuality,savedQuality} from '../playback-source'
 const audio=markRaw(new Audio()); audio.preload='metadata'
-let listening=null
-const persistence=playbackPersistence(browserStorage())
+let modeCleanup=[],source,persistence
 let persistenceActive=false,checkpointTimer=null
 function checkpoint(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.savePosition(store)}
-let generation=0, pendingSeek=null, preparing=false, wantPlay=false, prefetchTimer, leaseTimer
-const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-function savedQuality(){try{const v=localStorage.getItem('resonance.quality');return qualityOptions.some(q=>q.value===v)?v:null}catch{return null}}
-function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index',mime:({FLAC:'audio/flac',AAC:'audio/mp4',ALAC:'audio/mp4',MP3:'audio/mpeg',WAV:'audio/wav',OGG:'audio/ogg',OPUS:'audio/ogg'})[t.codec]||''},url:'/api/stream/'+encodeURIComponent(t.id)}}
-const pending=new Map()
-let sending=false
-async function flushPlays(){if(sending||!pending.size)return;sending=true;try{for(const [id,event] of pending){try{await useLibrary().recordPlay(event);pending.delete(id)}catch(e){if([400,404,422].includes(e.status)){pending.delete(id);continue}break}}}finally{sending=false}}
-function sample(){if(!listening||preparing||pendingSeek!==null)return;listening.sample(audio.currentTime,performance.now(),audio.playbackRate);const event=listening.event();if(event){pending.set(event.session_id,event);flushPlays()}}
-function stopListening(){if(!audio.seeking)sample();listening?.stop()}
-function newListening(track){listening=track?new ListeningSession(track.id,track.duration):null}
+let generation=0,pendingSeek=null,preparing=false,wantPlay=false
+function releaseResource(resource){source?.cancel?.();source?.release?.(resource)}
+function sample(){if(!preparing&&pendingSeek===null)source?.listening?.sample()}
+function stopListening(){if(!audio.seeking)sample();source?.listening?.stop()}
+function newListening(track){source?.listening?.select(track)}
 
 export const usePlayer=defineStore('player',{
  state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',plannedNext:-1,browser:{ready:0,network:0,buffered:0, support:'',output:'System Default',deviceKnown:false}}),
- getters:{current:s=>s.queue[s.index]||null,upNext:s=>s.queue.slice(s.index+1),qualityId:s=>s.qualityOverride||s.streamSettings.default_quality},
+ getters:{current:s=>s.queue[s.index]||null,upNext:s=>s.queue.slice(s.index+1),qualityId:s=>source?source.qualityId(s):networkQuality(s)},
  actions:{
- init(){if(this._initialized)return;this._initialized=true;const store=this;watch([()=>store.queue,()=>store.index,()=>store.shuffle,()=>store.repeat],()=>{if(persistenceActive){clearTimeout(checkpointTimer);checkpointTimer=null;persistence.saveQueue(store)}},{deep:true,flush:'post'});watch(()=>store.position,()=>{if(persistenceActive&&!checkpointTimer)checkpointTimer=setTimeout(()=>checkpoint(store),1000)});window.addEventListener('pagehide',()=>{if(persistenceActive)persistence.saveQueue(store)});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&persistenceActive)persistence.saveQueue(store)});audio.addEventListener('timeupdate',()=>{if(preparing||pendingSeek!==null||!store.resource)return;store.position=audio.currentTime;if(!audio.seeking&&!audio.paused)sample()});audio.addEventListener('durationchange',()=>{if(!preparing&&Number.isFinite(audio.duration)){store.duration=audio.duration}});audio.addEventListener('playing',()=>{if(preparing)return;if(!listening&&store.current)newListening(store.current);listening?.start(audio.currentTime,performance.now());store.playing=true;store.loading=false;store.error='';store.media()});audio.addEventListener('pause',()=>{if(preparing||!audio.paused)return;stopListening();store.playing=false;store.media();checkpoint(store)});audio.addEventListener('waiting',()=>{if(preparing)return;stopListening();store.loading=true});audio.addEventListener('canplay',()=>{if(!preparing)store.loading=false});audio.addEventListener('ended',()=>{if(preparing||!audio.ended)return;stopListening();if(store.repeat==='one'){newListening(store.current);audio.currentTime=0;store.resume()}else store.next(true)});audio.addEventListener('error',()=>{if(preparing||!store.current||!audio.getAttribute('src'))return;listening?.stop();store.loading=false;store.playing=false;store.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'});audio.addEventListener('seeking',()=>listening?.stop());audio.addEventListener('seeked',()=>{if(!preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)listening?.start(audio.currentTime,performance.now());store.media()});audio.addEventListener('loadedmetadata',()=>{if(preparing)return;if(pendingSeek!==null){try{audio.currentTime=Math.min(audio.duration||store.duration,pendingSeek)}catch{}pendingSeek=null}store.updateBrowser()});for(const event of ['progress','loadeddata','playing','waiting','pause','emptied','error'])audio.addEventListener(event,()=>store.updateBrowser());navigator.mediaDevices?.addEventListener?.('devicechange',()=>store.detectOutput());leaseTimer=setInterval(()=>{if(store.resource?.key)api('/stream/status/'+store.resource.key+'?lease=1').catch(()=>{});store.updateBrowser()},45000);window.addEventListener('online',flushPlays);setInterval(flushPlays,15000);try{this.volume=Number(localStorage.getItem('resonance.volume')??1);audio.volume=Math.min(1,Math.max(0,this.volume))}catch{};if('mediaSession' in navigator){for(const [action,fn] of Object.entries({play:()=>this.resume(),pause:()=>this.pause(),nexttrack:()=>this.next(),previoustrack:()=>this.prev(),seekto:d=>this.seek(d.seekTime),seekbackward:d=>this.seek(this.position-(d.seekOffset||10)),seekforward:d=>this.seek(this.position+(d.seekOffset||10))})){try{navigator.mediaSession.setActionHandler(action,fn)}catch{}}}},
- restoreSession(){if(persistenceActive)return;const saved=persistence.load();if(saved){this.queue=saved.queue;this.index=saved.index;this.position=saved.position;this.duration=this.current?.duration||0;this.shuffle=saved.shuffle;this.repeat=saved.repeat;this.playing=false;this.loading=false;wantPlay=false;this.resource=null;this.media()}persistenceActive=true},
+ init(){
+   if(this._initialized)return
+   this._initialized=true
+   source=createPlaybackSource(audio,this)
+   persistence=playbackPersistence(browserStorage(),source.persistenceSuffix||'')
+   const store=this
+   const listen=(target,name,fn)=>{
+     target?.addEventListener?.(name,fn)
+     modeCleanup.push(()=>target?.removeEventListener?.(name,fn))
+   }
+   const observe=(...args)=>modeCleanup.push(watch(...args))
+   observe([()=>store.queue,()=>store.index,()=>store.shuffle,()=>store.repeat],()=>{
+     if(persistenceActive){clearTimeout(checkpointTimer);checkpointTimer=null;persistence.saveQueue(store)}
+   },{deep:true,flush:'post'})
+   observe(()=>store.position,()=>{
+     if(persistenceActive&&!checkpointTimer)checkpointTimer=setTimeout(()=>checkpoint(store),1000)
+   })
+   listen(window,'pagehide',()=>{if(persistenceActive)persistence.saveQueue(store)})
+   listen(document,'visibilitychange',()=>{if(document.visibilityState==='hidden'&&persistenceActive)persistence.saveQueue(store)})
+   listen(audio,'timeupdate',()=>{
+     if(preparing||pendingSeek!==null||!store.resource)return
+     store.position=audio.currentTime
+     if(!audio.seeking&&!audio.paused)sample()
+   })
+   listen(audio,'durationchange',()=>{if(!preparing&&Number.isFinite(audio.duration))store.duration=audio.duration})
+   listen(audio,'playing',()=>{
+     if(preparing)return
+     source?.listening?.start(store.current)
+     store.playing=true;store.loading=false;store.error='';store.media()
+   })
+   listen(audio,'pause',()=>{
+     if(preparing||!audio.paused)return
+     stopListening();store.playing=false;store.media();checkpoint(store)
+   })
+   listen(audio,'waiting',()=>{if(!preparing){stopListening();store.loading=true}})
+   listen(audio,'canplay',()=>{if(!preparing)store.loading=false})
+   listen(audio,'ended',()=>{
+     if(preparing||!audio.ended)return
+     stopListening()
+     if(store.repeat==='one'){newListening(store.current);audio.currentTime=0;store.resume()}
+     else store.next(true)
+   })
+   listen(audio,'error',()=>{
+     if(preparing||!store.current||!audio.getAttribute('src'))return
+     source?.listening?.stop();store.loading=false;store.playing=false
+     store.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
+   })
+   listen(audio,'seeking',()=>source?.listening?.stop())
+   listen(audio,'seeked',()=>{
+     if(!preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)source?.listening?.start()
+     store.media()
+   })
+   listen(audio,'loadedmetadata',()=>{
+     if(preparing)return
+     if(pendingSeek!==null){try{audio.currentTime=Math.min(audio.duration||store.duration,pendingSeek)}catch{}pendingSeek=null}
+     store.updateBrowser()
+   })
+   for(const event of ['progress','loadeddata','playing','waiting','pause','emptied','error'])listen(audio,event,()=>store.updateBrowser())
+   listen(navigator.mediaDevices,'devicechange',()=>store.detectOutput())
+   source.start?.()
+   try{this.volume=Number(localStorage.getItem('resonance.volume')??1);audio.volume=Math.min(1,Math.max(0,this.volume))}catch{}
+   if('mediaSession' in navigator){
+     const handlers={play:()=>this.resume(),pause:()=>this.pause(),nexttrack:()=>this.next(),previoustrack:()=>this.prev(),seekto:d=>this.seek(d.seekTime),seekbackward:d=>this.seek(this.position-(d.seekOffset||10)),seekforward:d=>this.seek(this.position+(d.seekOffset||10))}
+     for(const [action,fn] of Object.entries(handlers)){try{navigator.mediaSession.setActionHandler(action,fn)}catch{}}
+   }
+ },
+ restoreSession(availableTracks){if(persistenceActive)return;const saved=persistence.load();if(saved){if(availableTracks){const map=new Map(availableTracks.map(t=>[t.id,t])),current=saved.queue[saved.index]?.id;const before=saved.queue.slice(0,saved.index).filter(t=>map.has(t.id)).length;saved.queue=saved.queue.filter(t=>map.has(t.id)).map(t=>map.get(t.id));saved.index=map.has(current)?before:-1;if(saved.index<0)saved.position=0}this.queue=saved.queue;this.index=saved.index;this.position=saved.position;this.duration=this.current?.duration||0;this.shuffle=saved.shuffle;this.repeat=saved.repeat;this.playing=false;this.loading=false;wantPlay=false;this.resource=null;this.media()}persistenceActive=true},
  clearSession(){persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null;persistence.clear();this.reset()},
- playList(items,i=0){const chosen=items[i];const list=items.filter(t=>t.available!==0);if(!list.length){this.error='没有可播放的在线曲目';return}this.queue=list;this.select(Math.max(0,list.indexOf(chosen)))},
- async loadStreamingSettings(){try{const prev=this.qualityId;const data=await api('/quality-profiles');this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
+ playList(items,i=0){const chosen=items[i];const list=items.filter(t=>t.available!==0);if(!list.length){this.error=source.emptyMessage;return}this.queue=list;this.select(Math.max(0,list.indexOf(chosen)))},
+ async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
  updateBrowser(){let end=0;try{for(let i=0;i<audio.buffered.length;i++)if(audio.buffered.start(i)<=audio.currentTime&&audio.buffered.end(i)>=audio.currentTime)end=audio.buffered.end(i)}catch{};this.browser={...this.browser,ready:audio.readyState,network:audio.networkState,buffered:end,support:this.resource?.stream?.mime?audio.canPlayType(this.resource.stream.mime):''}},
  async detectOutput(){let label='System Default',known=false;try{const devices=await navigator.mediaDevices?.enumerateDevices?.();const outputs=devices?.filter(d=>d.kind==='audiooutput')||[];const id=audio.sinkId||'default';const selected=outputs.find(d=>d.deviceId===id);if(selected?.label){label=selected.label;known=true}}catch{}this.browser={...this.browser,output:label,deviceKnown:known}},
- async setQuality(value){if(value!==null&&!qualityOptions.some(q=>q.value===value))return;const previous=this.qualityId;this.qualityOverride=value;try{if(value===null)localStorage.removeItem('resonance.quality');else localStorage.setItem('resonance.quality',value)}catch{}if(previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
- select(i){if(i<0||i>=this.queue.length)return;if(this.lyricOverride?.id!==this.queue[i].id)this.lyricOverride=null;stopListening();listening=null;audio.pause();this.index=i;this.plannedNext=-1;newListening(this.current);this.position=0;this.duration=this.current.duration||0;this.media();this.loadResource(0,true)},
- async loadResource(at,play){const n=++generation;clearTimeout(prefetchTimer);stopListening();audio.pause();preparing=true;wantPlay=play;pendingSeek=null;this.playing=false;this.position=at;this.loading=true;this.error='';this.resource=null;const t=this.current,q=this.qualityId;if(!t){preparing=false;return}audio.removeAttribute('src');audio.load();this.preparation=q==='original'?'':'正在准备音频…';try{
-    let data;if(q==='original'){data=originalResource(t)}else{data=await api('/stream/prepare','POST',{track_id:t.id,quality:q});while(n===generation&&['queued','running'].includes(data.state)){this.preparation=data.state==='queued'?'等待转码…':'正在转码…';await delay(700);if(n!==generation)return;data=await api('/stream/status/'+data.key+'?lease=1')}if(n!==generation)return;if(data.state!=='ready')throw new Error(data.error||'音频准备失败')}
-    if(n!==generation)return;this.resource=data;pendingSeek=at>0?at:null;preparing=false;this.preparation='';audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay){await this.resume()}else this.loading=false;if(n!==generation)return;this.schedulePrefetch();
-    if(q==='original'){api('/stream/prepare','POST',{track_id:t.id,quality:q}).then(d=>{if(n===generation){this.resource=d;this.updateBrowser()}}).catch(()=>{})}
- }catch(e){if(n!==generation)return;preparing=false;pendingSeek=null;this.loading=false;this.playing=false;this.preparation='';this.error=e.message||'音频准备失败'}} ,
+ async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
+ select(i){if(i<0||i>=this.queue.length)return;if(this.lyricOverride?.id!==this.queue[i].id)this.lyricOverride=null;stopListening();newListening(null);audio.pause();this.index=i;this.plannedNext=-1;newListening(this.current);this.position=0;this.duration=this.current.duration||0;this.media();this.loadResource(0,true)},
+ async loadResource(at,play){
+   const provider=source,n=++generation,active=()=>n===generation&&source===provider
+   provider.cancelPrefetch?.();stopListening();audio.pause();preparing=true;wantPlay=play;pendingSeek=null
+   this.playing=false;this.position=at;this.loading=true;this.error='';releaseResource(this.resource);this.resource=null
+   const t=this.current,q=this.qualityId
+   if(!t){preparing=false;return}
+   audio.removeAttribute('src');audio.load();this.preparation=provider.preparation(q)
+   try{
+     const result=provider.load(t,q,{active,onProgress:message=>{if(active())this.preparation=message}})
+     const data=result?.then?await result:result
+     if(!active()){provider.release?.(data);return}
+     const attached=this.attachResource(data,at,wantPlay)
+     provider.onAttach?.(data,replacement=>{if(active())this.attachResource(replacement,this.position,wantPlay)})
+     await attached;if(!active())return
+     this.schedulePrefetch()
+     provider.describe?.(t,q,description=>{if(active()){this.resource=description;this.updateBrowser()}})
+   }catch(e){if(!active())return;preparing=false;pendingSeek=null;this.loading=false;this.playing=false;this.preparation='';this.error=e.message||'音频准备失败'}
+ },
+ // All audio resources use the same attachment and playback lifecycle.
+ async attachResource(data,at,play){preparing=true;audio.pause();this.resource=data;this.position=at;pendingSeek=at>0?at:null;wantPlay=play;this.playing=false;this.error='';this.loading=true;this.preparation='';preparing=false;audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay)await this.resume();else this.loading=false},
+ // The same audio engine can be mounted again without retaining old mode callbacks.
+ disposeMode(){
+   if(!this._initialized)return;this.leaveMode()
+   persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null
+   generation++;wantPlay=false;preparing=false;pendingSeek=null;source?.dispose?.();source=null
+   for(const cleanup of modeCleanup)cleanup?.();modeCleanup=[];this._initialized=false
+   if('mediaSession' in navigator){for(const action of ['play','pause','nexttrack','previoustrack','seekto','seekbackward','seekforward']){try{navigator.mediaSession.setActionHandler(action,null)}catch{}}try{navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';navigator.mediaSession.setPositionState()}catch{}}
+ },
+ // Save the active mode's queue, stop the media resource and invalidate pending reads before navigation.
+ leaveMode(){this.pause();if(persistenceActive)persistence.saveQueue(this);generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
  async resume(){const n=generation;if(!this.current)return;if(preparing){wantPlay=true;return}if(!this.resource||audio.error){this.loadResource(this.position,true);return}if(audio.ended)newListening(this.current);wantPlay=true;try{await audio.play()}catch(e){if(n===generation&&e.name!=='AbortError'){this.loading=false;this.error='播放未开始，请再次点击播放或检查文件。'}}},
  pause(){wantPlay=false;audio.pause()},
  toggle(){if(!this.current)return;if(preparing){wantPlay=!wantPlay;return}audio.paused?this.resume():this.pause()},
  seek(v){if(this.current&&Number.isFinite(Number(v))){const t=Math.max(0,Math.min(this.duration||0,Number(v)));if(preparing||pendingSeek!==null)return;if(!this.resource){this.position=t;this.media();return}try{stopListening();audio.currentTime=t;this.position=t}catch{}}},
- schedulePrefetch(){clearTimeout(prefetchTimer);if(this.shuffle&&this.repeat!=='one')this.plannedNext=nextIndex(this.queue,this.index,true,this.repeat,this.plannedNext);const n=this.repeat==='one'?this.index:nextIndex(this.queue,this.index,this.shuffle,this.repeat,this.plannedNext);const t=this.queue[n],q=this.qualityId;if(!this.streamSettings.prefetch||!this.resource||!t||q==='original'||n===this.index)return;prefetchTimer=setTimeout(()=>{api('/stream/prepare','POST',{track_id:t.id,quality:q,prefetch:true}).catch(()=>{})},250)},
+ schedulePrefetch(){source?.cancelPrefetch?.();if(this.shuffle&&this.repeat!=='one')this.plannedNext=nextIndex(this.queue,this.index,true,this.repeat,this.plannedNext);const n=this.repeat==='one'?this.index:nextIndex(this.queue,this.index,this.shuffle,this.repeat,this.plannedNext);const t=this.queue[n];if(this.resource&&t&&n!==this.index)source?.prefetch?.(t,this.qualityId)},
  toggleShuffle(){this.shuffle=!this.shuffle;this.plannedNext=-1;this.schedulePrefetch()},
  setVolume(v){this.volume=Math.max(0,Math.min(1,Number(v)));try{audio.volume=this.volume;localStorage.setItem('resonance.volume',String(this.volume))}catch{}},
  add(items){this.queue.push(...items.filter(t=>t.available!==0));this.plannedNext=-1;this.schedulePrefetch()},
  next(ended=false){const n=nextIndex(this.queue,this.index,this.shuffle,this.repeat,this.plannedNext);if(n>=0)this.select(n);else if(ended){this.playing=false;this.loading=false}},
  prev(){if(this.position>3)this.seek(0);else if(this.index>0)this.select(this.index-1);else if(this.repeat==='all'&&this.queue.length)this.select(this.queue.length-1);else this.seek(0)},
  cycleRepeat(){this.repeat={off:'all',all:'one',one:'off'}[this.repeat];this.schedulePrefetch();},
- remove(i){if(i===this.index){this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;clearTimeout(prefetchTimer);this.resource=null;this.preparation='';stopListening();listening=null;audio.pause();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}this.plannedNext=-1;this.schedulePrefetch()},
+ remove(i){if(i===this.index){this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';stopListening();newListening(null);audio.pause();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}this.plannedNext=-1;this.schedulePrefetch()},
  move(i,d){let j=i+d;if(j<0||j>=this.queue.length)return;[this.queue[i],this.queue[j]]=[this.queue[j],this.queue[i]];if(this.index===i)this.index=j;else if(this.index===j)this.index=i;this.plannedNext=-1;this.schedulePrefetch()},
- reset(){wantPlay=false;this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;clearTimeout(prefetchTimer);this.resource=null;this.preparation='';this.plannedNext=-1;stopListening();listening=null;pending.clear();audio.pause();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media()},
- media(){if(!('mediaSession'in navigator))return;try{const t=this.current;navigator.mediaSession.metadata=t?new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:t.cover?[{src:location.origin+'/api/artwork/'+t.cover,type:'image/jpeg'}]:[]}):null;navigator.mediaSession.playbackState=t?(this.playing?'playing':'paused'):'none';if(t&&this.duration>0)navigator.mediaSession.setPositionState({duration:this.duration,position:Math.min(this.duration,this.position),playbackRate:1})}catch{}}
+ reset(){wantPlay=false;this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.plannedNext=-1;stopListening();newListening(null);source?.listening?.reset();audio.pause();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media()},
+ media(){if(!('mediaSession'in navigator))return;try{const t=this.current;navigator.mediaSession.metadata=t?new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:source?.artwork(t,this.resource)||[]}):null;navigator.mediaSession.playbackState=t?(this.playing?'playing':'paused'):'none';if(t&&this.duration>0)navigator.mediaSession.setPositionState({duration:this.duration,position:Math.min(this.duration,this.position),playbackRate:1})}catch{}}
  }
 })

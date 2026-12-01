@@ -7,6 +7,7 @@ from .lyrics import resolve
 from . import online_lyrics
 from .streaming import Streaming
 from .auth import AuthStore, USERNAME, verify_password
+from .offline_shell import install_offline_shell
 
 BASE=Path(__file__).resolve().parents[1]
 
@@ -209,4 +210,5 @@ def create_app(test_config=None):
         return send_file(dist/'index.html',max_age=0)
     from .flac_manager.routes import blueprint
     app.register_blueprint(blueprint(lib))
+    install_offline_shell(app)
     return app

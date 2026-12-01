@@ -80,3 +80,7 @@ npm run dev -- --host 0.0.0.0
 ## v0.1.8 音质转码
 
 Python 3.10.11 + Node 20.19.5 继续使用，不需要升级。确认 `ffmpeg -version` 和 `ffprobe -version` 可执行。若未安装，可尝试 `brew install ffmpeg`（macOS 13.5 的 Homebrew 支持情况需确认）。不安装也可以用 Original。停止服务、应用补丁后，仍用 `source .venv/bin/activate && python3 dev.py` 启动后端；前端 `npm run dev -- --port 5174`。
+
+### HTTP 离线音乐验证
+
+使用 `cd frontend && npm run build && cd ..` 构建两个入口，按本页生产模式运行 Flask（可信局域网 HTTP 使用 `COOKIE_SECURE=0`）。在相同地址登录、从曲目操作菜单下载音频，再进入下载页切换 Offline。确认生产地址始终为根路径（# 后为内部页面），从该地址添加主屏幕图标；飞行模式下彻底退出并从图标重新打开。设置 → 播放缓存的“更新离线入口”可在联网时刷新并重载应用。根入口响应应包含 `X-Resonance-Offline-Shell: 1` 和 `Cache-Control: private, max-age=31536000, immutable`，登录后也不会出现 `Set-Cookie` 或 `Vary: Cookie`。Vite dev 服务器不提供长期缓存的离线入口。

@@ -9,16 +9,17 @@ const write=(s,k,v)=>{try{s.setItem(k,JSON.stringify(v));return true}catch{retur
 const remove=(s,k)=>{try{s.removeItem(k)}catch{}}
 export function browserStorage(){try{return localStorage}catch{return null}}
 const position=(v,t)=>Math.min(Math.max(0,Number.isFinite(v)?v:0),Number.isFinite(t?.duration)&&t.duration>0?t.duration:Infinity)
-export function playbackPersistence(storage){
+export function playbackPersistence(storage,scope=''){
+ const queueKey=QUEUE+scope,positionKey=POSITION+scope
  let revision=null
- function clear(){revision=null;remove(storage,QUEUE);remove(storage,POSITION)}
+ function clear(){revision=null;remove(storage,queueKey);remove(storage,positionKey)}
  function load(){
-  const data=read(storage,QUEUE)
+  const data=read(storage,queueKey)
   if(!data||data.version!==1||typeof data.revision!=='string'||!Array.isArray(data.queue))return null
   const queue=data.queue.map(track)
   if(queue.some(t=>!t)||!Number.isInteger(data.index)||data.index< -1||data.index>=queue.length)return null
   revision=data.revision
-  const checkpoint=read(storage,POSITION),current=queue[data.index]
+  const checkpoint=read(storage,positionKey),current=queue[data.index]
   const valid=checkpoint?.revision===revision&&checkpoint.index===data.index&&checkpoint.id===current?.id
   return {queue,index:data.index,position:current?position(valid?checkpoint.position:data.position,current):0,shuffle:data.shuffle===true,repeat:['off','all','one'].includes(data.repeat)?data.repeat:'off'}
  }
@@ -27,9 +28,9 @@ export function playbackPersistence(storage){
   const queue=state.queue.map(track);if(queue.some(t=>!t))return
   const next=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
   const data={version:1,revision:next,queue,index:state.index,position:position(state.position,queue[state.index]),shuffle:!!state.shuffle,repeat:state.repeat}
-  if(write(storage,QUEUE,data)){revision=next;remove(storage,POSITION)}else{clear()}
+  if(write(storage,queueKey,data)){revision=next;remove(storage,positionKey)}else{clear()}
  }
- function savePosition(state){const t=state.queue[state.index];if(revision&&t)write(storage,POSITION,{revision,index:state.index,id:t.id,position:position(state.position,t)})}
+ function savePosition(state){const t=state.queue[state.index];if(revision&&t)write(storage,positionKey,{revision,index:state.index,id:t.id,position:position(state.position,t)})}
  return {load,saveQueue,savePosition,clear}
 }
 export function rememberedFolder(storage){const v=read(storage,FOLDER);return typeof v?.root==='string'&&v.root&&typeof v.path==='string'?{root:v.root,path:v.path}:null}

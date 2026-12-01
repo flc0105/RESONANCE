@@ -93,6 +93,55 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api').status_code,404)
         self.assertEqual(self.c.get('/api/missing',headers={'Authorization':'Bearer '+self.token}).status_code,404)
 
+    def test_offline_shell_cache_only_at_root(self):
+        dist=Path(self.tmp.name)/'offline-dist';dist.mkdir();(dist/'offline').mkdir()
+        (dist/'index.html').write_text('ONLINE')
+        (dist/'offline/index.html').write_text('OFFLINE SHELL')
+        self.app.config['DIST']=str(dist)
+        with self.c.get('/') as r:
+            self.assertEqual(r.status_code,200);self.assertEqual(r.data,b'OFFLINE SHELL');self.assertEqual(r.headers['X-Resonance-Offline-Shell'],'1');self.assertEqual(r.headers['Cache-Control'],'private, max-age=31536000, immutable')
+        for path in ('/albums','/downloads','/lyrics'):
+            with self.c.get(path) as r:
+                self.assertEqual(r.data,b'ONLINE');self.assertNotIn('immutable',r.headers['Cache-Control'])
+        with self.c.get('/api/session') as r:
+            self.assertEqual(r.headers['Cache-Control'],'private, no-store');self.assertFalse(r.json['authenticated'])
+
+    def test_public_offline_shell_does_not_refresh_session_cookie(self):
+        dist=Path(self.tmp.name)/'session-dist';dist.mkdir();(dist/'offline').mkdir()
+        (dist/'index.html').write_text('ONLINE')
+        shell=dist/'offline/index.html';shell.write_text('PUBLIC OFFLINE SHELL')
+        self.app.config['DIST']=str(dist)
+        with self.c.get('/') as r:
+            self.assertEqual(r.data,b'PUBLIC OFFLINE SHELL')
+            etag=r.headers['ETag']
+            self.assertNotIn('Set-Cookie',r.headers)
+            self.assertNotIn('cookie',r.headers.get('Vary','').lower())
+        with self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h) as r:
+            self.assertEqual(r.status_code,200);self.assertIn('Set-Cookie',r.headers)
+        with self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h) as r:
+            self.assertEqual(r.status_code,200);self.assertIn('Set-Cookie',r.headers)
+        for method,headers,status in [('GET',{},200),('HEAD',{},200),('GET',{'If-None-Match':etag},304)]:
+            with self.c.open('/',method=method,headers=headers) as r:
+                self.assertEqual(r.status_code,status)
+                self.assertEqual(r.headers['X-Resonance-Offline-Shell'],'1')
+                self.assertEqual(r.headers['Cache-Control'],'private, max-age=31536000, immutable')
+                self.assertNotIn('Set-Cookie',r.headers)
+                self.assertNotIn('cookie',r.headers.get('Vary','').lower())
+                if method=='GET' and status==200:self.assertEqual(r.data,b'PUBLIC OFFLINE SHELL')
+        with self.c.get('/api/session') as r:
+            self.assertTrue(r.json['authenticated']);self.assertIn('Set-Cookie',r.headers)
+            self.assertIn('cookie',r.headers.get('Vary','').lower())
+            self.assertEqual(r.headers['Cache-Control'],'private, no-store')
+        with self.c.get('/albums') as r:
+            self.assertEqual(r.data,b'ONLINE');self.assertIn('Set-Cookie',r.headers)
+        shell.unlink()
+        with self.c.get('/') as r:
+            self.assertEqual(r.data,b'ONLINE');self.assertIn('Set-Cookie',r.headers)
+            self.assertNotIn('X-Resonance-Offline-Shell',r.headers)
+        with self.c.post('/api/logout',json={},headers=self.h) as r:
+            self.assertEqual(r.status_code,200);self.assertIn('Set-Cookie',r.headers)
+        self.assertEqual(self.c.get('/api/stats').status_code,401)
+
     def test_external_token_and_session_rotation(self):
         token={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.get('/api/stats',headers=token).status_code,200)
