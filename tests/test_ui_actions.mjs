@@ -84,7 +84,7 @@ test('blur preference defaults off, persists and only enables the three playback
  const init=()=>new Function('ref','watch','localStorage',preference+'\nreturn coverBlur')(ref,(_,fn)=>save=fn,storage)
  assert.equal(init().value,false);save(true);assert.equal(init().value,true);save(false);assert.equal(init().value,false)
  assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal((view.match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,3)
- assert.match(backdrop,/<Cover :cover="cover" alt=""/);assert.match(backdrop,/pointer-events:none/);assert.match(backdrop,/object-fit:cover/);assert.match(backdrop,/transform:scale/);assert.match(backdrop,/blur\(32px\)/);assert.match(backdrop,/\.cover-empty\)\{display:none/)
+ assert.match(backdrop,/<Cover :cover="cover" alt=""/);assert.match(backdrop,/pointer-events:none/);assert.match(backdrop,/object-fit:cover/);assert.match(backdrop,/transform:translate/);assert.match(backdrop,/blur\(32px\)/);assert.match(backdrop,/\.cover-empty\)\{display:none/)
 })
 
 
@@ -103,7 +103,7 @@ test('floating lyric menu uses the existing search dialog and keeps desktop acti
  assert.match(text,/:hide-trigger="floating"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
  const view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue')
  assert.match(view,/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
- assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/scale\(1\.12\)/)
+ assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/width:max\(112%,calc\(100% \+ 128px\)\)/)
 })
 
 
@@ -117,5 +117,20 @@ test('page counts share the title row and English captions follow the page type'
  assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
  assert.match(playback,/<h1>播放队列<\/h1><span class="track-heading-count">{{p.queue.length}} 首/)
  assert.match(await src('views/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('views/MenuView.vue'),/class="eyebrow">MORE/)
- const tools=await src('components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background-color:rgba\(255,255,255,\.10\)/);assert.match(tools,/backdrop-filter:blur\(14px\) saturate\(150%\)/)
+ const tools=await src('components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:rgba\(25,31,38,\.32\)/);assert.match(tools,/backdrop-filter:blur\(10px\)/)
+})
+
+
+test('playback navigation shares the breadcrumb row and preserves inspected track links',async()=>{
+ const view=await src('views/PlaybackView.vue'),css=await src('runtime.css')
+ assert.match(view,/<div class="playback-heading"><div class="breadcrumb">[\s\S]*<nav class="playback-switcher"[\s\S]*:to="playbackLink\(r,tab\[0\]\)"[\s\S]*:aria-label="tab\[1\]"/);assert.doesNotMatch(view,/class="subtabs"/)
+ assert.match(css,/grid-template-rows:auto minmax\(0,1fr\);gap:10px/);assert.match(css,/\.playback-switcher \.router-link-exact-active/);assert.match(css,/\.playback-panel\.is-now-playing,\.playback-panel\.is-lyrics\{scrollbar-gutter:auto/)
+})
+test('top bar follows routes and collection headings retain counts and capacity',async()=>{
+ const app=await src('App.vue'),download=await src('features/offline/DownloadsView.vue'),library=await src('views/LibraryView.vue')
+ const r={path:'/albums',params:{}},l={playlists:[{id:'p',name:'My Playlist'}]},groups=[{items:[['/albums','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists','我的歌单']]}]
+ const code=app.slice(app.indexOf('const pageTitle='),app.indexOf('const storage='))
+ const title=new Function('computed','r','l','groups',code+'return pageTitle')(computed,r,l,groups)
+ for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
+ assert.match(app,/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
 })

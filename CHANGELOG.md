@@ -1,3 +1,9 @@
+## v0.1.51
+
+- Use compact playback navigation icons alongside the track breadcrumb; show the current page in the top bar.
+- Align download capacity and collection descriptions, and increase desktop library statistics spacing.
+- Remove the reserved playback scrollbar gutter, extend blurred cover edges and simplify the mobile lyric menu surface.
+
 ## v0.1.50
 
 - Align desktop lyric controls, refine the floating glass menu, and scale blurred cover backgrounds to 1.12.

@@ -40,13 +40,13 @@ onMounted(refresh)
 </script>
 <template>
   <section class="view runtime-view downloads-view" id="downloads">
-    <div class="section-head"><div><div class="eyebrow">DOWNLOAD</div><div class="track-heading-line"><h1>下载</h1><span class="track-heading-count">{{records.length}} 首</span></div><p>{{fileSize(used)}} · {{offline?'Offline':'Online'}}</p></div></div>
+    <div class="section-head"><div><div class="eyebrow">DOWNLOAD</div><div class="track-heading-line"><h1>下载</h1><span class="track-heading-count">{{records.length}} 首</span></div><p>管理已缓存到浏览器的音乐</p></div></div>
     <div v-if="!offline" class="panel downloads-panel">
       <div class="downloads-task-heading"><div class="panel-title">下载进度</div><div class="downloads-task-actions"><button v-if="busy" class="btn" @click="downloads.cancelAll()">取消全部下载</button><button v-if="tasks.some(j=>!pendingJob(j))" class="btn" @click="downloads.clearFinished()">清除已结束任务</button></div></div>
       <DownloadTasks :jobs="tasks"/>
     </div>
     <div class="downloads-library">
-      <div class="section-title"><div class="track-heading-line"><h2>已下载</h2><span class="track-heading-count">{{filtered.length}} 首</span></div><span>{{fileSize(filteredBytes)}}</span></div>
+      <div class="section-title"><div class="track-heading-line"><h2>已下载</h2><span class="track-heading-count">{{filtered.length}} 首 · {{fileSize(filteredBytes)}}</span><span v-if="filter.trim()" class="track-heading-count">（总计 {{fileSize(used)}}）</span></div></div>
       <div class="downloads-toolbar downloads-library-toolbar">
         <div class="downloads-search"><Search class="ic" aria-hidden="true"/><input v-model="filter" class="field search-field" type="search" placeholder="搜索本地音乐" aria-label="搜索本地音乐"></div>
         <div class="downloads-task-actions">
