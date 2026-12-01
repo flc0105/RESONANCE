@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
+const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const instantiate=(text,args,result)=>new Function(...Object.keys(args),script(text)+'\nreturn '+result)(...Object.values(args))
+const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+
+test('action menu anchors in viewport, ignores disabled items, dismisses and restores focus',async()=>{
+  const calls=[],listeners=new Map();let dismiss,unmount,focused=0,cleanup=0
+  const button={getBoundingClientRect:()=>({right:310,top:580,bottom:614}),focus:()=>focused++}
+  const first={focus:()=>calls.push('focus item')}
+  const win={innerHeight:640,addEventListener:(n,f)=>listeners.set(n,f),removeEventListener:n=>listeners.delete(n)}
+  const menu=instantiate(await src('components/ui/UiActionMenu.vue'),{ref,nextTick:async()=>{},onBeforeUnmount:f=>unmount=f,useId:()=>1,watch:()=>{},defineProps:()=>({items:[]}),defineEmits:()=> (...a)=>calls.push(a),listenForMenuDismiss:x=>{dismiss=x;return ()=>cleanup++},window:win,document:{documentElement:{clientWidth:320},activeElement:first}},'{anchor,popup,opened,position,open,select,key,scroll}')
+  menu.anchor.value={querySelector:()=>button,contains:x=>x===button};menu.popup.value={scrollHeight:180,querySelectorAll:()=>[first],contains:()=>false}
+  await menu.open();assert.equal(menu.opened.value,true);assert.equal(menu.position.value.bottom,'65px');assert.equal(menu.position.value.left,'126px');assert.equal(listeners.size,2)
+  menu.select({disabled:true,key:'delete'});assert.ok(menu.opened.value);menu.select({key:'edit'});assert.equal(menu.opened.value,false);assert.deepEqual(calls.at(-1),['select','edit']);assert.equal(focused,1);assert.equal(listeners.size,0)
+  await menu.open();menu.scroll({target:{contains:()=>false}});assert.equal(menu.opened.value,true);dismiss.escape({preventDefault(){}});assert.equal(menu.opened.value,false);assert.equal(focused,2)
+  await menu.open();dismiss.outside({target:button});assert.equal(menu.opened.value,true);dismiss.outside({target:{}});assert.equal(menu.opened.value,false);await menu.open();unmount();assert.equal(listeners.size,0);assert.equal(cleanup,4)
+})
+
+test('download actions preserve offline-only playback, confirmation, selection and local deletion',async()=>{
+  const text=await src('features/offline/DownloadsView.vue')
+  const listRows=[{id:'a',track:{title:'One',artist:'Artist'},bytes:20},{id:'b',track:{title:'Two'},bytes:30}]
+  for(const offline of [false,true]){
+    let busy=false,rows=listRows.slice();const calls=[]
+    const p={queue:[{id:'a'},{id:'b'}],remove:i=>{calls.push(['queue remove',i]);p.queue.splice(i,1)},playList:(...a)=>calls.push(['play',...a]),add:items=>calls.push(['add',items])}
+    const state=instantiate(text,{ref,computed,watch:()=>{},onMounted:()=>{},useRouter:()=>({push:v=>calls.push(['route',v])}),usePlayer:()=>p,useLibrary:()=>({notify(){}}),useDownloads:()=>({busy:()=>busy,state:{jobs:[]},removed:ids=>calls.push(['removed',ids])}),isOffline:()=>offline,list:async()=>rows,remove:async ids=>{calls.push(['delete',ids]);rows=rows.filter(r=>!ids.includes(r.id))},localTrack:r=>({id:r.id}),Info:'Info',Trash2:'Trash2',ListPlus:'ListPlus'},'{bulkActions,bulkAction,refresh,visible,localSelected,selectLocal,play,enqueue,rowActions,rowAction,deleteIds,confirmDelete,requestDelete,filter,filteredBytes}')
+    await state.refresh();assert.equal(state.filteredBytes.value,50);state.filter.value='one';assert.equal(state.filteredBytes.value,20);state.filter.value='';state.visible.value.forEach(r=>state.selectLocal(r.id,true));assert.deepEqual(state.localSelected.value,['a','b'])
+    assert.deepEqual(state.bulkActions.value.map(x=>x.key),offline?['queue','delete']:['delete']);state.play('a');state.bulkAction('queue');assert.equal(calls.some(c=>c[0]==='play'),offline);assert.equal(calls.some(c=>c[0]==='add'),offline)
+    assert.deepEqual(state.rowActions(listRows[0]).map(r=>r.key),offline?['info','delete']:['delete'])
+    busy=true;state.bulkAction('delete');assert.deepEqual(state.deleteIds.value,[]);state.rowAction('delete',listRows[0]);assert.deepEqual(state.deleteIds.value,[]);busy=false
+    state.rowAction('delete',listRows[0]);assert.deepEqual(state.deleteIds.value,['a']);assert.ok(!calls.some(c=>c[0]==='delete'));await state.confirmDelete();assert.deepEqual(state.localSelected.value,['b']);assert.equal(p.queue.some(x=>x.id==='a'),!offline)
+    state.bulkAction('delete');await state.confirmDelete();assert.equal(state.visible.value.length,0)
+  }
+})
+
+test('UI entry points retain playlist operations and distinguish stale references',async()=>{
+  const playlist=await src('views/PlaylistsView.vue'),track=await src('components/TrackTable.vue'),favorites=await src('views/LibraryView.vue'),signal=await src('views/PlaybackView.vue'),downloads=await src('features/offline/DownloadsView.vue')
+  assert.match(playlist,/<UiActionMenu outlined :items="actions"/);for(const key of ['queue','cache','edit','delete'])assert.match(playlist,new RegExp("key:'"+key+"'"));assert.doesNotMatch(playlist,/class="hero-actions playlist-actions"/)
+  assert.match(track,/v-if="t.available!==0&&t.related_count>0"/);assert.match(track,/v-if="menu.t.available===0&&menu.t.related_count>0"/);assert.match(track,/openAvailableVersions/)
+  assert.doesNotMatch(favorites,/自动汇总已收藏曲目/);assert.match(signal,/step\[1\]==='OUTPUT'&&isCurrent/);assert.equal((signal.match(/刷新输出设备/g)||[]).length,1)
+  assert.match(downloads,/<table class="tracks">/);assert.match(downloads,/<UiActionMenu :items="rowActions\(record\)"/);assert.match(downloads,/<DownloadTasks :jobs="tasks"/)
+})
+
+
+test('cover uses separate shuffle and repeat controls, sharing the same Store as the bottom player',async()=>{
+ const text=await src('components/PlayerControls.vue')
+ assert.equal((text.match(/@click="p.toggleShuffle\(\)"/g)||[]).length,1)
+ assert.equal((text.match(/@click="p.cycleRepeat\(\)"/g)||[]).length,1)
+ assert.match(text,/:active="p.shuffle"/);assert.match(text,/:active="p.repeat!=='off'"/);assert.match(text,/p.repeat==='one'\?Repeat1:Repeat/)
+ assert.doesNotMatch(text,/UiActionMenu|modeIcon|slot name="leading"/)
+})
+
+test('download and cover retain compact actions, both lyric layouts use shared tools',async()=>{
+ const downloads=await src('features/offline/DownloadsView.vue'),view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue'),tools=await src('components/LyricTools.vue')
+ assert.doesNotMatch(downloads,/switchMode|进入 Offline|返回 Online/);assert.match(downloads,/<UiActionMenu :items="bulkActions"/);assert.match(downloads,/播放全部/)
+ const cover=view.slice(view.indexOf("mode==='now-playing'&&t"),view.indexOf("mode==='lyrics'&&t"));assert.match(cover,/<PlayerControls large\/>/);assert.match(cover,/<div class="now-actions">[\s\S]*<TrackCollectionActions :track="t" link only="favorite"/);assert.match(cover,/添加到歌单/);assert.doesNotMatch(cover,/播放队列|音频链路/)
+ assert.match(menu,/<slot name="footer"/);assert.match(menu,/menuitemcheckbox/);assert.match(view,/key:'translation'/);assert.doesNotMatch(view,/key:'follow'/);assert.match(view,/key:'favorite'/);assert.match(view,/key:'playlist'/)
+ assert.equal((view.match(/<LyricTools /g)||[]).length,2);assert.match(tools,/<OnlineLyricsDialog[\s\S]*<IconButton v-if="!floating" class="lyric-follow" :icon="LocateFixed"[\s\S]*<UiActionMenu/);assert.match(tools,/emit\('adjust-offset',-.25\)/);assert.match(tools,/emit\('adjust-offset',.25\)/)
+})
+
+test('track info and lyric menus use current track and respect offline and availability guards',async()=>{
+ const text=await src('views/PlaybackView.vue'),handlers=text.slice(text.indexOf('const collectionActions='),text.indexOf('watch([target,mode,explicit]'))
+ for(const offline of [true,false]){
+  const t=ref({id:'a',codec:'FLAC',available:1}),translation=ref(true),calls=[],l={favorites:['a'],favoriteBusy:{},toggleFavorite:id=>calls.push(['favorite',id]),choose:items=>calls.push(['choose',items])},router={push:v=>calls.push(['route',v])}
+  const args={computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
+  const state=new Function(...Object.keys(args),handlers+'\nreturn {lyricActions,lyricAction,infoActions,infoAction}')(...Object.values(args))
+  assert.deepEqual(state.lyricActions.value.map(x=>x.key),offline?['translation']:['translation','favorite','playlist']);state.lyricAction('translation');assert.equal(translation.value,false)
+  assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['favorite','playlist','flac']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac');assert.equal(calls.length,offline?0:3)
+  if(!offline)assert.deepEqual(calls[2],['route',{path:'/flac-manager',query:{scope:'track',id:'a'}}])
+  l.favoriteBusy.a=true;state.lyricAction('favorite');assert.equal(calls.length,offline?0:3)
+  t.value={id:'b',codec:'FLAC',available:0};assert.ok(!state.infoActions.value.some(x=>x.key==='flac'));state.infoAction('flac');assert.equal(calls.length,offline?0:3)
+  t.value={id:'c',codec:'AAC',available:1};assert.ok(!state.infoActions.value.some(x=>x.key==='flac'))
+ }
+ const info=text.slice(text.indexOf("mode==='info'&&t"),text.indexOf("mode==='signal'&&t"));assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.doesNotMatch(info,/<TrackCollectionActions|管理 FLAC<\/RouterLink>/)
+})
+
+test('blur preference defaults off, persists and only enables the three playback layouts',async()=>{
+ const theme=await src('theme.js'),settings=await src('views/SettingsView.vue'),view=await src('views/PlaybackView.vue'),backdrop=await src('components/PlaybackBackdrop.vue')
+ const preference=theme.slice(theme.indexOf('export const coverBlur'),theme.indexOf('const media=')).replace('export const','const')
+ const data=new Map();let save
+ const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}
+ const init=()=>new Function('ref','watch','localStorage',preference+'\nreturn coverBlur')(ref,(_,fn)=>save=fn,storage)
+ assert.equal(init().value,false);save(true);assert.equal(init().value,true);save(false);assert.equal(init().value,false)
+ assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal((view.match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,3)
+ assert.match(backdrop,/<Cover :cover="cover" alt=""/);assert.match(backdrop,/pointer-events:none/);assert.match(backdrop,/object-fit:cover/);assert.match(backdrop,/transform:scale/);assert.match(backdrop,/blur\(32px\)/);assert.match(backdrop,/\.cover-empty\)\{display:none/)
+})
+
+
+test('floating lyric menu uses the existing search dialog and keeps desktop actions separate',async()=>{
+ const text=await src('components/LyricTools.vue'),dialog=await src('components/OnlineLyricsDialog.vue')
+ for(const online of [false,true]){
+  const props={floating:true,follow:true,items:[{key:'translation'},...(online?[{key:'favorite'},{key:'playlist'}]:[])]},calls=[]
+  const t=instantiate(text,{computed,ref,defineProps:()=>props,defineEmits:()=> (...args)=>calls.push(args),getWorkspace:()=>({online}),Globe:'Globe',LocateFixed:'LocateFixed'},'{menuItems,select,searchDialog}')
+  t.searchDialog.value={start:()=>calls.push(['search'])}
+  assert.deepEqual(t.menuItems.value.map(x=>x.key),online?['search','follow','translation','favorite','playlist']:['follow','translation'])
+  assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,true);props.follow=false;assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,false)
+  t.select('search');t.select('follow');t.select('translation');assert.deepEqual(calls,[...(online?[['search']]:[]),['toggle-follow'],['select','translation']])
+  props.floating=false;assert.equal(t.menuItems.value,props.items)
+ }
+ assert.match(dialog,/defineExpose\(\{start\}\)/);assert.match(dialog,/async function start\(\)\{if\(offline\)return/);assert.match(dialog,/v-if="!hideTrigger"/)
+ assert.match(text,/:hide-trigger="floating"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
+ const view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue')
+ assert.match(view,/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
+ assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/scale\(1\.06\)/)
+})
