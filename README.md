@@ -98,7 +98,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 - 转码由单工作线程完整生成 M4A/FLAC，再通过带认证的 HTTP Range 传输。正在执行的预转码不会被中途强杀，等待中的当前曲目优先。下一首预转码使用实际播放队列和随机计划；不预转码整张专辑。
 - 独立缓存目录为 `DATA_DIR/cache/audio`（默认 `data/cache/audio`），不属于音乐库。默认 512 MiB、最后访问 24 小时、LRU+TTL；允许手动清除未使用缓存。播放/准备时的短期租约（180 秒；客户端每 45 秒续租）保护文件，后台暂停计时器可能失效，资源失效后点击播放可重新准备。容量是回收目标，不是硬磁盘配额：生成中、受保护文件可能临时超出。仅完成文件纳入容量显示；FFmpeg 任务最多 900 秒。保持单进程部署。
 - 已兼容的低规格 FLAC/AAC 不重复编码；有损音源选择 FLAC 档位保留原编码，不制造伪无损。AAC 的 kbps 是编码目标，实际值及文件大小来自 FFprobe/磁盘。多声道 AAC 转码限制为最多双声道。FLAC 降位深使用三角 dithering。
-- 首次冷缓存需等待完整转码；失败不自动回退 Original。Safari 在异步准备后可能需要再按一次播放。Signal Path 展示浏览器格式支持预测、媒体就绪与播放状态、缓冲、获授权的设备名称，以及默认 AudioContext 探测的设备首选采样率、最大声道数与有效延迟。进入当前曲目的 Signal Path、窗口重新获得焦点、支持的设备变化事件或手动刷新时更新探测结果；探测不接入播放链路。首选采样率与 STREAM 不一致时提示可能重采样。HTMLAudioElement 内部 PCM 规格及 DAC 实际输出/bit-perfect 仍不可直接读取。
+- 首次冷缓存需等待完整转码；失败不自动回退 Original。Safari 在异步准备后可能需要再按一次播放。Signal Path 展示媒体就绪与播放状态、ReadyState、获授权的设备名称，以及默认 AudioContext 探测的设备首选采样率、最大声道数与有效延迟。进入当前曲目的 Signal Path、窗口重新获得焦点、支持的设备变化事件或手动刷新时更新探测结果；探测不接入播放链路。首选采样率与 STREAM 不一致时提示可能重采样。HTMLAudioElement 内部 PCM 规格及 DAC 实际输出/bit-perfect 仍不可直接读取。
 - 不需要数据库迁移或重扫。原始文件、标签、封面/歌词规则、歌单、认证均不写入或改变。配置缺省字段自动兼容。
 - 验证命令：`python3 -m unittest discover -s tests -p 'test_*.py'`；`node --test tests/*.mjs`。
 

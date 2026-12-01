@@ -45,11 +45,11 @@ test('late probes cannot overwrite a newer device or update a disposed view',asy
  const first=observer.refresh();await observer.refresh();finish();await first;assert.deepEqual(received,[88200])
  const pending=observer.refresh();observer.dispose();await pending;assert.deepEqual(received,[88200])
 })
-test('format prediction and real media readiness remain distinct',()=>{
- assert.match(describeBrowser({support:'probably',ready:4},true),/预计支持（probably） · 正在播放/)
+test('browser display reports media readiness without format prediction',()=>{
+ assert.match(describeBrowser({support:'probably',ready:4},true),/^正在播放$/)
  assert.match(describeBrowser({support:'probably',ready:4},false),/可播放数据已就绪/)
- assert.match(describeBrowser({support:'maybe',ready:1},false),/可能支持（maybe） · 元数据已就绪/)
- assert.match(describeBrowser({support:'',ready:0},false),/未确认 · 等待媒体数据/)
+ assert.match(describeBrowser({support:'maybe',ready:1},false),/^元数据已就绪$/)
+ assert.match(describeBrowser({support:'',ready:0},false),/^等待媒体数据$/)
  assert.match(describeBrowser({support:'probably',ready:2},true),/当前媒体数据已就绪/)
 })
 test('Signal Path reuses current player data and refresh button, not inspected track playback',()=>{
@@ -59,5 +59,9 @@ test('Signal Path reuses current player data and refresh button, not inspected t
  assert.match(view,/@click="refreshOutput\(\)"/)
  assert.match(view,/describeBrowser\(b,p.playing\)/)
  assert.match(view,/describeOutput\(outputProbe.value,ss\?\.rate,b.deviceKnown\)/)
- assert.match(view,/内部 PCM 规格未公开/)
+ assert.doesNotMatch(view,/内部 PCM 规格未公开|缓冲至|音质为上限|文件大小为实际|FFprobe/)
+ assert.match(view,/ReadyState \${b.ready}/)
+ assert.match(view,/Bit-perfect：未验证/)
+ assert.match(view,/<QualitySelector\/>/)
+ assert.doesNotMatch(describeOutput({sampleRate:96000,maxChannels:2,baseLatency:256/96000},96000,false),/实际设备|硬件输出规格未知/)
 })

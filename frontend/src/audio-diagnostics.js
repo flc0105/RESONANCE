@@ -31,9 +31,7 @@ export function observeOutput(onResult,env=globalThis){
 }
 
 export function describeBrowser(browser,playing){
- const support=({probably:'预计支持（probably）',maybe:'可能支持（maybe）'})[browser.support]||'未确认'
- const readiness=playing&&browser.ready>=3?'正在播放':browser.ready>=3?'可播放数据已就绪':browser.ready===2?'当前媒体数据已就绪':browser.ready===1?'元数据已就绪':'等待媒体数据'
- return `格式支持：${support} · ${readiness}`
+ return playing&&browser.ready>=3?'正在播放':browser.ready>=3?'可播放数据已就绪':browser.ready===2?'当前媒体数据已就绪':browser.ready===1?'元数据已就绪':'等待媒体数据'
 }
 
 export function describeOutput(probe,streamRate,deviceKnown){
@@ -45,6 +43,5 @@ export function describeOutput(probe,streamRate,deviceKnown){
  if(probe?.outputLatency)parts.push(`输出延迟 ${(probe.outputLatency*1000).toFixed(2)} ms`)
  if(probe?.sampleRate&&Number(streamRate)>0&&probe.sampleRate!==Number(streamRate))parts.push('与 STREAM 采样率不同，可能重采样')
  if(!probe?.sampleRate)parts.push('设备首选采样率未知')
- parts.push(deviceKnown?'实际硬件规格未知':'实际设备或硬件输出规格未知')
  return parts.join(' · ')
 }
