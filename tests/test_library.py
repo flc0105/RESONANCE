@@ -28,6 +28,26 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())
         raw=self.lib.track(self.track['id'],True)['tags'];self.assertEqual([x for x in raw if x[0]=='X-Custom'],[['X-Custom','A'],['X-Custom','B']]);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
         self.lib.scan();self.assertEqual(self.lib.scan_status()['indexed'],0);self.lib.scan(True);self.assertEqual(self.lib.scan_status()['indexed'],1);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
+    def test_detail_stored_flac_metadata(self):
+        from backend.flac_manager.reader import read, streaminfo, tags
+        snapshot=read(self.file); vendor, raw=tags(snapshot)
+        detail=self.lib.track(self.track['id'],True)
+        self.assertEqual(detail['audio_md5'],streaminfo(snapshot.blocks[0])['audio_md5'])
+        self.assertEqual(detail['vendor'],vendor)
+        self.assertEqual(detail['tags'],raw)
+        self.assertEqual(detail['album_id'],self.track['album_id'])
+        self.assertNotIn('audio_md5',self.lib.track(self.track['id']))
+        self.assertNotIn('vendor',self.lib.tracks()['items'][0])
+        self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
+    def test_missing_detail_file_keeps_indexed_tags(self):
+        moved=self.file.with_suffix('.temporarily-missing')
+        self.file.rename(moved)
+        try:
+            detail=self.lib.track(self.track['id'],True)
+            self.assertEqual(detail['title'],self.track['title'])
+            self.assertIn(['DATE','2024'],detail['tags'])
+            self.assertNotIn('audio_md5',detail)
+        finally:moved.rename(self.file)
     def test_search_and_folder(self):
         self.assertEqual(self.lib.tracks(q='晴る')['total'],1);self.assertEqual(self.lib.tracks(q='MORA')['total'],1);self.assertEqual(self.lib.tracks(q='%')['total'],0)
         self.assertEqual(self.lib.folder(self.track['root'],'')[0]['name'],'Japanese'); self.assertTrue(any('track' in x for x in self.lib.folder(self.track['root'],'Japanese/Artist/Record [mora]')))
