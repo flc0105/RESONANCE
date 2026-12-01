@@ -5,8 +5,8 @@ from pathlib import PurePosixPath
 from typing import Callable, Mapping, Sequence
 
 Fields = Mapping[str, Sequence[str]]
-# Increment when adapter rules change so old index rows are refreshed.
-SOURCE_POLICY_VERSION = 1
+# Increment when source rules change so old index rows are refreshed.
+SOURCE_POLICY_VERSION = 2
 
 
 def first(fields: Fields, key: str) -> str:
@@ -27,13 +27,9 @@ ADAPTERS = (
     SourceAdapter('Qobuz', lambda f: first(f, 'description').startswith('Interprètes')),
 )
 
-FOLDER_SOURCES = {name.casefold(): name for name in (
-    'mora', 'OTOTOY', 'Qobuz', 'Apple Music', 'YouTube', 'Bilibili',
-)}
-
 
 def detect_source(fields: Fields, relative_path: str) -> str:
-    """Return the canonical source name, or an empty string if unidentified.
+    """Return the platform adapter name or original directory label, if any.
 
     Input fields are the scanner's case-insensitive, read-only index projection.
     No custom SOURCE fields, generic substring checks, or tag writes.
@@ -43,8 +39,8 @@ def detect_source(fields: Fields, relative_path: str) -> str:
             return adapter.name
     # Closest containing directory is most specific; never inspect track filename.
     for part in reversed(PurePosixPath(relative_path).parts[:-1]):
-        for label in re.findall(r'\[([^\[\]]+)\]', part):
-            source = FOLDER_SOURCES.get(label.casefold())
-            if source:
-                return source
+        # The first bracket label is the source; retain its original spelling.
+        match = re.search(r'\[([^\[\]]+)\]', part)
+        if match:
+            return match[1]
     return ''

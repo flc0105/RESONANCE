@@ -59,7 +59,28 @@ def read_lrc(f):
     data=f.read_bytes()
     return data.decode('utf-16') if data.startswith((b'\xff\xfe',b'\xfe\xff')) else data.decode('utf-8-sig')
 
+def lyric_offset(library, id):
+    with library.db() as c:
+        row = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (id,)).fetchone()
+    return row[0] if row else 0
+
+
+def save_lyric_offset(library, id, offset_ms):
+    # Positive values advance the display. Store separately from the LRC time axis.
+    if type(offset_ms) is not int or abs(offset_ms) > 2**53 - 1:
+        raise ValueError('offset_ms must be a safe integer')
+    library.track(id)
+    with library.db() as c:
+        if offset_ms:
+            c.execute('INSERT INTO lyric_offsets(track_id,offset_ms) VALUES(?,?) '
+                      'ON CONFLICT(track_id) DO UPDATE SET offset_ms=excluded.offset_ms', (id, offset_ms))
+        else:
+            c.execute('DELETE FROM lyric_offsets WHERE track_id=?', (id,))
+    return {'offset_ms': offset_ms}
+
+
 def resolve(library,id):
     mode,f=matched_file(library,id)
-    if f: return {'mode':mode,'file':f.name,'lines':parse_lrc(read_lrc(f))}
-    return {'mode':None,'file':None,'lines':[]}
+    return {'mode':mode,'file':f.name if f else None,
+            'lines':parse_lrc(read_lrc(f)) if f else [],
+            'offset_ms':lyric_offset(library,id)}

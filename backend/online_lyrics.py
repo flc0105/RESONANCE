@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlencode, quote
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
-from .lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc
+from .lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc, lyric_offset
 from .library import norm
 
 BASE = 'https://music.163.com'
@@ -234,7 +234,7 @@ def check_update(library,id):
     if new>old:
         # Original checkForLyricsUpdate() passes the local artist/title and literal album.
         artist,title=local_identity(library,id)
-        result['preview']=preview(combine(data,remote_id,artist,title,'album'))
+        result['preview']=dict(preview(combine(data,remote_id,artist,title,'album')),offset_ms=lyric_offset(library,id))
     return result
 
 
@@ -261,5 +261,5 @@ def save(library,id,text,expected,expected_directory,expected_filename):
                 os.replace(pending,path)
         finally:
             if pending: pending.unlink(missing_ok=True)
-    result.update(mode='directory',file=path.name)
+    result.update(mode='directory',file=path.name,offset_ms=lyric_offset(library,id))
     return result

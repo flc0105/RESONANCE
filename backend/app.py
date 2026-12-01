@@ -3,7 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
-from .lyrics import resolve
+from .lyrics import resolve, lyric_offset, save_lyric_offset
 from . import online_lyrics
 from .streaming import Streaming
 from .auth import AuthStore, USERNAME, verify_password
@@ -161,6 +161,8 @@ def create_app(test_config=None):
         resp=send_file(p,mimetype='image/jpeg',conditional=True,max_age=86400); resp.headers['Cache-Control']='private, max-age=86400'; return resp
     @app.get('/api/lyrics/<id>')
     def lyrics(id): return jsonify(resolve(lib,id))
+    @app.put('/api/lyrics/<id>/offset')
+    def lyrics_offset(id): return jsonify(save_lyric_offset(lib,id,body().get('offset_ms')))
     @app.get('/api/lyrics/<id>/online-context')
     def lyrics_context(id): return jsonify(online_lyrics.context(lib,id))
     @app.post('/api/lyrics/<id>/search')
@@ -168,7 +170,7 @@ def create_app(test_config=None):
         lib.track(id); return jsonify(items=online_lyrics.search(body().get('keyword')))
     @app.post('/api/lyrics/<id>/preview')
     def lyrics_preview(id):
-        lib.track(id); return jsonify(online_lyrics.fetch_preview(body().get('result')))
+        lib.track(id); return jsonify(dict(online_lyrics.fetch_preview(body().get('result')),offset_ms=lyric_offset(lib,id)))
     @app.post('/api/lyrics/<id>/check-update')
     def lyrics_update(id): return jsonify(online_lyrics.check_update(lib,id))
     @app.post('/api/lyrics/<id>/save')

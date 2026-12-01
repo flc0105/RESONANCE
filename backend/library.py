@@ -78,6 +78,7 @@ class Library:
             CREATE INDEX IF NOT EXISTS ix_root ON tracks(root,rel);
             CREATE INDEX IF NOT EXISTS ix_artist ON tracks(artist);
             CREATE INDEX IF NOT EXISTS ix_track_identity ON tracks(artist,title,available);
+            CREATE TABLE IF NOT EXISTS lyric_offsets(track_id TEXT PRIMARY KEY, offset_ms INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);

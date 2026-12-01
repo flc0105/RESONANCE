@@ -41,3 +41,41 @@ test('collapsed disclosure is out of flow and mobile CSS does not affect desktop
  assert.match(source,/@click="toolsExpanded=false"/);assert.match(source,/@click="toolsExpanded=true"/)
  assert.match(source,/watch\(toolsExpanded,\(\)=>\{if\(isMobileLyrics.value\)nextTick\(scroll\)\}\)/)
 })
+
+// Exercise the actual shared view handlers and ordered online resource writes.
+import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/lyrics-resource.js'
+const offsetHandlers=source.slice(source.indexOf('function showLyrics('),source.indexOf('function playInspected('))
+function offsetFixture(workspace){
+ const ref=value=>({value}),target=ref('a'),mode=ref('lyrics'),explicit=ref(false),details=ref(null),lyrics=ref({lines:[]}),err=ref(''),offset=ref(0),loadedLyricId=ref(null),follow=ref(true),errors=[],p={lyricOverride:null},l={fail:e=>errors.push(e.message)}
+ const api=()=>assert.fail('unexpected network')
+ const args={target,mode,explicit,details,lyrics,err,offset,loadedLyricId,follow,p,l,api,workspace}
+ return {...args,errors,...new Function(...Object.keys(args),'let serial=0;\n'+offsetHandlers+'\nreturn {load,adjustOffset,applyOnlineLyrics}')(...Object.values(args))}
+}
+test('stored adjustment restores per track, preserves lyric replacement and resets to zero',async()=>{
+ const stored={a:500,b:-250},calls=[]
+ const f=offsetFixture({lyrics:async id=>({lines:[{time_ms:1000,text:id}],offset_ms:stored[id]||0}),saveLyricOffset:async(id,ms)=>{calls.push([id,ms]);stored[id]=ms}})
+ await f.load();assert.equal(f.offset.value,.5)
+ f.adjustOffset(.25);f.adjustOffset(.25);assert.equal(f.offset.value,1);assert.deepEqual(calls,[['a',750],['a',1000]])
+ f.applyOnlineLyrics({lines:[{time_ms:500,text:'temporary'}],offset_ms:500});assert.equal(f.offset.value,1)
+ f.adjustOffset(-.25);await f.load();assert.equal(f.offset.value,.75);assert.equal(f.lyrics.value.lines[0].text,'temporary')
+ f.target.value='b';await f.load();assert.equal(f.offset.value,-.25);f.adjustOffset(.25);assert.equal(stored.b,0)
+ f.p.lyricOverride=null;f.target.value='a';await f.load();assert.equal(f.offset.value,.75)
+})
+test('late lyric loads cannot overwrite the selected track and offline uses snapshot only',async()=>{
+ let finish;const slow=new Promise(r=>finish=r)
+ const f=offsetFixture({lyrics:id=>id==='a'?slow:Promise.resolve({lines:[],offset_ms:-250}),saveLyricOffset:null})
+ const old=f.load();f.adjustOffset(.25);assert.equal(f.offset.value,0)
+ f.target.value='b';await f.load();finish({lines:[],offset_ms:500});await old
+ assert.equal(f.offset.value,-.25);f.adjustOffset(.25);assert.equal(f.offset.value,0);assert.equal(f.errors.length,0)
+})
+test('offset saves are ordered, a read waits for pending writes, and failures do not block later saves',async()=>{
+ const calls=[];let finish;const gate=new Promise(r=>finish=r);let saved=0
+ const api=async(path,method,body)=>{calls.push([path,method,body]);if(method==='PUT'){if(body.offset_ms===250)await gate;if(body.offset_ms===500)throw Error('failed');saved=body.offset_ms;return {offset_ms:saved}}return {offset_ms:saved}}
+ const a=saveOnlineLyricOffset('a/b',250,api),b=saveOnlineLyricOffset('a/b',500,api),c=saveOnlineLyricOffset('a/b',750,api);const rejection=assert.rejects(b,/failed/);const read=readOnlineLyrics('a/b',api)
+ await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,1);finish();await a;await rejection;await c
+ assert.deepEqual(await read,{offset_ms:750});assert.deepEqual(calls.map(x=>[x[0],x[2]?.offset_ms]),[['/lyrics/a%2Fb/offset',250],['/lyrics/a%2Fb/offset',500],['/lyrics/a%2Fb/offset',750],['/lyrics/a%2Fb',undefined]])
+})
+test('save failure is visible without discarding current adjustment',async()=>{
+ const f=offsetFixture({lyrics:async()=>({lines:[],offset_ms:0}),saveLyricOffset:async()=>{throw Error('write failed')}})
+ await f.load();f.adjustOffset(.25);await new Promise(r=>setTimeout(r,0));assert.equal(f.offset.value,.25);assert.deepEqual(f.errors,['歌词偏移保存失败：write failed'])
+})
