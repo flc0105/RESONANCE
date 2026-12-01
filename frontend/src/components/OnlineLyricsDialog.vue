@@ -5,7 +5,7 @@ import UiDialog from './ui/UiDialog.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import {api,time} from '../api'
 import {getWorkspace} from '../workspace'
-const offline=!getWorkspace().online;const props=defineProps({track:{type:Object,required:true},compact:Boolean})
+const offline=!getWorkspace().online;const props=defineProps({track:{type:Object,required:true},hideTrigger:Boolean})
 const emit=defineEmits(['apply'])
 const open=ref(false),busy=ref(false),keyword=ref(''),results=ref([]),selected=ref(null),candidate=ref(null),context=ref(null),error=ref(''),message=ref(''),overwrite=ref(false),searched=ref(false)
 let serial=0
@@ -14,7 +14,7 @@ const canSave=computed(()=>!!context.value?.directory&&(!context.value.existing|
 function resetPreview(){candidate.value=null;selected.value=null;overwrite.value=false;message.value=''}
 async function run(fn){const n=++serial;busy.value=true;error.value='';try{await fn(()=>n===serial)}catch(e){if(n===serial)error.value=e.message||'请求失败'}finally{if(n===serial)busy.value=false}}
 async function readContext(valid){try{const data=await api(path.value+'/online-context');if(valid())context.value=data;return data}catch(e){if(valid()){context.value=null;error.value=e.message}return null}}
-async function start(){open.value=true;results.value=[];searched.value=false;context.value=null;resetPreview();keyword.value=`${props.track.artist||''} - ${props.track.title||''}`;await run(async valid=>{const ctx=await readContext(valid);if(!valid())return;if(ctx)keyword.value=ctx.keyword;await find(valid)})}
+async function start(){if(offline)return;open.value=true;results.value=[];searched.value=false;context.value=null;resetPreview();keyword.value=`${props.track.artist||''} - ${props.track.title||''}`;await run(async valid=>{const ctx=await readContext(valid);if(!valid())return;if(ctx)keyword.value=ctx.keyword;await find(valid)})}
 async function find(valid){resetPreview();results.value=[];searched.value=false;const data=await api(path.value+'/search','POST',{keyword:keyword.value});if(valid()){results.value=data.items;searched.value=true}}
 function search(){return run(find)}
 function choose(item){resetPreview();selected.value=item;return run(async valid=>{const data=await api(path.value+'/preview','POST',{result:item});if(valid())candidate.value=data})}
@@ -22,10 +22,11 @@ function update(){resetPreview();return run(async valid=>{const data=await api(p
 function temporary(){if(!candidate.value||busy.value)return;emit('apply',candidate.value);open.value=false}
 function save(){if(!candidate.value||!canSave.value)return;return run(async valid=>{const c=context.value;try{const data=await api(path.value+'/save','POST',{text:candidate.value.text,expected:c.existing,directory:c.directory,filename:c.filename});if(valid()){emit('apply',data);open.value=false}}catch(e){if(e.status===409&&valid()){overwrite.value=false;await readContext(valid)}throw e}})}
 function back(){resetPreview();error.value=''}
+defineExpose({start})
 onBeforeUnmount(()=>{serial++})
 </script>
 <template><template v-if="!offline">
-  <button type="button" :class="[compact?'icon-btn':'btn','online-lyrics-trigger']" aria-label="在线搜索歌词" title="在线搜索歌词" @click="start"><Globe class="ic"/><span v-if="!compact">在线搜索</span></button>
+  <button v-if="!hideTrigger" type="button" class="btn online-lyrics-trigger" aria-label="在线搜索歌词" title="在线搜索歌词" @click="start"><Globe class="ic"/><span>在线搜索</span></button>
   <UiDialog v-model="open" title="在线歌词" :description="`${track.artist} · ${track.title}`" :busy="busy" dialog-class="online-lyrics-dialog">
     <div class="online-lyrics-content">
       <form class="online-lyrics-search" @submit.prevent="search">

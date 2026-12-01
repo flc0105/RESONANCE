@@ -21,25 +21,26 @@ test('desktop retains independent lyric scroller',()=>{
  const f=fixture(false);f.pauseLyricFollow();assert.equal(f.follow.value,true);f.scroll();assert.deepEqual(f.calls,[['lines',{top:325,behavior:'auto'}]])
  f.active.value=-1;f.scroll();assert.equal(f.calls.length,1)
 })
-test('mobile and desktop render separate layouts',()=>{
- const mobile=source.slice(source.indexOf('<div v-if="isMobileLyrics" class="lyrics-workspace">'),source.indexOf('<div v-else class="lyrics-stage">'))
- const desktop=source.slice(source.indexOf('<div v-else class="lyrics-stage">'),source.indexOf('</template><template v-else-if="mode===\'info\'&&t">'))
- assert.match(mobile,/<TrackCollectionActions :track="t" compact\/>/)
- assert.match(mobile,/<div v-show="toolsExpanded" class="lyric-tools"/)
- assert.match(mobile,/<button v-if="!toolsExpanded"[^>]+lyric-tools-expand/)
- assert.match(desktop,/<UiActionMenu :items="lyricActions"/)
- assert.match(desktop,/<OnlineLyricsDialog[^>]+@apply="applyOnlineLyrics"/);assert.match(desktop,/class="desktop-lyric-offset"/)
- assert.match(desktop,/class="lyric-header"/);assert.doesNotMatch(desktop,/class="lyric-footer"|同文件双行 LRC|可在设置中配置独立歌词目录/);assert.match(mobile,/class="lyric-tools-actions"[\s\S]*<TrackCollectionActions :track="t" compact\/>/)
- assert.doesNotMatch(desktop,/lyric-tools|compact/)
+test('mobile and desktop retain separate scroll layouts and share the tools component',()=>{
+ const mobile=source.slice(source.indexOf('<div v-if="isMobileLyrics" class="lyrics-workspace"'),source.indexOf('<div v-else class="lyrics-stage"'))
+ const desktop=source.slice(source.indexOf('<div v-else class="lyrics-stage"'),source.indexOf('</template><template v-else-if="mode===\'info\'&&t">'))
+ assert.match(mobile,/<LyricTools :track="t" floating/)
+ assert.doesNotMatch(mobile,/toolsExpanded|class="lyric-tools"|lyric-tools-expand/)
+ assert.match(desktop,/<LyricTools :track="t" :follow="follow"/)
+ for(const layout of [mobile,desktop]){assert.match(layout,/@toggle-follow="follow=!follow"/);assert.match(layout,/@adjust-offset="adjustOffset"/)}
+ assert.match(desktop,/class="lyric-header"/);assert.doesNotMatch(desktop,/class="lyric-footer"|同文件双行 LRC|可在设置中配置独立歌词目录/)
+ assert.doesNotMatch(desktop,/lyric-tools|floating/)
  assert.match(source,/isMobileLyrics.value=event.matches/)
 })
-test('collapsed disclosure is out of flow and mobile CSS does not affect desktop',()=>{
+test('floating mobile tool leaves the scroll viewport intact and clears the last lyric',()=>{
  const extra=css.split('/* Mobile-only lyric workspace;')[1]
+ const tools=readFileSync(new URL('../frontend/src/components/LyricTools.vue',import.meta.url),'utf8')
  assert.match(extra,/@media\(max-width:740px\)\{/)
- assert.match(extra,/\.lyric-tools-expand\{position:absolute;/)
- assert.doesNotMatch(extra,/is-collapsed/)
- assert.match(source,/@click="toolsExpanded=false"/);assert.match(source,/@click="toolsExpanded=true"/)
- assert.match(source,/watch\(toolsExpanded,\(\)=>\{if\(isMobileLyrics.value\)nextTick\(scroll\)\}\)/)
+ assert.match(extra,/padding:5px 0 66px!important/)
+ assert.match(tools,/@media\(max-width:740px\)\{[\s\S]*\.lyric-toolbar\.floating\{position:absolute;/)
+ assert.match(tools,/backdrop-filter:blur\(14px\)/)
+ assert.doesNotMatch(source,/toolsExpanded|lyric-tools-collapse|lyric-tools-expand/)
+ assert.match(source,/watch\(translation,\(\)=>\{if\(isMobileLyrics.value\)nextTick\(scroll\)\}\)/)
 })
 
 // Exercise the actual shared view handlers and ordered online resource writes.
