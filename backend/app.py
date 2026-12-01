@@ -3,6 +3,8 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
+from .artwork import MAX_BYTES
+from .artist_artwork import PREFIX as ARTIST_ARTWORK_PREFIX
 from .lyrics import resolve, lyric_offset, save_lyric_offset
 from . import online_lyrics
 from .streaming import Streaming
@@ -125,6 +127,18 @@ def create_app(test_config=None):
     def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')
     def artists(): return jsonify(lib.facets('artist'))
+    @app.route('/api/artist-avatar', methods=['GET','POST','DELETE'])
+    def artist_avatar():
+        artist = request.args.get('artist','')
+        if request.method == 'POST':
+            request.max_content_length = MAX_BYTES + 64 * 1024
+            upload = request.files.get('image')
+            if upload is None: raise ValueError('Image required')
+            return jsonify(lib.artist_artwork.replace(artist, upload.stream.read(MAX_BYTES + 1), upload.filename))
+        if request.method == 'DELETE':
+            return jsonify(lib.artist_artwork.delete(artist))
+        path, name = lib.artist_artwork.original(artist)
+        return send_file(path, as_attachment=True, download_name=name, conditional=True, max_age=0)
     @app.get('/api/sources')
     def sources(): return jsonify(lib.facets('source'))
     @app.get('/api/folders/<root>')
@@ -155,10 +169,13 @@ def create_app(test_config=None):
                          as_attachment=request.path.startswith('/api/download/'),download_name=p.name)
     @app.get('/api/artwork/<key>')
     def artwork(key):
-        if len(key)!=64 or any(x not in '0123456789abcdef' for x in key): abort(404)
-        p=lib.art/(key+'.jpg')
+        if key.startswith(ARTIST_ARTWORK_PREFIX):
+            p=lib.artist_artwork.preview_path(key)
+        else:
+            if len(key)!=64 or any(x not in '0123456789abcdef' for x in key): abort(404)
+            p=lib.art/(key+'.jpg')
         if not p.is_file(): abort(404)
-        resp=send_file(p,mimetype='image/jpeg',conditional=True,max_age=86400); resp.headers['Cache-Control']='private, max-age=86400'; return resp
+        resp=send_file(p,mimetype='image/jpeg',conditional=True,max_age=86400); resp.headers['Cache-Control']='private, no-cache' if key.startswith(ARTIST_ARTWORK_PREFIX) else 'private, max-age=86400'; return resp
     @app.get('/api/lyrics/<id>')
     def lyrics(id): return jsonify(resolve(lib,id))
     @app.put('/api/lyrics/<id>/offset')

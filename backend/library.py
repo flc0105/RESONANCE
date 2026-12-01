@@ -9,6 +9,7 @@ from .collections import Collections
 from .streaming import settings as streaming_settings
 from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
+from .artist_artwork import ArtistArtwork
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
 
@@ -87,6 +88,7 @@ class Library:
             if 'index_stamp' not in {row['name'] for row in c.execute('PRAGMA table_info(tracks)')}:
                 c.execute("ALTER TABLE tracks ADD COLUMN index_stamp TEXT NOT NULL DEFAULT ''")
         self.collections = Collections(self)
+        self.artist_artwork = ArtistArtwork(self)
     @contextmanager
     def db(self):
         c = sqlite3.connect(self.data/'library.sqlite3', timeout=30); c.row_factory=sqlite3.Row
@@ -289,7 +291,9 @@ class Library:
         return {'items':[dict(x,year=years.get(x['id'],'')) for x in rows],'total':total}
     def facets(self,field):
         assert field in ('artist','source')
-        with self.db() as c: return [dict(x) for x in c.execute(f'SELECT {field} AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY {field} ORDER BY {field} COLLATE NOCASE')]
+        with self.db() as c:
+            rows = [dict(x) for x in c.execute(f'SELECT {field} AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY {field} ORDER BY {field} COLLATE NOCASE')]
+            return self.artist_artwork.decorate(c, rows) if field == 'artist' else rows
     def stats(self):
         with self.db() as c: d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,count(DISTINCT artist) AS artists,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
         return dict(d,roots=self.roots())
