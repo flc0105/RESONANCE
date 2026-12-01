@@ -150,3 +150,36 @@ test('album menu retains all original actions and uses the current album route',
  assert.match(template,/<div class="section-title album-track-toolbar"><h2>曲目<\/h2><TrackFilterMenu show-favorite :favorite-only="favoriteOnly" :sort="sort" :sort-options="sortOptions" @change="setFilter"/)
  assert.doesNotMatch(template,/collection-filter|flac-manage-entry|<UiCheckbox|<UiSelect/)
 })
+
+test('mobile playback header spacing applies to all four detail views',async()=>{
+ const css=await src('runtime.css'),view=await src('views/PlaybackView.vue')
+ assert.match(css,/\.live-app\.playback-view-active \.main\{padding:8px 14px 16px\}/)
+ assert.match(css,/\.live-app\.playback-view-active \.playback-view\{gap:6px\}/)
+ assert.doesNotMatch(css,/\.main:has\(#lyrics\)|#lyrics\.playback-view/)
+ assert.match(view,/class="playback-heading"/)
+})
+
+test('FLAC validation values retain order and distinguish alternatives',async()=>{
+ const view=await src('features/flac-manager/FlacManagerView.vue'),info=await src('features/flac-manager/FileInformation.vue')
+ const fn=new Function(view.slice(view.indexOf('function validationValue('),view.indexOf('function close(){'))+'return validationValue')()
+ assert.equal(fn({name:'Padding length',actual:8600,expected:[40,8604,8618,8648,8662]}),8600)
+ assert.equal(fn({name:'Padding length',expected:[40,8604,8618]},true),'40 / 8604 / 8618')
+ assert.equal(fn({name:'Tag order',actual:['ARTIST','uuid1'],expected:['ARTIST','uuid1','uuid2']}),'ARTIST → uuid1')
+ assert.equal(fn({name:'Tag order',expected:['ARTIST','uuid1','uuid2']},true),'ARTIST → (uuid1 / uuid2)')
+ assert.equal(fn({name:'Metadata block order',actual:[0,4,6,1]}),'0 → 4 → 6 → 1')
+ assert.equal(fn({name:'Padding length',actual:0}),0)
+ assert.equal(fn({name:'Padding length',actual:null}),'—')
+ assert.match(view,/:class="c.passed\?'passed':'failed'"/)
+ assert.match(info,/passed:checks.verification.status==='verified',failed:checks.verification.status==='failed'/)
+ assert.match(info,/@click="calculate\(false\)">计算校验和/)
+})
+
+
+test('FLAC validation displays failure details only and aligns PCM results',async()=>{
+ const view=await src('features/flac-manager/FlacManagerView.vue'),info=await src('features/flac-manager/FileInformation.vue'),css=await src('features/flac-manager/manager.css')
+ const section=view.slice(view.indexOf('<ul class="fm-validation">'),view.indexOf('</ul>',view.indexOf('<ul class="fm-validation">')))
+ assert.match(section,/<li v-for="c in snapshot.mora.checks"/);assert.match(section,/class="fm-validation-heading"[\s\S]*c.passed\?'PASS':'FAIL'/)
+ assert.match(section,/<div v-if="!c.passed" class="fm-validation-values">[\s\S]*Actual:[\s\S]*validationValue\(c\)[\s\S]*Expected:[\s\S]*validationValue\(c,true\)/)
+ assert.doesNotMatch(section,/<dl|<dt|<dd/);assert.match(css,/\.fm-validation-heading\{display:flex;align-items:center;justify-content:space-between/);assert.match(css,/\.fm-tool-dialog \.kv>\.fm-pcm-row\{align-items:center\}/);assert.match(css,/\.fm-pcm-result\{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap/)
+ assert.match(info,/<div class="fm-pcm-row"><dt>PCM verification<\/dt>/);assert.doesNotMatch(css,/\.fm-result\.pill\{[^}]*align-self:start/)
+})

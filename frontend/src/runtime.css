@@ -102,8 +102,8 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
  .playback-panel .lyric-header,.playback-panel .lyric-footer{flex-shrink:0}
 }
 @media(max-width:740px){
- .live-app.playback-view-active .main{padding:16px 14px}
- .live-app.playback-view-active .playback-view{gap:8px}
+ .live-app.playback-view-active .main{padding:8px 14px 16px}
+ .live-app.playback-view-active .playback-view{gap:6px}
  .live-app .playback-panel .lyrics-stage{flex:1;min-height:0;display:flex;align-items:stretch;gap:12px}
  .playback-panel .lyric-right{display:flex;flex-direction:column;min-height:180px;flex:1}
  .playback-panel .live-lyrics{flex:1;height:0;min-height:120px;padding-bottom:35%!important}
@@ -175,8 +175,6 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 
 /* The mobile header stays outside the lyric scroller, including when following. */
 @media(max-width:740px){
- .live-app.playback-view-active .main:has(#lyrics){padding-top:8px}
- .live-app.playback-view-active #lyrics.playback-view{gap:6px}
  .live-app .playback-panel.is-lyrics.has-track{display:flex;overflow:hidden;scrollbar-gutter:auto}
  .lyrics-workspace{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
  .live-app .playback-panel.is-lyrics .lyrics-stage{display:flex;flex:1;min-height:0;height:auto;overflow:hidden;padding:10px 13px 0;gap:8px}
