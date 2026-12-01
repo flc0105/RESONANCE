@@ -1,3 +1,7 @@
+## v0.1.41
+
+- Probe the default output preference on Signal Path without changing playback, and distinguish format support predictions from actual media readiness.
+
 ## v0.1.40
 
 - Preserve the original first bracketed directory source label when platform metadata does not match.
