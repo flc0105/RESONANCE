@@ -1,3 +1,15 @@
+## v0.1.31
+
+- Keep the desktop sidebar logo square at intermediate viewport widths, with flexible brand text.
+- Retain the bottom divider on the final file-browser row.
+
+## v0.1.30
+
+- Restore library scroll positions and previously loaded item counts per route/query during navigation; reload data through existing APIs.
+- Remove the desktop web app icon outline and shrink its waveform by 20%; retain the iOS touch icon.
+- Lighten filled form controls in light mode without changing other surfaces.
+- Reduce original lyric text by 10% and increase translations by 5% across desktop/mobile and active/inactive lines.
+
 ## v0.1.29
 
 - Light outline treatment for the compact playback quality selector.
