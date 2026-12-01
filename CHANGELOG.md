@@ -1,3 +1,9 @@
+## v0.1.52
+
+- Pin compact mobile lyric metadata above the scrolling lyrics and reduce header spacing.
+- Align mobile album artwork and title; use shared action and track filter menus on album detail.
+- Align compact track table headers with their corresponding controls and text.
+
 ## v0.1.51
 
 - Use compact playback navigation icons alongside the track breadcrumb; show the current page in the top bar.

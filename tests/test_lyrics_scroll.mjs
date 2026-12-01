@@ -3,28 +3,26 @@ import {readFileSync} from 'node:fs'
 import test from 'node:test'
 const source=readFileSync(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8')
 const css=readFileSync(new URL('../frontend/src/runtime.css',import.meta.url),'utf8')
-const functions=source.slice(source.indexOf('function mobileLyrics(){'),source.indexOf('watch([active,follow,lyrics]'))
-function fixture(mobile){
+const functions=source.slice(source.indexOf('function scroll(){'),source.indexOf('watch([active,follow,lyrics]'))
+function fixture(){
  const calls=[]
- const lyricViewport={value:{scrollTop:100,clientHeight:400,getBoundingClientRect:()=>({top:150}),scrollTo:o=>calls.push(['viewport',o])}}
  const scroller={value:{scrollTop:30,clientHeight:300,getBoundingClientRect:()=>({top:200}),scrollTo:o=>calls.push(['lines',o]),querySelector:()=>({getBoundingClientRect:()=>({top:600})})}}
- const follow={value:true},active={value:10},mode={value:'lyrics'},isMobileLyrics={value:mobile}
- const run=new Function('matchMedia','lyricViewport','scroller','follow','active','mode','isMobileLyrics',functions+'\nreturn {scroll,pauseLyricFollow}')
- return {calls,follow,active,...run(()=>({matches:true}),lyricViewport,scroller,follow,active,mode,isMobileLyrics)}
+ const follow={value:true},active={value:10}
+ const scroll=new Function('matchMedia','scroller','follow','active',functions+'\nreturn scroll')(()=>({matches:true}),scroller,follow,active)
+ return {calls,follow,active,scroll}
 }
-test('mobile follows in content viewport; manual scroll pauses following',()=>{
- const f=fixture(true);f.scroll();assert.deepEqual(f.calls,[['viewport',{top:410,behavior:'auto'}]])
- f.pauseLyricFollow();assert.equal(f.follow.value,false);f.scroll();assert.equal(f.calls.length,1)
+test('both layouts follow only the lyrics list; manual scroll pauses following',()=>{
+ const f=fixture();f.scroll();assert.deepEqual(f.calls,[['lines',{top:325,behavior:'auto'}]])
+ f.follow.value=false;f.scroll();assert.equal(f.calls.length,1)
  f.follow.value=true;f.scroll();assert.equal(f.calls.length,2)
-})
-test('desktop retains independent lyric scroller',()=>{
- const f=fixture(false);f.pauseLyricFollow();assert.equal(f.follow.value,true);f.scroll();assert.deepEqual(f.calls,[['lines',{top:325,behavior:'auto'}]])
- f.active.value=-1;f.scroll();assert.equal(f.calls.length,1)
+ f.active.value=-1;f.scroll();assert.equal(f.calls.length,2)
 })
 test('mobile and desktop retain separate scroll layouts and share the tools component',()=>{
  const mobile=source.slice(source.indexOf('<div v-if="isMobileLyrics" class="lyrics-workspace"'),source.indexOf('<div v-else class="lyrics-stage"'))
  const desktop=source.slice(source.indexOf('<div v-else class="lyrics-stage"'),source.indexOf('</template><template v-else-if="mode===\'info\'&&t">'))
  assert.match(mobile,/<LyricTools :track="t" floating/)
+ assert.match(mobile,/<div class="lyric-left">[\s\S]*<div class="lyric-right"><div ref="scroller" class="lyric-lines live-lyrics" @wheel.passive="follow=false" @touchmove.passive="follow=false"/)
+ assert.doesNotMatch(source,/lyricViewport|pauseLyricFollow/)
  assert.doesNotMatch(mobile,/toolsExpanded|class="lyric-tools"|lyric-tools-expand/)
  assert.match(desktop,/<LyricTools :track="t" :follow="follow"/)
  for(const layout of [mobile,desktop]){assert.match(layout,/@toggle-follow="follow=!follow"/);assert.match(layout,/@adjust-offset="adjustOffset"/)}
@@ -33,10 +31,13 @@ test('mobile and desktop retain separate scroll layouts and share the tools comp
  assert.match(source,/isMobileLyrics.value=event.matches/)
 })
 test('floating mobile tool leaves the scroll viewport intact and clears the last lyric',()=>{
- const extra=css.split('/* Mobile-only lyric workspace;')[1]
+ const extra=css.split('/* The mobile header stays outside the lyric scroller, including when following. */')[1]
  const tools=readFileSync(new URL('../frontend/src/components/LyricTools.vue',import.meta.url),'utf8')
  assert.match(extra,/@media\(max-width:740px\)\{/)
  assert.match(extra,/padding:5px 0 66px!important/)
+ assert.match(extra,/\.lyrics-stage\{[^}]*overflow:hidden/)
+ assert.match(extra,/\.lyric-left\{[^}]*flex:none/)
+ assert.match(extra,/\.live-lyrics\{[^}]*overflow:auto/)
  assert.match(tools,/@media\(max-width:740px\)\{[\s\S]*\.lyric-toolbar\.floating\{position:absolute;/)
  assert.match(tools,/backdrop-filter:blur\(10px\)/)
  assert.doesNotMatch(source,/toolsExpanded|lyric-tools-collapse|lyric-tools-expand/)
