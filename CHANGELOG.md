@@ -1,3 +1,9 @@
+## v0.1.47
+
+- Consolidate download bulk actions and remove duplicate mode switches.
+- Group cover playback modes and move collection actions into compact controls.
+- Consolidate desktop lyric tools and keep mobile tools at the bottom.
+
 ## v0.1.46
 
 - Move output refresh to the OUTPUT step; group playlist actions in a shared more menu.

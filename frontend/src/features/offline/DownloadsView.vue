@@ -16,7 +16,7 @@ import {localTrack} from './provider'
 import {useDownloads} from './downloads-store.js'
 import {pendingJob} from './download-jobs.js'
 import DownloadTasks from './DownloadTasks.vue'
-import {isOffline,enterOffline,enterOnline} from './state'
+import {isOffline} from './state'
 const router=useRouter(),p=usePlayer(),l=useLibrary(),downloads=useDownloads(),offline=isOffline()
 const records=ref([]),filter=ref(''),localPage=ref(0),localSelected=ref([]),pageSize=50
 const error=ref(''),deleteIds=ref([]),deleting=ref(false)
@@ -30,16 +30,17 @@ async function refresh(){try{records.value=await list();localPage.value=Math.max
 function selectLocal(id,value){localSelected.value=value?[...new Set([...localSelected.value,id])]:localSelected.value.filter(x=>x!==id)}
 function play(id){if(!offline)return;const items=filtered.value.map(localTrack);if(id&&p.current?.id===id&&p.playing){p.pause();return}p.playList(items,id?items.findIndex(t=>t.id===id):0)}
 function enqueue(){if(!offline)return;p.add(filtered.value.filter(r=>localSelected.value.includes(r.id)).map(localTrack));l.notify('已加入队列')}
+const bulkActions=computed(()=>[...(offline?[{key:'queue',label:'加入队列',icon:ListPlus,disabled:!localSelected.value.length}]:[]),{key:'delete',label:`删除所选（${localSelected.value.length}）`,icon:Trash2,disabled:busy.value||!localSelected.value.length,danger:true}])
+function bulkAction(key){if(!localSelected.value.length)return;if(key==='queue'&&offline)enqueue();else if(key==='delete'&&!busy.value)requestDelete(localSelected.value)}
 function rowActions(record){return [...(offline?[{key:'info',label:'曲目信息',icon:Info}]:[]),{key:'delete',label:'删除下载',icon:Trash2,disabled:busy.value,danger:true}]}
 function rowAction(key,record){if(key==='info'&&offline)router.push({path:'/info',query:{id:record.id}});else if(key==='delete'&&!busy.value)requestDelete([record.id])}
 function requestDelete(ids){deleteIds.value=[...ids]}
 async function confirmDelete(){if(!deleteIds.value.length||deleting.value)return;deleting.value=true;error.value='';try{const ids=deleteIds.value;await remove(ids);downloads.removed(ids);if(offline)for(let i=p.queue.length-1;i>=0;i--)if(ids.includes(p.queue[i].id))p.remove(i);deleteIds.value=[];await refresh()}catch(e){error.value=e.message}finally{deleting.value=false}}
-async function switchMode(){if(downloads.busy())return;try{if(offline)await enterOnline();else await enterOffline()}catch(e){error.value=e.message}}
 onMounted(refresh)
 </script>
 <template>
   <section class="view runtime-view downloads-view" id="downloads">
-    <div class="section-head"><div><div class="eyebrow">LOCAL MUSIC</div><h1>下载</h1><p>{{records.length}} 首 · {{fileSize(used)}} · {{offline?'Offline':'Online'}}</p></div><button class="btn primary" :disabled="busy" @click="switchMode">{{offline?'返回 Online':'进入 Offline'}}</button></div>
+    <div class="section-head"><div><div class="eyebrow">LOCAL MUSIC</div><h1>下载</h1><p>{{records.length}} 首 · {{fileSize(used)}} · {{offline?'Offline':'Online'}}</p></div></div>
     <div v-if="!offline" class="panel downloads-panel">
       <div class="downloads-task-heading"><div class="panel-title">下载进度</div><div class="downloads-task-actions"><button v-if="busy" class="btn" @click="downloads.cancelAll()">取消全部下载</button><button v-if="tasks.some(j=>!pendingJob(j))" class="btn" @click="downloads.clearFinished()">清除已结束任务</button></div></div>
       <DownloadTasks :jobs="tasks"/>
@@ -50,8 +51,7 @@ onMounted(refresh)
         <div class="downloads-search"><Search class="ic" aria-hidden="true"/><input v-model="filter" class="field search-field" type="search" placeholder="搜索本地音乐" aria-label="搜索本地音乐"></div>
         <div class="downloads-task-actions">
           <button v-if="offline" class="btn primary" :disabled="!filtered.length" @click="play()"><Play class="ic"/>播放全部</button>
-          <button v-if="offline" class="btn" :disabled="!localSelected.length" @click="enqueue"><ListPlus class="ic"/>加入队列</button>
-          <button class="btn" :disabled="busy||!localSelected.length" @click="requestDelete(localSelected)"><Trash2 class="ic"/>删除所选（{{localSelected.length}}）</button>
+          <UiActionMenu :items="bulkActions" label="批量操作" @select="bulkAction"/>
         </div>
       </div>
       <div class="table-wrap downloads-table">
