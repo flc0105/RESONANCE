@@ -114,7 +114,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 - 仅支持已索引、可访问且原生 fLaC 头的 FLAC。每次选取最多 100 个文件；批量 Block 编辑需要 Block Code 序列一致，批量标签还需字段大小写和顺序一致。支持删除、重排非 STREAMINFO Block，新增 Picture、Padding、缺失的 Vorbis Comment；可在一次保存中编辑多个 Picture。目录封面不再属于管理工作区。
 - 显式保存时创建同目录临时副本，使用 Mutagen FLAC.save(padding=...) 写入，再验证 STREAMINFO、未修改的非 Padding Block payload 和压缩音频数据，校验后逐文件原子替换。单个末尾 Padding 默认保留长度；多个/非末尾 Padding 会归并至末尾，缺失或删除全部 Padding 会新增零长度块，预览明确显示变化。若 Mutagen 不能保留未修改的非 Padding Block，则拒绝保存。全部临时文件预先验证，批量替换不是跨文件事务；若中途失败，报告已经保存及未保存的文件。暂不保留完整自动备份。硬链接文件不支持此版本的替换。
 - 保存后定向刷新索引，Track ID、收藏、歌单不改变。专辑字段修改可能导致专辑重新分组。文件系统 ACL、所有者、macOS 特殊扩展属性等未承诺逐项保留。
-- File MD5 和音频帧 SHA-256 按需计算，PCM 完整性使用 flac CLI（可选）或 FFmpeg（8/16/24/32 bit）。没有新 Python/npm 依赖。
+- Computed Information 中可计算校验和，Structure Validation 以状态标签显示检查结果，仅失败项列出实际值和期望值。File MD5 和音频帧 SHA-256 按需计算，PCM 完整性使用 flac CLI（可选）或 FFmpeg（8/16/24/32 bit）。没有新 Python/npm 依赖。
 
 ## 客户端离线音乐
 

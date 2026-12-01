@@ -1,3 +1,12 @@
+## v0.1.54
+
+- Align PCM verification text and status; simplify structure validation to a status list with failure-only details.
+
+## v0.1.53
+
+- Apply identical compact mobile header spacing to all four playback detail pages.
+- Compact FLAC Manager toolbars on desktop and align verification results with colored status tags and readable expected values.
+
 ## v0.1.52
 
 - Pin compact mobile lyric metadata above the scrolling lyrics and reduce header spacing.
