@@ -1,3 +1,14 @@
+## v0.1.49
+
+- Refine blurred cover scaling and translucent playback badges, give lyric follow and track information controls a defined button state.
+- Replace the mobile lyric toolbar with one frosted floating menu, retaining search, follow and all lyric actions.
+
+## v0.1.48
+
+- Add an optional, disabled-by-default blurred cover background for the playback and lyrics views.
+- Restore separate shuffle and repeat buttons, move favorite to cover shortcuts, and group track information actions.
+- Share lyric tools between desktop and mobile; keep search and follow outside the menu.
+
 ## v0.1.47
 
 - Consolidate download bulk actions and remove duplicate mode switches.
