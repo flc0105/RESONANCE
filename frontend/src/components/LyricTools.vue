@@ -29,14 +29,16 @@ function select(key){
 </template>
 <style scoped>
 .lyric-toolbar{display:flex;align-items:center;gap:8px;justify-self:end;flex:none}
-.lyric-follow{width:34px;height:34px}
+.lyric-follow,.lyric-toolbar:not(.floating) :deep(.action-menu-anchor>.icon-btn){width:34px;height:34px;border-radius:7px}
+.lyric-toolbar:not(.floating) :deep(.action-menu-anchor>.icon-btn){border:1px solid var(--line2)}
 .lyric-follow.active{color:var(--accent);background:var(--surface2)}
 .lyric-menu-offset{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
 .lyric-menu-offset output{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lyric-menu-offset .icon-btn{flex:none;justify-content:center;min-width:32px;padding:5px}
 @media(max-width:740px){
  .lyric-toolbar.floating{position:absolute;right:10px;bottom:10px;z-index:2}
- .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid color-mix(in srgb,var(--line2) 65%,transparent);border-radius:50%;background:color-mix(in srgb,var(--surface2) 62%,transparent);color:var(--text);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 2px 10px #0002}
+ .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid rgba(255,255,255,.13);border-radius:14px;background:rgba(25,31,38,.32);color:var(--text);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:none}
+ html[data-theme="light"] .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){background:rgba(255,255,255,.42);border-color:rgba(70,78,90,.14)}
  .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn.active){color:var(--accent);border-color:var(--accent)}
 }
 </style>

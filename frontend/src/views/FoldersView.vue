@@ -59,14 +59,13 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
 </script>
 <template>
 <section class="view runtime-view" id="folders">
-  <div class="section-head"><div><div class="eyebrow">FILE SYSTEM</div><h1>文件目录</h1><p>完整保留音乐库原始目录结构</p></div></div>
+  <div class="section-head"><div><div class="eyebrow">FILE DIRECTORY</div><div class="track-heading-line"><h1>文件目录</h1><span v-if="root&&!busy&&!err" class="track-heading-count">{{items.length}} 项</span></div><p>按文件夹浏览你的音乐</p></div></div>
   <div v-if="!root" class="panel empty-state"><RouterLink class="btn primary" to="/settings">添加音乐目录</RouterLink></div>
   <template v-else>
     <div class="pathbar compact-path" @contextmenu.prevent="folderMenu($event,root.id,path,segments.at(-1)||root.name)">
       <button class="icon-btn path-up" @click="go(root.id,parentPath)" :disabled="!path" aria-label="上一级"><ArrowUp class="ic"/></button>
       <button class="icon-btn tree-toggle" :class="{active:showTree}" :aria-pressed="showTree" :aria-label="showTree?'隐藏目录树':'显示目录树'" :title="showTree?'隐藏目录树':'显示目录树'" @click="toggleTree"><component :is="showTree?PanelLeftClose:PanelLeftOpen" class="ic"/></button>
       <div class="path-crumbs"><UiSelect v-if="l.stats.roots.length>1" compact class="folder-root-picker" aria-label="切换音乐库" :model-value="root.id" :options="l.stats.roots.map(x=>({value:x.id,label:x.name}))" @update:model-value="go($event)"/><button v-else class="plain-button" @click="go(root.id)">{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><Folder class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
-      <span v-if="!busy&&!err" class="folder-count">{{items.length}} 项</span>
       <button class="icon-btn folder-menu-trigger" aria-label="当前目录操作" @click="folderMenu($event,root.id,path,segments.at(-1)||root.name)"><Ellipsis class="ic"/></button>
     </div>
     <div ref="layout" class="folder-layout resizable-folders" :class="{'tree-hidden':!showTree}" :style="{'--tree-width':treeWidth+'px'}">
