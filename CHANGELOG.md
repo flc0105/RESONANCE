@@ -1,3 +1,9 @@
+## v0.1.46
+
+- Move output refresh to the OUTPUT step; group playlist actions in a shared more menu.
+- Simplify favorites heading and keep available-version lookup for unavailable records in the track action menu.
+- Align downloaded tracks with library table styling, search, selection and row actions.
+
 ## v0.1.45
 
 - Remove local CoreAudio diagnostics and restore browser-only output probing.
