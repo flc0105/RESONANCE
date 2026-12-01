@@ -1,0 +1,27 @@
+{
+  "streaming": {
+    "default_quality": "original",
+    "max_cache_mib": 512,
+    "ttl_hours": 24,
+    "prefetch": true,
+    "auto_clean": true
+  },
+  "artwork": {
+    "priority": "directory"
+  },
+  "roots": [
+    {
+      "name": "Music",
+      "path": "/Users/flc/Music/resonance"
+    },
+    {
+      "name": "Production",
+      "path": "/Volumes/T7/Music"
+    }
+  ],
+  "lyrics": {
+    "sidecar": true,
+    "directory": "/Users/flc/Documents/Lyrics",
+    "priority": "directory"
+  }
+}
