@@ -1,3 +1,7 @@
+## v0.1.55
+
+- Add artist avatar context-menu upload, original download and removal with reference-aware image cleanup.
+
 ## v0.1.54
 
 - Align PCM verification text and status; simplify structure validation to a status list with failure-only details.

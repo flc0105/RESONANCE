@@ -2,6 +2,8 @@
 
 单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
 
+艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 32 MiB、5000 万像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 记录艺术家与图片的映射。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。
+
 ## 安装与运行（Linux）
 
 要求 Python 3.10+、venv、Node.js 20.19+ 或 22.12+（建议 LTS）、npm、unzip；首次安装需能访问 PyPI / npm registry。Original 播放不需要 FFmpeg；其他音质档位需要系统可执行的 FFmpeg 和 FFprobe。

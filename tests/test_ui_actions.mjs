@@ -183,3 +183,32 @@ test('FLAC validation displays failure details only and aligns PCM results',asyn
  assert.doesNotMatch(section,/<dl|<dt|<dd/);assert.match(css,/\.fm-validation-heading\{display:flex;align-items:center;justify-content:space-between/);assert.match(css,/\.fm-tool-dialog \.kv>\.fm-pcm-row\{align-items:center\}/);assert.match(css,/\.fm-pcm-result\{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap/)
  assert.match(info,/<div class="fm-pcm-row"><dt>PCM verification<\/dt>/);assert.doesNotMatch(css,/\.fm-result\.pill\{[^}]*align-self:start/)
 })
+
+test('artist cover uses the shared context menu at the pointer with no visible trigger',async()=>{
+  const text=await src('components/ui/UiActionMenu.vue'),calls=[];let dismiss
+  const link={focus:()=>calls.push('focus link')},first={focus:()=>calls.push('focus item')}
+  const menu=instantiate(text,{ref,nextTick:async()=>{},onBeforeUnmount:()=>{},useId:()=>1,watch:()=>{},defineProps:()=>({items:[]}),defineEmits:()=> (...a)=>calls.push(a),listenForMenuDismiss:x=>{dismiss=x;return ()=>{}},window:{innerHeight:640,addEventListener(){},removeEventListener(){}},document:{documentElement:{clientWidth:320},activeElement:first}},'{anchor,popup,opened,position,contextMenu,select}')
+  menu.anchor.value={querySelector:()=>null,closest:()=>link,contains:()=>false}
+  menu.popup.value={scrollHeight:110,querySelectorAll:()=>[first],contains:()=>false}
+  menu.contextMenu({clientX:312,clientY:630});await Promise.resolve()
+  assert.ok(menu.opened.value);assert.equal(menu.position.value.left,'128px');assert.equal(menu.position.value.bottom,'15px')
+  menu.select({key:'upload'});assert.equal(menu.opened.value,false);assert.deepEqual(calls.at(-1),['select','upload']);assert.ok(calls.includes('focus link'))
+  const artist=await src('components/ArtistCard.vue'),view=await src('views/LibraryView.vue')
+  assert.match(artist,/<template #context><Cover/);assert.doesNotMatch(artist,/<IconButton|@click="select/);assert.match(view,/<ArtistCard v-for=/)
+  const props={artist:{name:'A / B',custom_avatar:false}},actions=[],requests=[]
+  const state=instantiate(artist,{ref,computed,defineProps:()=>props,defineEmits:()=>e=>actions.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',FormData,document:{createElement:()=>({click(){actions.push('download')}})}},'{actions,select,change,remove,picker,deleting}')
+  assert.deepEqual(state.actions.value.map(a=>a.key),['upload']);state.picker.value={click:()=>actions.push('picker')};state.select('upload');assert.deepEqual(actions,['picker'])
+  const file=new File(['test'],'image.png',{type:'image/png'});await state.change({target:{files:[file],value:'image.png'}});assert.equal(requests[0][0],'/artist-avatar?artist=A+%2F+B');assert.equal(requests[0][1],'POST');assert.equal(requests[0][2].get('image').name,'image.png')
+  props.artist.custom_avatar=true;assert.deepEqual(state.actions.value.map(a=>a.key),['upload','original','delete']);state.select('delete');assert.equal(state.deleting.value,true);assert.equal(requests.length,1);await state.remove();assert.equal(requests[1][1],'DELETE');assert.equal(state.deleting.value,false)
+})
+
+test('API helper sends multipart with browser-generated boundaries and preserves JSON contracts',async()=>{
+  const {api}=await import('../frontend/src/api.js');const old=globalThis.fetch,calls=[]
+  try{
+    globalThis.fetch=async (...args)=>{calls.push(args);return {ok:true,status:200,json:async()=>({ok:true})}}
+    const form=new FormData();form.append('image',new Blob(['test']),'a.png')
+    await api('/artist-avatar?artist=A','POST',form);await api('/settings','PUT',{x:1})
+    assert.equal(calls[0][1].body,form);assert.equal(calls[0][1].headers['Content-Type'],undefined);assert.equal(calls[0][1].headers['X-Resonance-Request'],'1')
+    assert.equal(calls[1][1].headers['Content-Type'],'application/json');assert.equal(calls[1][1].body,'{"x":1}')
+  }finally{globalThis.fetch=old}
+})

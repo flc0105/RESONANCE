@@ -38,6 +38,29 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get(url).status_code,404)
         self.assertEqual(self.file.read_bytes(),original)
 
+    def test_artist_avatar_upload_and_delete(self):
+        from PIL import Image
+        import os
+        raw=io.BytesIO(); Image.frombytes('RGB',(900,900),os.urandom(900*900*3)).save(raw,'PNG'); image=raw.getvalue()
+        self.assertGreater(len(image),1024*1024)  # Per-route upload limit, not the normal JSON limit.
+        url='/api/artist-avatar?artist=Artist'; h={'Authorization':'Bearer '+self.token}
+        self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(image),'a.png')}).status_code,401)
+        original=self.file.read_bytes(); previous=self.c.get('/api/artists',headers=h).json[0]['cover']
+        self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(image),'a.png')},headers=h).status_code,200)
+        row=self.c.get('/api/artists',headers=h).json[0];self.assertTrue(row['custom_avatar'])
+        self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(b'invalid'),'bad.png')},headers=h).status_code,400)
+        self.assertEqual(self.c.get('/api/artists',headers=h).json[0]['cover'],row['cover'])
+        with self.c.get('/api/artwork/'+row['cover'],headers=h) as response:
+            self.assertEqual(response.status_code,200)
+            with Image.open(io.BytesIO(response.data)) as im: self.assertEqual(im.size,(640,640))
+        with self.c.get(url,headers=h) as response:
+            self.assertEqual(response.data,image);self.assertIn('attachment',response.headers['Content-Disposition'])
+        self.assertEqual(self.c.delete(url,headers=h).status_code,200)
+        self.assertEqual(self.c.get('/api/artwork/'+row['cover'],headers=h).status_code,404)
+        self.assertEqual(self.c.get(url,headers=h).status_code,404)
+        self.assertEqual(self.c.get('/api/artists',headers=h).json[0]['cover'],previous)
+        self.assertEqual(self.file.read_bytes(),original)
+
     def test_related_route(self):
         url='/api/tracks/'+self.track['id']+'/related'
         self.assertEqual(self.c.get(url).status_code,401)
