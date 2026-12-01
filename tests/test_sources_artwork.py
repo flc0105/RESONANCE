@@ -25,10 +25,22 @@ class SourceTests(unittest.TestCase):
 
     def test_fallback_only_directory(self):
         self.assertEqual(detect_source({'source':['mora'],'source_url':['qobuz.com'],'comment':['mora']},'a.flac'),'')
-        self.assertEqual(detect_source({},'Japanese/Album [ototoy]/x.flac'),'OTOTOY')
+        self.assertEqual(detect_source({},'Japanese/Album [ototoy]/x.flac'),'ototoy')
         self.assertEqual(detect_source({},'x [mora].flac'),'')
         self.assertEqual(detect_source({},'Outer [mora]/Inner [Qobuz]/x.flac'),'Qobuz')
         self.assertEqual(detect_source({'comment':['not Brought to you by OTOTOY.JP'],'description':['other Interprètes']},'a.flac'),'')
+
+    def test_raw_directory_labels(self):
+        for path, expected in [
+            ('957 - ラストシーン. (2025) [AMZ] [FLAC 24-48]/01.flac', 'AMZ'),
+            ('tuki. - 15 (2025) [QBZ] [FLAC 16-44+24-48]/Disc 1/01.flac', 'QBZ'),
+            ('Outer [AMZ]/Inner [My Custom 源]/x.flac', 'My Custom 源'),
+            ('Outer [AMZ]/Inner []/x.flac', 'AMZ'),
+            ('Album [FLAC 24-48]/x.flac', 'FLAC 24-48'),
+            ('Album/x [AMZ].flac', ''),
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(detect_source({}, path), expected)
 
 
 @unittest.skipUnless(which('ffmpeg'),'ffmpeg needed for synthetic fixture')
@@ -55,6 +67,20 @@ class ArtworkTests(unittest.TestCase):
         self.external.write_bytes(b'invalid image'); self.assertEqual(self.scan()['cover'],self.embedded)
         self.external.unlink(); self.assertEqual(self.scan()['cover'],self.embedded)
         self.assertEqual(self.scan()['id'],t['id'])
+    def test_source_policy_refreshes_unchanged_audio(self):
+        audio=FLAC(self.file); del audio['COMMENT']; audio.save()
+        album=self.album.with_name('Album [AMZ] [FLAC 24-48]'); self.album.rename(album)
+        self.file=album/self.file.name
+        before=self.file.read_bytes()
+        self.lib.scan(); track=self.lib.tracks()['items'][0]
+        self.assertEqual(track['source'],'AMZ')
+        with self.lib.db() as db:
+            db.execute("UPDATE tracks SET source='Unknown', index_stamp='1:' || substr(index_stamp,3)")
+        self.lib.scan(); self.assertEqual(self.lib.scan_status()['indexed'],1)
+        self.assertEqual(self.lib.track(track['id'])['source'],'AMZ')
+        self.lib.scan(); self.assertEqual(self.lib.scan_status()['indexed'],0)
+        self.assertEqual(self.file.read_bytes(),before)
+
     def test_existing_index_and_config_migration(self):
         cfg=self.lib.config(); cfg.pop('artwork'); self.lib.config_file.write_text(json.dumps(cfg))
         self.assertEqual(self.lib.config()['artwork']['priority'],'directory')

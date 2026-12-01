@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.library import Library
-from backend.lyrics import resolve, lyric_filename
+from backend.lyrics import resolve, lyric_filename, save_lyric_offset
 from backend import online_lyrics as online
 
 # Synthetic fixtures; no actual song lyrics or live requests in tests.
@@ -45,6 +45,40 @@ class SaveTests(unittest.TestCase):
     def test_local_filename_and_bytes(self):
         ctx=online.context(self.lib,'track');self.assertEqual(ctx['keyword'],'Local/Artist - Local:Title');self.assertEqual(ctx['filename'],self.dest.name)
         r=self.save(ctx=ctx);self.assertEqual(self.dest.read_bytes(),EXPECTED.encode());self.assertEqual(r['mode'],'directory');self.assertEqual(resolve(self.lib,'track')['lines'],r['lines']);self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
+    def test_track_offset_persists_without_rewriting_lyrics(self):
+        original='[offset:100]\n'+EXPECTED
+        self.save(original)
+        before=self.dest.read_bytes(); raw=resolve(self.lib,'track')
+        self.assertEqual(raw['offset_ms'],0)
+        self.assertEqual(save_lyric_offset(self.lib,'track',750),{'offset_ms':750})
+        self.lib=Library(self.lib.data,self.lib.config_file)
+        result=resolve(self.lib,'track')
+        self.assertEqual(result['offset_ms'],750);self.assertEqual(result['lines'],raw['lines'])
+        self.assertEqual(self.dest.read_bytes(),before)
+        self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
+        # Existing scan logic replaces track rows; calibration belongs to a separate table.
+        with self.lib.db() as c:
+            c.execute('INSERT OR REPLACE INTO tracks SELECT * FROM tracks WHERE id=?',('track',))
+            c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('other',self.lib.roots()[0]['id'],'other.flac','Local:Title','Local / Other','Local/Artist'))
+        (self.music/'other.flac').write_bytes(b'other')
+        self.assertEqual(resolve(self.lib,'other')['offset_ms'],0)
+        self.assertEqual(resolve(self.lib,'track')['offset_ms'],750)
+        self.assertEqual(save_lyric_offset(self.lib,'track',-250),{'offset_ms':-250})
+        self.assertEqual(self.save()['offset_ms'],-250)
+        self.assertEqual(resolve(self.lib,'track')['offset_ms'],-250)
+        save_lyric_offset(self.lib,'track',0)
+        self.assertEqual(resolve(self.lib,'track')['offset_ms'],0)
+        with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM lyric_offsets').fetchone()[0],0)
+
+    def test_offset_validation_and_no_matching_file(self):
+        for invalid in (True,None,1.5,'250',2**53,-2**53):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                save_lyric_offset(self.lib,'track',invalid)
+        with self.assertRaises(KeyError):save_lyric_offset(self.lib,'missing',250)
+        save_lyric_offset(self.lib,'track',250)
+        self.assertEqual(resolve(self.lib,'track'),{'mode':None,'file':None,'lines':[],'offset_ms':250})
+        self.assertFalse(self.dest.exists())
+
     def test_existing_conflict(self):
         ctx=online.context(self.lib,'track');self.dest.write_text('external edit')
         with self.assertRaises(online.SaveConflict):self.save(ctx=ctx)
@@ -89,11 +123,16 @@ class OnlineLyricsApiTests(unittest.TestCase):
             with lib.db() as c:c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',lib.roots()[0]['id'],'track.flac','Title','Artist','Artist'))
             client=app.test_client();h={'Authorization':'Bearer '+'x'*32};path='/api/lyrics/track'
             self.assertEqual(client.post(path+'/search',json={'keyword':'Artist - Title'}).status_code,401)
+            self.assertEqual(client.put(path+'/offset',json={'offset_ms':250}).status_code,401)
+            self.assertEqual(client.put(path+'/offset',headers=h,json={'offset_ms':False}).status_code,400)
+            self.assertEqual(client.put('/api/lyrics/missing/offset',headers=h,json={'offset_ms':250}).status_code,404)
+            self.assertEqual(client.put(path+'/offset',headers=h,json={'offset_ms':-500}).json,{'offset_ms':-500})
+            self.assertEqual(client.get(path,headers=h).json['offset_ms'],-500)
             ctx=client.get(path+'/online-context',headers=h).json
             with patch.object(online,'lyric_json',return_value=DATA):
                 result=client.post(path+'/preview',headers=h,json={'result':{'id':'42','artist':'Remote Artist','title':'Remote Title','album':'Remote Album'}})
-                self.assertEqual(result.status_code,200);self.assertEqual(result.json['text'],EXPECTED)
+                self.assertEqual(result.status_code,200);self.assertEqual(result.json['text'],EXPECTED);self.assertEqual(result.json['offset_ms'],-500)
             self.assertFalse(list(lyrics.iterdir()))
             r=client.post(path+'/save',headers=h,json={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']});self.assertEqual(r.status_code,200)
-            self.assertEqual(client.get(path,headers=h).json['mode'],'directory')
+            self.assertEqual(client.get(path,headers=h).json['mode'],'directory');self.assertEqual(r.json['offset_ms'],-500)
             r=client.post(path+'/save',headers=h,json={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']});self.assertEqual(r.status_code,409)

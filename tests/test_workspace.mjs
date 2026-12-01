@@ -4,6 +4,7 @@ import {readFile,readdir,mkdtemp,cp,rm,writeFile,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/lyrics-resource.js'
 const src=fileURLToPath(new URL('../frontend/src/',import.meta.url))
 const code=async name=>(await readFile(join(src,name),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const instantiate=(text,args,result)=>new Function(...Object.keys(args),text+'\nreturn '+result)(...Object.values(args))
@@ -29,14 +30,14 @@ test('online session works on its own; local session restores downloads without 
 })
 
 test('workspace supplies one common set of views with independent resource sources and optional download UI',async()=>{
- const core=instantiate(await code('workspace.js'),{useAppSession:()=>{}},'{onlineWorkspace,configureWorkspace,getWorkspace}')
+ const core=instantiate(await code('workspace.js'),{useAppSession:()=>{},readOnlineLyrics,saveOnlineLyricOffset},'{onlineWorkspace,configureWorkspace,getWorkspace}')
  const names=['Download','PlayCircle','MicVocal','Ellipsis','DownloadDialog','DownloadMenuItem','CacheSettings'];const icons=Object.fromEntries(names.map(n=>[n,n]))
  const localDetails=async id=>({id,local:true}),localLyrics=async id=>({id,lines:[]}),localCover=async id=>new Blob([id]);const useDownloads=()=>({});const useOfflineAppSession=()=>{}
  const feature=instantiate(await code('features/offline/workspace.js'),{...icons,...core,localDetails,localLyrics,localCover,useDownloads,useOfflineAppSession,offlinePaths:['/downloads','/now-playing','/lyrics','/queue','/info','/signal','/menu']},'createOfflineWorkspace')
  const groups=[{label:'LIBRARY',items:[['/albums','专辑']]},{label:'PLAYBACK',items:[['/now-playing','正在播放']]}]
  assert.equal(core.getWorkspace().downloads,null);assert.equal(core.getWorkspace().homePath(),'/albums');assert.equal(core.getWorkspace().details('a/b',p=>p),'/tracks/a%2Fb')
  const online=feature(false);assert.equal(online.downloads.Dialog,'DownloadDialog');assert.equal(online.downloads.MenuItem,'DownloadMenuItem');assert.equal(online.downloads.Settings,'CacheSettings');assert.equal(online.cover('hash',false),'/api/artwork/hash');assert.equal(await (await online.cover('id',true)).text(),'id');assert.deepEqual(online.navigationGroups(groups)[0].items.map(x=>x[0]),['/albums','/downloads'])
- const offline=feature(true);assert.equal(offline.online,false);assert.equal(offline.downloads,null);assert.deepEqual(await offline.details('a',()=>assert.fail('network')), {id:'a',local:true});assert.deepEqual(await offline.lyrics('a',()=>assert.fail('network')),{id:'a',lines:[]});assert.equal(await (await offline.cover('id')).text(),'id');assert.deepEqual(offline.navigationGroups(groups).flatMap(g=>g.items.map(x=>x[0])),['/downloads','/now-playing']);assert.equal(offline.homePath(),'/downloads');core.configureWorkspace(offline);assert.equal(core.getWorkspace(),offline);core.configureWorkspace();assert.equal(core.getWorkspace().downloads,null)
+ const offline=feature(true);assert.equal(offline.online,false);assert.equal(offline.saveLyricOffset,null);assert.equal(online.saveLyricOffset,saveOnlineLyricOffset);assert.equal(offline.downloads,null);assert.deepEqual(await offline.details('a',()=>assert.fail('network')), {id:'a',local:true});assert.deepEqual(await offline.lyrics('a',()=>assert.fail('network')),{id:'a',lines:[]});assert.equal(await (await offline.cover('id')).text(),'id');assert.deepEqual(offline.navigationGroups(groups).flatMap(g=>g.items.map(x=>x[0])),['/downloads','/now-playing']);assert.equal(offline.homePath(),'/downloads');core.configureWorkspace(offline);assert.equal(core.getWorkspace(),offline);core.configureWorkspace();assert.equal(core.getWorkspace().downloads,null)
 })
 
 test('physical removal of the feature leaves no dangling frontend imports and default mounting has no download route',async()=>{

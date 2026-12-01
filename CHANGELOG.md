@@ -1,3 +1,8 @@
+## v0.1.40
+
+- Preserve the original first bracketed directory source label when platform metadata does not match.
+- Persist per-track lyric timing adjustments in SQLite and restore them with lyrics without changing LRC files.
+
 ## v0.1.39
 
 - Distinguish browser caching from original file downloads in menus and use the shared icon button for mode switching on desktop and mobile.

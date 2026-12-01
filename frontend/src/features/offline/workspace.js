@@ -15,7 +15,7 @@ export function createOfflineWorkspace(offline){
   const online={...onlineWorkspace,useSession:useOfflineAppSession,downloads,
     navigationGroups:withDownloads,cover:(id,local)=>local?localCover(id):onlineWorkspace.cover(id)}
   if(!offline)return online
-  return {...online,online:false,homePath:()=>'/downloads',details:localDetails,lyrics:localLyrics,cover:localCover,downloads:null,
+  return {...online,online:false,homePath:()=>'/downloads',details:localDetails,lyrics:localLyrics,saveLyricOffset:null,cover:localCover,downloads:null,
     navigationGroups:groups=>withDownloads(groups).map(g=>({...g,items:g.items.filter(n=>offlinePaths.includes(n[0]))})).filter(g=>g.items.length),
     mobileNavigation:()=>[downloadEntry,['/now-playing','播放',PlayCircle],['/lyrics','歌词',MicVocal],['/menu','更多',Ellipsis]]}
 }

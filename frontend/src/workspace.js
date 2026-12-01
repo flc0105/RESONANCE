@@ -1,11 +1,13 @@
 import {useAppSession} from './app-session'
+import {readOnlineLyrics,saveOnlineLyricOffset} from './lyrics-resource'
 
 export const onlineWorkspace={
   online:true,
   homePath:()=>'/albums',
   useSession:useAppSession,
   details:(id,api)=>api('/tracks/'+encodeURIComponent(id)),
-  lyrics:(id,api)=>api('/lyrics/'+encodeURIComponent(id)),
+  lyrics:readOnlineLyrics,
+  saveLyricOffset:saveOnlineLyricOffset,
   cover:id=>'/api/artwork/'+id,
   downloads:null
 }
