@@ -1,5 +1,5 @@
-export async function api(path,method='GET',data){
-  const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'X-Resonance-Request':'1',...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})})
+export async function api(path,method='GET',data,signal){
+  const res=await fetch('/api'+path,{method,signal,credentials:'same-origin',headers:{'X-Resonance-Request':'1',...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})})
   if(res.status===401 && path!='/login'){ window.dispatchEvent(new Event('auth-expired')) }
   const json=await res.json().catch(()=>({error:`HTTP ${res.status}`})); if(!res.ok) {const error=new Error(json.error||`HTTP ${res.status}`);error.status=res.status;throw error;} return json
 }

@@ -4,7 +4,8 @@ import {Search,RefreshCw,ArrowLeft,Check,Download,Globe} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import {api,time} from '../api'
-const props=defineProps({track:{type:Object,required:true},compact:Boolean})
+import {getWorkspace} from '../workspace'
+const offline=!getWorkspace().online;const props=defineProps({track:{type:Object,required:true},compact:Boolean})
 const emit=defineEmits(['apply'])
 const open=ref(false),busy=ref(false),keyword=ref(''),results=ref([]),selected=ref(null),candidate=ref(null),context=ref(null),error=ref(''),message=ref(''),overwrite=ref(false),searched=ref(false)
 let serial=0
@@ -23,7 +24,7 @@ function save(){if(!candidate.value||!canSave.value)return;return run(async vali
 function back(){resetPreview();error.value=''}
 onBeforeUnmount(()=>{serial++})
 </script>
-<template>
+<template><template v-if="!offline">
   <button type="button" :class="[compact?'icon-btn':'btn','online-lyrics-trigger']" aria-label="在线搜索歌词" title="在线搜索歌词" @click="start"><Globe class="ic"/><span v-if="!compact">在线搜索</span></button>
   <UiDialog v-model="open" title="在线歌词" :description="`${track.artist} · ${track.title}`" :busy="busy" dialog-class="online-lyrics-dialog">
     <div class="online-lyrics-content">
@@ -47,7 +48,7 @@ onBeforeUnmount(()=>{serial++})
     </div>
     <template #footer><button class="btn" type="button" :disabled="busy" @click="open=false">关闭</button><template v-if="candidate"><button type="button" class="btn" :disabled="busy" @click="temporary"><Check class="ic"/>仅本次使用</button><button type="button" class="btn primary" :disabled="busy||!canSave" @click="save"><Download class="ic"/>{{context?.existing?'覆盖并使用':'保存并使用'}}</button></template></template>
   </UiDialog>
-</template>
+</template></template>
 <style>
 .ui-dialog.online-lyrics-dialog{width:min(720px,calc(100vw - 28px))}
 .online-lyrics-content{display:grid;gap:12px;min-width:0}

@@ -9,7 +9,9 @@ import FolderNode from '../components/FolderNode.vue'
 import UiSelect from '../components/ui/UiSelect.vue'
 import {listenForMenuDismiss} from '../components/ui/dismiss-menu.js'
 import {createFolderLoader,folderSummary,folderSize} from '../folder-data.js'
-const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer()
+import {getWorkspace} from '../workspace'
+const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
+const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
 const loader=createFolderLoader();provide('folderLoader',loader)
 let seq=0,drag=null,initialWidth=224,visibleKey='' 
@@ -38,7 +40,7 @@ watch([()=>root.value?.id,()=>r.query.root],([id,requested])=>{if(r.path==='/fol
 watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
 watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
-async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else l.choose(a)}catch(e){l.fail(e)}}
+async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
 function closeMenu(){menu.value=null}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
 function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name})}
@@ -87,6 +89,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
     <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
+    <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>下载到浏览器</button>
     <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>Download</a>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
     <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu"><FileAudio class="ic"/>管理 FLAC</RouterLink>

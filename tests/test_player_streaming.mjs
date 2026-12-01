@@ -7,18 +7,68 @@ import {ListeningSession} from '../frontend/src/listening.js'
 import {playbackPersistence} from '../frontend/src/session-state.js'
 import {webcrypto} from 'node:crypto'
 const text=(await readFile(new URL('../frontend/src/stores/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn {usePlayer,audio}'
-function setup(){
- let state;const requests=[],gates=new Map();const storage=new Map()
+const prepareText=(await readFile(new URL('../frontend/src/stream-resource.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export async function','async function')+'\nreturn prepareStream'
+const loadSource=async path=>(await readFile(new URL('../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+const networkText=await loadSource('playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
+const localText=await loadSource('features/offline/playback.js')+'\nreturn {createLocalPlayback,createCachedNetworkPlayback,clearPlaybackCache}'
+function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false}={}){
+ let state;const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
  class FakeAudio extends EventTarget{constructor(){super();this.paused=true;this.currentTime=0;this.duration=120;this.readyState=4;this.networkState=1;this.buffered={length:0};this.playbackRate=1;this.ended=false;this.src=''}pause(){this.paused=true;this.dispatchEvent(new Event('pause'))}play(){this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve()}load(){this.currentTime=0;if(this.src)this.dispatchEvent(new Event('loadedmetadata'))}getAttribute(){return this.src}removeAttribute(){this.src=''}canPlayType(){return 'probably'}}
  const api=async(path,method,body)=>{requests.push({path,body});if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
  const defineStore=(_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state}
- const lib=()=>({recordPlay:async()=>{}});const win={addEventListener(){}};const nav={};const local={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}
+ const lib=()=>({recordPlay:async()=>{requests.push({path:'/play-events'})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const nav={};const local={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
- const {usePlayer,audio}=new Function('defineStore','markRaw','useLibrary','ListeningSession','api','qualityOptions','defaultStreaming','nextIndex','Audio','localStorage','navigator','window','setInterval','watch','document','browserStorage','playbackPersistence',text)(defineStore,v=>v,lib,ListeningSession,api,quality.qualityOptions,quality.defaultStreaming,quality.nextIndex,FakeAudio,local,nav,win,()=>0,()=>{},win,()=>local,playbackPersistence)
- const p=usePlayer();p.init();return {p,audio,requests,gates}
+ const interval=(fn,ms)=>{timers.push({fn,ms});return timers.length},clear=id=>{if(id!=null)clearedTimers.add(id)}
+ const network=new Function('api','useLibrary','ListeningSession','qualityOptions','prepareStream','localStorage','window','setInterval','clearInterval',networkText)(api,lib,ListeningSession,quality.qualityOptions,new Function('api',prepareText)(api),local,win,interval,clear)
+ const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
+ function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
+ choose(offline)
+ const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming','nextIndex','Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality',text)(defineStore,v=>v,quality.defaultStreaming,quality.nextIndex,FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality)
+ const p=usePlayer();p.init();return {p,audio,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
 test('switch quality preserves position and paused state',async()=>{const {p,audio}=setup();p.playList([a,b]);await tick();p.seek(42);p.pause();await p.setQuality('aac256');assert.equal(audio.currentTime,42);assert.equal(p.position,42);assert.equal(audio.paused,true);assert.equal(p.resource.quality,'aac256');p.reset()})
 test('old asynchronous preparation cannot replace newly selected track',async()=>{const {p,audio,gates}=setup();await p.setQuality('aac256');let release;gates.set('a:aac256',new Promise(r=>release=r));p.playList([a,b]);p.select(1);await tick();release();await tick();assert.equal(p.current.id,'b');assert.equal(p.resource.track_id,'b');assert.match(audio.src,/\/b\?/);p.reset()})
 test('next track is prefetched and no original fallback occurs on preparation error',async()=>{const {p,requests,audio,gates}=setup();await p.setQuality('aac256');p.playList([a,b]);await new Promise(r=>setTimeout(r,300));assert.ok(requests.some(x=>x.body?.prefetch&&x.body.track_id==='b'));let reject;gates.set('a:aac128',new Promise((_,r)=>reject=r));const sw=p.setQuality('aac128');reject(new Error('transcode failed'));await sw;assert.equal(audio.src,'');assert.equal(p.resource,null);assert.match(p.error,/transcode failed/);p.reset()})
+
+const la={...a,available:1,download_quality:'aac256'},lb={...b,available:1,download_quality:'aac256'}
+test('offline uses the actual same player, seeks, shuffles, loops, and never calls online APIs',async()=>{
+ const {p,audio,requests,released,timers}=setup({offline:true});p.restoreSession([la,lb]);p.playList([la,lb]);await tick();assert.equal(audio.src,'blob:a');assert.equal(p.resource.mode,'local');assert.equal(p.playing,true);assert.equal(p.qualityId,'aac256');p.seek(42);assert.equal(audio.currentTime,42);p.pause();assert.equal(p.playing,false);await p.resume();p.toggleShuffle();p.next();await tick();assert.equal(p.current.id,'b');assert.equal(audio.src,'blob:b');assert.deepEqual(released,['blob:a']);p.cycleRepeat();p.cycleRepeat();assert.equal(p.repeat,'one');audio.ended=true;audio.dispatchEvent(new Event('ended'));await tick();assert.equal(p.current.id,'b');assert.equal(audio.currentTime,0);await p.setQuality('flac96');await p.loadStreamingSettings();assert.equal(p.qualityId,'aac256');assert.equal(timers.length,0);assert.deepEqual(requests,[]);p.reset();assert.deepEqual(released,['blob:a','blob:b'])
+})
+test('offline asynchronous read cannot replace newly selected audio; stale Blob is released',async()=>{
+ let release;const gate=new Promise(r=>release=r);const {p,audio,released,requests}=setup({offline:true,localGate:id=>id==='a'?gate:Promise.resolve()});p.playList([la,lb]);p.select(1);await tick();release();await tick();assert.equal(p.current.id,'b');assert.equal(audio.src,'blob:b');assert.deepEqual(released,['blob:a']);assert.deepEqual(requests,[]);p.reset()
+})
+test('missing local file fails without falling back to network',async()=>{const {p,requests,audio}=setup({offline:true,localFail:true});p.playList([la]);await tick();assert.equal(audio.src,'');assert.match(p.error,/missing local audio/);assert.deepEqual(requests,[]);p.reset()})
+test('offline restores its own saved queue and removes deleted downloads',async()=>{
+ const storage=new Map();const online=setup({stored:storage});online.p.restoreSession();online.p.playList([a]);await tick();online.p.seek(17);online.listeners.pagehide();const local=setup({offline:true,stored:storage});local.p.restoreSession([la,lb]);local.p.playList([la,lb],1);await tick();local.p.seek(45);local.listeners.pagehide();const again=setup({offline:true,stored:storage});again.p.restoreSession([lb]);assert.equal(again.p.current.id,'b');assert.equal(again.p.position,45);assert.equal(again.p.queue.length,1);await again.p.resume();assert.equal(again.audio.currentTime,45);assert.deepEqual(again.requests,[]);const onlineAgain=setup({stored:storage});onlineAgain.p.restoreSession();assert.equal(onlineAgain.p.current.id,'a');assert.equal(onlineAgain.p.position,17);again.p.reset();online.p.reset();local.p.reset();onlineAgain.p.reset()
+})
+test('temporary fallback shares attachment and preserves position and pause state',async()=>{
+ const {p,audio,fallbacks}=setup({temp:true});p.playList([a,b]);await tick();assert.equal(fallbacks.length,1);p.seek(39);p.pause();fallbacks[0].fn('blob:temporary');await tick();assert.equal(audio.src,'blob:temporary');assert.equal(audio.currentTime,39);assert.equal(audio.paused,true);assert.equal(p.resource.transport,'temporary');p.select(1);await tick();fallbacks[0].fn('blob:stale');assert.match(audio.src,/\/b/);p.reset()
+})
+
+test('mode switch stops media without discarding the saved queue and cancels late local reads',async()=>{
+ let finish;const gate=new Promise(r=>finish=r);const {p,audio,released,storage}=setup({offline:true,localGate:id=>id==='b'?gate:Promise.resolve()});p.restoreSession([la,lb]);p.playList([la,lb]);await tick();p.seek(23);p.leaveMode();assert.equal(audio.src,'');assert.equal(p.position,23);assert.equal(p.queue.length,2);assert.deepEqual(released,['blob:a']);const restored=setup({offline:true,stored:storage});restored.p.restoreSession([la,lb]);assert.equal(restored.p.position,23);p.select(1);p.leaveMode();finish();await tick();assert.equal(audio.src,'');assert.deepEqual(released,['blob:a','blob:b']);p.reset();restored.p.reset()
+})
+
+test('mode remount preserves both sessions and removes old player listeners and online timers',async()=>{
+ const ctx=setup(),{p,audio,requests,clearedTimers,listeners}=ctx;p.restoreSession();p.playList([a,b]);await tick();p.seek(32);p.disposeMode();assert.equal(audio.src,'');assert.deepEqual([...clearedTimers].sort(),[1,2]);assert.equal(ctx.watchStops(),2);assert.equal(listeners.online,undefined);assert.equal(listeners.pagehide,undefined)
+ const local=ctx.remount(true);local.restoreSession([la,lb]);const onlineRequestCount=requests.length;local.playList([la,lb],1);await tick();local.seek(18);audio.currentTime=19;audio.dispatchEvent(new Event('timeupdate'));assert.equal(local.position,19);assert.equal(p.position,32);assert.equal(requests.length,onlineRequestCount);local.disposeMode();assert.equal(ctx.watchStops(),4)
+ const online=ctx.remount(false);online.restoreSession();assert.equal(online.current.id,'a');assert.equal(online.position,32);online.disposeMode();const localAgain=ctx.remount(true);localAgain.restoreSession([la,lb]);assert.equal(localAgain.current.id,'b');assert.equal(localAgain.position,19);localAgain.disposeMode()
+})
+
+
+test('default network source plays and prefetches without loading any offline module',async()=>{
+ const {p,audio,requests,fallbacks,timers}=setup({withoutFeature:true,temp:true});p.playList([a,b]);assert.match(audio.src,/\/api\/stream\/a/);await tick();assert.equal(p.resource.quality,'original');await p.setQuality('aac256');await new Promise(r=>setTimeout(r,300));assert.equal(p.resource.quality,'aac256');assert.ok(requests.some(x=>x.body?.prefetch&&x.body.track_id==='b'));assert.equal(fallbacks.length,0);assert.equal(timers.length,2);p.disposeMode()
+})
+test('network lease and play-event timers stay with the network source and cannot run after disposal',async()=>{
+ const {p,audio,requests,timers}=setup();p.playList([a]);await tick();p.resource.key='lease-key';timers[0].fn();assert.ok(requests.some(x=>x.path==='/stream/status/lease-key?lease=1'));p.disposeMode();const count=requests.length;timers[0].fn();timers[1].fn();await tick();assert.equal(requests.length,count)
+})
+
+test('the extracted online observer records listening through the original API without affecting local playback',async()=>{
+ const online=setup({withoutFeature:true});online.p.playList([{...a,duration:20}]);await tick();for(let i=1;i<=50;i++){online.audio.currentTime=i*.4;online.audio.dispatchEvent(new Event('timeupdate'))}await tick();assert.equal(online.requests.filter(x=>x.path==='/play-events').length,1);online.p.disposeMode()
+ const local=setup({offline:true});local.p.playList([{...la,duration:20}]);await tick();for(let i=1;i<=50;i++){local.audio.currentTime=i*.4;local.audio.dispatchEvent(new Event('timeupdate'))}await tick();assert.deepEqual(local.requests,[]);local.p.disposeMode()
+})
+test('late original resource description cannot overwrite the temporary cached URL',async()=>{
+ const {p,audio,gates,fallbacks}=setup({temp:true});let resolve;gates.set('a:original',new Promise(r=>resolve=r));p.playList([a]);await tick();fallbacks[0].fn('blob:temporary');await tick();resolve();await tick();assert.equal(p.resource.url,'blob:temporary');assert.equal(p.resource.transport,'temporary');assert.equal(p.resource.key,undefined);assert.equal(audio.src,'blob:temporary');p.disposeMode()
+})

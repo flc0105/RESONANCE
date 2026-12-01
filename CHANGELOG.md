@@ -1,3 +1,37 @@
+## v0.1.38
+
+- Separate network and local resource strategies from the shared player, and isolate complete-file caching as a network extension.
+- Move offline startup, session lifecycle and UI integration into the offline feature; retain an independent default online workspace.
+- Isolate the public HTTP shell and Cookie policy in a dedicated backend module.
+
+## v0.1.37
+
+- Center the main play/pause icon on mobile playback screens.
+
+## v0.1.36
+
+- Keep the public offline shell independent of Flask session Cookie refresh; preserve normal API authentication and renewal.
+- Remove automatic shell prefetch on login and obsolete URL conversion and mode-switch callbacks. Refresh the shell through the explicit playback cache setting.
+
+## v0.1.35
+
+- Reuse the shared select inside modal dialogs; close the download confirmation on submission and link the shared toast to Downloads.
+- Show saved/queued status in track menus and reject duplicate downloads before queueing.
+- Keep the production shell at the root document, use hash navigation within the shell, and switch modes without a new document navigation.
+
+## v0.1.34
+
+- Start browser downloads in an in-place quality/progress dialog from the music library.
+- Keep downloads running across in-app navigation; Downloads manages saved tracks and download tasks only.
+- Move offline shell refresh and temporary cache cleanup into playback cache settings.
+
+## v0.1.33
+
+- Add an HTTP offline music library using IndexedDB, with independent download quality and a dedicated Downloads view.
+- Reuse the existing player, queue, playback controls, lyrics, metadata and signal path across modes.
+- Keep Range 206 as the default and provide optional full-track temporary buffering.
+- Cache a self-contained build of the same Vue application for offline startup; preserve the normal online entry and authentication.
+
 ## v0.1.31
 
 - Keep the desktop sidebar logo square at intermediate viewport widths, with flexible brand text.
