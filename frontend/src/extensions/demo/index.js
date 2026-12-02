@@ -1,6 +1,7 @@
 const trackInfo=()=>import('./DemoDialog.vue')
 export default {
   id:'demo',
+  name:'Demo',
   actions:[{
     id:'track-info',
     mount:'track.actions',

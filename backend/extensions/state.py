@@ -1,0 +1,99 @@
+"""Persist extension choices and own the live services and their dispatch leases."""
+import json
+from collections import Counter
+from threading import Condition, Lock
+from ..library import atomic_json
+
+
+class ExtensionState:
+    def __init__(self, path, factories, library):
+        self.path = path
+        self.factories = dict(factories)
+        self.library = library
+        self.condition = Condition()
+        self.changes = Lock()
+        self.services = {}
+        self.inflight = Counter()
+        try:
+            config = json.loads(path.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            config = {'disabled': []}
+        disabled = config.get('disabled') if isinstance(config, dict) else None
+        if not isinstance(disabled, list) or any(not isinstance(i, str) for i in disabled):
+            raise ValueError('Invalid extension settings')
+        self.disabled = set(disabled)
+        for extension_id, factory in self.factories.items():
+            if extension_id not in self.disabled:
+                self.services[extension_id] = factory(library)
+
+    def available(self):
+        with self.condition:
+            return [i for i in self.factories if i in self.services and i not in self.disabled]
+
+    def items(self):
+        with self.condition:
+            return [dict(id=i, enabled=i not in self.disabled,
+                         state='enabled' if i not in self.disabled else
+                         'stopping' if i in self.services else 'disabled') for i in self.factories]
+
+    def dispatch(self, extension_id, action, params):
+        if not isinstance(extension_id, str) or not extension_id or not isinstance(action, str) or not action:
+            raise ValueError('extension and action must be non-empty strings')
+        if not isinstance(params, dict):
+            raise ValueError('params must be a JSON object')
+        with self.condition:
+            if extension_id not in self.services or extension_id in self.disabled:
+                raise KeyError('Extension unavailable')
+            handler = self.services[extension_id].actions.get(action)
+            if handler is None:
+                raise KeyError('Extension action not found')
+            self.inflight[extension_id] += 1
+        # Never hold the registry lock while executing plugin code.
+        try:
+            return handler(params)
+        finally:
+            with self.condition:
+                self.inflight[extension_id] -= 1
+                self.condition.notify_all()
+
+    def _save(self, disabled):
+        if disabled != self.disabled:
+            atomic_json(self.path, {'disabled': sorted(disabled)})
+            self.disabled = disabled
+
+    def _stop(self, extension_id):
+        with self.condition:
+            service = self.services.get(extension_id)
+            if service is None:
+                return
+            # Admission is closed before this wait; existing handlers may finish.
+            self.condition.wait_for(lambda: not self.inflight[extension_id])
+        service.close()
+        with self.condition:
+            del self.services[extension_id]
+            self.inflight.pop(extension_id, None)
+
+    def set_enabled(self, extension_id, enabled):
+        if extension_id not in self.factories:
+            raise KeyError(extension_id)
+        if type(enabled) is not bool:
+            raise ValueError('enabled must be a boolean')
+        # Serialize transitions, not ordinary plugin requests.
+        with self.changes:
+            if enabled:
+                if extension_id in self.disabled:
+                    # A prior failed cleanup must finish before a new instance exists.
+                    self._stop(extension_id)
+                    service = self.factories[extension_id](self.library)
+                    try:
+                        with self.condition:
+                            self._save(self.disabled - {extension_id})
+                            self.services[extension_id] = service
+                    except Exception:
+                        service.close()
+                        raise
+            else:
+                with self.condition:
+                    self._save(self.disabled | {extension_id})
+                self._stop(extension_id)
+            return self.items()

@@ -7,7 +7,36 @@ const extensionHost=Symbol('extensionHost')
 // One host per application mount; its requests and dialogs belong to the online session.
 export function provideExtensions(enabled,router){
   const available=shallowRef([]),active=shallowRef(null),status=shallowRef('idle')
+  const management=shallowRef(null),managing=shallowRef(false),managementError=shallowRef('')
+  let session=null
   function close(){active.value=null}
+  function updateAvailable(ids){
+    if(active.value&&!ids.includes(active.value.action.extensionId))close()
+    if(ids.length!==available.value.length||ids.some((id,i)=>id!==available.value[i]))available.value=ids
+    status.value='ready'
+  }
+  async function manage(id,desired){
+    const controller=session
+    if(!controller||controller.signal.aborted||managing.value)return
+    managing.value=true;managementError.value=''
+    try{
+      const items=await (id===undefined?api('/extensions/manage','GET',undefined,controller.signal):
+        api('/extensions/manage/'+encodeURIComponent(id),'PUT',{enabled:desired},controller.signal))
+      if(controller.signal.aborted)return
+      management.value=items
+      updateAvailable(items.filter(item=>item.state==='enabled').map(item=>item.id))
+    }catch(e){
+      if(!controller.signal.aborted){
+        managementError.value=e.message||'无法更新插件状态'
+        // A cleanup failure can occur after the persisted disable took effect.
+        if(id!==undefined)try{
+          const items=await api('/extensions/manage','GET',undefined,controller.signal)
+          if(!controller.signal.aborted){management.value=items;updateAvailable(items.filter(item=>item.state==='enabled').map(item=>item.id))}
+        }catch{}
+      }
+    }
+    finally{if(!controller.signal.aborted)managing.value=false}
+  }
   function actions(mount){return registeredActions(available.value,mount)}
   function pages(){return registeredPages(available.value)}
   async function open(action,context){
@@ -32,13 +61,16 @@ export function provideExtensions(enabled,router){
   watch(enabled,(allowed,_,onCleanup)=>{
     available.value=[];close();status.value=allowed?'loading':'idle'
     if(!allowed)return
-    const controller=new AbortController()
-    onCleanup(()=>{controller.abort();available.value=[];close();status.value='idle'})
+    const controller=new AbortController();session=controller
+    onCleanup(()=>{
+      controller.abort();session=null;available.value=[];close();status.value='idle'
+      management.value=null;managing.value=false;managementError.value=''
+    })
     api('/extensions','GET',undefined,controller.signal).then(ids=>{
-      if(!controller.signal.aborted){available.value=Array.isArray(ids)?ids:[];status.value='ready'}
-    }).catch(e=>{if(!controller.signal.aborted){status.value='error';console.warn('Extensions unavailable:',e.message)}})
+      if(!controller.signal.aborted&&!management.value)updateAvailable(Array.isArray(ids)?ids:[])
+    }).catch(e=>{if(!controller.signal.aborted&&!management.value){status.value='error';console.warn('Extensions unavailable:',e.message)}})
   },{immediate:true,flush:'sync'})
-  const host={active,status,actions,pages,open,close}
+  const host={active,status,actions,pages,open,close,management,managing,managementError,manage}
   provide(extensionHost,host)
   return host
 }

@@ -1,8 +1,9 @@
 <script setup>
 import {ref,computed,watch,onBeforeUnmount} from 'vue'
 import {ShieldCheck,AlertTriangle,CheckCircle2,Clock,FileAudio,StopCircle,Search} from 'lucide-vue-next'
-import {api,query,time} from '../../api.js'
-const props=defineProps({context:{type:Object,required:true},endpoint:{type:String,required:true},intro:{type:String,required:true},checks:{type:Array,required:true},labels:{type:Object,default:()=>({})}})
+import {time} from '../../api.js'
+import {dispatch} from '../dispatch.js'
+const props=defineProps({context:{type:Object,required:true},extensionId:{type:String,required:true},intro:{type:String,required:true},checks:{type:Array,required:true},labels:{type:Object,default:()=>({})}})
 const report=ref(null),error=ref(''),busy=ref(false),stopping=ref(false),filter=ref('problems'),offset=ref(0),keyword=ref(''),filtering=ref(false)
 let disposed=false,timer,scanId,requestId=0,controller
 const running=computed(()=>report.value?.state==='running')
@@ -18,13 +19,13 @@ const pageNumbers=computed(()=>{
 const statusLabels={passed:'通过',failed:'失败',warning:'待确认',skipped:'跳过',unknown:'未确认',not_applicable:'—',...props.labels}
 const stateLabels={running:'正在检查',complete:'检查完成',cancelled:'已停止',failed:'检查中断'}
 const tiles=[{key:'passed',label:'通过',icon:CheckCircle2},{key:'failed',label:'失败',icon:AlertTriangle},{key:'warning',label:'待确认',icon:Clock},{key:'skipped',label:'跳过',icon:FileAudio}]
-const endpoint=props.endpoint
-function cancelRemote(id){return api(`${endpoint}/${id}`,'DELETE').catch(()=>{})}
+const extensionId=props.extensionId
+function cancelRemote(id){return dispatch(extensionId,'scan.cancel',{scanId:id}).catch(()=>{})}
 async function refresh(){
   clearTimeout(timer);controller?.abort();const serial=++requestId
   const request=controller=new AbortController()
   try{
-    const data=await api(`${endpoint}/${scanId}?`+query({filter:filter.value,offset:offset.value,q:keyword.value.trim()}),'GET',undefined,request.signal)
+    const data=await dispatch(extensionId,'scan.report',{scanId,filter:filter.value,offset:offset.value,q:keyword.value.trim()},request.signal)
     if(disposed||serial!==requestId)return
     report.value=data;error.value='';if(data.state!=='running')stopping.value=false
   }catch(e){if(!disposed&&serial===requestId&&!request.signal.aborted){error.value=e.message;if(e.status===404&&report.value)report.value={...report.value,state:'failed'}}}
@@ -35,7 +36,7 @@ async function start(){
   clearTimeout(timer);controller?.abort();++requestId
   busy.value=true;stopping.value=false;error.value='';report.value=null;offset.value=0;scanId=null
   try{
-    const result=await api(endpoint,'POST',props.context)
+    const result=await dispatch(extensionId,'scan.start',props.context)
     if(disposed){await cancelRemote(result.id);return}
     scanId=result.id;report.value=result;filtering.value=true;await refresh()
   }catch(e){if(!disposed)error.value=e.message}
@@ -44,7 +45,7 @@ async function start(){
 async function stop(){
   if(!scanId||stopping.value)return
   stopping.value=true
-  try{await api(`${endpoint}/${scanId}`,'DELETE');if(!disposed)await refresh()}
+  try{await dispatch(extensionId,'scan.cancel',{scanId});if(!disposed)await refresh()}
   catch(e){if(!disposed){stopping.value=false;error.value=e.message}}
 }
 function refilter(){offset.value=0;filtering.value=true;return refresh()}
