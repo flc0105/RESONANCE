@@ -45,8 +45,8 @@ def embedded_candidates(audio):
             yield pic.data
 
 
-def cache_image(raw, directory):
-    if not raw or len(raw) > MAX_BYTES:
+def cache_image(raw, directory, *, max_bytes=MAX_BYTES):
+    if not raw or len(raw) > max_bytes:
         return ''
     key = hashlib.sha256(raw).hexdigest()
     target = directory / (key + '.jpg')

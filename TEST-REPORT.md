@@ -109,3 +109,22 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 138 tests, 116 passed, 22 skipped. Registry tests cover explicit action lookup, invalid parameters, immediate enable/disable, startup factory filtering, atomic configuration failure, factory failure, in-flight request draining without blocking other plugin actions, concurrent re-enable, worker cancellation and invalidation of the old scan ID. Integrity lifecycle test uses a controlled real subprocess with one streamed completed result and stderr EOF before exit; disabling reaps the subprocess and joins its worker while preserving the completed result in the old Scan object. Existing real FLAC scan, mora, pagination and search tests pass.
 - Node: 125 tests passed. Both scan UIs use the dispatch wrapper while retaining 900 ms polling, pagination/search, cancellation and stale-response protection. Demo dialog/pages, immediate availability, management errors and session invalidation pass. Nine changed/new JavaScript or extracted Vue script syntax checks and Python compile checks pass. Existing scan report templates/styles and page/route/navigation components are unchanged.
 - New Flask integration tests assert authorization/CSRF, dispatch envelope, 404 for disabled/unknown actions and obsolete routes, scan report/search and immediate enable on a freshly started disabled plugin. Flask installation could not obtain the dependency; these HTTP tests remain skipped. Vite build attempted, Vite unavailable. Actual Mac browser interaction remains unverified.
+
+## v0.1.71
+
+- Python: 146 tests, 123 passed and 23 skipped (including Flask HTTP integration unavailable in this environment). Node: 127/127 passed. Modified Python, JS and Vue script syntax checks passed.
+- Apple fixtures exercise artist search, public fallback, token discovery/cache, artist/album/CDN URL lookup, strict source identity/host validation, preview binding, verified PNG fallback, original-byte publication, failed download preserving existing avatar, and disabled-service rejection. A real valid uncompressed PNG above 32 MiB passed Artist Artwork storage byte-for-byte while the album artwork default still rejected it. New Flask dispatch/download/disable test is included but skipped.
+- Dialog script tests verify initial search, URL bypass, stale response cancellation, explicit loaded-preview confirmation, duplicate-submit protection, artist context and disabled menu filtering. 24 static Chromium layout cases (two themes, six viewports, search and direct modes) passed using actual styles and representative markup; not a live Vue render.
+- Real Apple Music requests could not be verified: DNS resolution of music.apple.com failed in the test environment. Vite build blocked by missing vite; real Flask HTTP, Apple token/CDN response and Mac browser interaction remain unverified.
+
+## v0.1.72 — Apple artwork dialog layout
+
+- Node: 128/128 passed, including the original Apple search/URL/preview/apply logic and the new footer registration/template check. Three changed JS/SFC scripts passed syntax checks. Python: 146 tests, 123 passed and 23 skipped. Backend unchanged.
+- Chromium: 120 static layout cases passed (two themes, six viewport sizes, ten states). Checked compact loading/empty/error states, real image aspect ratios (square/portrait/landscape), rounded image edges without a colored plate, aligned buttons and no horizontal overflow. Static fixtures use actual CSS and representative markup, not a live Vue render.
+- Vite build attempted; missing vite. Real Vue mounting, Flask HTTP and Mac browser interactions remain unverified.
+
+## v0.1.73 — Apple preview loading
+
+- Node: 129/129 passed; Apple dialog script unchanged and syntax checked. Python: 146 tests, 123 passed, 23 skipped. No backend changes.
+- Chromium: 144 static layout cases passed (two themes, six viewport sizes, twelve states), including centered preview metadata/image loading, direct URL loading, reduced motion, transparent background, previous compact empty state, image aspect ratio/rounding and footer alignment. Representative static markup, not a live Vue render.
+- Vite build attempted; missing vite. Actual Vue/browser interaction on Mac remains unverified.

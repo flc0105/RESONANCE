@@ -13,6 +13,6 @@ const {active,open,close}=useExtensions()
       <component v-else-if="active.component" :is="active.component" :context="active.context" @close="close"/>
       <p v-else class="muted" role="status">正在加载…</p>
     </template>
-    <template #footer><button class="btn" type="button" @click="close">关闭</button></template>
+    <template v-if="!active?.component||!active.action.customFooter" #footer><button class="btn" type="button" @click="close">关闭</button></template>
   </UiDialog>
 </template>

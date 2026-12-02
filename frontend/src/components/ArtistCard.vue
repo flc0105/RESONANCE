@@ -1,21 +1,27 @@
 <script setup>
 import {computed,ref} from 'vue'
-import {Upload,Download,Trash2,Star,StarOff} from 'lucide-vue-next'
+import {Upload,Download,Trash2,Star,StarOff,Puzzle} from 'lucide-vue-next'
 import Cover from './Cover.vue'
 import UiActionMenu from './ui/UiActionMenu.vue'
 import UiDialog from './ui/UiDialog.vue'
 import {api} from '../api'
 import {useLibrary} from '../stores/library'
+import {useExtensions} from '../extensions/host.js'
 const props=defineProps({artist:{type:Object,required:true}})
 const emit=defineEmits(['changed'])
 const library=useLibrary(),picker=ref(null),busy=ref(false),deleting=ref(false)
+const extensions=useExtensions()
+const extensionActions=computed(()=>extensions?.actions('artist.actions')||[])
 const path=computed(()=>'/artists/'+props.artist.id+'/avatar')
 const actions=computed(()=>[
   {key:'pin',label:props.artist.pinned?'取消置顶':'置顶',icon:props.artist.pinned?StarOff:Star},
   {key:'upload',label:'修改头像',icon:Upload},
+  ...extensionActions.value.map(action=>({key:action.key,label:action.label,icon:Puzzle})),
   ...(props.artist.custom_avatar?[{key:'original',label:'下载原图',icon:Download},{key:'delete',label:'删除头像',icon:Trash2,danger:true}]:[])
 ])
 function select(key){
+  const action=extensionActions.value.find(item=>item.key===key)
+  if(action)return extensions.open(action,{artistId:props.artist.id,name:props.artist.name})
   if(key==='pin')return togglePin()
   if(key==='upload')picker.value?.click()
   else if(key==='original'){
@@ -30,7 +36,7 @@ async function togglePin(){
 }
 async function change(event){
   const file=event.target.files?.[0];event.target.value='';if(!file||busy.value)return
-  if(file.size>32*1024**2){library.fail(new Error('图片不能超过 32 MiB'));return}
+  if(file.size>150*1024**2){library.fail(new Error('图片不能超过 150 MiB'));return}
   const form=new FormData();form.append('image',file);busy.value=true
   try{await api(path.value,'POST',form);library.notify('头像已更新');emit('changed')}
   catch(e){library.fail(e);emit('changed')}finally{busy.value=false}

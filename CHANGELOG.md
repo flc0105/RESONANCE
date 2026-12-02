@@ -1,3 +1,16 @@
+## v0.1.73
+
+- Center the Apple artwork preview loading indicator with a compact theme-colored spinner; retain compact empty states and the existing image and action layouts.
+
+## v0.1.72
+
+- Make Apple artwork search and preview states compact, display rounded images without letterbox backgrounds, and place the close and apply controls on a single aligned action row. Other extensions retain their standard dialog footer.
+
+## v0.1.71
+
+- Add an independent Apple Music artwork extension to the Artist context menu, with name search, direct URL preview and confirmed original PNG download.
+- Reuse Artist Identity original-byte storage and preview generation; raise artist-avatar limits to 150 MiB and 100 megapixels without changing album artwork scan limits.
+
 ## v0.1.70
 
 - Route all built-in extension business actions through one authenticated JSON dispatch endpoint; remove extension-specific Blueprints and route adapters.

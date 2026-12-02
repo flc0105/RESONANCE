@@ -333,3 +333,63 @@ test('dispatch wrapper sends exactly one envelope and preserves errors and resul
   const failed=new Function('api',source+'\nreturn dispatch')(async()=>{throw error})
   await assert.rejects(failed('demo','track.info',{}),e=>e===error&&e.status===404)
 })
+
+test('Apple artwork is independent, artist-only and hidden when disabled',async()=>{
+  const id='apple-artist-artwork',actions=registeredActions([id],'artist.actions')
+  assert.equal(actions.length,1);assert.equal(actions[0].extensionId,id)
+  assert.equal(extensionName(id),'Apple Music Artist Artwork')
+  assert.deepEqual(registeredActions(['demo','integrity','mora'],'artist.actions'),[])
+  assert.deepEqual(registeredActions([id],'album.actions'),[])
+  assert.deepEqual(registeredPages([id]),[])
+  const text=await readFile(new URL('../frontend/src/components/ArtistCard.vue',import.meta.url),'utf8')
+  const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const opened=[],props={artist:{id:123,name:'Local artist',custom_avatar:true}}
+  const deps={ref,computed:f=>({get value(){return f()}}),defineProps:()=>props,defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>({actions:mount=>registeredActions([id],mount),open:(...args)=>opened.push(args)}),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'staroff',Puzzle:'puzzle'}
+  const state=new Function(...Object.keys(deps),code+'\nreturn {actions,select}')(...Object.values(deps))
+  assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload',actions[0].key,'original','delete'])
+  state.select(actions[0].key);assert.deepEqual(opened,[[actions[0],{artistId:123,name:'Local artist'}]])
+})
+
+test('Apple dialog auto search, direct URL bypass, stale preview and confirmed apply',async()=>{
+  const text=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  let mount,dispose;const calls=[],events=[],library={revision:0,notify:s=>events.push(s),fail:e=>events.push(e.message)}
+  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{artistId:5,name:'Local artist'}}),defineEmits:()=>s=>events.push(s),useLibrary:()=>library,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const state=new Function(...Object.keys(deps),code+'\nreturn {term,country,hits,preview,search,loadPreview,apply,imageReady,imageFailed,loaded,failed,error,saving}')(...Object.values(deps))
+  const first=mount();assert.equal(calls[0].action,'artist.search');assert.deepEqual(calls[0].params,{term:'Local artist',country:'jp'})
+  calls[0].resolve([{id:'1',url:'https://music.apple.com/jp/artist/-/1'}]);await first
+  const old=state.loadPreview(state.hits.value[0].url)
+  state.term.value='https://music.apple.com/us/artist/-/2';const direct=state.search();assert.equal(calls[1].signal.aborted,true)
+  assert.equal(calls[2].action,'artist.preview');assert.deepEqual(calls[2].params,{artistId:5,url:state.term.value})
+  calls[1].resolve({previewId:'old'});await old;assert.equal(state.preview.value,null)
+  calls[2].resolve({previewId:'confirmed',image:'https://is1.mzstatic.com/image/thumb/a/640x640bb.jpg'});await direct
+  await state.apply();assert.equal(calls.length,3)
+  state.loaded({target:{getAttribute:()=>state.preview.value.image}})
+  const save=state.apply();assert.equal(calls[3].action,'artist.apply');assert.deepEqual(calls[3].params,{artistId:5,previewId:'confirmed'})
+  await state.apply();assert.equal(calls.length,4);calls[3].resolve({ok:true});await save
+  assert.equal(library.revision,1);assert.deepEqual(events,['头像已更新','close']);dispose()
+})
+
+
+test('Apple artwork uses a single custom action row while other extensions retain the host footer',async()=>{
+  const actions=registeredActions(['apple-artist-artwork'],'artist.actions')
+  assert.equal(actions[0].customFooter,true)
+  for(const mount of ['track.actions','album.actions','folder.actions']){
+    for(const action of registeredActions(['demo','integrity','mora'],mount))assert.equal(action.customFooter,undefined)
+  }
+  const host=await src('ExtensionHost.vue'),dialog=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  assert.match(host,/<template v-if="!active\?\.component\|\|!active.action.customFooter" #footer>/)
+  assert.match(dialog,/<div v-if="selected" class="apple-preview" :class="\{'is-loading':previewing\|\|\(preview&&!imageReady&&!imageFailed\)\}">/)
+  assert.match(dialog,/<div v-if="preview&&!imageFailed" v-show="imageReady" class="apple-image">/)
+  assert.match(dialog,/<div class="ui-dialog-actions apple-controls"><button[^>]+>关闭<\/button><button[^>]+@click="apply"/)
+  assert.match(dialog,/!preview\?\.previewId\|\|!imageReady\|\|imageFailed/)
+  assert.doesNotMatch(dialog,/ImageIcon/)
+})
+
+
+test('Apple preview loading uses a centered status and no image placeholder',async()=>{
+  const dialog=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  assert.match(dialog,/<p v-if="previewing\|\|\(preview&&!imageReady&&!imageFailed\)" class="apple-loading muted" role="status"><span class="apple-spinner" aria-hidden="true"><\/span>正在加载…<\/p>/)
+  assert.match(dialog,/\.apple-preview\.is-loading\{align-self:stretch;align-content:center;min-height:96px\}/)
+  assert.match(dialog,/@media\(prefers-reduced-motion:reduce\)\{\.apple-spinner\{animation:none\}\}/)
+})

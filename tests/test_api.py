@@ -25,7 +25,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora','apple-artist-artwork'])
         with patch.object(self.lib,'track',wraps=self.lib.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])
@@ -41,6 +41,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).json['data']['id'],self.track['id'])
         self.c.post('/api/logout',json={},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,401)
+
+    def test_apple_artwork_dispatch(self):
+        from unittest.mock import patch
+        from PIL import Image
+        h={'Authorization':'Bearer '+self.token};plugin='apple-artist-artwork'
+        artist=self.lib.facets('artist')[0]['id'];target='https://music.apple.com/jp/artist/test/123'
+        meta={'data':[{'id':'123','type':'artists','attributes':{'name':'Test','url':target,'artwork':{'url':'https://is1.mzstatic.com/image/thumb/a/{w}x{h}bb.jpg','width':12,'height':8}}}]}
+        params={'artistId':artist,'url':target};raw=io.BytesIO();Image.new('RGB',(12,8),'red').save(raw,'PNG')
+        self.assertEqual(self.dispatch(plugin,'artist.preview',params).status_code,401)
+        with patch('backend.extensions.apple_artist_artwork.AppleArtistArtwork.catalog',return_value=meta):
+            result=self.dispatch(plugin,'artist.preview',params,h)
+        self.assertEqual(result.status_code,200);handle=result.json['data']['previewId'];self.assertTrue(handle)
+        with patch('backend.extensions.apple_artist_artwork.fetch',return_value=(raw.getvalue(),'')):
+            self.assertEqual(self.dispatch(plugin,'artist.apply',{'artistId':artist,'previewId':handle},h).status_code,200)
+        self.assertEqual(self.c.get(f'/api/artists/{artist}/avatar',headers=h).data,raw.getvalue())
+        self.assertEqual(self.c.put('/api/extensions/manage/'+plugin,headers=h,json={'enabled':False}).status_code,200)
+        result=self.dispatch(plugin,'artist.preview',params,h);self.assertEqual(result.status_code,404);self.assertFalse(result.json['ok'])
+        self.assertEqual(self.c.get(f'/api/artists/{artist}/avatar',headers=h).data,raw.getvalue())
+        self.assertEqual(self.c.put('/api/extensions/manage/'+plugin,headers=h,json={'enabled':True}).status_code,200)
+        self.assertIn(plugin,self.c.get('/api/extensions',headers=h).json)
 
     def scan_report(self, plugin, h):
         import time
@@ -91,7 +111,7 @@ class ApiTests(unittest.TestCase):
         config=self.lib.config()
         self.assertEqual(self.c.get(url).status_code,401)
         self.assertEqual(self.c.put(url+'/demo',json={'enabled':False}).status_code,401)
-        self.assertEqual(len(self.c.get(url,headers=h).json),3)
+        self.assertEqual(len(self.c.get(url,headers=h).json),4)
         self.assertEqual(self.c.put(url+'/unknown',headers=h,json={'enabled':False}).status_code,404)
         self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':'false'}).status_code,400)
         self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':False}).json[0],{'id':'demo','enabled':False,'state':'disabled'})

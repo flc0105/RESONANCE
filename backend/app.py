@@ -3,8 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
-from .artwork import MAX_BYTES
-from .artist_artwork import PREFIX as ARTIST_ARTWORK_PREFIX
+from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
 from .lyrics import resolve, lyric_offset, save_lyric_offset
 from . import online_lyrics
 from .streaming import Streaming
