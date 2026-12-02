@@ -1,6 +1,7 @@
 """Core extension discovery, management and explicit JSON action dispatch."""
 from flask import jsonify, request
 from .demo import DemoService
+from .apple_artist_artwork import AppleArtistArtwork
 from .integrity.service import IntegrityScanner
 from .mora.service import MoraScanner
 from .state import ExtensionState
@@ -9,6 +10,7 @@ EXTENSIONS = {
     'demo': DemoService,
     'integrity': IntegrityScanner,
     'mora': MoraScanner,
+    'apple-artist-artwork': AppleArtistArtwork,
 }
 
 

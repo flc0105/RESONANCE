@@ -1,3 +1,8 @@
+## v0.1.71
+
+- Add an independent Apple Music artwork extension to the Artist context menu, with name search, direct URL preview and confirmed original PNG download.
+- Reuse Artist Identity original-byte storage and preview generation; raise artist-avatar limits to 150 MiB and 100 megapixels without changing album artwork scan limits.
+
 ## v0.1.70
 
 - Route all built-in extension business actions through one authenticated JSON dispatch endpoint; remove extension-specific Blueprints and route adapters.

@@ -2,7 +2,7 @@
 
 单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
 
-艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 32 MiB、5000 万像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。
+艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 150 MiB、1 亿像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。启用 Apple Music Artist Artwork 扩展后，右键头像可搜索艺术家或输入 Apple Music 艺术家／专辑 URL、带明确尺寸的 Apple CDN URL，选择并预览后获取 PNG。目录 API 声明尺寸用于完整图像下载；直接 CDN URL 使用其指定尺寸，原生尺寸未知。公开页面无声明尺寸时仅预览。完整 PNG 响应按原始字节保存，下载或校验失败保留旧头像。默认 JP，可选择其他地区；可选 `AM_DEVELOPER_TOKEN` 环境变量，否则从 Apple Music Web 获取 Token，并在目录搜索不可用时尝试公开搜索。
 
 在线播放页的封面可在专辑封面与关联 Artist Identity 的自定义头像之间点击切换。有多位关联艺术家时，使用 ID 最小且有可用自定义头像的身份；默认头像不启用切换。切歌或离开封面页恢复专辑封面，歌词页、背景及播放器其他封面保持原样。
 
@@ -18,7 +18,7 @@
 
 专辑与目录三点菜单另有独立「mora 标准标签检查」。以原始 UUID 标记值 `10006001` 识别适用曲目，其余音源跳过。检查维度为标签结构（严格匹配两套完整22字段有序模板）、Padding 长度（40字节或基数8244、8258、8288、8302加 `18 × floor((total_samples-1)/(10 × sample_rate))`）和完整块布局（`0 → 4 → 6 → 1`）。任意确定的规范违规记为失败；无法读取或确定长度时记为待确认。标签数量、缺失、额外及顺序差异显示在标签结构详情中。扫描仅读取原生 Metadata 块头、STREAMINFO 和 Vorbis Comment，跳过图片及其他载荷；无需 FLAC CLI。与 FLAC Manager 的 Structure Validation 共用规范，与音频完整性检查分别注册、分别运行，共用报告布局、分页和扫描生命周期。 两种报告均支持曲名、文件名的模糊搜索，按当前结果筛选范围匹配所有已检查曲目后分页；总体检查进度与统计保持完整范围。
 
-扩展代码分别放在 `backend/extensions/` 与 `frontend/src/extensions/`，在两端注册表中使用相同的扩展 ID。后端 Registry 按启用配置创建服务，各服务声明允许调用的操作和关闭生命周期。插件业务统一通过 `POST /api/extensions/dispatch` 调用，JSON 请求为 `{extension, action, params}`，成功返回 `{ok: true, data}`，失败保留 HTTP 错误状态及 `{ok: false, error}`。停用或不存在的插件及未注册操作返回 404。分发器仅在查询服务和记录在途调用时持锁，具体操作及任务由插件管理。`GET /api/extensions` 返回当前可用 ID；插件管理通过 `/api/extensions/manage` 读取完整列表（`id`、`enabled`、`state`），通过 `PUT /api/extensions/manage/<id>` 保存 `{enabled: boolean}`，配置独立存放于应用数据目录的 `extensions.json`。前端按两端注册交集向 `track.actions`、`album.actions` 和 `folder.actions` 挂载点贡献菜单项，公共对话框宿主分别传入曲目 `{ trackId }`、专辑 `{ albumId, name }` 或目录 `{ rootId, path, name }`，扩展负责自己的界面及请求。移除扩展时取消两端注册、删除对应模块并重新构建和启动服务。扩展与现有播放器共用鉴权、曲库服务和 UI 组件；离线 workspace 不加载扩展入口。
+扩展代码分别放在 `backend/extensions/` 与 `frontend/src/extensions/`，在两端注册表中使用相同的扩展 ID。后端 Registry 按启用配置创建服务，各服务声明允许调用的操作和关闭生命周期。插件业务统一通过 `POST /api/extensions/dispatch` 调用，JSON 请求为 `{extension, action, params}`，成功返回 `{ok: true, data}`，失败保留 HTTP 错误状态及 `{ok: false, error}`。停用或不存在的插件及未注册操作返回 404。分发器仅在查询服务和记录在途调用时持锁，具体操作及任务由插件管理。`GET /api/extensions` 返回当前可用 ID；插件管理通过 `/api/extensions/manage` 读取完整列表（`id`、`enabled`、`state`），通过 `PUT /api/extensions/manage/<id>` 保存 `{enabled: boolean}`，配置独立存放于应用数据目录的 `extensions.json`。前端按两端注册交集向 `track.actions`、`album.actions`、`folder.actions` 和 `artist.actions` 挂载点贡献菜单项，公共对话框宿主分别传入曲目 `{ trackId }`、专辑 `{ albumId, name }`、目录 `{ rootId, path, name }` 或艺术家 `{ artistId, name }`，扩展负责自己的界面及请求。移除扩展时取消两端注册、删除对应模块并重新构建和启动服务。扩展与现有播放器共用鉴权、曲库服务和 UI 组件；离线 workspace 不加载扩展入口。
 
 ## 安装与运行（Linux）
 

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from PIL import Image
 from backend.library import Library
-from backend.artwork import cache_image, MAX_BYTES
+from backend.artwork import cache_image
 
 
 def image_bytes(color, size=(1600, 1600), fmt='PNG'):
@@ -92,8 +92,11 @@ class ArtistArtworkTests(unittest.TestCase):
 
     def test_invalid_upload_leaves_existing_asset(self):
         self.art.replace(self.identity('A / B'),self.raw,'a.jpg')
-        for raw in (b'', b'not an image', b'0'*(MAX_BYTES+1),image_bytes('green',fmt='GIF')):
+        for raw in (b'', b'not an image', image_bytes('green',fmt='GIF')):
             with self.assertRaises(ValueError): self.art.replace(self.identity('A / B'),raw,'a.jpg')
+        from unittest.mock import patch
+        with patch('backend.artist_artwork.MAX_BYTES', 8):
+            with self.assertRaises(ValueError): self.art.replace(self.identity('A / B'),self.raw,'a.jpg')
         with self.assertRaises(KeyError): self.art.replace(999999,image_bytes('red'),'a.png')
         with self.assertRaises(KeyError): self.art.preview_path('artist-../outside')
         self.assertEqual(self.row()['cover'],'artist-'+self.key)

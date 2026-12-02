@@ -7,7 +7,10 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image
-from .artwork import MAX_BYTES, cache_image
+from .artwork import cache_image
+
+MAX_BYTES = 150 * 1024**2
+MAX_PIXELS = 100_000_000
 
 FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp'}
 PREFIX = 'artist-'
@@ -57,12 +60,12 @@ class ArtistArtwork:
 
     def replace(self, artist, raw, filename):
         if not raw or len(raw) > MAX_BYTES:
-            raise ValueError('Image must be at most 32 MiB')
+            raise ValueError('Image must be at most 150 MiB')
         try:
             with Image.open(io.BytesIO(raw)) as image:
                 extension = FORMATS.get(image.format)
-                if not extension or image.width * image.height > 50_000_000 or getattr(image, 'n_frames', 1) != 1:
-                    raise ValueError('Use a static JPEG, PNG or WebP image up to 50 megapixels')
+                if not extension or image.width * image.height > MAX_PIXELS or getattr(image, 'n_frames', 1) != 1:
+                    raise ValueError('Use a static JPEG, PNG or WebP image up to 100 megapixels')
                 image.verify()
         except (OSError, Image.DecompressionBombError) as e:
             raise ValueError('Invalid image') from e
@@ -78,13 +81,13 @@ class ArtistArtwork:
                 if not target.exists():
                     with tempfile.TemporaryDirectory(prefix='.upload-', dir=self.directory) as staging:
                         stage = Path(staging)
-                        if cache_image(raw, stage) != key:
+                        if cache_image(raw, stage, max_bytes=MAX_BYTES) != key:
                             raise ValueError('Unable to decode image')
                         (stage / ('original.' + extension)).write_bytes(raw)
                         stage.rename(target)
                 elif not (target / ('original.' + extension)).is_file() or not (target / (key + '.jpg')).is_file():
                     # Repair missing files using the supplied identical original.
-                    if cache_image(raw, target) != key:
+                    if cache_image(raw, target, max_bytes=MAX_BYTES) != key:
                         raise ValueError('Unable to decode image')
                     (target / ('original.' + extension)).write_bytes(raw)
                 c.execute('UPDATE artists SET artwork_key=?,extension=?,filename=? WHERE id=?', (key,extension,filename,artist))
