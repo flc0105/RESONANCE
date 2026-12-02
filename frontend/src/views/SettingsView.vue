@@ -1,5 +1,6 @@
 <script setup>
 import {getWorkspace} from '../workspace'
+import ArtistRulesSettings from '../components/ArtistRulesSettings.vue'
 const CacheSettings=getWorkspace().downloads?.Settings
 import {ref,onMounted} from 'vue';import StreamingSettings from '../components/StreamingSettings.vue';import {usePlayer} from '../stores/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {api} from '../api';import {theme,coverBlur} from '../theme';import {useLibrary} from '../stores/library';import UiSelect from '../components/ui/UiSelect.vue';import UiCheckbox from '../components/ui/UiCheckbox.vue';import SettingsPanel from '../components/ui/SettingsPanel.vue';import SettingField from '../components/ui/SettingField.vue';const l=useLibrary(),player=usePlayer();const cfg=ref(null),busy=ref(false),changing=ref(false),currentPassword=ref(''),newPassword=ref(''),confirmation=ref(''),passwordBusy=ref(false);async function updatePassword(){if(passwordBusy.value)return;if(newPassword.value!==confirmation.value){l.fail(new Error('两次输入的新密码不一致'));return}passwordBusy.value=true;try{await api('/password','POST',{current_password:currentPassword.value,new_password:newPassword.value});currentPassword.value='';newPassword.value='';confirmation.value='';changing.value=false;l.notify('管理员密码已修改，其他登录会话已失效')}catch(e){l.fail(e)}finally{passwordBusy.value=false}};onMounted(async()=>{try{cfg.value=await api('/settings')}catch(e){l.fail(e)}});async function save(scan=false){busy.value=true;try{cfg.value=await api('/settings','PUT',cfg.value);await l.refresh();await player.loadStreamingSettings();l.notify('设置已保存');if(scan)await l.start()}catch(e){l.fail(e)}finally{busy.value=false}}async function logout(){try{await api('/logout','POST',{});window.dispatchEvent(new Event('auth-expired'))}catch(e){l.fail(e)}}
 
@@ -26,6 +27,7 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
           <SettingField label="封面读取优先级" description="目录封面：cover.jpg 等"><template #default="{id}"><UiSelect :id="id" aria-label="封面读取优先级" v-model="cfg.artwork.priority" :options="coverOptions"/></template></SettingField>
           <template #footer><button class="btn primary" :disabled="busy||l.scan.running" @click="save(true)">保存并更新封面</button></template>
         </SettingsPanel>
+        <ArtistRulesSettings :config="cfg.artist_rules" :busy="busy||l.scan.running" @save="rules=>{cfg.artist_rules=rules;save()}"/>
         <StreamingSettings v-if="cfg.streaming" :config="cfg.streaming" :busy="busy||l.scan.running" @save="save()"/>
         <SettingsPanel title="音乐库索引">
           <div class="settings-scan"><div><strong>{{l.scan.message||'Ready'}}</strong><small>已处理 {{l.scan.processed||0}} · 新读取 {{l.scan.indexed||0}} · 错误 {{l.scan.error_count||0}}</small></div><span class="pill">{{l.scan.running?'Scanning':'Idle'}}</span></div>

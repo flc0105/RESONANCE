@@ -125,8 +125,8 @@ class Manager:
                 except (OSError,ValueError) as e:
                     failure=f'{t["rel"]}: {e}'; break
                 try:
-                    row=self.lib.read_track(s.path,self.lib.get_root(t['root']),t['rel'],s.path.stat()); keys=list(row)
-                    with self.lib.db() as c: c.execute(f"INSERT OR REPLACE INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))})",[row[k] for k in keys])
+                    row=self.lib.read_track(s.path,self.lib.get_root(t['root']),t['rel'],s.path.stat())
+                    with self.lib.db() as c: self.lib.index_track(c,row)
                 except Exception as e:
                     warnings.append(f'{t["rel"]}: saved, index refresh failed; rescan ({e})')
             return {'saved':saved,'failure':failure,'warnings':warnings,'not_saved':[t['id'] for t,_,_,_ in staged if t['id'] not in {r['id'] for r in saved}]}

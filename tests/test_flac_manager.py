@@ -48,6 +48,17 @@ class ManagerTests(unittest.TestCase):
     def test_explicit_save_preserves_frames_and_other_blocks(self):
         s=read(self.paths[0]);v,rows=tags(s);rows[3][1]='New title';rows=rows[2:3]+rows[:2]+rows[3:]+[['ARTIST','D']]
         e=self.edit(tags=rows,vendor='New',padding={'index':3,'length':8192});preview=self.m.preview([e]);self.assertUnchanged();result=self.m.save([e],preview['token'],True);self.assertEqual(len(result['saved']),1);self.assertIsNone(result['failure']);n=read(self.paths[0]);self.assertEqual(tags(n),('New',rows));self.assertEqual(n.blocks[0].data,s.blocks[0].data);self.assertEqual([(b.code,b.data) for b in n.blocks if b.code not in (1,4)],[(b.code,b.data) for b in s.blocks if b.code not in (1,4)]);self.assertEqual(len(n.blocks[-1].data),8232);self.assertIn('padding_layout',preview['files'][0]['diff']);self.assertEqual(self.paths[0].read_bytes()[n.audio_offset:],self.frames);self.assertEqual(self.lib.track(self.ids[0])['title'],'New title');self.assertEqual(self.paths[1].read_bytes(),self.original[1]);self.assertEqual(result['saved'][0]['audio_frame_sha256'],hashlib.sha256(self.frames).hexdigest());self.assertEqual(self.m.checksums(self.ids[0],n.token,True)['verification']['status'],'verified')
+    def test_artist_memberships_refresh_after_explicit_save(self):
+        old={r['name']:r for r in self.lib.facets('artist')}
+        self.assertEqual(old['B0']['count'],1)
+        rows=self.m.inspect(self.ids[0])['tags'];rows[1][1]='New Artist'
+        edit=self.edit(tags=rows);preview=self.m.preview([edit]);result=self.m.save([edit],preview['token'],True)
+        self.assertEqual(result['warnings'],[])
+        current={r['name']:r for r in self.lib.facets('artist')}
+        self.assertNotIn('B0',current)
+        self.assertEqual(self.lib.tracks(artist_id=current['New Artist']['id'])['items'][0]['id'],self.ids[0])
+        self.assertEqual(current['A']['id'],old['A']['id'])
+
     def test_mutagen_save_only_on_confirmed_commit(self):
         # Use a normal single terminal padding layout with repeated tags.
         original=read(self.paths[0]); self.paths[0].write_bytes(serialize([b for b in original.blocks if b.code!=1]+[Block(1,b'\0'*8244)])+self.frames)

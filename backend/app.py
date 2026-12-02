@@ -120,19 +120,18 @@ def create_app(test_config=None):
     def albums(): return jsonify(lib.albums(request.args.get('q',''),**paging()))
     @app.get('/api/tracks')
     def tracks():
-        return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist=request.args.get('artist',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
+        return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist_id=request.args.get('artist_id',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
     @app.get('/api/tracks/<id>/related')
     def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')
     def artists(): return jsonify(lib.facets('artist'))
-    @app.put('/api/artist-pin')
-    def artist_pin():
-        v=body(); return jsonify(lib.set_artist_pin(v.get('artist'),v.get('pinned')))
-    @app.route('/api/artist-avatar', methods=['GET','POST','DELETE'])
-    def artist_avatar():
-        artist = request.args.get('artist','')
+    @app.put('/api/artists/<int:artist_id>/pin')
+    def artist_pin(artist_id):
+        return jsonify(lib.artists.set_pin(artist_id,body().get('pinned')))
+    @app.route('/api/artists/<int:artist>/avatar', methods=['GET','POST','DELETE'])
+    def artist_avatar(artist):
         if request.method == 'POST':
             request.max_content_length = MAX_BYTES + 64 * 1024
             upload = request.files.get('image')

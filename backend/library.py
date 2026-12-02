@@ -10,6 +10,7 @@ from .streaming import settings as streaming_settings
 from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
+from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
 
@@ -79,7 +80,6 @@ class Library:
             CREATE INDEX IF NOT EXISTS ix_root ON tracks(root,rel);
             CREATE INDEX IF NOT EXISTS ix_artist ON tracks(artist);
             CREATE INDEX IF NOT EXISTS ix_track_identity ON tracks(artist,title,available);
-            CREATE TABLE IF NOT EXISTS artist_pins(artist TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS lyric_offsets(track_id TEXT PRIMARY KEY, offset_ms INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
@@ -89,6 +89,7 @@ class Library:
             if 'index_stamp' not in {row['name'] for row in c.execute('PRAGMA table_info(tracks)')}:
                 c.execute("ALTER TABLE tracks ADD COLUMN index_stamp TEXT NOT NULL DEFAULT ''")
         self.collections = Collections(self)
+        self.artists = ArtistIndex(self, ArtistRules(self.config()['artist_rules']))
         self.artist_artwork = ArtistArtwork(self)
     @contextmanager
     def db(self):
@@ -101,6 +102,7 @@ class Library:
         cfg=json.loads(self.config_file.read_text(encoding='utf-8')) if self.config_file.exists() else {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
         cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
         cfg['streaming']=streaming_settings(cfg.get('streaming'))
+        cfg['artist_rules']=ArtistRules(cfg.get('artist_rules')).config
         return cfg
     def roots(self):
         return [dict(r, id=ident(r['path']), online=Path(r['path']).is_dir()) for r in self.config().get('roots',[])]
@@ -124,12 +126,17 @@ class Library:
         artwork=v.get('artwork',self.config()['artwork'])
         if not isinstance(artwork,dict) or artwork.get('priority') not in ('directory','embedded'): raise ValueError('Invalid artwork priority')
         out={'streaming':streaming_settings(v.get('streaming',self.config()['streaming'])),'artwork':{'priority':artwork['priority']},'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
+        rules=ArtistRules(v.get('artist_rules',self.config()['artist_rules']))
+        out['artist_rules']=rules.config
         with self.lock:
-            atomic_json(self.config_file,out)
             ids=[ident(r['path']) for r in roots]
             with self.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                if rules.config != self.artists.rules.config: self.artists.apply_rules(c,rules)
                 if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
                 else: c.execute('UPDATE tracks SET available=0')
+                atomic_json(self.config_file,out)
+            self.artists.rules=rules
         return out
     def get_root(self, root):
         r=next((r for r in self.roots() if r['id']==root),None)
@@ -181,6 +188,20 @@ class Library:
         if not self.lock.acquire(blocking=False): return False
         self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         threading.Thread(target=self.scan,args=(force,True),daemon=True).start(); return True
+    def index_track(self, c, track):
+        """Shared library write path for scanning and explicit metadata editing."""
+        # A failed track write must not leave a partially updated membership.
+        if not c.in_transaction: c.execute('BEGIN')
+        c.execute('SAVEPOINT index_track')
+        try:
+            keys=list(track)
+            c.execute(f"INSERT OR REPLACE INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))})",[track[k] for k in keys])
+            self.artists.replace_track(c, track)
+        except Exception:
+            c.execute('ROLLBACK TO index_track')
+            raise
+        finally:
+            c.execute('RELEASE index_track')
     def scan(self, force=False, locked=False):
         if not locked:
             self.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
@@ -209,8 +230,8 @@ class Library:
                                 if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime'] and stamp==prev['index_stamp']:
                                     c.execute('UPDATE tracks SET available=1 WHERE root=? AND rel=?',(r['id'],rel))
                                 else:
-                                    t=self.read_track(p,r,rel,st,priority,stamp,artwork_memo); keys=list(t)
-                                    c.execute(f"INSERT OR REPLACE INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))})",[t[k] for k in keys]); indexed+=1
+                                    t=self.read_track(p,r,rel,st,priority,stamp,artwork_memo)
+                                    self.index_track(c,t); indexed+=1
                             except Exception as e:
                                 self._error(f'{rel}: {e}'); c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel=?',(r['id'],rel))
                             if processed%50==0: c.commit(); self._update(processed=processed,indexed=indexed)
@@ -257,23 +278,28 @@ class Library:
                 (row['artist'],row['title'],id)).fetchall()
         return [dict(x) for x in rows]
 
-    def tracks(self,q='',album='',artist='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
+    def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
         clauses=[] if favorite else ['available=1']; args=[]
         if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
         if q: clauses.append("search LIKE ? ESCAPE '\\'"); args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
-        for col,val in [('album_id',album),('artist',artist),('source',source),('root',root)]:
+        if artist_id:
+            clauses.append('id IN (SELECT track_id FROM track_artists WHERE artist_id=?)'); args.append(parse_artist_id(artist_id))
+        for col,val in [('album_id',album),('source',source),('root',root)]:
             if val: clauses.append(col+'=?'); args.append(val)
         if folder is not None:
             clauses.append("rel LIKE ? ESCAPE '\\'"); args.append((folder.rstrip('/')+'/').replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%' if folder else '%')
         where=' AND '.join(clauses)
         with self.db() as c:
+            c.execute('BEGIN')
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
             if sort=='plays': order='(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,'+order
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             year=self.album_years(c,[album]).get(album,'') if album else ''
+            artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
         result={'items':[self.public(x) for x in rows],'total':total}
         if album: result['year']=year
+        if artist_id: result['artist_name']=artist_name
         return result
     def album_years(self,c,ids):
         if not ids: return {}
@@ -293,29 +319,14 @@ class Library:
     def facets(self,field):
         assert field in ('artist','source')
         with self.db() as c:
-            rows = [dict(x) for x in c.execute(f'SELECT {field} AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY {field} ORDER BY {field} COLLATE NOCASE')]
             if field == 'artist':
-                pins = {r[0] for r in c.execute('SELECT artist FROM artist_pins')}
-                for row in rows:
-                    row['pinned'] = row['name'] in pins
-                # Keep the existing alphabetical order within both groups.
-                rows.sort(key=lambda row: not row['pinned'])
-                return self.artist_artwork.decorate(c, rows)
-            return rows
-    def set_artist_pin(self, artist, pinned):
-        if not isinstance(artist, str) or not artist.strip() or not isinstance(pinned, bool):
-            raise ValueError('Artist and boolean pinned required')
-        with self.db() as c:
-            c.execute('BEGIN IMMEDIATE')
-            if not c.execute('SELECT 1 FROM tracks WHERE artist=? LIMIT 1', (artist,)).fetchone():
-                raise KeyError('Artist not found')
-            if pinned:
-                c.execute('INSERT OR IGNORE INTO artist_pins(artist) VALUES(?)', (artist,))
-            else:
-                c.execute('DELETE FROM artist_pins WHERE artist=?', (artist,))
-        return {'pinned': pinned}
+                return self.artist_artwork.decorate(self.artists.facets(c))
+            return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
     def stats(self):
-        with self.db() as c: d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,count(DISTINCT artist) AS artists,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
+        with self.db() as c:
+            c.execute('BEGIN')
+            d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
+            d['artists']=self.artists.count(c)
         return dict(d,roots=self.roots())
     def folder(self,root,rel=''):
         p=safe_path(self.get_root(root)['path'],rel)

@@ -41,3 +41,4 @@ nohup.out
 *.zip
 *.tar.gz
 *.bak
+/data-backup-20261129-232723/artwork/*

@@ -33,7 +33,7 @@ onBeforeUnmount(()=>close(false))
           <button type="button" role="menuitemradio" :aria-checked="!favoriteOnly" @click="choose('favorite','')"><span class="track-filter-check"><Check v-if="!favoriteOnly" class="ic"/></span>全部曲目</button>
           <button type="button" role="menuitemradio" :aria-checked="favoriteOnly" @click="choose('favorite','1')"><span class="track-filter-check"><Check v-if="favoriteOnly" class="ic"/></span>仅收藏</button>
         </template>
-        <button v-if="artist" type="button" role="menuitem" :title="artist" @click="choose('artist','')"><X class="ic"/><span class="track-filter-text">清除艺术家：{{artist}}</span></button>
+        <button v-if="artist" type="button" role="menuitem" :title="artist" @click="choose('artist_id','')"><X class="ic"/><span class="track-filter-text">清除艺术家：{{artist}}</span></button>
         <button v-if="source" type="button" role="menuitem" :title="source" @click="choose('source','')"><X class="ic"/><span class="track-filter-text">清除音源：{{source}}</span></button>
       </div>
       <div role="group" aria-label="排序" class="track-filter-group">

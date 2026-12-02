@@ -43,7 +43,7 @@ class ApiTests(unittest.TestCase):
         import os
         raw=io.BytesIO(); Image.frombytes('RGB',(900,900),os.urandom(900*900*3)).save(raw,'PNG'); image=raw.getvalue()
         self.assertGreater(len(image),1024*1024)  # Per-route upload limit, not the normal JSON limit.
-        url='/api/artist-avatar?artist=Artist'; h={'Authorization':'Bearer '+self.token}
+        url=f"/api/artists/{self.lib.facets('artist')[0]['id']}/avatar"; h={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(image),'a.png')}).status_code,401)
         original=self.file.read_bytes(); previous=self.c.get('/api/artists',headers=h).json[0]['cover']
         self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(image),'a.png')},headers=h).status_code,200)
@@ -62,15 +62,29 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(),original)
 
     def test_artist_pin_roundtrip(self):
-        url='/api/artist-pin'; h={'Authorization':'Bearer '+self.token}
-        payload={'artist':'Artist','pinned':True}
+        url=f"/api/artists/{self.lib.facets('artist')[0]['id']}/pin"; h={'Authorization':'Bearer '+self.token}
+        payload={'pinned':True}
         self.assertEqual(self.c.put(url,json=payload).status_code,401)
         self.assertEqual(self.c.put(url,json=payload,headers=h).status_code,200)
         self.assertTrue(self.c.get('/api/artists',headers=h).json[0]['pinned'])
         self.assertEqual(self.c.put(url,json={**payload,'pinned':'false'},headers=h).status_code,400)
-        self.assertEqual(self.c.put(url,json={**payload,'artist':'Absent'},headers=h).status_code,404)
+        self.assertEqual(self.c.put('/api/artists/999999/pin',json=payload,headers=h).status_code,404)
         self.assertEqual(self.c.put(url,json={**payload,'pinned':False},headers=h).json,{'pinned':False})
         self.assertFalse(self.c.get('/api/artists',headers=h).json[0]['pinned'])
+
+    def test_artist_identity_rules_and_filter(self):
+        h={'Authorization':'Bearer '+self.token}
+        row=self.c.get('/api/artists',headers=h).json[0]
+        cfg=self.c.get('/api/settings',headers=h).json
+        cfg['artist_rules']={'aliases':{'Artist':'Display'},'separators':[],'protected_names':[]}
+        self.assertEqual(self.c.put('/api/settings',headers=h,json=cfg).status_code,200)
+        result=self.c.get('/api/artists',headers=h).json[0]
+        self.assertEqual((result['id'],result['name']),(row['id'],'Display'))
+        page=self.c.get('/api/tracks?artist_id='+str(result['id']),headers=h).json
+        self.assertEqual(page['artist_name'],'Display');self.assertEqual(page['total'],1)
+        self.assertEqual(page['items'][0]['artist'],'Artist')
+        self.assertEqual(self.c.put('/api/artist-pin',headers=h,json={'artist':'Artist','pinned':True}).status_code,404)
+        self.assertEqual(self.c.get('/api/artist-avatar?artist=Artist',headers=h).status_code,404)
 
     def test_related_route(self):
         url='/api/tracks/'+self.track['id']+'/related'

@@ -25,3 +25,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - 37 Python 核心测试通过（含 9 个新增歌词测试）；7 个 Flask HTTP API 测试因无 Flask 跳过。用实际提取的原 Swift parseLyric、DateFormatter 辅助函数和 download 转换语句在 Linux Swift 上对合成日中双行 fixture 执行，输出与 Python 测试期望逐字节相同。覆盖冒号毫秒、三位及更多小数截断、空行、重复时间戳、多时间戳首项、原/译排序、原始 API 参数、远端头标记、本地文件名、覆盖冲突、符号链接、更新检测、原文件哈希及匹配优先级。不是对全部真实网易云返回的字节级保证。
 - 9 个既有 Node 场景通过；Vue script setup 的 JS 语法检查通过。未完成 Vite 构建、Vue 模板编译、Safari/Chrome UI 联调或真实网易云 API 请求验证。
+
+## v0.1.57
+
+- Python: 104 tests, 88 passed and 16 skipped (Flask unavailable). Artist tests cover literal separators, protected boundaries, original multi-value tags, alias deduplication, ID stability, indexed pagination, rule rebuild without audio reads, and FLAC Manager index refresh after explicit saves.
+- Artist avatar upload, original download at the service layer, reference cleanup, fallback, pinned-first ordering and restart persistence pass. The old-schema reset was executed on an isolated v0.1.56 database; tracks, favorites and playlists remained intact, and the new identity tables rebuilt successfully.
+- Node: 76 tests passed. Python compileall and changed Vue script syntax checks passed. Flask HTTP integration, Vue template compilation, production Vite build and actual browser interaction remain unverified because PyPI/npm dependencies could not be installed (DNS/network restrictions).

@@ -23,5 +23,10 @@
     "ttl_hours": 24,
     "prefetch": true,
     "auto_clean": true
+  },
+  "artist_rules": {
+    "separators": [],
+    "protected_names": [],
+    "aliases": {}
   }
 }

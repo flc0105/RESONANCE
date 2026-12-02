@@ -195,10 +195,10 @@ test('artist cover uses the shared context menu at the pointer with no visible t
   menu.select({key:'upload'});assert.equal(menu.opened.value,false);assert.deepEqual(calls.at(-1),['select','upload']);assert.ok(calls.includes('focus link'))
   const artist=await src('components/ArtistCard.vue'),view=await src('views/LibraryView.vue')
   assert.match(artist,/<template #context><span class="artist-avatar"><Cover/);assert.doesNotMatch(artist,/<IconButton|@click="select/);assert.match(view,/<ArtistCard v-for=/)
-  const props={artist:{name:'A / B',custom_avatar:false}},actions=[],requests=[]
+  const props={artist:{id:7,name:'A / B',custom_avatar:false}},actions=[],requests=[]
   const state=instantiate(artist,{ref,computed,defineProps:()=>props,defineEmits:()=>e=>actions.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off',FormData,document:{createElement:()=>({click(){actions.push('download')}})}},'{actions,select,change,remove,picker,deleting}')
   assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload']);state.picker.value={click:()=>actions.push('picker')};state.select('upload');assert.deepEqual(actions,['picker'])
-  const file=new File(['test'],'image.png',{type:'image/png'});await state.change({target:{files:[file],value:'image.png'}});assert.equal(requests[0][0],'/artist-avatar?artist=A+%2F+B');assert.equal(requests[0][1],'POST');assert.equal(requests[0][2].get('image').name,'image.png')
+  const file=new File(['test'],'image.png',{type:'image/png'});await state.change({target:{files:[file],value:'image.png'}});assert.equal(requests[0][0],'/artists/7/avatar');assert.equal(requests[0][1],'POST');assert.equal(requests[0][2].get('image').name,'image.png')
   props.artist.custom_avatar=true;assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload','original','delete']);state.select('delete');assert.equal(state.deleting.value,true);assert.equal(requests.length,1);await state.remove();assert.equal(requests[1][1],'DELETE');assert.equal(state.deleting.value,false)
 })
 
@@ -207,7 +207,7 @@ test('API helper sends multipart with browser-generated boundaries and preserves
   try{
     globalThis.fetch=async (...args)=>{calls.push(args);return {ok:true,status:200,json:async()=>({ok:true})}}
     const form=new FormData();form.append('image',new Blob(['test']),'a.png')
-    await api('/artist-avatar?artist=A','POST',form);await api('/settings','PUT',{x:1})
+    await api('/artists/7/avatar','POST',form);await api('/settings','PUT',{x:1})
     assert.equal(calls[0][1].body,form);assert.equal(calls[0][1].headers['Content-Type'],undefined);assert.equal(calls[0][1].headers['X-Resonance-Request'],'1')
     assert.equal(calls[1][1].headers['Content-Type'],'application/json');assert.equal(calls[1][1].body,'{"x":1}')
   }finally{globalThis.fetch=old}
@@ -216,13 +216,24 @@ test('API helper sends multipart with browser-generated boundaries and preserves
 
 test('artist pins reuse the context menu, persist explicit state, and show only the pinned star',async()=>{
   const artist=await src('components/ArtistCard.vue'),requests=[],events=[]
-  const props={artist:{name:'A / B',custom_avatar:false,pinned:false}}
+  const props={artist:{id:7,name:'A / B',custom_avatar:false,pinned:false}}
   const state=instantiate(artist,{ref,computed,defineProps:()=>props,defineEmits:()=>e=>events.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off'},'{actions,select,busy}')
   assert.equal(state.actions.value[0].label,'置顶');await state.select('pin')
-  assert.deepEqual(requests[0],['/artist-pin','PUT',{artist:'A / B',pinned:true}]);assert.deepEqual(events,['changed'])
+  assert.deepEqual(requests[0],['/artists/7/pin','PUT',{pinned:true}]);assert.deepEqual(events,['changed'])
   props.artist.pinned=true;assert.equal(state.actions.value[0].label,'取消置顶');await state.select('pin')
-  assert.deepEqual(requests[1],['/artist-pin','PUT',{artist:'A / B',pinned:false}]);assert.equal(events.length,2)
+  assert.deepEqual(requests[1],['/artists/7/pin','PUT',{pinned:false}]);assert.equal(events.length,2)
   state.busy.value=true;await state.select('pin');assert.equal(requests.length,2)
   assert.match(artist,/v-if="artist.pinned" class="artist-pin"/);assert.match(artist,/\.artist-pin\{[^}]*position:absolute;right:3%;bottom:3%[^}]*pointer-events:none/)
   assert.match(artist,/RouterLink class="artist-card" :to="\{path:'\/tracks'/)
+})
+
+test('artist rule settings preserve literal separators and use the shared save flow',async()=>{
+ const text=await src('components/ArtistRulesSettings.vue'),events=[],errors=[]
+ const config={separators:[' & '],protected_names:['MYTH & ROID'],aliases:{'Jay Chou':'周杰伦'}}
+ const state=instantiate(text,{ref,watch:(get,fn)=>fn(get()),defineProps:()=>({config}),defineEmits:()=> (...a)=>events.push(a),useLibrary:()=>({fail:e=>errors.push(e.message)})},'{separators,protectedNames,aliases,save}')
+ state.separators.value.push('、','');state.aliases.value.push({source:'周杰倫',target:'周杰伦'});state.save()
+ assert.deepEqual(events[0],['save',{separators:[' & ','、'],protected_names:['MYTH & ROID'],aliases:{'Jay Chou':'周杰伦','周杰倫':'周杰伦'}}])
+ state.aliases.value.push({source:'Jay Chou',target:'Other'});state.save();assert.equal(events.length,1);assert.equal(errors.length,1)
+ const view=await src('views/LibraryView.vue'),menu=await src('components/ui/TrackFilterMenu.vue')
+ assert.match(view,/params.artist_id=route.query.artist_id/);assert.match(view,/artistName.value=page.artist_name/);assert.match(menu,/choose\('artist_id',''\)/)
 })
