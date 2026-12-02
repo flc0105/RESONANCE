@@ -82,3 +82,37 @@ class ArtistArtworkTests(unittest.TestCase):
         staging=self.art.directory/'.upload-interrupted';staging.mkdir()
         Library(self.base/'data',self.base/'config.json')
         self.assertFalse(orphan.exists());self.assertFalse(staging.exists());self.assertTrue((self.art.directory/self.key).exists())
+
+    def test_artist_pins_sort_persist_and_survive_avatar_removal(self):
+        with self.lib.db() as c:
+            c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,available) VALUES(?,?,?,?,?,?,1)', [
+                ('3','r','z.flac','zebra','T','Album'), ('4','r','b2.flac','beta','T','Album'),
+                ('5','r','a2.flac','Alpha','T','Album')])
+        baseline = [r['name'] for r in self.lib.facets('artist')]
+        sources = self.lib.facets('source')
+        self.assertEqual(baseline, ['A / B','Alpha','beta','Other','zebra'])
+        self.assertTrue(all(not r['pinned'] for r in self.lib.facets('artist')))
+        for name in ('zebra','Other','beta','Other'):
+            self.assertEqual(self.lib.set_artist_pin(name,True),{'pinned':True})
+        rows = self.lib.facets('artist')
+        self.assertEqual([r['name'] for r in rows],['beta','Other','zebra','A / B','Alpha'])
+        self.assertEqual([r['pinned'] for r in rows],[True,True,True,False,False])
+        self.art.replace('Other',self.raw,'a.jpg'); self.art.delete('Other')
+        self.assertTrue(self.row('Other')['pinned']); self.assertFalse(self.row('Other')['custom_avatar'])
+        self.lib = Library(self.base/'data',self.base/'config.json')
+        self.assertEqual([r['name'] for r in self.lib.facets('artist')],['beta','Other','zebra','A / B','Alpha'])
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET available=0 WHERE artist='Other'")
+        self.assertNotIn('Other',[r['name'] for r in self.lib.facets('artist')])
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET available=1 WHERE artist='Other'")
+        self.assertTrue(self.row('Other')['pinned'])
+        for name in ('beta','zebra','Other','Other'):
+            self.assertEqual(self.lib.set_artist_pin(name,False),{'pinned':False})
+        self.assertEqual([r['name'] for r in self.lib.facets('artist')],baseline)
+        self.assertEqual(self.lib.facets('source'),sources)
+        for name,value in [('',True),('Other','false'),('Other',1),('Other',None)]:
+            with self.assertRaises(ValueError): self.lib.set_artist_pin(name,value)
+        with self.assertRaises(KeyError): self.lib.set_artist_pin('Absent',True)
+        with self.lib.db() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM artist_pins').fetchone()[0],0)

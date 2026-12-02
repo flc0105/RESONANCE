@@ -1,3 +1,7 @@
+## v0.1.56
+
+- Add persistent artist pins with alphabetical pinned-first ordering and an avatar star indicator.
+
 ## v0.1.55
 
 - Add artist avatar context-menu upload, original download and removal with reference-aware image cleanup.
