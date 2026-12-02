@@ -1,3 +1,7 @@
+## v0.1.82
+
+- Present directory access failures inside the file pane, with a compact retry icon in the tree and a shared retry action. Distinguish unavailable roots from other load failures and preserve the original diagnostic.
+
 ## v0.1.81
 
 - Mount Qobuz new-task and settings controls in the existing extension page heading. Keep the full-width stepper without an extra toolbar row.

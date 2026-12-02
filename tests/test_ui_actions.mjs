@@ -237,3 +237,29 @@ test('artist rule settings preserve literal separators and use the shared save f
  const view=await src('views/LibraryView.vue'),menu=await src('components/ui/TrackFilterMenu.vue')
  assert.match(view,/params.artist_id=route.query.artist_id/);assert.match(view,/artistName.value=page.artist_name/);assert.match(menu,/choose\('artist_id',''\)/)
 })
+
+test('folder failure controls retry both panes through one shared request and preserve rows',async()=>{
+ const {createFolderLoader}=await import('../frontend/src/folder-data.js')
+ const viewText=await src('views/FoldersView.vue'),nodeText=await src('components/FolderNode.vue')
+ const provided=new Map(),requests=[],route={path:'/folders',query:{root:'r'}},root={id:'r',name:'Streaming',online:false},l={revision:1,stats:{roots:[root]}}
+ let fail=true
+ const rows=[{name:'Album',rel:'Album',directory:true}]
+ const loader=createFolderLoader(async(id,path)=>{requests.push([id,path]);if(fail)throw new Error('File or directory unavailable');return rows})
+ const trackedRef=initial=>{let value=initial;const listeners=[];return {listeners,get value(){return value},set value(next){value=next;listeners.forEach(f=>f(next))}}}
+ const watch=(source,fn,options)=>{if(source?.listeners)source.listeners.push(fn);if(options?.immediate)fn(Array.isArray(source)?source.map(s=>typeof s==='function'?s():s.value):typeof source==='function'?source():source.value)}
+ const shared={ref:trackedRef,computed,watch,createFolderLoader:()=>loader,useLibrary:()=>l}
+ const view=instantiate(viewText,{...shared,useRoute:()=>route,useRouter:()=>({}),usePlayer:()=>({}),provide:(k,v)=>provided.set(k,v),onMounted:()=>{},onUnmounted:()=>{},getWorkspace:()=>({}),useExtensions:()=>null},'{items,err,busy,load,retry,retrySignal}')
+ const node=instantiate(nodeText,{...shared,defineProps:()=>({root,path:'',selectedRoot:'r',selectedPath:''}),defineEmits:()=>()=>{},inject:(k,fallback)=>provided.get(k)??fallback,onBeforeUnmount:()=>{}},'{children,error,busy,load,retry}')
+ const settle=()=>new Promise(resolve=>setImmediate(resolve))
+ await settle();assert.equal(requests.length,1);assert.equal(view.err.value,'File or directory unavailable');assert.equal(node.error.value,view.err.value)
+ view.retry();assert.equal(view.busy.value,true);await settle();assert.equal(requests.length,2);assert.ok(node.error.value&&view.err.value)
+ fail=false;node.retry();await settle();assert.equal(requests.length,3);assert.deepEqual(view.items.value,rows);assert.deepEqual(node.children.value,rows);assert.equal(view.err.value,'');assert.equal(node.error.value,'')
+ // A failed refresh with existing rows keeps both rendered lists intact.
+ l.revision++;fail=true;await Promise.all([view.load(),node.load()]);assert.equal(requests.length,4);assert.deepEqual(view.items.value,rows);assert.deepEqual(node.children.value,rows);assert.ok(view.err.value&&node.error.value)
+ fail=false;view.retry();await settle();assert.equal(requests.length,5);assert.equal(view.err.value,'');assert.equal(node.error.value,'')
+ // A retry from a different directory must not reload the selected pane.
+ view.retrySignal.value={rootId:'other',path:''};await settle();assert.equal(requests.length,5)
+ assert.match(nodeText,/v-if="error&&open"[\s\S]*class="icon-btn node-retry"[\s\S]*@click.stop="retry"/);assert.doesNotMatch(nodeText,/class="plain-button node-hint"/)
+ assert.match(viewText,/class="file-list"[\s\S]*class="folder-error-state"[\s\S]*root.online===false\?'音乐库离线':'加载失败'[\s\S]*{{err}}[\s\S]*@click="retry"/)
+ assert.match(viewText,/v-if="!busy&&!items.length&&!err" class="empty-state">目录为空/)
+})
