@@ -130,8 +130,8 @@ test('top bar follows routes and collection headings retain counts and capacity'
  const app=await src('App.vue'),download=await src('features/offline/DownloadsView.vue'),library=await src('views/LibraryView.vue')
  const r={path:'/albums',params:{}},l={playlists:[{id:'p',name:'My Playlist'}]},groups=[{items:[['/albums','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists','我的歌单']]}]
  const code=app.slice(app.indexOf('const pageTitle='),app.indexOf('const storage='))
- const title=new Function('computed','r','l','groups',code+'return pageTitle')(computed,r,l,groups)
- for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
+ const title=new Function('computed','r','l','groups','extensions',code+'return pageTitle')(computed,r,l,ref(groups),{pages:()=>[{path:'/extensions/demo/track-info',label:'Demo · 曲目信息页面'}]})
+ for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多'],['/extensions/demo/track-info','Demo · 曲目信息页面']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
  assert.match(app,/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
 })
 

@@ -2,11 +2,25 @@ import demo from './demo/index.js'
 import integrity from './integrity/index.js'
 import mora from './mora/index.js'
 
-// Built-in extensions explicitly contribute actions to named mount points.
+// Built-in extensions explicitly contribute actions and optional pages.
 const extensions=[demo,integrity,mora]
 
 export function registeredActions(availableIds,mount){
   return extensions.filter(extension=>availableIds.includes(extension.id))
-    .flatMap(extension=>extension.actions.filter(action=>action.mount===mount)
-      .map(action=>({...action,key:`${extension.id}:${action.id}`})))
+    .flatMap(extension=>(extension.actions||[]).filter(action=>action.mount===mount)
+      .map(action=>({...action,extensionId:extension.id,key:`${extension.id}:${action.id}`})))
+}
+export function registeredPages(availableIds){
+  return extensions.filter(extension=>availableIds.includes(extension.id))
+    .flatMap(extension=>(extension.pages||[]).map(page=>({...page,extensionId:extension.id,
+      path:`/extensions/${extension.id}/${page.id}`})))
+}
+// Only declared, required string context keys cross the navigation boundary.
+export function pageContext(page,source){
+  const context={}
+  for(const key of page.contextKeys||[]){
+    if(typeof source?.[key]!=='string'||!source[key].trim())return null
+    context[key]=source[key]
+  }
+  return context
 }

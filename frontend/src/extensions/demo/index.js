@@ -1,9 +1,20 @@
+const trackInfo=()=>import('./DemoDialog.vue')
 export default {
   id:'demo',
   actions:[{
     id:'track-info',
     mount:'track.actions',
     label:'Demo · 曲目信息',
-    component:()=>import('./DemoDialog.vue')
+    component:trackInfo
+  },{
+    id:'track-page',
+    mount:'track.actions',
+    label:'Demo · 曲目信息页面',
+    page:'track-info'
+  }],
+  pages:[{
+    id:'track-info',label:'Demo · 曲目信息页面',contextKeys:['trackId'],component:trackInfo
+  },{
+    id:'library',label:'Demo · 目录库',navigation:true,component:()=>import('./DemoLibraryPage.vue')
   }]
 }

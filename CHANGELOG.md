@@ -1,3 +1,9 @@
+## v0.1.68
+
+- Support optional standalone extension pages through a generic route and page host, including declared URL context and context-free navigation entries.
+- Keep the existing Demo dialog; add a track-context Demo page and a context-free library roots / immediate folders Demo page using existing APIs.
+- Keep existing scan plugins, backend registration, settings and playback unchanged.
+
 ## v0.1.67
 
 - Add case-insensitive Unicode-aware title and filename search to both scan reports, applied before pagination and combined with the existing result filter.
