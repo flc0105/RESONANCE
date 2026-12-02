@@ -54,3 +54,20 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python: 117 tests, 98 passed, 19 skipped. The new terminal-output regression test exercises fragmented FLAC progress, backspaces, ANSI control sequences, unset MD5 warnings and corrupt-frame errors. Real FLAC fixtures retain 130-file/3-process coverage and cancellation/pagination tests.
 - Node: 86 tests passed. Changed Python syntax checked; the progress panel is template/CSS-only. Vite build attempted but Vite is unavailable; Vue template compilation, actual browser rendering, macOS audio behavior and Flask integration remain unverified. Artist and player logic are unchanged.
+
+## v0.1.62
+
+- Node: 108 tests passed across `tests/*.mjs` and `frontend/tests/*.test.js`. Output probe tests cover playback/loading guards, focus, manual refresh deferral, pause, cached results across tracks/views, device invalidation, in-flight deduplication, late results, disposal and unsupported Web Audio. The actual player-store test checks preparation, media play startup and pause without modifying the media pipeline.
+- Python: 117 tests, 98 passed, 19 skipped (Flask unavailable). No backend changes. JS and changed Vue script syntax checks passed; Vite build attempted but Vite is unavailable. Actual macOS/browser playback and physical output-device behavior still require on-device verification.
+
+## v0.1.63
+
+- Node: 108 tests passed. The integrity dialog script and template are unchanged; only its scoped styles and dialog-class-specific layout rules changed.
+- Chromium layout fixture using the shared dialog markup and actual theme/component styles: 14 cases (seven viewport sizes in light and dark themes) passed. The outer dialog has no overflow, the footer remains visible, the results scroll independently on normal viewports, and compact viewports have a single inner content scroll area. Computed progress height is 13.5px and percentage size is 24px.
+- Vite build attempted but Vite is unavailable; this is a static markup/CSS browser test, not a compiled Vue application or macOS Safari test. Backend files are unchanged.
+
+## v0.1.64
+
+- Node: 108 tests passed. Only integrity dialog styles changed; script, template and backend remain unchanged.
+- Chromium static layout fixture using shared dialog markup and actual CSS: 84 state/layout checks (idle, preparing, empty report, one result, 50 results and restart, at seven viewport sizes in both themes) passed. Long reports retain a single scroll area and visible footer (14 additional layout checks). Compact dialogs shrink to their content.
+- Vite build attempted but Vite is unavailable; compiled Vue and target macOS browser remain unverified.

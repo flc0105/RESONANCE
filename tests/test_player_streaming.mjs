@@ -72,3 +72,13 @@ test('the extracted online observer records listening through the original API w
 test('late original resource description cannot overwrite the temporary cached URL',async()=>{
  const {p,audio,gates,fallbacks}=setup({temp:true});let resolve;gates.set('a:original',new Promise(r=>resolve=r));p.playList([a]);await tick();fallbacks[0].fn('blob:temporary');await tick();resolve();await tick();assert.equal(p.resource.url,'blob:temporary');assert.equal(p.resource.transport,'temporary');assert.equal(p.resource.key,undefined);assert.equal(audio.src,'blob:temporary');p.disposeMode()
 })
+
+test('output probe is permitted only when actual media is idle, including preparation and play startup',async()=>{
+ const {p,audio,gates}=setup();assert.equal(p.canProbeOutput(),true)
+ let release;gates.set('a:original',new Promise(r=>release=r));p.playList([a]);assert.equal(p.canProbeOutput(),false);release();await tick();assert.equal(p.canProbeOutput(),false)
+ p.pause();assert.equal(p.canProbeOutput(),true)
+ p.loading=true;assert.equal(p.canProbeOutput(),false);p.loading=false
+ // play() may have been invoked before the browser emits its playing event.
+ audio.paused=false;assert.equal(p.playing,false);assert.equal(p.canProbeOutput(),false)
+ audio.paused=true;assert.equal(p.canProbeOutput(),true);p.disposeMode()
+})
