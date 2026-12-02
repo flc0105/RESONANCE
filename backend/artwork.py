@@ -28,9 +28,24 @@ def folder_candidates(path):
             continue
 
 
-def index_stamp(path, priority):
-    signatures = [sig for _, sig in folder_candidates(path)]
-    return hashlib.sha256(json.dumps([ARTWORK_POLICY_VERSION, priority, signatures]).encode()).hexdigest()
+def cached_candidates(path, memo=None):
+    if memo is None:
+        return tuple(folder_candidates(path))
+    key = ('candidates', path.parent)
+    if key not in memo:
+        memo[key] = tuple(folder_candidates(path))
+    return memo[key]
+
+
+def index_stamp(path, priority, memo=None):
+    key = ('stamp', path.parent, priority)
+    if memo is not None and key in memo:
+        return memo[key]
+    signatures = [sig for _, sig in cached_candidates(path, memo)]
+    stamp = hashlib.sha256(json.dumps([ARTWORK_POLICY_VERSION, priority, signatures]).encode()).hexdigest()
+    if memo is not None:
+        memo[key] = stamp
+    return stamp
 
 
 def embedded_candidates(audio):
@@ -71,7 +86,7 @@ def cache_image(raw, directory, *, max_bytes=MAX_BYTES):
 
 def select_cover(audio, path, directory, priority='directory', memo=None):
     def external():
-        for f, sig in folder_candidates(path):
+        for f, sig in cached_candidates(path, memo):
             cache_key = (str(f), sig)
             if memo is not None and cache_key in memo:
                 key = memo[cache_key]

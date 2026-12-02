@@ -84,7 +84,7 @@ function progress(job){return job.total?Math.min(100,100*shownCompleted.value/jo
 function currentPercent(p){return p?.total?Math.min(100,100*p.bytes/p.total):0}
 function settingsSaved(data){config.value=data;if(isNew.value)invalidate()}
 async function openDirectory(job){try{const data=await call('task.detail',{taskId:job.id});if(!controller.signal.aborted&&data.plan)router.push({path:'/folders',query:{root:data.plan.rootId,path:[data.plan.rel,data.plan.folder].filter(Boolean).join('/')}})}catch(e){if(!controller.signal.aborted)taskError.value=e.message}}
-async function scan(){try{await l.start(false)}catch(e){l.fail(e)}}
+async function scan(){const selected=job.value;if(!selected||l.scan.running)return;try{const data=await call('task.detail',{taskId:selected.id});if(controller.signal.aborted)return;if(!data.plan)throw Error('找不到写入目录');await l.start(false,{root:data.plan.rootId,folder:[data.plan.rel,data.plan.folder].filter(Boolean).join('/')})}catch(e){if(!controller.signal.aborted)l.fail(e)}}
 onMounted(async()=>{
   refreshTasks()
   try{const data=await call('settings.get');if(!controller.signal.aborted){config.value=data;if(!ready.value)settingsOpen.value=true}}

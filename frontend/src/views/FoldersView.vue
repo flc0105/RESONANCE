@@ -49,6 +49,7 @@ watch(retrySignal,target=>{if(target.rootId===root.value?.id&&target.path===path
 watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
 async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
+async function scanFolder(){const selection=menu.value;closeMenu();if(!selection||selection.track||l.scan.running)return;try{await l.start(false,{root:selection.root,...(selection.path?{folder:selection.path}:{})})}catch(e){l.fail(e)}}
 function closeMenu(){menu.value=null}
 function extensionAction(action){const selection=menu.value;closeMenu();if(selection&&!selection.track)extensions.open(action,{rootId:selection.root,path:selection.path,name:selection.name})}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
@@ -101,6 +102,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
   </template>
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
+    <button v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"><RefreshCw class="ic"/>{{menu.path?'扫描该目录':'扫描该音乐库'}}</button>
     <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
     <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>缓存到浏览器</button>
     <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>下载</a>

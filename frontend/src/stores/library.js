@@ -6,7 +6,7 @@ export const useLibrary=defineStore('library',{
  actions:{
   async refresh(signal){const [s,p,c]=await Promise.all([api('/stats','GET',undefined,signal),api('/playlists','GET',undefined,signal),api('/collection','GET',undefined,signal)]);if(signal?.aborted)return;this.stats=s;this.playlists=p;this.favorites=c.favorites;this.counts=c.counts;this.revision++},
   async refreshPlaylists(){this.playlists=await api('/playlists');this.collectionRevision++},
-  async start(force=false){const previous=this.scan,scan=await api('/scan','POST',{force});if(this.scan===previous)this.scan=scan},
+  async start(force=false,scope={}){const previous=this.scan,scan=await api('/scan','POST',{force,...scope});if(this.scan===previous)this.scan=scan},
   notify(s,action=null){clearTimeout(noticeTimer);this.notice=s;this.noticeAction=action;noticeTimer=setTimeout(()=>this.dismissNotice(),action?6000:3000)},dismissNotice(){clearTimeout(noticeTimer);this.notice='';this.noticeAction=null},fail(e){this.error=e.message||String(e);setTimeout(()=>{this.error=''},6000)},
   choose(tracks){if(tracks?.length)this.dialog=tracks},
   async addTo(id){const ids=this.dialog?.map(t=>t.id);if(!ids?.length)return;await api('/playlists/'+id+'/items','POST',{track_ids:ids});this.dialog=null;await this.refreshPlaylists();this.notify('已加入歌单')},

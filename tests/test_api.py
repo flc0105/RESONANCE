@@ -58,6 +58,17 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(list(iterator),[])
         finally:stream.close()
 
+    def test_scan_scope_api(self):
+        import time
+        h={'Authorization':'Bearer '+self.token};root=self.track['root']
+        for body,status in [({'folder':'x'},400),({'root':'unknown'},404),({'root':root,'folder':'../outside'},400),({'root':root,'folder':'missing'},404)]:
+            self.assertEqual(self.c.post('/api/scan',headers=h,json=body).status_code,status)
+        response=self.c.post('/api/scan',headers=h,json={'root':root,'force':False})
+        self.assertEqual(response.status_code,202)
+        deadline=time.monotonic()+5
+        while self.lib.scan_status()['running'] and time.monotonic()<deadline:time.sleep(.01)
+        self.assertFalse(self.lib.scan_status()['running']);self.assertEqual(self.lib.scan_status()['processed'],1)
+
     def test_qobuz_extension_dispatch_and_enable(self):
         h={'Authorization':'Bearer '+self.token};plugin='qobuz'
         result=self.dispatch(plugin,'settings.get',{},h)
