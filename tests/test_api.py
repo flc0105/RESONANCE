@@ -17,6 +17,23 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_qobuz_extension_dispatch_and_enable(self):
+        h={'Authorization':'Bearer '+self.token};plugin='qobuz'
+        result=self.dispatch(plugin,'settings.get',{},h)
+        self.assertEqual(result.status_code,200);self.assertFalse(result.json['data']['has_token'])
+        cfg={'app_id':'798273057','app_secret':'fixture-secret','token':'fixture-token'}
+        result=self.dispatch(plugin,'settings.save',cfg,h)
+        self.assertEqual(result.status_code,200);self.assertTrue(result.json['data']['has_token']);self.assertNotIn('token',result.json['data'])
+        self.assertEqual(self.c.put('/api/extensions/manage/'+plugin,headers=h,json={'enabled':False}).status_code,200)
+        self.assertEqual(self.dispatch(plugin,'settings.get',{},h).status_code,404)
+        self.assertEqual(self.c.put('/api/extensions/manage/'+plugin,headers=h,json={'enabled':True}).status_code,200)
+        self.assertTrue(self.dispatch(plugin,'settings.get',{},h).json['data']['has_secret'])
+        self.assertEqual(self.c.get('/api/stats',headers=h).json['roots'],self.lib.roots())
+        root=self.lib.roots()[0]['id']
+        self.assertEqual(self.c.get('/api/folders/'+root,headers=h).status_code,200)
+        self.assertEqual(self.dispatch(plugin,'library.list',{},h).status_code,404)
+        self.assertEqual(self.dispatch(plugin,'library.folders',{'rootId':root},h).status_code,404)
+
     def test_extensions_demo(self):
         from unittest.mock import patch
         h={'Authorization':'Bearer '+self.token}; params={'trackId':self.track['id']}
@@ -25,7 +42,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora','apple-artist-artwork'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora','apple-artist-artwork','qobuz'])
         with patch.object(self.lib,'track',wraps=self.lib.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])

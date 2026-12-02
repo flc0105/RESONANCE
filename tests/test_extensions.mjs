@@ -217,7 +217,7 @@ async function pageFixture(){
   const route={name:'extension-page',path:'/extensions/demo/track-info',fullPath:'/extensions/demo/track-info?trackId=A',query:{trackId:'A'}}
   const status=ref('loading'),loads=[],redirects=[];let online=true,ids=['demo'],callback,cleanup
   const host={status,pages:()=>registeredPages(ids).map(p=>({...p,component:()=>{const d=deferred();loads.push({...d,id:p.id});return d.promise}}))}
-  const deps={ref,shallowRef:ref,computed:fn=>({get value(){return fn()}}),useRoute:()=>route,useRouter:()=>({replace:p=>redirects.push(p)}),useExtensions:()=>host,pageContext,getWorkspace:()=>({online,homePath:()=>online?'/albums':'/downloads'}),watch:(sources,fn)=>{callback=()=>{cleanup?.();return fn(sources.map(x=>typeof x==='function'?x():x.value),undefined,f=>cleanup=f)};callback()}}
+  const deps={ref,shallowRef:ref,provide:(key,value)=>{assert.equal(key,'extensionPageActions');assert.equal(value.value,null)},computed:fn=>({get value(){return fn()}}),useRoute:()=>route,useRouter:()=>({replace:p=>redirects.push(p)}),useExtensions:()=>host,pageContext,getWorkspace:()=>({online,homePath:()=>online?'/albums':'/downloads'}),watch:(sources,fn)=>{callback=()=>{cleanup?.();return fn(sources.map(x=>typeof x==='function'?x():x.value),undefined,f=>cleanup=f)};callback()}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {component,context,error,page}')(...Object.values(deps))
   return {state,route,status,loads,redirects,change:()=>callback(),dispose:()=>cleanup?.(),setIds:v=>ids=v,setOnline:v=>online=v}
 }
@@ -392,4 +392,12 @@ test('Apple preview loading uses a centered status and no image placeholder',asy
   assert.match(dialog,/<p v-if="previewing\|\|\(preview&&!imageReady&&!imageFailed\)" class="apple-loading muted" role="status"><span class="apple-spinner" aria-hidden="true"><\/span>正在加载…<\/p>/)
   assert.match(dialog,/\.apple-preview\.is-loading\{align-self:stretch;align-content:center;min-height:96px\}/)
   assert.match(dialog,/@media\(prefers-reduced-motion:reduce\)\{\.apple-spinner\{animation:none\}\}/)
+})
+
+
+test('extension page exposes an empty-safe title action target without a separate row',async()=>{
+  const source=await src('ExtensionPage.vue')
+  assert.match(source,/provide\('extensionPageActions',headerActions\)/)
+  assert.match(source,/<div class="section-head">[\s\S]*?<h1>[\s\S]*?<\/h1><\/div><div ref="headerActions" class="extension-page-actions"\/><\/div>/)
+  assert.match(source,/\.extension-page-actions:empty\{display:none\}/)
 })

@@ -5,12 +5,14 @@ from .apple_artist_artwork import AppleArtistArtwork
 from .integrity.service import IntegrityScanner
 from .mora.service import MoraScanner
 from .state import ExtensionState
+from .qobuz.service import QobuzDownloader
 
 EXTENSIONS = {
     'demo': DemoService,
     'integrity': IntegrityScanner,
     'mora': MoraScanner,
     'apple-artist-artwork': AppleArtistArtwork,
+    'qobuz': QobuzDownloader,
 }
 
 

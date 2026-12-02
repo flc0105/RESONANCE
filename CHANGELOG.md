@@ -1,3 +1,44 @@
+## v0.1.81
+
+- Mount Qobuz new-task and settings controls in the existing extension page heading. Keep the full-width stepper without an extra toolbar row.
+
+## v0.1.80
+
+- Open the new-album workspace when no unfinished Qobuz task remains. Keep completed jobs in a separate collapsed history and preserve explicit access to completion details.
+- Move new-task and settings actions outside the stepper panel so the stepper spans the entire content width.
+
+## v0.1.79
+
+- Make the Qobuz stepper navigable: inspect reached steps without replaying operations, follow the live stage, and preserve per-task publication drafts while switching views.
+- Show album lookup only for new tasks; add an explicit new-task action and compact progress in the collapsed task list. Keep the existing serial worker and active-only polling.
+- Show absolute destination paths in MusicLibraryPicker, wrapping long paths on narrow screens; remove the duplicate joined destination preview.
+
+## v0.1.78
+
+- Replace the Qobuz root selector and inline folder list with a reusable MusicLibraryPicker dialog backed by the existing core stats and folder endpoints. Browse roots and nested directories, confirm the current folder, or cancel without changing the destination.
+- Use compact theme-aware directory rows and thin scrollbars; remove Qobuz-specific duplicate library browsing actions.
+
+## v0.1.77
+
+- Use a single Qobuz workspace with a reusable four-step indicator, bounded per-track queue, and inline publication controls. Keep other jobs in a collapsed list.
+- Show exact per-track metadata on demand, lazy-load subdirectories with thin scrollbars, and remove the redundant authorization checkbox.
+- Keep track identities and completion states stable across progress updates and retain optional networking dependencies and active-only polling.
+
+## v0.1.76
+
+- Make Qobuz network dependencies optional and import requests only when constructing a network client. Report missing dependencies within the plugin; keep local tasks, publishing and server startup independent.
+
+## v0.1.75
+
+- Restrict Qobuz task polling to active jobs, refresh on task actions and navigation, and clear timers on unmount.
+- Add a persisted Qobuz-only HTTP/HTTPS/SOCKS5/SOCKS5H proxy setting, inherit environment proxies when empty, and use current form settings for discovery and connection tests. Include SOCKS dependencies and actionable invalid-proxy errors.
+
+## v0.1.74
+
+- Add Qobuz Downloader as an independent extension page with cached manual API settings, Web Player App ID discovery, Secret candidate selection and catalog language feedback.
+- Add an isolated persistent download queue, per-track byte progress, pause/resume, and explicit second-stage tag/publish confirmation into a selected music-library folder.
+- Preserve the supplied Qobuz tag rules, derive names from actual FLAC specifications, and retain evidence and logs with optional post-publication raw-audio cleanup. Add requests dependency.
+
 ## v0.1.73
 
 - Center the Apple artwork preview loading indicator with a compact theme-colored spinner; retain compact empty states and the existing image and action layouts.
