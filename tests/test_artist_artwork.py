@@ -35,6 +35,27 @@ class ArtistArtworkTests(unittest.TestCase):
     def identity(self, name='A / B'):
         return self.row(name)['id']
 
+    def test_track_cover_only_uses_associated_custom_previews(self):
+        from backend.artist_index import ArtistRules
+        with self.lib.db() as c:
+            self.lib.artists.rebuild(c, ArtistRules({'separators': [' / ']}))
+        self.assertIsNone(self.art.track_cover('1'))
+        self.assertIsNone(self.art.track_cover('missing'))
+        self.art.replace(self.identity('Other'), self.raw, 'other.jpg')
+        self.assertIsNone(self.art.track_cover('1'))
+        self.assertEqual(self.art.track_cover('2'), 'artist-'+self.key)
+        self.art.replace(self.identity('B'), self.raw, 'b.jpg')
+        self.assertEqual(self.art.track_cover('1'), 'artist-'+self.key)
+        raw = image_bytes('red')
+        first = 'artist-'+hashlib.sha256(raw).hexdigest()
+        self.art.replace(self.identity('A'), raw, 'a.png')
+        self.assertLess(self.identity('A'), self.identity('B'))
+        self.assertEqual(self.art.track_cover('1'), first)
+        self.art.preview_path(first).unlink()
+        self.assertEqual(self.art.track_cover('1'), 'artist-'+self.key)
+        self.art.delete(self.identity('B'))
+        self.assertIsNone(self.art.track_cover('1'))
+
     def test_original_preview_restart_and_delete(self):
         self.assertEqual(self.row()['cover'], self.default)
         self.assertFalse(self.row()['custom_avatar'])

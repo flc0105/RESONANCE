@@ -71,3 +71,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 108 tests passed. Only integrity dialog styles changed; script, template and backend remain unchanged.
 - Chromium static layout fixture using shared dialog markup and actual CSS: 84 state/layout checks (idle, preparing, empty report, one result, 50 results and restart, at seven viewport sizes in both themes) passed. Long reports retain a single scroll area and visible footer (14 additional layout checks). Compact dialogs shrink to their content.
 - Vite build attempted but Vite is unavailable; compiled Vue and target macOS browser remain unverified.
+
+## v0.1.65
+
+- Python: 99 passed, 20 skipped (including Flask HTTP integration); Node: 111 passed across root and frontend tests.
+- Artist artwork: actual SQLite membership and preview lookup, default and unrelated covers excluded, deterministic multi-artist selection, missing preview fallback, deletion. Frontend extracted view handlers: local toggle, track change reset, aborted/stale requests, lyrics/offline/error handling.
+- Chromium static report layout fixture with updated actual CSS: 84 state/viewport/theme combinations passed, no outer scroll or clipped footer. Python and modified Vue script syntax checks passed.
+- Vite build attempted; Vite not installed. Full Vue template build, HTTP integration and actual Mac playback UI not verified.

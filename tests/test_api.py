@@ -96,6 +96,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get(url).status_code,404)
         self.assertEqual(self.file.read_bytes(),original)
 
+    def test_track_artist_cover(self):
+        from PIL import Image
+        url='/api/tracks/'+self.track['id']+'/artist-cover'
+        h={'Authorization':'Bearer '+self.token}
+        self.assertEqual(self.c.get(url).status_code,401)
+        self.assertEqual(self.c.get(url,headers=h).json,{'cover':None})
+        artist=self.lib.facets('artist')[0]['id']
+        raw=io.BytesIO();Image.new('RGB',(16,16),'red').save(raw,'PNG')
+        self.lib.artist_artwork.replace(artist,raw.getvalue(),'avatar.png')
+        self.assertEqual(self.c.get(url,headers=h).json,{'cover':'artist-'+hashlib.sha256(raw.getvalue()).hexdigest()})
+        self.lib.artist_artwork.delete(artist)
+        self.assertEqual(self.c.get(url,headers=h).json,{'cover':None})
+
     def test_artist_avatar_upload_and_delete(self):
         from PIL import Image
         import os
