@@ -1,0 +1,109 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {registeredPages,registeredActions,extensionName,pageContext} from '../frontend/src/extensions/registry.js'
+import {activeStates,writeStates,publishStates,stepFor,queueRows} from '../frontend/src/extensions/qobuz/workspace.js'
+const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+const source=async name=>(await readFile(new URL('../frontend/src/extensions/qobuz/'+name+'.vue',import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+async function fixture(name,vars,dispatch,extra={}){
+  let mounted,unmounted;const emitted=[]
+  const deps={ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
+    defineProps:()=>extra.props||{},defineEmits:()=> (...a)=>emitted.push(a),
+    useLibrary:()=>({start:async()=>{},fail:()=>{}}),useRouter:()=>({push:()=>{}}),setTimeout:()=>0,clearTimeout:()=>{},...extra.deps}
+  const state=new Function(...Object.keys(deps),await source(name)+'\nreturn {'+vars+'}')(...Object.values(deps))
+  return {state,mounted,unmounted,emitted}
+}
+test('Qobuz is a context-free independently managed navigation page',()=>{
+  const [page]=registeredPages(['qobuz']);assert.equal(page.path,'/extensions/qobuz/download');assert.equal(page.navigation,true)
+  assert.deepEqual(pageContext(page,{}),{});assert.equal(extensionName('qobuz'),'Qobuz Downloader');assert.deepEqual(registeredActions(['qobuz'],'album.actions'),[])
+  assert.equal(registeredPages(['demo']).some(p=>p.extensionId==='qobuz'),false)
+})
+test('page downloads only explicitly selected tracks and never cancels on unmount',async()=>{
+  const calls=[];let pending
+  const dispatch=async(id,action,params,signal)=>{calls.push({id,action,params,signal});if(action==='settings.get')return {app_id:'123456789',has_secret:true,has_token:true};if(action==='task.list')return [];if(action==='task.start')return {id:'j'};if(action==='album.preview')return new Promise(resolve=>pending=resolve);throw Error(action)}
+  const {state,mounted,unmounted}=await fixture('QobuzPage','target,preview,selected,format,focusId,busy,lookup,start,invalidate,toggle,refreshTasks,newTask',dispatch)
+  await mounted();state.target.value='album';const lookup=state.lookup();pending({previewId:'a',album:{streamable:true},tracks:[{id:'1',streamable:true},{id:'2',streamable:true},{id:'3',streamable:false}]});await lookup
+  assert.deepEqual(state.selected.value,['1','2']);state.toggle('2',false);state.format.value=6;await state.start();assert.equal(state.focusId.value,'j');assert.deepEqual(calls.find(c=>c.action==='task.start').params,{previewId:'a',trackIds:['1'],formatId:6})
+  await state.newTask();state.target.value='another';const late=state.lookup();state.invalidate();pending({previewId:'late',tracks:[]});await late;assert.equal(state.preview.value,null)
+  unmounted();assert.equal(calls.every(c=>c.signal.aborted),true);assert.equal(calls.some(c=>c.action==='task.pause'),false)
+})
+test('settings keep cached token masked and require explicit secret candidate selection',async()=>{
+  const calls=[];const dispatch=async(id,action,params)=>{calls.push({id,action,params});if(action==='settings.get')return {app_id:'123456789',has_secret:true,has_token:true,max_retries:5,retry_delay:2};if(action==='settings.discover')return params.field==='app_id'?{app_id:'987654321'}:{candidates:[{label:'a',value:'first'},{label:'b',value:'second'}]};if(action==='settings.test')return {language:'ja'};if(action==='settings.save')return {app_id:params.app_id,has_secret:true,has_token:true};throw Error(action)}
+  const {state,mounted,unmounted,emitted}=await fixture('QobuzSettings','form,saved,candidates,candidate,discover,selectSecret,params,test,save,status',dispatch,{props:{target:'album'}})
+  await mounted();assert.equal(state.form.value.token,'');assert.equal('token' in state.params(),false)
+  await state.discover('app_id');assert.equal(state.form.value.app_id,'987654321');await state.discover('app_secret');assert.equal(state.form.value.app_secret,'');assert.equal(state.candidates.value.length,2)
+  state.selectSecret('b');assert.equal(state.params().app_secret,'second');await state.test();assert.match(state.status.value,/ja/);await state.save();assert.equal(calls.at(-1).action,'settings.save');assert.equal('token' in calls.at(-1).params,false);assert.deepEqual(emitted.map(e=>e[0]),['saved','close']);unmounted()
+})
+test('publication uses the shared picker selection and only requests metadata on click',async()=>{
+  const calls=[],coreCalls=[];const job={id:'j',folder:'Artist - Album (2026) [Qobuz] [FLAC 16-44]',cleanup:true,tracks:[{id:'1',filename:'01-Title',defaultFilename:'01-Title'}],plan:null}
+  const roots=[{id:'off',online:false},{id:'r',online:true,path:'/music',name:'Music'}]
+  const api=async(path,method,data,signal)=>{coreCalls.push({path,signal});assert.equal(path,'/stats');return {roots}}
+  const dispatch=async(id,action,params)=>{calls.push({id,action,params});if(action==='task.publish')return {id:'j'};if(action==='track.metadata')return {tags:[{key:'TITLE',value:'Title'}]};throw Error(action)}
+  const {state,mounted,unmounted,emitted}=await fixture('QobuzPublish','task,roots,destination,folder,names,cleanup,publish,resetNames,showMetadata,metadata,saveDraft',dispatch,{props:{job},deps:{api}})
+  await mounted();assert.deepEqual(state.destination.value,{rootId:'r',rel:''});assert.equal(coreCalls.length,1);assert.equal(calls.length,0);await state.showMetadata('1');assert.equal(state.metadata.value.tags[0].value,'Title');await state.showMetadata('1');assert.equal(calls.filter(c=>c.action==='track.metadata').length,1);state.destination.value={rootId:'r',rel:'Japanese'};state.names.value['1']='01-Edited';state.folder.value='New';state.cleanup.value=false;await state.publish()
+  assert.deepEqual(calls.at(-1).params,{taskId:'j',rootId:'r',rel:'Japanese',folder:'New',names:{'1':'01-Edited'},cleanup:false});assert.deepEqual(emitted.map(e=>e[0]),['draft','submitting','published','submitting']);unmounted();assert.equal(coreCalls[0].signal.aborted,true)
+  const previous={...job,plan:{rootId:'r',rel:'Saved'}};const restored=await fixture('QobuzPublish','destination',dispatch,{props:{job:previous},deps:{api}});await restored.mounted();assert.deepEqual(restored.state.destination.value,{rootId:'r',rel:'Saved'});restored.unmounted()
+})
+
+
+test('Qobuz task polling runs only for active jobs and restarts after explicit refresh',async()=>{
+  let rows=[],next=0,listCalls=0;const timers=new Map()
+  const dispatch=async(id,action)=>{if(action==='settings.get')return {app_id:'123456789',has_secret:true,has_token:true};if(action==='task.list'){listCalls++;return rows}if(action==='task.resume'){rows=[{id:'a',state:'queued'}];return {id:'a'}}throw Error(action)}
+  const {state,mounted,unmounted}=await fixture('QobuzPage','jobs,refreshTasks,taskAction',dispatch,{deps:{setTimeout:f=>{const id=++next;timers.set(id,f);return id},clearTimeout:id=>timers.delete(id)}})
+  const tick=async()=>{assert.equal(timers.size,1);const [id,fn]=timers.entries().next().value;timers.delete(id);await fn()}
+  await mounted();assert.equal(listCalls,1);assert.equal(timers.size,0)
+  for(const status of ['paused','awaiting','download_failed','publish_failed','completed']){rows=[{id:'a',state:status}];await state.refreshTasks();assert.equal(timers.size,0)}
+  await state.taskAction({id:'a'},'task.resume');assert.equal(timers.size,1)
+  for(const status of ['downloading','pausing','publish_queued','publishing']){rows=[{id:'a',state:status}];await tick();assert.equal(timers.size,1)}
+  rows=[{id:'a',state:'completed'}];await tick();assert.equal(timers.size,0)
+  rows=[{id:'a',state:'queued'}];await state.refreshTasks();await state.refreshTasks();assert.equal(timers.size,1)
+  unmounted();assert.equal(timers.size,0);const count=listCalls;await state.refreshTasks();assert.equal(listCalls,count)
+})
+
+test('Qobuz settings pass unsaved proxy to discovery and test, and persist or clear on save',async()=>{
+  const calls=[],proxy='socks5h://127.0.0.1:7891';const dispatch=async(id,action,params)=>{calls.push({action,params});if(action==='settings.get')return {app_id:'123456789',proxy:'http://127.0.0.1:7890',has_token:true,has_secret:true,max_retries:5,retry_delay:2};if(action==='settings.discover')return {app_id:'123456789'};if(action==='settings.test')return {language:'ja'};if(action==='settings.save')return params;throw Error(action)}
+  const {state,mounted}=await fixture('QobuzSettings','form,discover,test,save',dispatch)
+  await mounted();assert.equal(state.form.value.proxy,'http://127.0.0.1:7890');state.form.value.proxy=proxy
+  await state.discover('app_id');assert.equal(calls.at(-1).params.proxy,proxy)
+  await state.test();assert.equal(calls.at(-1).params.proxy,proxy)
+  await state.save();assert.equal(calls.at(-1).params.proxy,proxy)
+  state.form.value.proxy='';await state.save();assert.equal(calls.at(-1).params.proxy,'')
+})
+
+ test('stepper and 100-track queue keep stable identities and completed tracks last',()=>{
+ const tracks=Array.from({length:100},(_,i)=>({id:String(i),title:'Same title',actual:i<2?{bits:16,rate:44100}:null}));const job={state:'downloading',tracks,completed:2,progress:{trackId:'2',bytes:50,total:100}};
+ assert.equal(stepFor(null),0);assert.equal(stepFor(job),1);assert.equal(stepFor({...job,state:'awaiting'}),2);assert.equal(stepFor({...job,state:'completed'}),3);
+ let rows=queueRows(job);assert.equal(rows.length,100);assert.equal(rows[0].id,'2');assert.equal(rows[0].status,'active');assert.deepEqual(rows.slice(-2).map(t=>t.id),['0','1']);
+ tracks[2].actual={bits:16,rate:44100};job.progress=null;rows=queueRows(job);assert.equal(rows.length,100);assert.deepEqual(rows.slice(-3).map(t=>t.id),['0','1','2']);
+ assert.equal(queueRows({...job,state:'publishing',completed:1})[0].id,'1');assert.ok(queueRows({...job,state:'completed'}).every(t=>t.status==='done'))
+ })
+
+test('step navigation is read-only, follows live progress and preserves per-task drafts',async()=>{
+  const calls=[];const tracks=[{id:'1',title:'One',actual:{bits:16,rate:44100}},{id:'2',title:'Two',actual:{bits:16,rate:44100}}];let jobs=[{id:'a',state:'awaiting',tracks,total:2,completed:2},{id:'b',state:'queued',tracks,total:2,completed:0}];const dispatch=async(id,action,params)=>{calls.push({action,params});if(action==='settings.get')return {app_id:'123',has_secret:true,has_token:true};if(action==='task.list'){const focus=params.taskId??'a';return jobs.map(j=>j.id===focus?j:Object.fromEntries(Object.entries(j).filter(([k])=>k!=='tracks')))}throw Error(action)}
+  const {state:s,mounted,unmounted}=await fixture('QobuzPage','job,step,view,isNew,rows,shownCompleted,selectStep,selectTask,newTask,refreshTasks,drafts,saveDraft,setSubmitting,focusId,others,history,target,format',dispatch)
+  await mounted();assert.equal(s.step.value,2);assert.equal(s.view.value,2);assert.equal(s.isNew.value,false);const count=calls.length;
+  s.selectStep(0);assert.equal(s.view.value,0);s.selectStep(3);assert.equal(s.view.value,0);s.selectStep(1);assert.equal(s.shownCompleted.value,2);assert.ok(s.rows.value.every(t=>t.status==='done'));assert.equal(calls.length,count);
+  jobs[0]={...jobs[0],state:'publishing',completed:0};await s.refreshTasks();assert.equal(s.view.value,1);assert.equal(s.shownCompleted.value,2);assert.ok(s.rows.value.every(t=>t.status==='done'));s.selectStep(2);jobs[0]={...jobs[0],state:'completed',completed:2};await s.refreshTasks();assert.equal(s.view.value,3);s.selectStep(2);assert.equal(s.view.value,2);
+  s.saveDraft('a',{folder:'Edited A'});await s.selectTask('b');assert.equal(s.view.value,1);s.saveDraft('b',{folder:'Edited B'});s.setSubmitting(true);await s.newTask();assert.equal(s.focusId.value,'b');s.setSubmitting(false);await s.newTask();assert.equal(s.isNew.value,true);assert.equal(s.target.value,'');assert.equal(s.format.value,27);assert.equal(s.others.value.length,1);assert.equal(s.history.value.length,1);await s.selectTask('a');assert.equal(s.view.value,3);assert.equal(s.drafts.value.a.folder,'Edited A');assert.equal(s.drafts.value.b.folder,'Edited B');assert.ok(calls.every(c=>['task.list','settings.get'].includes(c.action)));unmounted()
+})
+
+test('publication draft survives unmount and remount, without metadata prefetch or destination fallback',async()=>{
+  const roots=[{id:'r',online:true,path:'/music'},{id:'other',online:true,path:'/other'}],job={id:'a',folder:'Original',cleanup:true,tracks:[{id:'1',filename:'01-Title'}],plan:null};const calls=[];const dispatch=async(...a)=>{calls.push(a);throw Error('unexpected')};const api=async()=>({roots});
+  const first=await fixture('QobuzPublish','destination,folder,names,cleanup',dispatch,{props:{job},deps:{api}});await first.mounted();first.state.destination.value={rootId:'r',rel:'Japanese'};first.state.folder.value='Edited';first.state.names.value['1']='01-Edited';first.state.cleanup.value=false;first.unmounted();const draft=first.emitted.find(e=>e[0]==='draft')[2];
+  roots[0].online=false;const second=await fixture('QobuzPublish','destination,folder,names,cleanup,publish',dispatch,{props:{job,draft},deps:{api}});await second.mounted();assert.deepEqual(second.state.destination.value,{rootId:'r',rel:'Japanese'});assert.equal(second.state.folder.value,'Edited');assert.deepEqual(second.state.names.value,{'1':'01-Edited'});assert.equal(second.state.cleanup.value,false);await second.state.publish();assert.equal(calls.length,0);second.unmounted()
+})
+
+
+test('completed tasks never take initial focus and remain available only in history',async()=>{
+  const completed={id:'old',state:'completed',tracks:[{id:'1',actual:{bits:16,rate:44100}}]},active={id:'new',state:'awaiting',tracks:[]};let jobs=[completed],calls=[];
+  const dispatch=async(id,action,params)=>{calls.push({action,params});if(action==='settings.get')return {app_id:'123',has_secret:true,has_token:true};if(action==='task.list'){const focus=params.taskId??(jobs.find(j=>j.state!=='completed')||jobs[0])?.id;return jobs.map(j=>j.id===focus?j:Object.fromEntries(Object.entries(j).filter(([k])=>k!=='tracks')))}throw Error(action)};
+  const vars='focusId,job,isNew,step,view,others,history,taskGroups,selectTask,newTask,refreshTasks,toggleGroup';
+  let f=await fixture('QobuzPage',vars,dispatch);await f.mounted();let s=f.state;assert.equal(s.isNew.value,true);assert.equal(s.step.value,0);assert.equal(s.job.value,null);assert.equal(s.others.value.length,0);assert.deepEqual(s.history.value.map(j=>j.id),['old']);assert.deepEqual(s.taskGroups.value.map(g=>[g.id,g.open]),[['history',false]]);
+  await s.toggleGroup('history');assert.equal(s.taskGroups.value[0].open,true);await s.selectTask('old');assert.equal(s.view.value,3);assert.equal(s.job.value.id,'old');await s.newTask();assert.equal(s.isNew.value,true);assert.equal(s.others.value.length,0);assert.equal(s.history.value.length,1);f.unmounted();
+  jobs=[completed,active];f=await fixture('QobuzPage',vars,dispatch);await f.mounted();s=f.state;assert.equal(s.focusId.value,'new');assert.equal(s.step.value,2);assert.equal(s.others.value.length,0);assert.equal(s.history.value.length,1);
+  await s.newTask();assert.deepEqual(s.taskGroups.value.map(g=>[g.id,g.open]),[['others',false],['history',false]]);await s.toggleGroup('others');assert.deepEqual(s.taskGroups.value.map(g=>[g.id,g.open]),[['others',true],['history',false]]);jobs=[completed,{...active,state:'completed'}];await s.refreshTasks();assert.equal(s.isNew.value,true);assert.equal(s.others.value.length,0);assert.equal(s.history.value.length,2);assert.deepEqual(s.taskGroups.value.map(g=>[g.id,g.open]),[['history',false]]);assert.ok(calls.every(c=>['task.list','settings.get'].includes(c.action)));f.unmounted();
+});
+
+test('page actions use the existing title row, with no separate toolbar, and history remains separate',async()=>{
+  const text=await readFile(new URL('../frontend/src/extensions/qobuz/QobuzPage.vue',import.meta.url),'utf8');const template=text.split('<template>')[1];assert.match(template,/<Teleport v-if="headerActions" :to="headerActions"><div class="qd-header-actions">[\s\S]*?新建任务[\s\S]*?<\/div><\/Teleport>\s*<section class="panel qd-panel">\s*<UiStepper/);assert.match(text,/inject\('extensionPageActions'\)/);assert.doesNotMatch(text,/qd-page-actions/);assert.match(template,/v-for="group in taskGroups"/);assert.doesNotMatch(text,/qd-toolbar/);
+});
