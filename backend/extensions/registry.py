@@ -2,10 +2,12 @@
 from flask import jsonify
 from . import demo
 from .integrity import routes as integrity
+from .mora import routes as mora
 
 EXTENSIONS = {
     'demo': demo.blueprint,
     'integrity': integrity.blueprint,
+    'mora': mora.blueprint,
 }
 
 

@@ -86,7 +86,7 @@ test('integrity contributes only album and folder actions, without altering Demo
   for(const mount of ['album.actions','folder.actions']){
     assert.deepEqual(registeredActions(['demo'],mount),[])
     const [action]=registeredActions(['demo','integrity'],mount)
-    assert.equal(action.label,'音频完整性检查');assert.equal(action.dialogClass,'integrity-dialog')
+    assert.equal(action.label,'音频完整性检查');assert.equal(action.dialogClass,'scan-report-dialog')
   }
   assert.equal(registeredActions(['demo','integrity'],'track.actions')[0].key,'demo:track-info')
   assert.deepEqual(registeredActions(['integrity'],'track.actions'),[])
@@ -111,9 +111,9 @@ test('album and folder menus forward the selected scope to the common host',asyn
 })
 
 async function integrityFixture(){
-  const text=await src('integrity/IntegrityDialog.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const text=await src('shared/ScanReport.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let dispose;const calls=[],timers=[]
-  const deps={ref,computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},query:p=>new URLSearchParams(p).toString(),setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout:()=>{},api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise}}
+  const deps={ref,computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},endpoint:'/extensions/integrity/scans',labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},query:p=>new URLSearchParams(p).toString(),setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout:()=>{},api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,page,goPage,currentPage,pageCount,pageNumbers,running,percent}')(...Object.values(deps))
   return {state,calls,timers,dispose:()=>dispose()}
 }
@@ -146,3 +146,16 @@ test('closing while scan creation is pending cancels the returned job',async()=>
   state.goPage(12);assert.equal(state.currentPage.value,12);assert.deepEqual(state.pageNumbers.value,[1,'gap-11',11,12,13,'gap-24',24])
   assert.match(calls[0].path,/offset=550/);state.goPage(25);assert.equal(calls.length,1)
  })
+
+
+test('mora is separately registered and contributes only album and folder actions',async()=>{
+  for(const mount of ['album.actions','folder.actions']){
+    const actions=registeredActions(['integrity','mora'],mount)
+    assert.deepEqual(actions.map(a=>a.label),['音频完整性检查','mora 标准标签检查'])
+    assert.equal(registeredActions(['mora'],mount)[0].key,`mora:${mount}`)
+  }
+  assert.deepEqual(registeredActions(['mora'],'track.actions'),[])
+  const mora=await src('mora/MoraDialog.vue'),integrity=await src('integrity/IntegrityDialog.vue')
+  assert.match(mora,/endpoint="\/extensions\/mora\/scans"/)
+  assert.match(integrity,/endpoint="\/extensions\/integrity\/scans"/)
+})

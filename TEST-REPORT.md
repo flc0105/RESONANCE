@@ -78,3 +78,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Artist artwork: actual SQLite membership and preview lookup, default and unrelated covers excluded, deterministic multi-artist selection, missing preview fallback, deletion. Frontend extracted view handlers: local toggle, track change reset, aborted/stale requests, lyrics/offline/error handling.
 - Chromium static report layout fixture with updated actual CSS: 84 state/viewport/theme combinations passed, no outer scroll or clipped footer. Python and modified Vue script syntax checks passed.
 - Vite build attempted; Vite not installed. Full Vue template build, HTTP integration and actual Mac playback UI not verified.
+
+## v0.1.66
+
+- Python: 126 tests, 105 passed, 21 skipped (including Flask HTTP integration). New mora tests exercise exact A/B templates, arbitrary extra/missing/duplicate/case-changed tags, strict full block order, padding boundary and all allowed bases, non-mora skip, independent scans, pagination, cancellation and no subprocess. Metadata-only reading skips image payloads and preserves existing editing reader hash semantics. Integrity regression verifies mora tag violations are handled by the separate mora scanner.
+- Node: 112 tests passed across `tests/*.mjs` and `frontend/tests/*.test.js`. Separate action registrations, shared report lifecycle and validation display covered.
+- Reconstructed ordered tags, block headers, Padding lengths and STREAMINFO sample counts from all 213 supplied Aimer metaflac records passed the actual mora validator (179 A, 34 B; 26 directories). This is metadata-log verification; original audio files were not supplied. The error log contains one AppleDouble `._` sidecar, not a FLAC.
+- Chromium static layout fixture with the shared report CSS: 84 state/viewport/theme combinations passed. Vite build attempted; Vite is not installed. Compiled Vue UI and Flask HTTP integration remain unverified.

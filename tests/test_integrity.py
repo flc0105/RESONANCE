@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from mutagen.flac import FLAC
 from backend.extensions.integrity import service
+from backend.extensions.scan import Scan
+from backend.extensions.scan import Scan, IDLE_TIMEOUT
 from backend.flac_manager.validators import MARKER
 from backend.library import Library
 
@@ -69,7 +71,7 @@ class IntegrityTests(unittest.TestCase):
 
     def test_progress_published_before_batch_returns(self):
         lib,rows=self.fixture([self.good,self.good,self.good])
-        scan=service.Scan({})
+        scan=Scan({})
         original=service.native_test
         with patch.object(service,'native_test',wraps=original) as native:
             def publish(row):
@@ -82,7 +84,7 @@ class IntegrityTests(unittest.TestCase):
 
     def test_cancel_after_first_streamed_result_preserves_progress(self):
         lib,rows=self.fixture([self.good,self.good])
-        scan=service.Scan({}); scan.total=2
+        scan=Scan({}); scan.total=2
         real_popen=subprocess.Popen
         children=[]
         def launch(*args,**kwargs):
@@ -163,11 +165,11 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual({r['title'] for r in report['items']},{'0','1'})
         self.assertEqual(lib.stats()['tracks'],3)
 
-    def test_mora_header_validation_and_missing_cli(self):
+    def test_mora_profile_is_separate_and_missing_cli(self):
         a=FLAC(self.good); a[MARKER]='10006001'; a['title']='wrong structure'; a.save()
         lib,rows=self.fixture([self.good]); result=service.scan_batch(lib,rows,self.flac,lambda:False)[0]
-        self.assertEqual((result['header'],result['flac'],result['pcm']),('failed','passed','passed'))
-        self.assertTrue(any('mora' in line for line in result['detail']))
+        self.assertEqual((result['header'],result['flac'],result['pcm']),('passed','passed','passed'))
+        self.assertFalse(any('mora' in line for line in result['detail']))
         a=FLAC(self.good); del a[MARKER]; a.save()
         result=service.scan_batch(lib,rows,None,lambda:False)[0]
         self.assertEqual((result['header'],result['flac'],result['pcm'],result['status']),('passed','unknown','unknown','warning'))
@@ -183,7 +185,7 @@ class IntegrityTests(unittest.TestCase):
         with patch.object(service,'native_test') as native:
             self.assertEqual(service.scan_batch(lib,rows,self.flac,stop.is_set),[]); native.assert_not_called()
         self.assertIsNone(service.native_test(self.flac,[self.good],stop.is_set))
-        scan=service.Scan({}); scan.last_seen-=service.IDLE_TIMEOUT+1; self.assertTrue(scan.cancelled())
+        scan=Scan({}); scan.last_seen-=IDLE_TIMEOUT+1; self.assertTrue(scan.cancelled())
 
     def test_single_running_scan_and_empty_scope(self):
         lib,_=self.fixture([]); scanner=service.IntegrityScanner(lib)
