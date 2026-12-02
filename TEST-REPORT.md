@@ -116,3 +116,15 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Apple fixtures exercise artist search, public fallback, token discovery/cache, artist/album/CDN URL lookup, strict source identity/host validation, preview binding, verified PNG fallback, original-byte publication, failed download preserving existing avatar, and disabled-service rejection. A real valid uncompressed PNG above 32 MiB passed Artist Artwork storage byte-for-byte while the album artwork default still rejected it. New Flask dispatch/download/disable test is included but skipped.
 - Dialog script tests verify initial search, URL bypass, stale response cancellation, explicit loaded-preview confirmation, duplicate-submit protection, artist context and disabled menu filtering. 24 static Chromium layout cases (two themes, six viewports, search and direct modes) passed using actual styles and representative markup; not a live Vue render.
 - Real Apple Music requests could not be verified: DNS resolution of music.apple.com failed in the test environment. Vite build blocked by missing vite; real Flask HTTP, Apple token/CDN response and Mac browser interaction remain unverified.
+
+## v0.1.72 — Apple artwork dialog layout
+
+- Node: 128/128 passed, including the original Apple search/URL/preview/apply logic and the new footer registration/template check. Three changed JS/SFC scripts passed syntax checks. Python: 146 tests, 123 passed and 23 skipped. Backend unchanged.
+- Chromium: 120 static layout cases passed (two themes, six viewport sizes, ten states). Checked compact loading/empty/error states, real image aspect ratios (square/portrait/landscape), rounded image edges without a colored plate, aligned buttons and no horizontal overflow. Static fixtures use actual CSS and representative markup, not a live Vue render.
+- Vite build attempted; missing vite. Real Vue mounting, Flask HTTP and Mac browser interactions remain unverified.
+
+## v0.1.73 — Apple preview loading
+
+- Node: 129/129 passed; Apple dialog script unchanged and syntax checked. Python: 146 tests, 123 passed, 23 skipped. No backend changes.
+- Chromium: 144 static layout cases passed (two themes, six viewport sizes, twelve states), including centered preview metadata/image loading, direct URL loading, reduced motion, transparent background, previous compact empty state, image aspect ratio/rounding and footer alignment. Representative static markup, not a live Vue render.
+- Vite build attempted; missing vite. Actual Vue/browser interaction on Mac remains unverified.

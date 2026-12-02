@@ -369,3 +369,27 @@ test('Apple dialog auto search, direct URL bypass, stale preview and confirmed a
   await state.apply();assert.equal(calls.length,4);calls[3].resolve({ok:true});await save
   assert.equal(library.revision,1);assert.deepEqual(events,['头像已更新','close']);dispose()
 })
+
+
+test('Apple artwork uses a single custom action row while other extensions retain the host footer',async()=>{
+  const actions=registeredActions(['apple-artist-artwork'],'artist.actions')
+  assert.equal(actions[0].customFooter,true)
+  for(const mount of ['track.actions','album.actions','folder.actions']){
+    for(const action of registeredActions(['demo','integrity','mora'],mount))assert.equal(action.customFooter,undefined)
+  }
+  const host=await src('ExtensionHost.vue'),dialog=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  assert.match(host,/<template v-if="!active\?\.component\|\|!active.action.customFooter" #footer>/)
+  assert.match(dialog,/<div v-if="selected" class="apple-preview" :class="\{'is-loading':previewing\|\|\(preview&&!imageReady&&!imageFailed\)\}">/)
+  assert.match(dialog,/<div v-if="preview&&!imageFailed" v-show="imageReady" class="apple-image">/)
+  assert.match(dialog,/<div class="ui-dialog-actions apple-controls"><button[^>]+>关闭<\/button><button[^>]+@click="apply"/)
+  assert.match(dialog,/!preview\?\.previewId\|\|!imageReady\|\|imageFailed/)
+  assert.doesNotMatch(dialog,/ImageIcon/)
+})
+
+
+test('Apple preview loading uses a centered status and no image placeholder',async()=>{
+  const dialog=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  assert.match(dialog,/<p v-if="previewing\|\|\(preview&&!imageReady&&!imageFailed\)" class="apple-loading muted" role="status"><span class="apple-spinner" aria-hidden="true"><\/span>正在加载…<\/p>/)
+  assert.match(dialog,/\.apple-preview\.is-loading\{align-self:stretch;align-content:center;min-height:96px\}/)
+  assert.match(dialog,/@media\(prefers-reduced-motion:reduce\)\{\.apple-spinner\{animation:none\}\}/)
+})

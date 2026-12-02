@@ -2,7 +2,7 @@
 
 单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
 
-艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 150 MiB、1 亿像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。启用 Apple Music Artist Artwork 扩展后，右键头像可搜索艺术家或输入 Apple Music 艺术家／专辑 URL、带明确尺寸的 Apple CDN URL，选择并预览后获取 PNG。目录 API 声明尺寸用于完整图像下载；直接 CDN URL 使用其指定尺寸，原生尺寸未知。公开页面无声明尺寸时仅预览。完整 PNG 响应按原始字节保存，下载或校验失败保留旧头像。默认 JP，可选择其他地区；可选 `AM_DEVELOPER_TOKEN` 环境变量，否则从 Apple Music Web 获取 Token，并在目录搜索不可用时尝试公开搜索。
+艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 150 MiB、1 亿像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。启用 Apple Music Artist Artwork 扩展后，右键头像可搜索艺术家或输入 Apple Music 艺术家／专辑 URL、带明确尺寸的 Apple CDN URL，选择并预览后获取 PNG；未选择候选时不展示空图片占位，预览保持图片比例。目录 API 声明尺寸用于完整图像下载；直接 CDN URL 使用其指定尺寸，原生尺寸未知。公开页面无声明尺寸时仅预览。完整 PNG 响应按原始字节保存，下载或校验失败保留旧头像。默认 JP，可选择其他地区；可选 `AM_DEVELOPER_TOKEN` 环境变量，否则从 Apple Music Web 获取 Token，并在目录搜索不可用时尝试公开搜索。
 
 在线播放页的封面可在专辑封面与关联 Artist Identity 的自定义头像之间点击切换。有多位关联艺术家时，使用 ID 最小且有可用自定义头像的身份；默认头像不启用切换。切歌或离开封面页恢复专辑封面，歌词页、背景及播放器其他封面保持原样。
 

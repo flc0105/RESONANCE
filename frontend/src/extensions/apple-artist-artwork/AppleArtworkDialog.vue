@@ -1,6 +1,6 @@
 <script setup>
 import {ref,onMounted,onBeforeUnmount} from 'vue'
-import {Search,UserRound,Image as ImageIcon} from 'lucide-vue-next'
+import {Search,UserRound} from 'lucide-vue-next'
 import {dispatch} from '../dispatch.js'
 import {useLibrary} from '../../stores/library'
 import UiSelect from '../../components/ui/UiSelect.vue'
@@ -61,7 +61,7 @@ onBeforeUnmount(()=>{disposed=true;request?.abort()})
       <UiSelect v-model="country" :options="countries" aria-label="地区" :disabled="saving||isURL(term)"/>
       <button class="btn" type="submit" :disabled="saving||!term.trim()"><Search class="ic"/>{{isURL(term)?'预览':'搜索'}}</button>
     </form>
-    <div class="apple-columns" :class="{direct:!searched&&!!selected}">
+    <div v-if="loading||searched||selected" class="apple-columns" :class="{'has-preview':searched&&!!selected,direct:!searched&&!!selected}">
       <div v-if="searched||!selected" class="apple-results">
         <p v-if="loading" class="muted" role="status">正在搜索…</p>
         <p v-else-if="searched&&!hits.length" class="muted">未找到艺术家</p>
@@ -70,11 +70,10 @@ onBeforeUnmount(()=>{disposed=true;request?.abort()})
           <span class="apple-hit-name"><strong>{{hit.name}}</strong><small>{{hit.genre}}</small></span>
         </button>
       </div>
-      <div class="apple-preview">
-        <div class="apple-image">
-          <span v-if="previewing" class="muted" role="status">正在加载…</span>
-          <img v-else-if="preview&&!imageFailed" :key="preview.image" :src="preview.image" :alt="preview.name||'头像预览'" referrerpolicy="no-referrer" @load="loaded" @error="failed">
-          <ImageIcon v-else class="ic muted"/>
+      <div v-if="selected" class="apple-preview" :class="{'is-loading':previewing||(preview&&!imageReady&&!imageFailed)}">
+        <p v-if="previewing||(preview&&!imageReady&&!imageFailed)" class="apple-loading muted" role="status"><span class="apple-spinner" aria-hidden="true"></span>正在加载…</p>
+        <div v-if="preview&&!imageFailed" v-show="imageReady" class="apple-image">
+          <img :key="preview.image" :src="preview.image" :alt="preview.name||'头像预览'" referrerpolicy="no-referrer" @load="loaded" @error="failed">
         </div>
         <strong v-if="preview">{{preview.name||'Apple Music'}}</strong>
         <span v-if="preview?.width" class="muted">{{preview.width}} × {{preview.height}} · PNG</span>
@@ -85,12 +84,12 @@ onBeforeUnmount(()=>{disposed=true;request?.abort()})
       </div>
     </div>
     <p v-if="error" class="error-text apple-error" role="alert">{{error}}</p>
-    <div class="apple-controls"><button type="button" class="btn primary" :disabled="saving||loading||previewing||!preview?.previewId||!imageReady||imageFailed" @click="apply">{{saving?'正在设置…':'设为头像'}}</button></div>
+    <div class="ui-dialog-actions apple-controls"><button type="button" class="btn" @click="emit('close')">关闭</button><button type="button" class="btn primary" :disabled="saving||loading||previewing||!preview?.previewId||!imageReady||imageFailed" @click="apply">{{saving?'正在设置…':'设为头像'}}</button></div>
   </section>
 </template>
 <style scoped>
-.apple-artwork{display:grid;gap:14px;min-width:0}.apple-target{display:flex;align-items:center;gap:8px;min-width:0}.apple-target strong{overflow-wrap:anywhere}.apple-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}.apple-search input{min-width:0;width:100%;height:36px}.apple-search :deep(.ui-select){min-width:64px;width:auto}.apple-search .btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.apple-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.apple-columns.direct{grid-template-columns:minmax(0,320px);justify-content:center}.apple-results{display:grid;align-content:start;gap:5px;max-height:360px;overflow:auto;min-width:0;scrollbar-width:thin}.apple-hit{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid transparent;border-radius:8px;background:var(--surface2);color:var(--text);text-align:left;cursor:pointer;min-width:0}.apple-hit.selected{border-color:var(--accent)}.apple-hit:disabled{cursor:default;opacity:.7}.apple-thumb{position:relative;width:42px;height:42px;flex:none;border-radius:7px;overflow:hidden;display:grid;place-items:center;background:var(--surface);color:var(--muted)}.apple-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.apple-hit-name{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.apple-hit-name small{color:var(--muted)}.apple-preview{display:grid;gap:7px;min-width:0;overflow-wrap:anywhere}.apple-image{width:100%;aspect-ratio:1;max-height:300px;background:var(--surface2);border-radius:12px;display:grid;place-items:center;overflow:hidden}.apple-image img{width:100%;height:100%;min-height:0;object-fit:contain}.apple-image>.ic{width:34px;height:34px}.apple-preview>span{font-size:12px}.apple-controls{display:flex;justify-content:flex-end}.apple-error{margin:0;overflow-wrap:anywhere}
-@media(max-width:560px){.apple-columns{grid-template-columns:1fr}.apple-results{max-height:180px}.apple-image{max-width:240px;max-height:240px;justify-self:center}.apple-search .btn{padding-inline:9px}}
+.apple-artwork{display:grid;gap:14px;min-width:0}.apple-target{display:flex;align-items:center;gap:8px;min-width:0}.apple-target strong{overflow-wrap:anywhere}.apple-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}.apple-search input{min-width:0;width:100%;height:36px}.apple-search :deep(.ui-select){min-width:64px;width:auto}.apple-search .btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.apple-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.apple-columns.has-preview{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.apple-columns.direct{grid-template-columns:minmax(0,320px);justify-content:center}.apple-results{display:grid;align-content:start;gap:5px;max-height:360px;overflow:auto;min-width:0;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 35%,transparent) transparent}.apple-hit{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid transparent;border-radius:8px;background:var(--surface2);color:var(--text);text-align:left;cursor:pointer;min-width:0}.apple-hit.selected{border-color:var(--accent)}.apple-hit:disabled{cursor:default;opacity:.7}.apple-thumb{position:relative;width:42px;height:42px;flex:none;border-radius:7px;overflow:hidden;display:grid;place-items:center;background:var(--surface);color:var(--muted)}.apple-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.apple-hit-name{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.apple-hit-name small{color:var(--muted)}.apple-preview{display:grid;gap:7px;min-width:0;justify-items:center;text-align:center;overflow-wrap:anywhere}.apple-preview.is-loading{align-self:stretch;align-content:center;min-height:96px}.apple-loading{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:13px}.apple-spinner{width:16px;height:16px;flex:none;border:2px solid color-mix(in srgb,var(--accent) 22%,transparent);border-top-color:var(--accent);border-radius:50%;animation:apple-preview-spin .8s linear infinite}@keyframes apple-preview-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.apple-spinner{animation:none}}.apple-image{display:grid;justify-items:center;min-width:0;width:100%}.apple-image img{display:block;width:auto;height:auto;max-width:100%;max-height:300px;border-radius:12px;object-fit:contain}.apple-preview>span{font-size:12px}.apple-controls{align-items:center}.apple-controls .btn{min-height:34px;margin:0}.apple-controls .btn:disabled{opacity:.45;cursor:default}.apple-error{margin:0;overflow-wrap:anywhere}
+@media(max-width:560px){.apple-columns.has-preview{grid-template-columns:minmax(0,1fr)}.apple-results{max-height:180px}.apple-image img{max-height:240px}.apple-search .btn{padding-inline:9px}}
 </style>
 <style>
 .apple-artwork-dialog{width:min(740px,calc(100vw - 24px))}
