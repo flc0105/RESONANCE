@@ -7,16 +7,12 @@ import subprocess
 import tempfile
 import threading
 import time
-import uuid
-from collections import Counter
 from pathlib import Path
 
 from ...flac_manager.reader import read, streaminfo, stat_key, Conflict
-from ...flac_manager.validators import mora
+from ..scan import Scanner
 
 BATCH_SIZE = 64
-PAGE_SIZE = 1000
-IDLE_TIMEOUT = 120
 
 
 def clean_output(line):
@@ -144,11 +140,7 @@ def scan_batch(library, tracks, executable, stop, on_row=None):
             path = library.path(t)
             snapshot = read(path)
             info = streaminfo(snapshot.blocks[0])
-            check = mora(snapshot)
-            row['header'] = 'failed' if check.get('passed') is False else 'passed'
-            if row['header'] == 'failed':
-                row['detail'].extend(f"mora · {c['name']}: {c['actual']} (expected {c['expected']})"
-                                     for c in check['checks'] if not c['passed'])
+            row['header'] = 'passed'
             row['md5'] = info['audio_md5']
             candidates.append((row, path, stat_key(snapshot.stat)))
         except Conflict as e:
@@ -191,89 +183,10 @@ def scan_batch(library, tracks, executable, stop, on_row=None):
     return rows
 
 
-class Scan:
-    def __init__(self, selection):
-        self.id = uuid.uuid4().hex
-        self.selection = selection
-        self.stop = threading.Event()
-        self.lock = threading.Lock()
-        self.state = 'running'
-        self.started = time.monotonic()
-        self.finished = None
-        self.total = 0
-        self.rows = []
-        self.problems = []
-        self.last_seen = self.started
-        self.counts = Counter()
-        self.error = ''
-
-    def cancelled(self):
-        if time.monotonic() - self.last_seen > IDLE_TIMEOUT: self.stop.set()
-        return self.stop.is_set()
-
-    def add(self, row):
-        with self.lock:
-            self.rows.append(row)
-            self.counts[row['status']] += 1
-            if row['status'] in ('failed', 'warning'): self.problems.append(row)
-
-    def report(self, offset=0, problems=True):
-        with self.lock:
-            self.last_seen = time.monotonic()
-            rows = self.problems if problems else self.rows
-            return dict(id=self.id, state=self.state, total=self.total, processed=len(self.rows),
-                        counts={key:self.counts[key] for key in ('passed','failed','warning','skipped')},
-                        elapsed=round((self.finished or time.monotonic())-self.started, 1),
-                        error=self.error, result_total=len(rows), items=rows[offset:offset+50])
-
-
-class IntegrityScanner:
-    def __init__(self, library):
-        self.library = library
-        self.lock = threading.Lock()
-        self.current = None
-
-    def start(self, selection):
-        if not isinstance(selection, dict): raise ValueError('Invalid selection')
-        if isinstance(selection.get('albumId'), str) and selection['albumId']:
-            args = {'album': selection['albumId']}
-        elif isinstance(selection.get('rootId'), str) and selection['rootId'] and isinstance(selection.get('path'), str):
-            self.library.get_root(selection['rootId'])
-            args = {'root': selection['rootId'], 'folder': selection['path']}
-        else: raise ValueError('Select an album or folder')
-        with self.lock:
-            if self.current and self.current.state == 'running':
-                raise ValueError('An integrity scan is already running')
-            scan = self.current = Scan(args)
-            threading.Thread(target=self.run, args=(scan,), daemon=True).start()
-        return scan
-
-    def get(self, scan_id):
-        with self.lock:
-            if not self.current or self.current.id != scan_id: raise KeyError('Scan not found')
-            return self.current
-
-    def run(self, scan):
-        state, error = 'complete', ''
-        try:
-            tracks, seen, offset = [], set(), 0
-            while not scan.cancelled():
-                page = self.library.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
-                for t in page['items']:
-                    if t['id'] not in seen:
-                        tracks.append({key:t[key] for key in ('id','root','rel','title','source','codec')}); seen.add(t['id'])
-                offset += len(page['items'])
-                if offset >= page['total'] or not page['items']: break
-            # Keep FLAC batches dense in mixed-format libraries.
-            tracks.sort(key=lambda t: t['codec'] != 'FLAC')
-            with scan.lock: scan.total = len(tracks)
-            executable = shutil.which('flac')
-            for i in range(0, len(tracks), BATCH_SIZE):
-                if scan.cancelled(): break
-                scan_batch(self.library, tracks[i:i+BATCH_SIZE], executable, scan.cancelled, scan.add)
-        except Exception as e:
-            state, error = 'failed', str(e)
-        finally:
-            with scan.lock:
-                scan.state = 'cancelled' if scan.stop.is_set() else state
-                scan.error = error; scan.finished = time.monotonic()
+class IntegrityScanner(Scanner):
+    def scan_tracks(self, scan, tracks):
+        tracks.sort(key=lambda t: t['codec'] != 'FLAC')
+        executable = shutil.which('flac')
+        for i in range(0, len(tracks), BATCH_SIZE):
+            if scan.cancelled(): break
+            scan_batch(self.library, tracks[i:i+BATCH_SIZE], executable, scan.cancelled, scan.add)

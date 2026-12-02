@@ -1,3 +1,8 @@
+## v0.1.66
+
+- Add independent mora metadata audit for albums and recursive folders, with exact tag templates, integer Padding formula and complete block layout checks.
+- Share read-only metadata parsing, scan lifecycle and report layout; use the same mora rules in FLAC Manager and keep audio integrity focused on FLAC/PCM integrity.
+
 ## v0.1.65
 
 - Allow the Now Playing cover to toggle to an associated custom Artist Identity avatar and back, only when one is available.

@@ -40,7 +40,7 @@ class ManagerTests(unittest.TestCase):
     def assertUnchanged(self):
         self.assertEqual([p.read_bytes() for p in self.paths],self.original);self.assertEqual(sorted(p.name for p in self.music.iterdir()),['0.flac','1.flac'])
     def test_inspect_and_preview_are_read_only(self):
-        s=self.m.inspect(self.ids[0]);self.assertEqual(s['tags'][:3],[['ARTIST','A'],['ARTIST','B0'],['artist','C']]);self.assertTrue(s['mora']['passed']);self.assertEqual(s['info']['audio_md5'],streaminfo(self.stream)['audio_md5']);self.assertEqual(s['blocks'][4]['detail']['application_id_hex'],'54455354')
+        s=self.m.inspect(self.ids[0]);self.assertEqual(s['tags'][:3],[['ARTIST','A'],['ARTIST','B0'],['artist','C']]);self.assertFalse(s['mora']['passed']);self.assertEqual(s['info']['audio_md5'],streaminfo(self.stream)['audio_md5']);self.assertEqual(s['blocks'][4]['detail']['application_id_hex'],'54455354')
         e=self.edit(vendor='New');pr=self.m.preview([e]);self.assertIn('vendor',pr['files'][0]['diff']);self.m.checksums(s['id'],s['token'],True);self.m.image(s['id'],2,s['token']);self.assertUnchanged()
         for token,confirmed in [(pr['token'],False),('',True)]:
             with self.assertRaises(ValueError):self.m.save([e],token,confirmed)

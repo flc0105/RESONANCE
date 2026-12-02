@@ -31,6 +31,9 @@ class Block:
     offset:int=0
     last:bool=False
 
+    @property
+    def length(self): return len(self.data)
+
 @dataclass
 class Snapshot:
     path:Path
@@ -40,18 +43,43 @@ class Snapshot:
     token:str
     metadata_hash:str
 
+@dataclass(frozen=True)
+class MetadataBlock:
+    code:int
+    length:int
+    data:bytes
+    offset:int
+    last:bool
+
+
+def metadata_blocks(f, size, payload_codes=None):
+    if exact(f,4)!=b'fLaC': raise ValueError('Only native FLAC (fLaC at offset 0) is supported')
+    for _ in range(4096):
+        offset=f.tell(); header=exact(f,4); code=header[0]&127; last=bool(header[0]&128); n=int.from_bytes(header[1:],'big')
+        if code==127 or offset+4+n>MAX_METADATA or offset+4+n>size: raise ValueError('Invalid or oversized FLAC metadata')
+        if payload_codes is None or code in payload_codes: data=exact(f,n)
+        else: f.seek(n,os.SEEK_CUR); data=b''
+        yield MetadataBlock(code,n,data,offset,last)
+        if last: return
+    raise ValueError('Too many FLAC metadata blocks')
+
+
+def read_metadata(path, payload_codes):
+    """Read selected metadata payloads and all headers; skip other payloads by seeking."""
+    path=Path(path)
+    with path.open('rb') as f:
+        st=os.fstat(f.fileno()); blocks=list(metadata_blocks(f,st.st_size,payload_codes))
+        if stat_key(os.fstat(f.fileno()))!=stat_key(st) or stat_key(path.stat())!=stat_key(st): raise Conflict('File changed while reading; reload')
+    return blocks
+
+
 def read(path):
     path=Path(path)
     with path.open('rb') as f:
-        st=os.fstat(f.fileno()); h=hashlib.sha256()
-        magic=exact(f,4)
-        if magic!=b'fLaC': raise ValueError('Only native FLAC (fLaC at offset 0) is supported')
-        h.update(magic); blocks=[]
-        while True:
-            offset=f.tell(); header=exact(f,4); code=header[0]&127; last=bool(header[0]&128); n=int.from_bytes(header[1:],'big')
-            if code==127 or offset+4+n>MAX_METADATA or len(blocks)>=4096: raise ValueError('Invalid or oversized FLAC metadata')
-            data=exact(f,n); h.update(header); h.update(data); blocks.append(Block(code,data,offset,last))
-            if last: break
+        st=os.fstat(f.fileno()); h=hashlib.sha256(b'fLaC'); blocks=[]
+        for b in metadata_blocks(f,st.st_size):
+            h.update(bytes([b.code | (128 if b.last else 0)])+b.length.to_bytes(3,'big')); h.update(b.data)
+            blocks.append(Block(b.code,b.data,b.offset,b.last))
         if blocks[0].code!=0 or len(blocks[0].data)!=34 or sum(b.code==0 for b in blocks)!=1: raise ValueError('Invalid STREAMINFO')
         if sum(b.code==4 for b in blocks)>1: raise ValueError('Multiple VORBIS COMMENT blocks are not supported for editing')
         offset=f.tell()
