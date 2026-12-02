@@ -79,6 +79,7 @@ class Library:
             CREATE INDEX IF NOT EXISTS ix_root ON tracks(root,rel);
             CREATE INDEX IF NOT EXISTS ix_artist ON tracks(artist);
             CREATE INDEX IF NOT EXISTS ix_track_identity ON tracks(artist,title,available);
+            CREATE TABLE IF NOT EXISTS artist_pins(artist TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS lyric_offsets(track_id TEXT PRIMARY KEY, offset_ms INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
@@ -293,7 +294,26 @@ class Library:
         assert field in ('artist','source')
         with self.db() as c:
             rows = [dict(x) for x in c.execute(f'SELECT {field} AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY {field} ORDER BY {field} COLLATE NOCASE')]
-            return self.artist_artwork.decorate(c, rows) if field == 'artist' else rows
+            if field == 'artist':
+                pins = {r[0] for r in c.execute('SELECT artist FROM artist_pins')}
+                for row in rows:
+                    row['pinned'] = row['name'] in pins
+                # Keep the existing alphabetical order within both groups.
+                rows.sort(key=lambda row: not row['pinned'])
+                return self.artist_artwork.decorate(c, rows)
+            return rows
+    def set_artist_pin(self, artist, pinned):
+        if not isinstance(artist, str) or not artist.strip() or not isinstance(pinned, bool):
+            raise ValueError('Artist and boolean pinned required')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT 1 FROM tracks WHERE artist=? LIMIT 1', (artist,)).fetchone():
+                raise KeyError('Artist not found')
+            if pinned:
+                c.execute('INSERT OR IGNORE INTO artist_pins(artist) VALUES(?)', (artist,))
+            else:
+                c.execute('DELETE FROM artist_pins WHERE artist=?', (artist,))
+        return {'pinned': pinned}
     def stats(self):
         with self.db() as c: d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,count(DISTINCT artist) AS artists,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
         return dict(d,roots=self.roots())

@@ -127,6 +127,9 @@ def create_app(test_config=None):
     def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')
     def artists(): return jsonify(lib.facets('artist'))
+    @app.put('/api/artist-pin')
+    def artist_pin():
+        v=body(); return jsonify(lib.set_artist_pin(v.get('artist'),v.get('pinned')))
     @app.route('/api/artist-avatar', methods=['GET','POST','DELETE'])
     def artist_avatar():
         artist = request.args.get('artist','')

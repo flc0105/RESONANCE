@@ -61,6 +61,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api/artists',headers=h).json[0]['cover'],previous)
         self.assertEqual(self.file.read_bytes(),original)
 
+    def test_artist_pin_roundtrip(self):
+        url='/api/artist-pin'; h={'Authorization':'Bearer '+self.token}
+        payload={'artist':'Artist','pinned':True}
+        self.assertEqual(self.c.put(url,json=payload).status_code,401)
+        self.assertEqual(self.c.put(url,json=payload,headers=h).status_code,200)
+        self.assertTrue(self.c.get('/api/artists',headers=h).json[0]['pinned'])
+        self.assertEqual(self.c.put(url,json={**payload,'pinned':'false'},headers=h).status_code,400)
+        self.assertEqual(self.c.put(url,json={**payload,'artist':'Absent'},headers=h).status_code,404)
+        self.assertEqual(self.c.put(url,json={**payload,'pinned':False},headers=h).json,{'pinned':False})
+        self.assertFalse(self.c.get('/api/artists',headers=h).json[0]['pinned'])
+
     def test_related_route(self):
         url='/api/tracks/'+self.track['id']+'/related'
         self.assertEqual(self.c.get(url).status_code,401)
