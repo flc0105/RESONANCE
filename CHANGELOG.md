@@ -1,3 +1,11 @@
+## v0.1.64
+
+- Size the integrity dialog to its content before scanning and for short reports; cap long reports at the existing viewport limit.
+
+## v0.1.63
+
+- Fit the integrity report dialog to the viewport, scroll results independently, and refine progress sizing and scrollbar styling.
+
 ## v0.1.62
 
 - Defer Signal Path output probing until playback is idle, share device preferences across tracks, and invalidate the cache on device changes.
