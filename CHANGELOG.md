@@ -1,3 +1,9 @@
+## v0.1.57
+
+- Add indexed Artist Identity with literal separators, protected names and alias merging.
+- Store pin state and custom avatar references on the identity; use ID-based artist queries and actions.
+- Refresh artist membership through the shared library index path and rebuild it from stored tags when rules change.
+
 ## v0.1.56
 
 - Add persistent artist pins with alphabetical pinned-first ordering and an avatar star indicator.

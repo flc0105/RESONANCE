@@ -2,7 +2,9 @@
 
 单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
 
-艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 32 MiB、5000 万像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 记录艺术家与图片的映射。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内保持原名称排序，头像右下角显示星标。置顶状态独立保存在 SQLite，修改或删除头像不影响置顶。
+艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 32 MiB、5000 万像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。
+
+在设置的「艺术家归类」中维护自定义分隔符、受保护名称和别名与归并。真实多值 ARTIST 分别解析，分隔符按原样匹配（包括空格），保护名称在完整名称边界优先保留，别名归到最终名称。同一曲目在同一身份下只计一次。规则保存后使用 SQLite 已有原始标签重建曲目关联，Artist 列表、统计和筛选直接查询关联索引。归并保留目标身份，置顶取两方的并集，头像优先使用目标头像；暂时没有曲目的身份保留个人设置。播放器署名、原始标签、专辑归类及同曲匹配仍使用原始元数据。
 
 ## 安装与运行（Linux）
 
@@ -63,7 +65,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## API
 
-认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET/POST；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。
+认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET/POST；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（返回身份 ID）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
 
 ## 测试与交付边界
 

@@ -4,12 +4,12 @@ import {Upload,Download,Trash2,Star,StarOff} from 'lucide-vue-next'
 import Cover from './Cover.vue'
 import UiActionMenu from './ui/UiActionMenu.vue'
 import UiDialog from './ui/UiDialog.vue'
-import {api,query} from '../api'
+import {api} from '../api'
 import {useLibrary} from '../stores/library'
 const props=defineProps({artist:{type:Object,required:true}})
 const emit=defineEmits(['changed'])
 const library=useLibrary(),picker=ref(null),busy=ref(false),deleting=ref(false)
-const path=computed(()=>'/artist-avatar?'+query({artist:props.artist.name}))
+const path=computed(()=>'/artists/'+props.artist.id+'/avatar')
 const actions=computed(()=>[
   {key:'pin',label:props.artist.pinned?'取消置顶':'置顶',icon:props.artist.pinned?StarOff:Star},
   {key:'upload',label:'修改头像',icon:Upload},
@@ -25,7 +25,7 @@ function select(key){
 async function togglePin(){
   if(busy.value)return
   const pinned=!props.artist.pinned;busy.value=true
-  try{await api('/artist-pin','PUT',{artist:props.artist.name,pinned});library.notify(pinned?'已置顶':'已取消置顶');emit('changed')}
+  try{await api('/artists/'+props.artist.id+'/pin','PUT',{pinned});library.notify(pinned?'已置顶':'已取消置顶');emit('changed')}
   catch(e){library.fail(e);emit('changed')}finally{busy.value=false}
 }
 async function change(event){
@@ -42,7 +42,7 @@ async function remove(){
 }
 </script>
 <template>
-  <RouterLink class="artist-card" :to="{path:'/tracks',query:{artist:artist.name}}">
+  <RouterLink class="artist-card" :to="{path:'/tracks',query:{artist_id:artist.id}}">
     <UiActionMenu :items="actions" :disabled="busy" label="头像操作" @select="select">
       <template #context><span class="artist-avatar"><Cover :cover="artist.cover" :alt="artist.name"/><span v-if="artist.pinned" class="artist-pin" title="已置顶" role="img" aria-label="已置顶"><Star :size="13" :stroke-width="1.6" fill="currentColor" aria-hidden="true"/></span></span></template>
     </UiActionMenu>

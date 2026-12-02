@@ -27,17 +27,21 @@ class ArtistArtworkTests(unittest.TestCase):
             c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,cover,available) VALUES(?,?,?,?,?,?,?,1)', [
                 ('1','r','a.flac','A / B','Track','Album',self.default),
                 ('2','r','b.flac','Other','Track','Album',self.default)])
+            self.lib.artists.rebuild(c,self.lib.artists.rules)
 
     def row(self, artist='A / B'):
         return next(r for r in self.lib.facets('artist') if r['name']==artist)
 
+    def identity(self, name='A / B'):
+        return self.row(name)['id']
+
     def test_original_preview_restart_and_delete(self):
         self.assertEqual(self.row()['cover'], self.default)
         self.assertFalse(self.row()['custom_avatar'])
-        self.art.replace('A / B',self.raw,'../高清图.jpeg')
+        self.art.replace(self.identity('A / B'),self.raw,'../高清图.jpeg')
         self.assertEqual(self.row()['cover'],'artist-'+self.key)
         self.assertTrue(self.row()['custom_avatar'])
-        original,name=self.art.original('A / B')
+        original,name=self.art.original(self.identity('A / B'))
         self.assertEqual(name,'高清图.jpg'); self.assertEqual(original.read_bytes(),self.raw)
         preview=self.art.preview_path('artist-'+self.key)
         with Image.open(preview) as img:
@@ -46,38 +50,38 @@ class ArtistArtworkTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks()['items'][0]['cover'],self.default)
         self.lib=Library(self.base/'data',self.base/'config.json'); self.art=self.lib.artist_artwork
         self.assertEqual(self.row()['cover'],'artist-'+self.key)
-        self.art.delete('A / B')
+        self.art.delete(self.identity('A / B'))
         self.assertEqual(self.row()['cover'],self.default); self.assertFalse(self.row()['custom_avatar'])
         self.assertFalse(original.exists());self.assertFalse(preview.exists());self.assertEqual(list(self.art.directory.iterdir()),[])
         self.assertTrue((self.lib.art/(self.default+'.jpg')).is_file())
 
     def test_shared_then_replace_and_remove_last_reference(self):
-        self.art.replace('A / B',self.raw,'a.jpg');self.art.replace('Other',self.raw,'b.jpg')
+        self.art.replace(self.identity('A / B'),self.raw,'a.jpg');self.art.replace(self.identity('Other'),self.raw,'b.jpg')
         self.assertEqual(len(list(self.art.directory.iterdir())),1)
         replacement=image_bytes('red')
-        self.art.replace('A / B',replacement,'new.png')
+        self.art.replace(self.identity('A / B'),replacement,'new.png')
         self.assertTrue((self.art.directory/self.key).is_dir())
-        self.art.delete('Other');self.assertFalse((self.art.directory/self.key).exists())
+        self.art.delete(self.identity('Other'));self.assertFalse((self.art.directory/self.key).exists())
         new_key=hashlib.sha256(replacement).hexdigest()
-        self.art.replace('A / B',replacement,'new.png')
+        self.art.replace(self.identity('A / B'),replacement,'new.png')
         self.assertEqual([p.name for p in self.art.directory.iterdir()],[new_key])
-        self.art.replace('A / B',self.raw,'a.jpg')
+        self.art.replace(self.identity('A / B'),self.raw,'a.jpg')
         self.assertFalse((self.art.directory/new_key).exists())
-        self.art.delete('A / B');self.assertEqual(list(self.art.directory.iterdir()),[])
+        self.art.delete(self.identity('A / B'));self.assertEqual(list(self.art.directory.iterdir()),[])
 
     def test_invalid_upload_leaves_existing_asset(self):
-        self.art.replace('A / B',self.raw,'a.jpg')
+        self.art.replace(self.identity('A / B'),self.raw,'a.jpg')
         for raw in (b'', b'not an image', b'0'*(MAX_BYTES+1),image_bytes('green',fmt='GIF')):
-            with self.assertRaises(ValueError): self.art.replace('A / B',raw,'a.jpg')
-        with self.assertRaises(KeyError): self.art.replace('Absent',image_bytes('red'),'a.png')
+            with self.assertRaises(ValueError): self.art.replace(self.identity('A / B'),raw,'a.jpg')
+        with self.assertRaises(KeyError): self.art.replace(999999,image_bytes('red'),'a.png')
         with self.assertRaises(KeyError): self.art.preview_path('artist-../outside')
         self.assertEqual(self.row()['cover'],'artist-'+self.key)
         self.assertEqual([p.name for p in self.art.directory.iterdir()],[self.key])
 
     def test_missing_preview_fallback_and_orphan_recovery(self):
-        self.art.replace('A / B',self.raw,'a.jpg');self.art.preview_path('artist-'+self.key).unlink()
+        self.art.replace(self.identity('A / B'),self.raw,'a.jpg');self.art.preview_path('artist-'+self.key).unlink()
         self.assertEqual(self.row()['cover'],self.default);self.assertTrue(self.row()['custom_avatar'])
-        self.art.replace('A / B',self.raw,'a.jpg');self.assertEqual(self.row()['cover'],'artist-'+self.key)
+        self.art.replace(self.identity('A / B'),self.raw,'a.jpg');self.assertEqual(self.row()['cover'],'artist-'+self.key)
         orphan=self.art.directory/('f'*64);orphan.mkdir();(orphan/'original.jpg').write_bytes(b'orphan')
         staging=self.art.directory/'.upload-interrupted';staging.mkdir()
         Library(self.base/'data',self.base/'config.json')
@@ -88,16 +92,17 @@ class ArtistArtworkTests(unittest.TestCase):
             c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,available) VALUES(?,?,?,?,?,?,1)', [
                 ('3','r','z.flac','zebra','T','Album'), ('4','r','b2.flac','beta','T','Album'),
                 ('5','r','a2.flac','Alpha','T','Album')])
+            self.lib.artists.rebuild(c,self.lib.artists.rules)
         baseline = [r['name'] for r in self.lib.facets('artist')]
         sources = self.lib.facets('source')
         self.assertEqual(baseline, ['A / B','Alpha','beta','Other','zebra'])
         self.assertTrue(all(not r['pinned'] for r in self.lib.facets('artist')))
         for name in ('zebra','Other','beta','Other'):
-            self.assertEqual(self.lib.set_artist_pin(name,True),{'pinned':True})
+            self.assertEqual(self.lib.artists.set_pin(self.identity(name),True),{'pinned':True})
         rows = self.lib.facets('artist')
         self.assertEqual([r['name'] for r in rows],['beta','Other','zebra','A / B','Alpha'])
         self.assertEqual([r['pinned'] for r in rows],[True,True,True,False,False])
-        self.art.replace('Other',self.raw,'a.jpg'); self.art.delete('Other')
+        self.art.replace(self.identity('Other'),self.raw,'a.jpg'); self.art.delete(self.identity('Other'))
         self.assertTrue(self.row('Other')['pinned']); self.assertFalse(self.row('Other')['custom_avatar'])
         self.lib = Library(self.base/'data',self.base/'config.json')
         self.assertEqual([r['name'] for r in self.lib.facets('artist')],['beta','Other','zebra','A / B','Alpha'])
@@ -108,11 +113,11 @@ class ArtistArtworkTests(unittest.TestCase):
             c.execute("UPDATE tracks SET available=1 WHERE artist='Other'")
         self.assertTrue(self.row('Other')['pinned'])
         for name in ('beta','zebra','Other','Other'):
-            self.assertEqual(self.lib.set_artist_pin(name,False),{'pinned':False})
+            self.assertEqual(self.lib.artists.set_pin(self.identity(name),False),{'pinned':False})
         self.assertEqual([r['name'] for r in self.lib.facets('artist')],baseline)
         self.assertEqual(self.lib.facets('source'),sources)
-        for name,value in [('',True),('Other','false'),('Other',1),('Other',None)]:
-            with self.assertRaises(ValueError): self.lib.set_artist_pin(name,value)
-        with self.assertRaises(KeyError): self.lib.set_artist_pin('Absent',True)
+        for name,value in [('',True),(self.identity('Other'),'false'),(self.identity('Other'),1),(self.identity('Other'),None)]:
+            with self.assertRaises(ValueError): self.lib.artists.set_pin(name,value)
+        with self.assertRaises(KeyError): self.lib.artists.set_pin(999999,True)
         with self.lib.db() as c:
-            self.assertEqual(c.execute('SELECT count(*) FROM artist_pins').fetchone()[0],0)
+            self.assertEqual(c.execute('SELECT count(*) FROM artists WHERE pinned=1').fetchone()[0],0)
