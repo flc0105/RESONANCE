@@ -1,3 +1,8 @@
+## v0.1.58
+
+- Add explicit frontend/backend extension registries, online session availability and a shared dialog host.
+- Add the `track.actions` mount and a read-only Demo extension that displays indexed information for the selected track.
+
 ## v0.1.57
 
 - Add indexed Artist Identity with literal separators, protected names and alias merging.

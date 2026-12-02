@@ -231,5 +231,7 @@ def create_app(test_config=None):
         return send_file(dist/'index.html',max_age=0)
     from .flac_manager.routes import blueprint
     app.register_blueprint(blueprint(lib))
+    from .extensions.registry import register_extensions
+    register_extensions(app, lib)
     install_offline_shell(app)
     return app

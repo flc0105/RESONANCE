@@ -31,3 +31,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 104 tests, 88 passed and 16 skipped (Flask unavailable). Artist tests cover literal separators, protected boundaries, original multi-value tags, alias deduplication, ID stability, indexed pagination, rule rebuild without audio reads, and FLAC Manager index refresh after explicit saves.
 - Artist avatar upload, original download at the service layer, reference cleanup, fallback, pinned-first ordering and restart persistence pass. The old-schema reset was executed on an isolated v0.1.56 database; tracks, favorites and playlists remained intact, and the new identity tables rebuilt successfully.
 - Node: 76 tests passed. Python compileall and changed Vue script syntax checks passed. Flask HTTP integration, Vue template compilation, production Vite build and actual browser interaction remain unverified because PyPI/npm dependencies could not be installed (DNS/network restrictions).
+
+## v0.1.58
+
+- Python: 106 tests, 88 passed, 18 skipped because Flask-dependent tests cannot run in this environment. Added HTTP coverage for extension discovery, authentication, initial password restriction, selected track response, missing tracks, read-only behavior, logout and unregistering the Demo.
+- Node: 81 passed, including five extension tests covering registry intersection, mount dispatch, session cleanup, stale imports/requests, errors and retry, and selected-row context without playback changes. The new UI tests exercise actual scripts with controlled Vue lifecycle and network adapters.
+- Python compileall and changed JavaScript/Vue script syntax checks passed. Production build attempted; Vite is unavailable. Vue template compilation, real browser interaction and Flask HTTP integration remain unverified.
