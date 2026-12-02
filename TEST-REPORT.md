@@ -91,3 +91,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 129 tests, 108 passed and 21 skipped. Shared report search tested across more than one page, Unicode normalization, filename matching, literal wildcard characters, status filters, new results and unchanged global counts. HTTP search assertions added for both extensions; Flask is unavailable, so HTTP integration tests are skipped.
 - Node: 114 tests passed. Both endpoints tested through the shared report script with controlled lifecycle/network adapters: page reset, search preserved on polling and paging, stale request rejection, filter combination and clearing the query.
 - Chromium: 98 static layout state/viewport/theme combinations passed with the shared report CSS and search field. Python and extracted Vue script syntax checks passed. Vite is unavailable; compiled Vue UI and macOS browser interaction remain unverified.
+
+## v0.1.68 — Extension pages
+
+- Node: 120 tests passed across root and frontend test suites. Six added tests cover page registration and context declarations, action navigation without a dialog, direct page loading and stale imports, unavailable/offline page handling, context-free root and immediate-directory retrieval including offline roots and per-root errors, and shared desktop/mobile navigation. Existing topbar test updated for computed navigation and extension titles; existing Dialog, scan and track menu tests retained.
+- Python: 129 tests, 108 passed, 21 skipped (Flask unavailable). Backend unchanged. Nine modified/new JavaScript or extracted SFC scripts passed Node syntax checks.
+- Vite build attempted; Vite not installed. Full Vue template compilation, browser navigation and actual Mac UI interaction remain unverified.

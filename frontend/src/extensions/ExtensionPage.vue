@@ -1,0 +1,36 @@
+<script setup>
+import {computed,shallowRef,ref,watch} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {useExtensions} from './host.js'
+import {pageContext} from './registry.js'
+import {getWorkspace} from '../workspace.js'
+const route=useRoute(),router=useRouter(),host=useExtensions()
+const page=computed(()=>host.pages().find(p=>p.path===route.path))
+const context=computed(()=>page.value?pageContext(page.value,route.query):null)
+const component=shallowRef(null),error=ref(''),retry=ref(0)
+// Unmount on page/context changes and ignore an import completed after navigation.
+watch([()=>host.status.value,()=>route.fullPath,retry],async ([status],_,onCleanup)=>{
+  let current=true;onCleanup(()=>{current=false})
+  component.value=null;error.value=''
+  if(route.name!=='extension-page')return
+  if(!getWorkspace().online){router.replace(getWorkspace().homePath());return}
+  if(status!=='ready')return
+  const selected=page.value
+  if(!selected){router.replace(getWorkspace().homePath());return}
+  if(!context.value){error.value='缺少页面所需的上下文，请从对应菜单打开。';return}
+  try{
+    const module=await selected.component()
+    if(current)component.value=module.default
+  }catch(e){if(current)error.value=e.message||'无法打开扩展页面'}
+},{immediate:true,flush:'sync'})
+</script>
+<template>
+  <section class="view runtime-view extension-page">
+    <div class="section-head"><div><div class="eyebrow">EXTENSIONS</div><h1>{{page?.label||'扩展页面'}}</h1></div></div>
+    <p v-if="host.status.value==='error'" class="error-text" role="alert">无法读取扩展列表，请刷新页面后重试。</p>
+    <div v-else-if="error"><p class="error-text" role="alert">{{error}}</p><button v-if="context" class="btn" type="button" @click="retry++">重试</button></div>
+    <component v-else-if="component&&context" :is="component" :key="route.fullPath" v-bind="page.contextKeys?.length?{context}:{}"/>
+    <p v-else class="muted" role="status">正在加载…</p>
+  </section>
+</template>
+<style scoped>.extension-page{min-width:0}.extension-page h1{overflow-wrap:anywhere}</style>
