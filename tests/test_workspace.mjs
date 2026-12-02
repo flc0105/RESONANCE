@@ -13,20 +13,40 @@ const tick=()=>new Promise(r=>setTimeout(r,0))
 test('online session works on its own; local session restores downloads without API, timers or online observers',async()=>{
  const onlineText=await code('app-session.js'),localText=await code('features/offline/app-session.js')
  function setup(mode,enabled=true){
-  const calls=[],mounted=[],unmounted=[],listeners=new Map(),timers=[];let eligible=true,busy=false
+  const calls=[],mounted=[],unmounted=[],listeners=new Map(),timers=[],sources=[];let eligible=true,busy=false
+  class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(name,fn){this.handlers.set(name,fn)}emit(name,data){this.handlers.get(name)?.({data:JSON.stringify(data)})}close(){this.closed=true}}
   const window={addEventListener:(n,fn)=>listeners.set(n,fn),removeEventListener:(n,fn)=>{if(listeners.get(n)===fn)listeners.delete(n)}}
   const record=(n,...args)=>calls.push([n,...args]),p={restoreSession:items=>record('restore',items),loadStreamingSettings:async()=>record('quality'),clearSession:()=>record('clear'),disposeMode:()=>record('dispose')}
-  const l={refresh:async()=>record('refresh'),poll:async()=>record('poll'),fail:e=>record('error',e.message),notify:t=>record('notify',t)}
+  const l={refresh:async()=>record('refresh'),fail:e=>record('error',e.message),notify:t=>record('notify',t)}
   const api=async(path)=>{record('api',path);return {authenticated:true,must_change_password:false}}
-  const core=instantiate(onlineText,{ref:v=>({value:v}),onMounted:fn=>mounted.push(fn),onUnmounted:fn=>unmounted.push(fn),api,clearFolder:()=>record('folder'),libraryPositions:{clear:()=>record('positions')},window,setInterval:fn=>{timers.push(fn);return timers.length},clearInterval:id=>record('clearTimer',id)},'{useAppSession,createOnlineSession}')
+  const core=instantiate(onlineText,{ref:v=>({value:v}),onMounted:fn=>mounted.push(fn),onUnmounted:fn=>unmounted.push(fn),api,clearFolder:()=>record('folder'),libraryPositions:{clear:()=>record('positions')},window,EventSource,setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{}},'{useAppSession,createOnlineSession}')
   const args={...core,isOffline:()=>mode,eligible:()=>eligible,access:v=>{eligible=v;record('access',v)},enterOffline:async()=>record('enterOffline'),enterOnline:async()=>record('enterOnline'),localTracks:async()=>[{id:'saved'}],useDownloads:()=>({reset:()=>record('resetDownloads'),busy:()=>busy}),window}
   const feature=enabled?instantiate(localText,args,'useOfflineAppSession'):core.useAppSession
   const session=feature({p,l,storage:{},onKey:()=>{}});mounted.forEach(fn=>fn())
-  return {session,calls,listeners,timers,dispose:()=>unmounted.forEach(fn=>fn()),deny:()=>{eligible=false},setBusy:v=>{busy=v}}
+  return {session,calls,listeners,timers,sources,dispose:()=>unmounted.forEach(fn=>fn()),deny:()=>{eligible=false},setBusy:v=>{busy=v}}
  }
- const base=setup(false,false);await tick();assert.equal(base.session.ready.value,true);assert.equal(base.session.auth.value,true);assert.deepEqual(base.calls.map(c=>c[0]),['api','refresh','quality','restore']);assert.equal(base.timers.length,1);assert.equal(base.session.switchMode,undefined);base.dispose();assert.equal(base.listeners.size,0)
+ const base=setup(false,false);await tick();assert.equal(base.session.ready.value,true);assert.equal(base.session.auth.value,true);assert.deepEqual(base.calls.map(c=>c[0]),['api','refresh','quality','restore']);assert.equal(base.timers.length,0);assert.equal(base.sources.length,1);assert.equal(base.sources[0].url,'/api/events');assert.equal(base.session.switchMode,undefined);base.dispose();assert.equal(base.listeners.size,0);assert.equal(base.sources[0].closed,true)
  const online=setup(false);await tick();assert.ok(online.calls.some(c=>c[0]==='access'&&c[1]===true));online.setBusy(true);await online.session.switchMode();assert.ok(online.calls.some(c=>c[0]==='notify'));online.setBusy(false);await online.session.switchMode();assert.ok(online.calls.some(c=>c[0]==='enterOffline'));online.listeners.get('auth-expired')();assert.equal(online.session.auth.value,false);assert.ok(online.calls.some(c=>c[0]==='access'&&c[1]===false));online.dispose();assert.equal(online.listeners.size,0)
- const local=setup(true);await tick();assert.equal(local.session.ready.value,true);assert.equal(local.session.auth.value,true);assert.deepEqual(local.calls,[['restore',[{id:'saved'}]]]);assert.equal(local.timers.length,0);assert.deepEqual([...local.listeners.keys()],['storage']);local.deny();local.listeners.get('storage')();await tick();assert.equal(local.session.auth.value,false);assert.ok(local.calls.some(c=>c[0]==='enterOnline'));assert.ok(!local.calls.some(c=>c[0]==='api'));local.dispose();assert.equal(local.listeners.size,0)
+ const local=setup(true);await tick();assert.equal(local.session.ready.value,true);assert.equal(local.session.auth.value,true);assert.deepEqual(local.calls,[['restore',[{id:'saved'}]]]);assert.equal(local.timers.length,0);assert.equal(local.sources.length,0);assert.deepEqual([...local.listeners.keys()],['storage']);local.deny();local.listeners.get('storage')();await tick();assert.equal(local.session.auth.value,false);assert.ok(local.calls.some(c=>c[0]==='enterOnline'));assert.ok(!local.calls.some(c=>c[0]==='api'));local.dispose();assert.equal(local.listeners.size,0)
+})
+
+test('SSE snapshots restore active scans, completion refreshes, and reconnect does not poll',async()=>{
+ const text=await code('app-session.js'),sources=[],timers=[],calls=[]
+ class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(n,fn){this.handlers.set(n,fn)}emit(n,v){this.handlers.get(n)?.({data:JSON.stringify(v)})}close(){this.closed=true}}
+ const create=instantiate(text,{EventSource,api:async(path)=>{calls.push(path);return {authenticated:true}},setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},window:{addEventListener(){},removeEventListener(){}}},'createOnlineSession')
+ const lifecycle=new AbortController(),l={scan:{running:false},refresh:async()=>calls.push('refresh'),notify:s=>calls.push(s),fail:e=>assert.fail(e.message)},ctx={p:{loadStreamingSettings:async()=>{},restoreSession(){}},l,auth:{value:false},mustChange:{value:false},signal:lifecycle.signal,expire(){session.expire()},onKey(){},clearLibrarySession(){}}
+ const session=create(ctx);await session.accept({authenticated:true});assert.equal(sources.length,1);assert.equal(timers.length,0)
+ const first=sources[0];first.emit('snapshot',{'scan.state':{running:true,processed:12}});await tick();assert.deepEqual(l.scan,{running:true,processed:12});assert.equal(calls.filter(x=>x==='refresh').length,2)
+ first.emit('scan.state',{running:false,processed:30});first.emit('library.changed',{running:false,processed:30});await tick();assert.equal(l.scan.running,false);assert.equal(calls.filter(x=>x==='refresh').length,3);assert.ok(calls.includes('扫描结束：30 个文件'));assert.equal(timers.length,0)
+ first.onerror();assert.equal(first.closed,true);assert.equal(timers[0].delay,1000);await timers[0].fn();assert.equal(sources.length,2);assert.equal(calls.filter(x=>x==='/session').length,1)
+ first.emit('scan.state',{running:true,processed:99});assert.equal(l.scan.running,false)
+ const second=sources[1];second.emit('snapshot',{'scan.state':{running:false,processed:45}});await tick();assert.equal(l.scan.processed,45);assert.equal(calls.filter(x=>x==='refresh').length,4);assert.ok(!calls.includes('/scan'))
+ second.onerror();assert.equal(timers[1].delay,2000);session.dispose();await timers[1].fn();assert.equal(sources.length,2);assert.equal(second.closed,true)
+})
+
+test('scan command response cannot overwrite newer SSE state',async()=>{
+ let resolve;const api=()=>new Promise(r=>resolve=r),store=instantiate(await code('stores/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary')
+ const state=store.state(),start=store.actions.start.call(state);state.scan={running:false,processed:9};resolve({running:true,processed:0});await start;assert.deepEqual(state.scan,{running:false,processed:9})
 })
 
 test('workspace supplies one common set of views with independent resource sources and optional download UI',async()=>{

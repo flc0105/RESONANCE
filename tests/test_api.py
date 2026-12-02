@@ -17,6 +17,47 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_sse_auth_capacity_snapshot_and_completion(self):
+        import json
+        from unittest.mock import patch
+        self.assertEqual(self.c.get('/api/events').status_code,401)
+        h={'Authorization':'Bearer '+self.token}
+        clients=[]
+        try:
+            for _ in range(4):
+                response=self.app.test_client().get('/api/events',headers=h,buffered=False)
+                clients.append(response)
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.mimetype,'text/event-stream')
+                frame=next(iter(response.response)).decode()
+                self.assertTrue(frame.startswith('event: snapshot\n'))
+                self.assertFalse(json.loads(frame.split('data: ',1)[1])['scan.state']['running'])
+            self.assertEqual(self.c.get('/api/events',headers=h,buffered=False).status_code,503)
+            # A full event channel must not block ordinary REST/audio requests.
+            self.assertEqual(self.c.get('/api/stats',headers=h).status_code,200)
+            self.assertEqual(self.c.get('/api/stream/'+self.track['id'],headers={**h,'Range':'bytes=0-15'}).status_code,206)
+            clients.pop().close()
+            resumed=self.app.test_client().get('/api/events',headers=h,buffered=False);clients.append(resumed)
+            iterator=iter(resumed.response);next(iterator)
+            response=self.c.post('/api/scan',headers=h,json={});self.assertEqual(response.status_code,202)
+            chunks=[]
+            for _ in range(5):
+                chunks.append(next(iterator).decode())
+                if 'event: library.changed' in chunks[-1]:break
+            self.assertIn('event: library.changed',''.join(chunks));self.assertFalse(self.lib.scan_status()['running'])
+        finally:
+            for response in clients: response.close()
+        self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
+        self.assertEqual(self.c.get('/api/events').status_code,403)
+        self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h)
+        stream=self.c.get('/api/events',buffered=False)
+        iterator=iter(stream.response);next(iterator)
+        try:
+            self.c.post('/api/password',json={'current_password':'new-password-123','new_password':'new-password-456'},headers=self.h)
+            self.lib.events.publish(**{'scan.state':self.lib.scan_status()})
+            self.assertEqual(list(iterator),[])
+        finally:stream.close()
+
     def test_qobuz_extension_dispatch_and_enable(self):
         h={'Authorization':'Bearer '+self.token};plugin='qobuz'
         result=self.dispatch(plugin,'settings.get',{},h)

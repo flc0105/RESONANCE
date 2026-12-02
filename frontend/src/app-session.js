@@ -22,19 +22,69 @@ export function useAppSession({p,l,storage,onKey},createSession=createOnlineSess
 
 export function createOnlineSession(ctx,onAccess){
   const {p,l,auth,mustChange,signal,expire,onKey}=ctx
-  let poll
+  let active=null
+  function stop(){
+    if(!active)return
+    active.controller.abort();active.source?.close();clearTimeout(active.retry);active=null
+  }
+  function connect(current){
+    if(active!==current||signal.aborted)return
+    const source=new EventSource('/api/events');current.source=source
+    const valid=()=>active===current&&current.source===source&&!signal.aborted
+    source.onopen=()=>{if(valid())current.delay=1000}
+    source.addEventListener('snapshot',event=>{
+      if(!valid())return
+      const data=JSON.parse(event.data);l.scan=data['scan.state'];sync(current)
+    })
+    source.addEventListener('scan.state',event=>{if(valid())l.scan=JSON.parse(event.data)})
+    source.addEventListener('library.changed',event=>{
+      if(!valid())return
+      const scan=JSON.parse(event.data);l.notify('扫描结束：'+scan.processed+' 个文件');sync(current)
+    })
+    source.onerror=()=>{
+      if(!valid())return
+      source.close();current.source=null
+      // Reconnect only after a transport failure, never query scan status.
+      const delay=current.delay;current.delay=Math.min(delay*2,30000)
+      current.retry=setTimeout(async()=>{
+        if(active!==current||signal.aborted)return
+        try{
+          const status=await api('/session','GET',undefined,current.controller.signal)
+          if(active!==current||signal.aborted)return
+          if(!status.authenticated||status.must_change_password){expire();return}
+        }catch(e){if(active!==current||signal.aborted)return}
+        connect(current)
+      },delay)
+    }
+  }
+  function sync(current){
+    current.dirty=true
+    if(current.refreshing)return current.refreshing
+    current.refreshing=(async()=>{
+      while(current.dirty&&active===current&&!signal.aborted){
+        current.dirty=false
+        try{await l.refresh(current.controller.signal)}catch(e){if(active===current&&!signal.aborted)l.fail(e)}
+      }
+    })().finally(()=>{current.refreshing=null})
+    return current.refreshing
+  }
   async function accept(status){
     if(signal.aborted)return
+    stop()
     auth.value=Boolean(status.authenticated);mustChange.value=Boolean(status.must_change_password)
     const allowed=auth.value&&!mustChange.value
     onAccess?.(allowed)
-    if(allowed){await Promise.all([l.refresh(signal),p.loadStreamingSettings()]);if(!signal.aborted&&auth.value&&!mustChange.value)p.restoreSession()}
-    else ctx.clearLibrarySession()
+    if(allowed){
+      const current={controller:new AbortController(),source:null,retry:null,delay:1000,dirty:false,refreshing:null};active=current
+      // Initial REST load keeps the library usable even if event connections are full.
+      const loaded=sync(current);connect(current)
+      await Promise.all([loaded,p.loadStreamingSettings()]);if(active===current&&!signal.aborted&&auth.value&&!mustChange.value)p.restoreSession()
+    }else ctx.clearLibrarySession()
   }
   return {
     accept,bootstrap:async()=>accept(await api('/session')),
-    expire(){onAccess?.(false)},
-    mount(){window.addEventListener('auth-expired',expire);window.addEventListener('keydown',onKey);poll=setInterval(()=>{if(auth.value&&!mustChange.value)l.poll(signal).catch(e=>{if(!signal.aborted)l.fail(e)})},2000)},
-    dispose(){clearInterval(poll);window.removeEventListener('auth-expired',expire);window.removeEventListener('keydown',onKey)}
+    expire(){stop();l.scan={running:false};onAccess?.(false)},
+    mount(){window.addEventListener('auth-expired',expire);window.addEventListener('keydown',onKey)},
+    dispose(){stop();window.removeEventListener('auth-expired',expire);window.removeEventListener('keydown',onKey)}
   }
 }

@@ -6,6 +6,7 @@ from mutagen import File, MutagenError
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 from .collections import Collections
+from .events import EventBus
 from .streaming import settings as streaming_settings
 from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
@@ -72,6 +73,8 @@ class Library:
         self.config_file = Path(config).resolve()
         self.lock = threading.Lock(); self.status_lock = threading.Lock()
         self.status = dict(running=False, processed=0, indexed=0, errors=[], error_count=0, message='Ready')
+        self.events = EventBus()
+        self.events.publish(**{'scan.state': self.status})
         with self.db() as c:
             c.executescript('''
             PRAGMA journal_mode=WAL;
@@ -177,7 +180,9 @@ class Library:
         album=album or title
         return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,title=title,artist=artist,album=album,albumartist=aa,date=date,disc=number(get('discnumber','disc')),track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),tags=json.dumps(raw,ensure_ascii=False),lyrics_artist=get('artist',default=artist),available=1)
     def _update(self, **v):
-        with self.status_lock: self.status.update(v)
+        with self.status_lock:
+            self.status.update(v)
+            self.events.publish(**{'scan.state': self.status})
     def _error(self,msg):
         with self.status_lock:
             self.status['error_count']+=1
@@ -187,7 +192,18 @@ class Library:
     def start_scan(self, force=False):
         if not self.lock.acquire(blocking=False): return False
         self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
-        threading.Thread(target=self.scan,args=(force,True),daemon=True).start(); return True
+        try:
+            threading.Thread(target=self.scan,args=(force,True),daemon=True).start()
+        except Exception as e:
+            self._error(e); self._finish_scan('Scan failed'); raise
+        return True
+    def _finish_scan(self, message):
+        # Release the scan lock before notifying clients, but serialize the final
+        # state with the next scan's initial state. All index commits are done.
+        with self.status_lock:
+            self.status.update(running=False, message=message)
+            self.lock.release()
+            self.events.publish(**{'scan.state': self.status, 'library.changed': self.status})
     def index_track(self, c, track):
         """Shared library write path for scanning and explicit metadata editing."""
         # A failed track write must not leave a partially updated membership.
@@ -205,6 +221,7 @@ class Library:
     def scan(self, force=False, locked=False):
         if not locked:
             self.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
+        message='Scan failed'
         try:
             roots=self.roots(); ids=[r['id'] for r in roots]
             with self.db() as c:
@@ -240,9 +257,11 @@ class Library:
                     else:
                         for e in walk_errors: self._error(e)
                 self._update(processed=processed,indexed=indexed)
-            self._update(message='Scan complete')
-        except Exception as e: self._error(e); self._update(message='Scan failed')
-        finally: self._update(running=False); self.lock.release()
+            message='Scan complete'
+        except Exception as e:
+            self._error(e); message='Scan failed'
+        finally:
+            self._finish_scan(message)
     def public(self,row, raw=False):
         d=dict(row); d.pop('search',None); d.pop('lyrics_artist',None); d.pop('index_stamp',None)
         t=d.pop('tags',None)

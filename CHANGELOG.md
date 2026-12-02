@@ -1,3 +1,9 @@
+## v0.1.85
+
+- Replace permanent Online Session scan polling with one authenticated same-origin SSE channel. Start scans asynchronously and push current state and completion; restore state and refresh the library on connection/reconnection.
+- Bound SSE to four subscriptions in the existing single-process server; block idle subscribers, coalesce progress, send heartbeat comments, release subscriptions on disconnect, and back off failed connections. Offline remains disconnected.
+- Preserve scan scope/algorithm, progress UI, REST command/status endpoints and existing deployment configuration. Based directly on v0.1.82; no synchronous scan waiting or intermediate v0.1.83/v0.1.84 changes required.
+
 ## v0.1.82
 
 - Present directory access failures inside the file pane, with a compact retry icon in the tree and a shared retry action. Distinguish unavailable roots from other load failures and preserve the original diagnostic.
