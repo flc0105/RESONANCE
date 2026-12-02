@@ -1,6 +1,6 @@
 import os, secrets, time, threading, hmac, mimetypes
 from pathlib import Path
-from flask import Flask, request, jsonify, session, send_file, abort
+from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
 from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
@@ -109,6 +109,30 @@ def create_app(test_config=None):
         return jsonify(lib.set_config(body()))
     @app.get('/api/stats')
     def stats(): return jsonify(lib.stats())
+    @app.get('/api/events')
+    def events():
+        if request.method == 'HEAD': return Response(mimetype='text/event-stream')
+        external=bearer(); revision=session.get('auth')
+        # The initial request is guarded normally; revalidate long-lived cookie
+        # streams when sending events or heartbeats, including password changes.
+        sub=lib.events.subscribe()
+        if sub is None: abort(503,description='Event connection limit reached')
+        def generate():
+            try:
+                yield sub.snapshot
+                while True:
+                    frames=sub.wait()
+                    if frames is None: return
+                    if not external:
+                        state=credentials.state()
+                        if state['must_change'] or state['revision']!=revision: return
+                    if frames: yield ''.join(frames)
+                    else: yield ': keepalive\n\n'
+            finally: sub.close()
+        resp=Response(generate(),mimetype='text/event-stream')
+        resp.headers['X-Accel-Buffering']='no'
+        resp.call_on_close(sub.close)
+        return resp
     @app.get('/api/scan')
     def scan_status(): return jsonify(lib.scan_status())
     @app.post('/api/scan')

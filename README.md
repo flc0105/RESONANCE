@@ -51,7 +51,7 @@ music.example.com {
 }
 ```
 
-把域名换成自己的、正确解析 DNS，允许 Caddy 的 HTTPS 端口，浏览器访问 `https://music.example.com`。无需独立 Vite 服务。反代不得剥除 Range / If-Range 响应请求头。使用一个 Waitress 进程，内部 12 个线程；扫描状态保存在进程内，不能随意启动多个应用实例共享同一个数据库。可使用 `nohup ./start.sh > resonance.log 2>&1 &`，或自行配置 systemd。不要用 root 用户运行，音乐目录只给应用用户读取权限。
+把域名换成自己的、正确解析 DNS，允许 Caddy 的 HTTPS 端口，浏览器访问 `https://music.example.com`。无需独立 Vite 服务。反代不得剥除 Range / If-Range 响应请求头。使用一个 Waitress 进程，内部 12 个线程；扫描状态和 SSE 事件保存在进程内，不能随意启动多个应用实例共享同一个数据库。若使用反向代理，`/api/events` 需即时转发 SSE、允许长连接。可使用 `nohup ./start.sh > resonance.log 2>&1 &`，或自行配置 systemd。不要用 root 用户运行，音乐目录只给应用用户读取权限。
 
 ### 仅在可信局域网的临时预览
 
@@ -66,7 +66,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 1. 启动后端时查看首次启动日志中的 `Username: admin` 和 `Initial password:`。首次登录必须输入旧密码并设置至少 8 个字符的新密码，之后才能使用音乐库。密码使用带随机盐的 PBKDF2-SHA256（600,000 次迭代）存入独立的 `data/auth.sqlite3`（权限 0600）。没有注册或多用户。Web 使用 HttpOnly、SameSite=Strict 的 Flask Session Cookie（默认 30 天），媒体原生 Range 请求不需要 Token。`.env` 中的 `ADMIN_TOKEN` 仅供外部脚本通过 `Authorization: Bearer <token>` 使用，不会建立 Web Session。修改密码后旧浏览器会话失效，外部 API Token 不变；修改密码可在设置完成。
 2. 设置 → 添加音乐目录，填写服务端绝对路径，例如 `/mnt/music`，可以多个不重叠的根目录。USB/NAS/SMB/NFS 挂载由 Linux 管理，播放器不负责远程挂载，也不访问手机本地文件。仅播放时可使用只读挂载；使用 FLAC Manager 保存时需要目标文件及目录的写权限。
 3. 设置 → 同步歌词：勾选同目录同名 LRC，填写可选独立目录，选择优先级。
-4. 保存并扫描；扫描在后台线程运行，页面可随时切换。扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后手动增量扫描；如封面 sidecar 修改但音频文件时间没变化，执行完整重扫。
+4. 保存并扫描；扫描在后台线程运行，页面可随时切换或刷新。Online 页面通过同源 SSE 接收扫描状态及曲库更新通知，连接建立和重连时同步当前状态与索引；扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后手动增量扫描；如封面 sidecar 修改但音频文件时间没变化，执行完整重扫。
 5. 在专辑或目录点击播放。底部播放器始终存在，进度拖动、暂停、切歌、队列、随机、循环、桌面音量、Media Session（系统支持时）均已实现。单曲行的 `···` 菜单可查看信息、加入队列或歌单。歌单可创建、重命名、删除、增删曲目、上下移动；歌单详情的播放按钮旁三点菜单提供加入队列、缓存、编辑及删除操作；专辑详情的播放按钮旁三点菜单提供加入队列、加入歌单、缓存和管理 FLAC。专辑曲目筛选与排序使用曲目列表标题旁的筛选菜单。可用曲目的书本图标用于查找其他同艺术家、同曲名版本，离线索引记录可通过更多菜单查找可用版本。
 
 ## 第一版的约定
@@ -87,7 +87,13 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## API
 
-认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET/POST；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（返回身份 ID）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
+认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET（按需状态查询）/POST（启动后台扫描，202）；事件 `/api/events` GET（SSE）；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（返回身份 ID）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
+
+### Online 事件通道
+
+每个已认证的 Online 页面建立一条同源 `/api/events` SSE 连接，使用现有 Cookie；外部 API 也可使用 Bearer 鉴权。`snapshot` 同步最新状态，`scan.state` 更新扫描进度，`library.changed` 通知索引更新后刷新曲库。普通 HTTP 和 HTTPS 均可传输 SSE，沿用各自现有的 Cookie 与部署设置。
+
+扫描独立于浏览器连接运行。页面刷新、关闭或断线不会取消扫描；重连同步最新状态及曲库。浏览器退出登录或切换 Offline 时关闭连接。空闲时没有扫描状态查询；服务端阻塞等待事件，每 25 秒发送保活注释。事件只保留各类型的最新状态，慢客户端不会累积进度队列。单进程最多 4 条 SSE 连接，每条占用一个 Waitress 工作线程；达到上限返回 503，客户端退避重连，普通 API 保持可用。多个 HTTP/1.1 标签页还共享浏览器的同源连接容量。后端进程重启会中断在途扫描，重连恢复已提交索引。
 
 ## 测试与交付边界
 

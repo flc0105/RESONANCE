@@ -183,3 +183,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python full suite: 158 tests, 134 passed, 24 skipped. Node full suite: 146/146 passed. A component-script harness exercised the shared loader with simulated failures, retry from each pane, one request per directory, retained existing rows on failed refresh, and isolation from unrelated paths.
 - Chromium: 50 static layout cases passed across dark/light themes and 320–1280px widths, covering offline roots, nested directory failure, long diagnostics, retained rows, and normal rows. Screenshots are static fixtures using project CSS, not mounted Vue components.
 - Flask integration and Vite/Vue live browser integration remain unverified because dependencies are unavailable. No backend, database, polling, or dependency changes.
+
+## v0.1.85 — SSE scan state
+
+- Base: v0.1.82, 201 files verified against cumulative delivered ZIPs. v0.1.83/v0.1.84 are not required. No changes to source indexing, schemas, UI templates, plugins, or dependencies.
+- Python: 162 tests, 137 passed and 25 skipped. New event tests cover atomic snapshot/cursor, capacity, coalescing 5,000 updates, wakeup/close, duplicate scan rejection, refresh while running, completion and scan failure.
+- Node: 148/148. New session tests cover snapshot recovery, completion refresh, reconnect, stale callbacks, no scan polling, disposal, Offline isolation, and avoiding stale POST response overwrites.
+- Flask/Waitress unavailable; dependency installation failed. The added Flask route integration test (authentication, connection cap, Range, completion, credential invalidation) is included but skipped. Real Chromium fixture connection to loopback was blocked by ERR_BLOCKED_BY_ADMINISTRATOR. Production HTTP streaming, browser/Vue build, actual Waitress disconnect timing and playback throughput are not verified here.
