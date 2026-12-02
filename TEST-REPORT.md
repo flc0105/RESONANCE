@@ -128,3 +128,52 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 129/129 passed; Apple dialog script unchanged and syntax checked. Python: 146 tests, 123 passed, 23 skipped. No backend changes.
 - Chromium: 144 static layout cases passed (two themes, six viewport sizes, twelve states), including centered preview metadata/image loading, direct URL loading, reduced motion, transparent background, previous compact empty state, image aspect ratio/rounding and footer alignment. Representative static markup, not a live Vue render.
 - Vite build attempted; missing vite. Actual Vue/browser interaction on Mac remains unverified.
+
+## v0.1.74 — Qobuz Downloader
+
+- Python: 153 tests, 129 passed, 24 skipped. Node: 133/133 passed. New tests cover credential discovery fixtures, two-stage task persistence, local HTTP Range resume and invalid ranges, actual FLAC tagging with source bytes and audio frames preserved, library destination conflicts, cleanup choice, and page request/queue lifecycle.
+- Chromium: 40 static layout cases passed (two themes, five viewport sizes, four representative page/dialog states). Not a live Vue render.
+- Qobuz DNS resolution unavailable; no live credentials, catalog, signed media or real provider download verified. Flask HTTP tests skipped; Vite build attempted but vite unavailable. Actual Mac browser and Qobuz interaction remain unverified.
+
+## v0.1.75
+
+- Python: 157 tests, 133 passed, 24 skipped. Qobuz targeted tests: 10 passed, including actual local HTTP proxy CONNECT, explicit proxy precedence, environment fallback/NO_PROXY, validation, persistent settings and unsaved discovery/test configuration, sanitized non-retrying InvalidSchema errors, original HTTP Range and FLAC workflow tests.
+- Node: 135 passed, including simulated timers for all active and idle states, action restart, single timer and unmount cancellation, and proxy settings propagation.
+- PySocks installation unavailable in this environment; missing dependency path tested with simulated InvalidSchema. Real SOCKS handshake, external Qobuz, Flask and Vite integration not verified. Public media DNS validation retained.
+
+## v0.1.76
+
+- Python: 134 passed, 24 skipped; Node: 135 passed. Python syntax checks passed.
+- Fresh-process import blocking for requests and socks: plugin initialization, configuration, library/task reads, disable/enable and Demo dispatch operate without attempted network imports. Network actions report an actionable non-retryable dependency error. The Qobuz test suite with both packages blocked passed 7 tests, with 4 actual network-client tests skipped; local two-stage FLAC publication and cleanup tests remain available.
+- Normal dependency environment: existing HTTP proxy CONNECT, Range transfer, configuration precedence and active-only polling tests passed. Flask HTTP startup/integration remains untested (Flask unavailable); PySocks and live Qobuz access remain unavailable.
+
+## v0.1.77 Qobuz stepper workspace
+
+- Python full suite: 158 tests, 134 passed and 24 skipped (including Flask integration). Qobuz targeted suite: 11 passed. Real FLAC metadata preview equals the ordered tags actually written; vendor, padding, artwork dimensions, source preservation, naming, cleanup, and selection validation covered.
+- Node full suite: 136 passed; Qobuz targeted: 7 passed. Covers 100-track stable IDs/order, stage transitions, active-only polling, lazy folder and per-track metadata requests, inline publication, optional network settings.
+- Changed SFC script syntax checks passed. Chromium static HTML/CSS fixtures using current themes and component styles: 70 cases across five viewport sizes, including 100 tracks, metadata popover, directory expansion, and footer outside the scroll area. Fixtures are not mounted Vue components.
+- Vite build, actual Vue/Flask integration, and live Qobuz network verification were not performed in this environment.
+
+## v0.1.78
+
+- Python 134 passed, 24 skipped; Node 139/139 passed. Picker script tests exercise lazy navigation, encoded Unicode paths, root selection, offline roots, empty folders, failure handling, cancellation, stale request rejection and unmount. Qobuz tests verify the selected destination and preserved on-demand metadata, queue and polling behavior.
+- Chromium static fixtures with project theme/component CSS: 50 cases across dark/light themes, 320–1280 px widths, roots, 100 folders, empty/loading/error states. Checked dialog and footer fit, list bounds, transparent rows and absence of individual row borders. Screenshots use sample data and a static shell.
+- Flask integration and Vite build/live Vue browser integration were not run because Flask and frontend dependencies are unavailable.
+
+## v0.1.79 — Navigable Qobuz workspace
+
+- Python full suite: 158 tests, 134 passed, 24 skipped. Node full suite: 142/142 passed; 13 focused Qobuz and picker tests passed. Step navigation uses local view state, retains actual backend stage and completed download rows during writing, and does not submit task operations. Per-task publication drafts are restored on remount; offline selections are preserved and cannot be published. Absolute root and nested paths, lazy metadata and active-only polling covered.
+- Chromium: 96 static full-page layout cases passed using project theme and component CSS, including 320–1280px widths, 100-track lists, narrow path wrapping, reached-step controls and write layout without the lookup bar or duplicate destination preview. Static fixtures use representative data, not a running Vue app.
+- Vite/Vue live mounting, Flask integration (dependency unavailable), and external Qobuz requests were not verified. No backend changes or dependency changes.
+
+## v0.1.80 — Qobuz task history and toolbar
+
+- Python full suite: 158 tests, 134 passed, 24 skipped. Node full suite: 144 passed, including 11 Qobuz tests. Initial focus excludes completed jobs; explicit history selection remains available. New tasks remain selected while background jobs finish; completed and unfinished lists are mutually exclusive, independently collapsed, and empty groups are hidden. Existing step navigation, drafts, picker, and active-only polling tests pass.
+- Chromium: 30 static layout cases passed across dark/light themes, 320–1280 px widths, and new/write/completed stages; the action row stays above the full-width stepper without overflow or overlapping step controls. These are static HTML/CSS fixtures, not mounted Vue components.
+- Flask integration and formal Vite build/live Vue browser tests remain unverified due to missing dependencies. No backend or data changes.
+
+## v0.1.81 — Compact Qobuz page heading
+
+- Python full suite: 158 tests, 134 passed, 24 skipped. Node full suite: 145/145 passed. The page host provides a title action target; Qobuz uses it without a separate toolbar. Step navigation, task history, polling and draft tests continue to pass.
+- Chromium: 32 static layout checks passed using project CSS, covering dark/light themes, 320–1280 px widths, new/write/completed states and an empty title-action target. The controls stay inside the title row and the stepper starts the workspace panel. Static fixtures use sample content, not mounted Vue components.
+- Flask integration and formal Vite/Vue browser integration remain unverified because dependencies are unavailable. No backend, dependency or data changes.
