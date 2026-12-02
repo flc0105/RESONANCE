@@ -3,7 +3,24 @@
 @media(max-width:1100px){.live-app .main{grid-column:2/4}}@media(max-width:740px){.live-app.wide-view .main,.live-app .main{grid-column:1!important}.live-app .top-left>.icon-btn{display:none}.live-app .live-search{display:flex!important;width:clamp(88px,35vw,160px);padding:0 6px;gap:4px}.live-search .key{display:none}.live-app .topbar{gap:5px;padding:0 10px}.live-app .avatar{display:none}.live-app .mobile-nav .router-link-active{color:var(--accent);background:transparent}.live-app .tree{display:block;max-height:160px;overflow:auto}.live-app .queue-row{gap:3px}.live-app .queue-row .icon-btn{padding:3px}.live-app .queue-row>span{font-size:10px}.live-app .queue-row .tiny{width:30px;height:30px}.live-lyrics{height:clamp(220px,42vh,450px)}.live-app .now-progress{margin-top:10px}.toast{bottom:140px}.live-app .track-menu .menu-pop{min-width:115px}.live-app .mobile-player-controls .icon-btn{min-width:36px;min-height:40px}.root-form .path-field{flex-basis:100%}.live-app .range{height:5px}.live-app .range::-webkit-slider-thumb{width:16px;height:16px}.live-app .library-stats strong{font-size:20px}.live-app .subtabs{overflow:auto;white-space:nowrap}.login-card{padding:24px!important}}
 /* Keep the mobile main playback icon centered without native button padding. */
 @media(max-width:740px){.live-app .now-buttons .big-play{-webkit-appearance:none;appearance:none;padding:0;display:flex;align-items:center;justify-content:center}}
-.node-line{display:flex;align-items:center;min-width:0;gap:2px;padding-left:calc(var(--level,0)*9px);border-radius:5px}.node-line.chosen{background:var(--surface2);color:var(--accent)}.node-expand{padding:3px!important}.node-expand .ic{width:13px;height:13px}.node-name{display:flex;align-items:center;gap:6px;flex:1;padding:7px 2px!important;font-size:12px!important}.node-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.node-name .ic{width:16px;height:16px;color:var(--muted)}.node-hint{font-size:10px;color:var(--muted);margin:4px 12px;overflow-wrap:anywhere}.tree{overflow:auto;min-width:0}
+.node-line{display:flex;align-items:center;min-width:0;gap:2px;padding-left:calc(var(--level,0)*9px);border-radius:5px}.node-line.chosen{background:var(--surface2);color:var(--accent)}.node-expand{padding:3px!important}.node-expand .ic{width:13px;height:13px}.node-name{display:flex;align-items:center;gap:6px;flex:1;padding:7px 2px!important;font-size:12px!important}.node-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.node-name .ic{width:16px;height:16px;color:var(--muted)}/* Compact directory failure controls, scoped to the two explorer panes. */
+.live-app .node-line .node-retry{width:24px;height:26px;padding:4px;flex-shrink:0;color:var(--muted)}
+.live-app .node-line .node-retry .ic{width:13px;height:13px}
+.live-app .node-line .node-retry:hover{color:var(--accent)}
+.live-app .node-line .node-name{min-width:0}
+.live-app .file-list.folder-unavailable{display:flex;flex-direction:column}
+.live-app .folder-unavailable>.parent-folder-row{flex:0 0 auto}
+.live-app .folder-error-state{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:28px 16px;min-width:0;color:var(--muted)}
+.live-app .folder-error-icon{width:32px;height:32px;stroke-width:1.5}
+.live-app .folder-error-copy{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.live-app .folder-error-copy strong{display:block;font-size:14px;font-weight:600;color:var(--text)}
+.live-app .folder-error-copy p{font-size:12px;line-height:1.5;margin:5px 0 0}
+.live-app .folder-error-retry{font-size:12px;height:30px;padding:0 10px;gap:6px;flex-shrink:0}
+.live-app .folder-error-retry .ic{width:14px;height:14px}
+.live-app .folder-error-state.has-rows{flex:0 0 auto;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;text-align:left;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.live-app .folder-error-state.has-rows .folder-error-icon{width:21px;height:21px}
+.live-app .folder-error-state.has-rows .folder-error-copy{flex:1 1 120px}
+.tree{overflow:auto;min-width:0}
 
 /* v0.1.2: equal statistics, compact actions, folder navigation and playback layout. */
 .live-app .live-search{min-width:0;gap:8px}

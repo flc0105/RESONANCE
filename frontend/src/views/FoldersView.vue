@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle} from 'lucide-vue-next'
+import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw} from 'lucide-vue-next'
 import {api,query,quality,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
@@ -17,6 +17,8 @@ const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
 const loader=createFolderLoader();provide('folderLoader',loader)
+// Retry the same directory in both panes through the shared loader.
+const retrySignal=ref(null);provide('folderRetry',retrySignal)
 let seq=0,drag=null,initialWidth=224,visibleKey='' 
 try{initialWidth=Number(localStorage.getItem('resonance.folderWidth'))||224}catch{}
 const treeWidth=ref(Math.max(160,Math.min(520,initialWidth)))
@@ -36,11 +38,14 @@ async function load(){
   if(!id){items.value=[];busy.value=false;visibleKey='';return}
   const changed=visibleKey!==key,cached=loader.peek(id,rel,l.revision)
   if(cached!==null){items.value=cached;visibleKey=key;busy.value=false;return}
-  if(changed){items.value=[];visibleKey=key;busy.value=true}
+  if(changed){items.value=[];visibleKey=key}
+  if(!items.value.length)busy.value=true
   try{const rows=await loader.load(id,rel,l.revision);if(n===seq)items.value=rows}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}
 }
 watch([()=>root.value?.id,()=>r.query.root],([id,requested])=>{if(r.path==='/folders'&&id&&requested&&id!==requested)router.replace({path:'/folders',query:{root:id}})},{immediate:true})
 watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
+function retry(){if(root.value)retrySignal.value={rootId:root.value.id,path:path.value}}
+watch(retrySignal,target=>{if(target.rootId===root.value?.id&&target.path===path.value)load()})
 watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
 async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
@@ -76,9 +81,14 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
       <div v-show="showTree" class="tree panel"><div class="panel-title">音乐库</div><FolderNode v-for="x in l.stats.roots" :key="x.id" :root="x" :name="x.name+(x.online?'':' · Offline')" :selected-root="root.id" :selected-path="path" @navigate="go" @folder-menu="folderMenu"/></div>
       <div v-if="showTree" class="tree-splitter" role="separator" tabindex="0" aria-label="调整目录树宽度" aria-orientation="vertical" :aria-valuenow="treeWidth" aria-valuemin="160" aria-valuemax="520" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="keyResize"></div>
       <div class="folder-content">
-        <div v-if="busy" class="empty-state">正在加载…</div><div v-if="err" class="notice error-text">{{err}}</div>
-        <div v-show="!busy" ref="fileList" class="file-list" tabindex="0" aria-label="当前目录文件列表">
+        <div v-if="busy" class="empty-state" role="status">正在加载…</div>
+        <div v-show="!busy" ref="fileList" class="file-list" :class="{'folder-unavailable':err&&!items.length}" tabindex="0" aria-label="当前目录文件列表">
           <div v-if="segments.length" class="folder-file-row parent-folder-row"><button class="file-row plain-button" aria-label="返回上一级目录" @click="go(root.id,parentPath)"><ArrowUp class="ic folder-icon"/><div><strong>..</strong><small>返回上一级目录</small></div><ChevronRight class="ic"/></button></div>
+          <div v-if="err" class="folder-error-state" :class="{'has-rows':items.length}" role="status">
+            <FolderX class="ic folder-error-icon"/>
+            <div class="folder-error-copy"><strong>{{root.online===false?'音乐库离线':'加载失败'}}</strong><p>{{err}}</p></div>
+            <button type="button" class="btn folder-error-retry" @click="retry"><RefreshCw class="ic"/>重试</button>
+          </div>
           <div v-for="f in items" :key="f.rel" class="folder-file-row" @contextmenu.prevent="rowMenu($event,f)">
             <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}} · {{folderSize(f.track.size)}}</small><small v-else-if="f.directory" :title="'包含子目录的已索引音乐总量'">{{folderSummary(f)}}</small><small v-else>未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
             <button v-if="f.directory||f.track" class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f)"><Ellipsis class="ic"/></button>

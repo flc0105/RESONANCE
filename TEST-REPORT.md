@@ -177,3 +177,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python full suite: 158 tests, 134 passed, 24 skipped. Node full suite: 145/145 passed. The page host provides a title action target; Qobuz uses it without a separate toolbar. Step navigation, task history, polling and draft tests continue to pass.
 - Chromium: 32 static layout checks passed using project CSS, covering dark/light themes, 320–1280 px widths, new/write/completed states and an empty title-action target. The controls stay inside the title row and the stepper starts the workspace panel. Static fixtures use sample content, not mounted Vue components.
 - Flask integration and formal Vite/Vue browser integration remain unverified because dependencies are unavailable. No backend, dependency or data changes.
+
+## v0.1.82 — Directory failure presentation
+
+- Python full suite: 158 tests, 134 passed, 24 skipped. Node full suite: 146/146 passed. A component-script harness exercised the shared loader with simulated failures, retry from each pane, one request per directory, retained existing rows on failed refresh, and isolation from unrelated paths.
+- Chromium: 50 static layout cases passed across dark/light themes and 320–1280px widths, covering offline roots, nested directory failure, long diagnostics, retained rows, and normal rows. Screenshots are static fixtures using project CSS, not mounted Vue components.
+- Flask integration and Vite/Vue live browser integration remain unverified because dependencies are unavailable. No backend, database, polling, or dependency changes.
