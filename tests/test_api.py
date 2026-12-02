@@ -14,6 +14,40 @@ class ApiTests(unittest.TestCase):
         self.token='x'*32;output=io.StringIO()
         with contextlib.redirect_stdout(output): self.app=create_app({'TESTING':True,'ADMIN_TOKEN':self.token,'SECRET_KEY':'z'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')})
         self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.addCleanup(self.app.extensions['streaming'].close);self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scan();self.track=self.lib.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
+    def test_extensions_demo(self):
+        from unittest.mock import patch
+        path='/api/extensions/demo/tracks/'+self.track['id']
+        h={'Authorization':'Bearer '+self.token}
+        original=self.file.read_bytes()
+        for url in ('/api/extensions',path):
+            self.assertEqual(self.c.get(url).status_code,401)
+        self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
+        self.assertEqual(self.c.get(path).status_code,403)
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo'])
+        with patch.object(self.lib,'track',wraps=self.lib.track) as track:
+            result=self.c.get(path,headers=h)
+            self.assertEqual(result.status_code,200)
+            track.assert_called_once_with(self.track['id'])
+        self.assertEqual(result.json,self.lib.track(self.track['id']))
+        self.assertNotIn('tags',result.json)
+        self.assertEqual(self.c.get('/api/extensions/demo/tracks/missing',headers=h).status_code,404)
+        self.assertEqual(self.c.get('/api/extensions/missing/tracks/'+self.track['id'],headers=h).status_code,404)
+        self.assertEqual(self.file.read_bytes(),original)
+        self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h)
+        self.assertEqual(self.c.get(path).json['id'],self.track['id'])
+        self.c.post('/api/logout',json={},headers=self.h)
+        self.assertEqual(self.c.get(path).status_code,401)
+
+    def test_extension_registration_can_be_removed(self):
+        from unittest.mock import patch
+        from backend.extensions.registry import EXTENSIONS
+        with patch.dict(EXTENSIONS,clear=True):
+            app=create_app(dict(self.app.config))
+        self.addCleanup(app.extensions['streaming'].close)
+        client=app.test_client(); h={'Authorization':'Bearer '+self.token}
+        self.assertEqual(client.get('/api/extensions',headers=h).json,[])
+        self.assertEqual(client.get('/api/extensions/demo/tracks/'+self.track['id'],headers=h).status_code,404)
+
     def test_auth_range_and_original_bytes(self):
         path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()
         self.assertEqual(self.c.post('/api/playlists',json={'name':'Test'}).status_code,403);r=self.c.post('/api/playlists',json={'name':'Test'},headers=self.h);self.assertEqual(r.status_code,201);self.assertEqual(self.c.post('/api/playlists/'+str(r.json['id'])+'/items',json={'track_ids':[self.track['id']]},headers=self.h).status_code,200)
