@@ -54,3 +54,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python: 117 tests, 98 passed, 19 skipped. The new terminal-output regression test exercises fragmented FLAC progress, backspaces, ANSI control sequences, unset MD5 warnings and corrupt-frame errors. Real FLAC fixtures retain 130-file/3-process coverage and cancellation/pagination tests.
 - Node: 86 tests passed. Changed Python syntax checked; the progress panel is template/CSS-only. Vite build attempted but Vite is unavailable; Vue template compilation, actual browser rendering, macOS audio behavior and Flask integration remain unverified. Artist and player logic are unchanged.
+
+## v0.1.62
+
+- Node: 108 tests passed across `tests/*.mjs` and `frontend/tests/*.test.js`. Output probe tests cover playback/loading guards, focus, manual refresh deferral, pause, cached results across tracks/views, device invalidation, in-flight deduplication, late results, disposal and unsupported Web Audio. The actual player-store test checks preparation, media play startup and pause without modifying the media pipeline.
+- Python: 117 tests, 98 passed, 19 skipped (Flask unavailable). No backend changes. JS and changed Vue script syntax checks passed; Vite build attempted but Vite is unavailable. Actual macOS/browser playback and physical output-device behavior still require on-device verification.

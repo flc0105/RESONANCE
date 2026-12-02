@@ -11,22 +11,48 @@ export async function probeOutput(env=globalThis){
  finally{if(context)try{await context.close()}catch{}}
 }
 
-// Only observe while Signal Path is inspecting the current track. Ignore late probes.
-export function observeOutput(onResult,env=globalThis){
+// Device preferences belong to the browser session, not the inspected track.
+const outputCaches=new WeakMap()
+function outputCache(env){
+ let cache=outputCaches.get(env)
+ if(!cache){
+  cache={result:null,fresh:false,generation:0,pending:null}
+  outputCaches.set(env,cache)
+  // Keep invalidation active even when Signal Path is closed.
+  env.navigator?.mediaDevices?.addEventListener?.('devicechange',()=>{
+   cache.generation++;cache.fresh=false;cache.result=null
+  })
+ }
+ return cache
+}
+
+// Observe only the current Signal Path. Probe at idle times and share in-flight work.
+export function observeOutput(onResult,canProbe,env=globalThis){
+ const cache=outputCache(env)
  let revision=0,disposed=false
- async function refresh(){
+ async function refresh(force=false){
   if(disposed)return
   const current=++revision
-  const result=await probeOutput(env)
-  if(!disposed&&current===revision)onResult(result)
+  if(force&&!cache.pending)cache.fresh=false
+  while(!disposed&&current===revision&&canProbe()&&!cache.fresh){
+   if(!cache.pending){
+    const generation=cache.generation
+    cache.pending=probeOutput(env).then(result=>{
+     if(cache.generation===generation){cache.result=result;cache.fresh=true}
+    }).finally(()=>{cache.pending=null})
+   }
+   await cache.pending
+  }
+  if(!disposed&&current===revision)onResult(cache.result)
  }
+ const update=()=>refresh(),focus=()=>refresh(true)
  const devices=env.navigator?.mediaDevices
- devices?.addEventListener?.('devicechange',refresh)
- env.addEventListener?.('focus',refresh)
+ devices?.addEventListener?.('devicechange',update)
+ env.addEventListener?.('focus',focus)
  return {refresh,dispose(){
   disposed=true;revision++
-  devices?.removeEventListener?.('devicechange',refresh)
-  env.removeEventListener?.('focus',refresh)
+  devices?.removeEventListener?.('devicechange',update)
+  env.removeEventListener?.('focus',focus)
  }}
 }
 

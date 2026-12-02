@@ -1,3 +1,7 @@
+## v0.1.62
+
+- Defer Signal Path output probing until playback is idle, share device preferences across tracks, and invalidate the cache on device changes.
+
 ## v0.1.61
 
 - Improve integrity progress presentation with a thicker rounded track and prominent percentage.
