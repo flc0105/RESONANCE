@@ -103,6 +103,35 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(scan.report()['processed'],1)
         self.assertEqual(scan.report()['counts']['passed'],1)
 
+    def test_dispatch_disable_reaps_active_child_even_after_stderr_eof(self):
+        from backend.extensions.state import ExtensionState
+        lib,_=self.fixture([self.good,self.good])
+        state=ExtensionState(self.base/'extensions.json', {'integrity':service.IntegrityScanner}, lib)
+        real_popen=subprocess.Popen; children=[]; launched=threading.Event()
+        def launch(*args,**kwargs):
+            child=real_popen([sys.executable,'-u','-c',
+                "import os,sys,time; print('0000.flac: ok',file=sys.stderr,flush=True); os.close(2); time.sleep(20)"],**kwargs)
+            children.append(child); launched.set(); return child
+        with patch.object(service.subprocess,'Popen',side_effect=launch):
+            start=state.dispatch('integrity','scan.start',{'rootId':'root','path':''})
+            scanner=state.services['integrity']; scan=scanner.current; worker=scanner.worker
+            try:
+                self.assertTrue(launched.wait(3))
+                deadline=time.monotonic()+3
+                while scan.report()['processed']<1 and time.monotonic()<deadline: time.sleep(.01)
+                report=state.dispatch('integrity','scan.report',{'scanId':start['id'],'filter':'all','q':'good'})
+                self.assertEqual((report['processed'],report['total'],report['result_total']),(1,2,1))
+                self.assertEqual(report['state'],'running'); self.assertIsNone(children[0].poll())
+                before=time.monotonic();state.set_enabled('integrity',False)
+                self.assertLess(time.monotonic()-before,3)
+                self.assertIsNotNone(children[0].poll());self.assertFalse(worker.is_alive())
+                self.assertEqual(scan.report()['state'],'cancelled');self.assertEqual(scan.report()['processed'],1)
+                self.assertNotIn('integrity',state.services)
+                state.set_enabled('integrity',True)
+                with self.assertRaises(KeyError): state.dispatch('integrity','scan.report',{'scanId':start['id']})
+            finally:
+                state.set_enabled('integrity',False)
+
     def test_streaming_progress_and_successful_exit_fallback(self):
         events=[]
         parser=service.NativeResults(['0000.flac','0001.flac','0002.flac'],lambda i,result:events.append((i,result)))

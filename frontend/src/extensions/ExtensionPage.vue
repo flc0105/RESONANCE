@@ -9,7 +9,7 @@ const page=computed(()=>host.pages().find(p=>p.path===route.path))
 const context=computed(()=>page.value?pageContext(page.value,route.query):null)
 const component=shallowRef(null),error=ref(''),retry=ref(0)
 // Unmount on page/context changes and ignore an import completed after navigation.
-watch([()=>host.status.value,()=>route.fullPath,retry],async ([status],_,onCleanup)=>{
+watch([()=>host.status.value,()=>route.fullPath,()=>!!page.value,retry],async ([status],_,onCleanup)=>{
   let current=true;onCleanup(()=>{current=false})
   component.value=null;error.value=''
   if(route.name!=='extension-page')return

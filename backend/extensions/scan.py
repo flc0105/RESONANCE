@@ -54,6 +54,36 @@ class Scanner:
         self.library = library
         self.lock = threading.Lock()
         self.current = None
+        self.worker = None
+        self.closed = False
+        self.actions = {'scan.start': self.start_action, 'scan.report': self.report_action,
+                        'scan.cancel': self.cancel_action}
+
+    def start_action(self, params):
+        return self.start(params).report()
+
+    def report_action(self, params):
+        scan = self.get(params.get('scanId'))
+        offset = params.get('offset', 0)
+        q = params.get('q', '')
+        if type(offset) is not int or not isinstance(q, str):
+            raise ValueError('Invalid report parameters')
+        return scan.report(max(0, offset), params.get('filter') != 'all', q)
+
+    def cancel_action(self, params):
+        scan = self.get(params.get('scanId'))
+        scan.stop.set()
+        return scan.report()
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            if self.current: self.current.stop.set()
+            worker = self.worker
+        # Native FLAC subprocesses are cancelled and reaped by the existing worker.
+        if worker is not None: worker.join()
+        with self.lock:
+            self.current = self.worker = None
 
     def start(self, selection):
         if not isinstance(selection, dict): raise ValueError('Invalid selection')
@@ -64,10 +94,12 @@ class Scanner:
             args = {'root': selection['rootId'], 'folder': selection['path']}
         else: raise ValueError('Select an album or folder')
         with self.lock:
-            if self.current and self.current.state == 'running':
+            if self.closed: raise ValueError('Scanner closed')
+            if self.worker is not None and self.worker.is_alive():
                 raise ValueError('A scan is already running')
             scan = self.current = Scan(args)
-            threading.Thread(target=self.run, args=(scan,), daemon=True).start()
+            self.worker = threading.Thread(target=self.run, args=(scan,), daemon=True)
+            self.worker.start()
         return scan
 
     def get(self, scan_id):

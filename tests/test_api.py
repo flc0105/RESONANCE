@@ -14,84 +14,99 @@ class ApiTests(unittest.TestCase):
         self.token='x'*32;output=io.StringIO()
         with contextlib.redirect_stdout(output): self.app=create_app({'TESTING':True,'ADMIN_TOKEN':self.token,'SECRET_KEY':'z'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')})
         self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.addCleanup(self.app.extensions['streaming'].close);self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scan();self.track=self.lib.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
+    def dispatch(self, extension, action, params, headers=None, client=None):
+        return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
+
     def test_extensions_demo(self):
         from unittest.mock import patch
-        path='/api/extensions/demo/tracks/'+self.track['id']
-        h={'Authorization':'Bearer '+self.token}
+        h={'Authorization':'Bearer '+self.token}; params={'trackId':self.track['id']}
         original=self.file.read_bytes()
-        for url in ('/api/extensions',path):
-            self.assertEqual(self.c.get(url).status_code,401)
+        self.assertEqual(self.c.get('/api/extensions').status_code,401)
+        self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
-        self.assertEqual(self.c.get(path).status_code,403)
+        self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
         self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora'])
         with patch.object(self.lib,'track',wraps=self.lib.track) as track:
-            result=self.c.get(path,headers=h)
-            self.assertEqual(result.status_code,200)
-            track.assert_called_once_with(self.track['id'])
-        self.assertEqual(result.json,self.lib.track(self.track['id']))
-        self.assertNotIn('tags',result.json)
-        self.assertEqual(self.c.get('/api/extensions/demo/tracks/missing',headers=h).status_code,404)
-        self.assertEqual(self.c.get('/api/extensions/missing/tracks/'+self.track['id'],headers=h).status_code,404)
+            result=self.dispatch('demo','track.info',params,h)
+            self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])
+        self.assertEqual(result.json,{'ok':True,'data':self.lib.track(self.track['id'])})
+        self.assertNotIn('tags',result.json['data'])
+        for extension,action,args in [('demo','track.info',{'trackId':'missing'}),('missing','track.info',params),('demo','close',{})]:
+            result=self.dispatch(extension,action,args,h);self.assertEqual(result.status_code,404);self.assertFalse(result.json['ok'])
+        roots=self.dispatch('demo','library.list',{},h).json['data'];self.assertEqual(roots,self.lib.roots())
+        self.assertEqual(self.dispatch('demo','library.folders',{'rootId':roots[0]['id']},h).json['data'],[])
         self.assertEqual(self.file.read_bytes(),original)
         self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h)
-        self.assertEqual(self.c.get(path).json['id'],self.track['id'])
+        self.assertEqual(self.dispatch('demo','track.info',params).status_code,403)
+        self.assertEqual(self.dispatch('demo','track.info',params,self.h).json['data']['id'],self.track['id'])
         self.c.post('/api/logout',json={},headers=self.h)
-        self.assertEqual(self.c.get(path).status_code,401)
+        self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,401)
 
-    @unittest.skipUnless(shutil.which('flac'),'flac required')
-    def test_integrity_extension_scan(self):
+    def scan_report(self, plugin, h):
         import time
-        h={'Authorization':'Bearer '+self.token}
-        url='/api/extensions/integrity/scans'
-        original=self.file.read_bytes()
         selection={'albumId':self.track['album_id']}
-        self.assertEqual(self.c.post(url,json=selection).status_code,401)
-        self.assertEqual(self.c.post(url,json={},headers=h).status_code,400)
-        result=self.c.post(url,json=selection,headers=h)
-        self.assertEqual(result.status_code,202)
-        path=url+'/'+result.json['id']
-        deadline=time.monotonic()+10
+        self.assertEqual(self.dispatch(plugin,'scan.start',selection).status_code,401)
+        self.assertEqual(self.dispatch(plugin,'scan.start',{},h).status_code,400)
+        result=self.dispatch(plugin,'scan.start',selection,h);self.assertEqual(result.status_code,200)
+        params={'scanId':result.json['data']['id'],'filter':'all'};deadline=time.monotonic()+10
         while time.monotonic()<deadline:
-            report=self.c.get(path+'?filter=all',headers=h).json
+            report=self.dispatch(plugin,'scan.report',params,h).json['data']
             if report['state']!='running': break
             time.sleep(.03)
         self.assertEqual(report['state'],'complete')
-        self.assertEqual(report['counts']['passed'],1)
-        self.assertEqual(report['items'][0]['id'],self.track['id'])
-        self.assertEqual(self.c.get(path+'?filter=all&q=TEST',headers=h).json['result_total'],1)
-        self.assertEqual(self.c.get(path+'?filter=all&q=missing',headers=h).json['result_total'],0)
-        self.assertEqual(self.c.get(path).status_code,401)
-        self.assertEqual(self.c.delete(path,headers=h).status_code,200)
+        for q,count in [('TEST',1),('missing',0)]:
+            self.assertEqual(self.dispatch(plugin,'scan.report',{**params,'q':q},h).json['data']['result_total'],count)
+        self.assertEqual(self.dispatch(plugin,'scan.report',params).status_code,401)
+        self.assertEqual(self.dispatch(plugin,'scan.cancel',params,h).status_code,200)
+        return report,params
+
+    @unittest.skipUnless(shutil.which('flac'),'flac required')
+    def test_integrity_extension_scan(self):
+        original=self.file.read_bytes();h={'Authorization':'Bearer '+self.token}
+        report,_=self.scan_report('integrity',h)
+        self.assertEqual(report['counts']['passed'],1);self.assertEqual(report['items'][0]['id'],self.track['id'])
         self.assertEqual(self.file.read_bytes(),original)
 
     def test_mora_extension_scan_skips_non_mora(self):
-        import time
-        h={'Authorization':'Bearer '+self.token}; url='/api/extensions/mora/scans'
-        original=self.file.read_bytes(); selection={'albumId':self.track['album_id']}
-        self.assertEqual(self.c.post(url,json=selection).status_code,401)
-        result=self.c.post(url,json=selection,headers=h); self.assertEqual(result.status_code,202)
-        path=url+'/'+result.json['id']; deadline=time.monotonic()+10
-        while time.monotonic()<deadline:
-            report=self.c.get(path+'?filter=all',headers=h).json
-            if report['state']!='running': break
-            time.sleep(.03)
-        self.assertEqual(report['state'],'complete'); self.assertEqual(report['counts']['skipped'],1)
-        self.assertEqual(self.c.get(path+'?filter=all&q=TEST',headers=h).json['result_total'],1)
-        self.assertEqual(self.c.get(path+'?q=TEST',headers=h).json['result_total'],0)
-        self.assertEqual(self.c.get(path+'?filter=all&q=missing',headers=h).json['result_total'],0)
-        self.assertEqual(self.c.get(path).status_code,401)
-        self.assertEqual(self.c.get('/api/extensions/integrity/scans/'+result.json['id'],headers=h).status_code,404)
+        original=self.file.read_bytes();h={'Authorization':'Bearer '+self.token}
+        report,params=self.scan_report('mora',h)
+        self.assertEqual(report['counts']['skipped'],1)
+        self.assertEqual(self.dispatch('mora','scan.report',{**params,'filter':'problems','q':'TEST'},h).json['data']['result_total'],0)
+        self.assertEqual(self.dispatch('integrity','scan.report',params,h).status_code,404)
         self.assertEqual(self.file.read_bytes(),original)
 
     def test_extension_registration_can_be_removed(self):
         from unittest.mock import patch
         from backend.extensions.registry import EXTENSIONS
-        with patch.dict(EXTENSIONS,clear=True):
-            app=create_app(dict(self.app.config))
+        with patch.dict(EXTENSIONS,clear=True): app=create_app(dict(self.app.config))
         self.addCleanup(app.extensions['streaming'].close)
-        client=app.test_client(); h={'Authorization':'Bearer '+self.token}
+        client=app.test_client();h={'Authorization':'Bearer '+self.token}
         self.assertEqual(client.get('/api/extensions',headers=h).json,[])
-        self.assertEqual(client.get('/api/extensions/demo/tracks/'+self.track['id'],headers=h).status_code,404)
+        self.assertEqual(self.dispatch('demo','track.info',{'trackId':self.track['id']},h,client).status_code,404)
+
+    def test_extension_management_persistence_and_registration(self):
+        from unittest.mock import patch
+        from backend.extensions.registry import EXTENSIONS
+        h={'Authorization':'Bearer '+self.token};url='/api/extensions/manage';params={'trackId':self.track['id']}
+        config=self.lib.config()
+        self.assertEqual(self.c.get(url).status_code,401)
+        self.assertEqual(self.c.put(url+'/demo',json={'enabled':False}).status_code,401)
+        self.assertEqual(len(self.c.get(url,headers=h).json),3)
+        self.assertEqual(self.c.put(url+'/unknown',headers=h,json={'enabled':False}).status_code,404)
+        self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':'false'}).status_code,400)
+        self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':False}).json[0],{'id':'demo','enabled':False,'state':'disabled'})
+        self.assertNotIn('demo',self.c.get('/api/extensions',headers=h).json)
+        self.assertEqual(self.dispatch('demo','track.info',params,h).status_code,404)
+        self.assertEqual(self.lib.config(),config)
+        with patch.dict(EXTENSIONS,{'demo':lambda library:self.fail('Disabled factory called')}): app=create_app(dict(self.app.config))
+        self.addCleanup(app.extensions['streaming'].close);c=app.test_client()
+        self.assertFalse(any(b.startswith('extension_') for b in app.blueprints))
+        self.assertEqual(self.dispatch('demo','track.info',params,h,c).status_code,404)
+        self.assertEqual(c.get(url,headers=h).json[0],{'id':'demo','enabled':False,'state':'disabled'})
+        self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':True}).json[0],{'id':'demo','enabled':True,'state':'enabled'})
+        self.assertEqual(self.dispatch('demo','track.info',params,h).status_code,200)
+        self.assertEqual(self.c.get('/api/extensions/demo/tracks/'+self.track['id'],headers=h).status_code,404)
+        self.assertEqual(self.c.post('/api/extensions/integrity/scans',headers=h,json={}).status_code,404)
 
     def test_auth_range_and_original_bytes(self):
         path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()

@@ -1,12 +1,25 @@
-"""Read-only example of an extension using the library service."""
-from flask import Blueprint, jsonify
+"""Read-only examples of extension actions using the library service."""
 
 
-def blueprint(library):
-    bp = Blueprint('extension_demo', __name__)
+class DemoService:
+    def __init__(self, library):
+        self.library = library
+        self.actions = {'track.info': self.track, 'library.list': self.roots, 'library.folders': self.folders}
 
-    @bp.get('/tracks/<track_id>')
-    def track(track_id):
-        return jsonify(library.track(track_id))
+    def track(self, params):
+        track_id = params.get('trackId')
+        if not isinstance(track_id, str) or not track_id:
+            raise ValueError('trackId required')
+        return self.library.track(track_id)
 
-    return bp
+    def roots(self, params):
+        return self.library.roots()
+
+    def folders(self, params):
+        root_id = params.get('rootId')
+        if not isinstance(root_id, str) or not root_id:
+            raise ValueError('rootId required')
+        return [entry for entry in self.library.folder(root_id, '') if entry['directory']]
+
+    def close(self):
+        pass

@@ -1,7 +1,7 @@
 <script setup>
 import {ref,onMounted,onBeforeUnmount} from 'vue'
 import {Folder,FolderTree} from 'lucide-vue-next'
-import {api,query} from '../../api.js'
+import {dispatch} from '../dispatch.js'
 const roots=ref([]),loading=ref(true),error=ref('')
 let controller
 async function load(){
@@ -9,17 +9,17 @@ async function load(){
   const request=controller=new AbortController()
   loading.value=true;error.value='';roots.value=[]
   try{
-    const data=await api('/stats','GET',undefined,request.signal)
+    const data=await dispatch('demo','library.list',{},request.signal)
     if(request.signal.aborted)return
     const rows=[]
     // Only ask for immediate children of each configured online root.
-    for(const root of data.roots){
+    for(const root of data){
       if(request.signal.aborted)return
       const row={...root,children:[],error:''}
       if(root.online){
         try{
-          const entries=await api('/folders/'+encodeURIComponent(root.id)+'?'+query({path:''}),'GET',undefined,request.signal)
-          row.children=entries.filter(entry=>entry.directory)
+          const entries=await dispatch('demo','library.folders',{rootId:root.id},request.signal)
+          row.children=entries
         }catch(e){if(request.signal.aborted)return;row.error=e.message}
       }
       if(request.signal.aborted)return

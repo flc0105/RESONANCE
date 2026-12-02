@@ -5,6 +5,8 @@ import mora from './mora/index.js'
 // Built-in extensions explicitly contribute actions and optional pages.
 const extensions=[demo,integrity,mora]
 
+export function extensionName(id){return extensions.find(extension=>extension.id===id)?.name||id}
+
 export function registeredActions(availableIds,mount){
   return extensions.filter(extension=>availableIds.includes(extension.id))
     .flatMap(extension=>(extension.actions||[]).filter(action=>action.mount===mount)

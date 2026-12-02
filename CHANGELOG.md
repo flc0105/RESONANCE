@@ -1,3 +1,14 @@
+## v0.1.70
+
+- Route all built-in extension business actions through one authenticated JSON dispatch endpoint; remove extension-specific Blueprints and route adapters.
+- Apply enable/disable immediately, persist configuration, drain admitted calls, cancel and join scanner workers before releasing services; retain compact management status labels.
+- Preserve scan result schemas, per-track progress, 900 ms polling, cross-page search, cancellation, and existing Demo dialog/pages.
+
+## v0.1.69
+
+- Add built-in extension management in Settings with compact status labels and immediate menu, navigation and component availability updates.
+- Persist enabled state separately and skip disabled extension factories and Blueprints at backend startup.
+
 ## v0.1.68
 
 - Support optional standalone extension pages through a generic route and page host, including declared URL context and context-free navigation entries.

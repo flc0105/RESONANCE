@@ -118,7 +118,14 @@ def native_test(executable, files, stop, on_result=None):
                     if chunk is None: break
                     if isinstance(chunk, OSError): raise chunk
                     parser.feed(chunk)
-                return parser.finish(proc.wait(timeout=max(.1, deadline-time.monotonic())))
+                # stderr EOF can precede process exit; keep cancellation responsive.
+                while proc.poll() is None:
+                    if stop(): return None
+                    remaining = deadline-time.monotonic()
+                    if remaining <= 0: raise TimeoutError('FLAC batch timed out')
+                    try: proc.wait(timeout=min(.25, remaining))
+                    except subprocess.TimeoutExpired: continue
+                return parser.finish(proc.returncode)
             finally:
                 if proc.poll() is None: proc.kill()
                 proc.wait()

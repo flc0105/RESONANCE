@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {registeredActions,registeredPages,pageContext} from '../frontend/src/extensions/registry.js'
+import {registeredActions,registeredPages,pageContext,extensionName} from '../frontend/src/extensions/registry.js'
 
 const src=file=>readFile(new URL('../frontend/src/extensions/'+file,import.meta.url),'utf8')
 const ref=value=>({value})
@@ -24,7 +24,7 @@ async function hostFixture(){
   const dependencies={
     inject:()=>provided,provide:(_,value)=>provided=value,shallowRef:ref,
     watch:(get,fn)=>{callback=()=>{cleanup?.();cleanup=undefined;fn(get(),undefined,f=>cleanup=f)};callback()},
-    api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,signal});return d.promise},
+    api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise},
     registeredPages,pageContext,
     registeredActions:(ids,mount)=>registeredActions(ids,mount).map(a=>({...a,component:()=>{const d=deferred();loads.push(d);return d.promise}}))
   }
@@ -57,9 +57,9 @@ test('host opens selected context, ignores stale imports and retries errors',asy
 test('Demo requests selected ID, renders returned data and cancels stale requests',async()=>{
   const source=(await src('demo/DemoDialog.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'selected / B'}}),api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,signal});return d.promise}}
+  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'selected / B'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {track,loading,error,load}')(...Object.values(deps))
-  const first=mount();assert.equal(calls[0].path,'/extensions/demo/tracks/selected%20%2F%20B');assert.equal(state.loading.value,true)
+  const first=mount();assert.equal(calls[0].extension,'demo');assert.equal(calls[0].action,'track.info');assert.deepEqual(calls[0].params,{trackId:'selected / B'});assert.equal(state.loading.value,true)
   calls[0].reject(new Error('not found'));await first;assert.equal(state.error.value,'not found');assert.equal(state.loading.value,false)
   const second=state.load();const third=state.load();assert.equal(calls[1].signal.aborted,true)
   calls[1].resolve({id:'old'});await second;assert.equal(state.track.value,null)
@@ -111,33 +111,33 @@ test('album and folder menus forward the selected scope to the common host',asyn
   assert.match(folderText,/<template v-if="!menu.track"><button v-for="a in folderExtensionActions"/)
 })
 
-async function integrityFixture(endpoint='/extensions/integrity/scans'){
+async function integrityFixture(extensionId='integrity'){
   const text=await src('shared/ScanReport.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let dispose;const calls=[],timers=[]
   const watchers=new Map(),observedRef=value=>({get value(){return value},set value(next){value=next;watchers.get(this)?.()}})
-  const deps={ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},endpoint,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},query:p=>new URLSearchParams(p).toString(),setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout:()=>{},api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise}}
+  const deps={ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},extensionId,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},setTimeout:(fn,ms)=>{assert.equal(ms,900);timers.push(fn);return timers.length},clearTimeout:()=>{},dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,page,goPage,currentPage,pageCount,pageNumbers,running,percent,keyword,filtering}')(...Object.values(deps))
   return {state,calls,timers,dispose:()=>dispose()}
 }
 
 test('integrity report starts once, pages results, and cancels on close',async()=>{
   const {state,calls,dispose}=await integrityFixture()
-  const first=state.start();await state.start();assert.equal(calls.length,1);assert.equal(calls[0].method,'POST');assert.deepEqual(calls[0].data,{rootId:'R',path:'sub',name:'Folder'})
+  const first=state.start();await state.start();assert.equal(calls.length,1);assert.equal(calls[0].action,'scan.start');assert.deepEqual(calls[0].params,{rootId:'R',path:'sub',name:'Folder'})
   calls[0].resolve({id:'job',state:'running',processed:0,total:130});await flush()
-  assert.match(calls[1].path,/job\?filter=problems&offset=0/)
+  assert.equal(calls[1].action,'scan.report');assert.deepEqual(calls[1].params,{scanId:'job',filter:'problems',offset:0,q:''})
   calls[1].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await first
   assert.equal(state.percent.value,49)
-  state.changeFilter('all');assert.match(calls[2].path,/filter=all&offset=0/)
+  state.changeFilter('all');assert.equal(calls[2].params.filter,'all');assert.equal(calls[2].params.offset,0)
   state.page(50);assert.equal(calls.length,3)
   calls[2].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await flush()
-  state.page(50);assert.match(calls[3].path,/filter=all&offset=50/)
+  state.page(50);assert.equal(calls[3].params.filter,'all');assert.equal(calls[3].params.offset,50)
   calls[3].resolve({id:'job',state:'running',processed:128,total:130,result_total:128});await flush();assert.equal(state.report.value.processed,128)
-  dispose();assert.equal(calls[4].method,'DELETE');assert.match(calls[4].path,/\/job$/);calls[4].resolve({})
+  dispose();assert.equal(calls[4].action,'scan.cancel');assert.deepEqual(calls[4].params,{scanId:'job'});calls[4].resolve({})
 })
 
 test('closing while scan creation is pending cancels the returned job',async()=>{
   const {state,calls,dispose}=await integrityFixture();const first=state.start();dispose()
-  calls[0].resolve({id:'late',state:'running'});await flush();assert.equal(calls[1].method,'DELETE');assert.match(calls[1].path,/\/late$/)
+  calls[0].resolve({id:'late',state:'running'});await flush();assert.equal(calls[1].action,'scan.cancel');assert.deepEqual(calls[1].params,{scanId:'late'})
   calls[1].resolve({});await first;assert.equal(state.report.value,null)
 })
 
@@ -147,7 +147,7 @@ test('closing while scan creation is pending cancels the returned job',async()=>
   assert.equal(state.pageCount.value,2);assert.deepEqual(state.pageNumbers.value,[1,2])
   state.report.value.result_total=1200;assert.deepEqual(state.pageNumbers.value,[1,2,'gap-24',24])
   state.goPage(12);assert.equal(state.currentPage.value,12);assert.deepEqual(state.pageNumbers.value,[1,'gap-11',11,12,13,'gap-24',24])
-  assert.match(calls[0].path,/offset=550/);state.goPage(25);assert.equal(calls.length,1)
+  assert.equal(calls[0].params.offset,550);state.goPage(25);assert.equal(calls.length,1)
  })
 
 
@@ -159,17 +159,17 @@ test('mora is separately registered and contributes only album and folder action
   }
   assert.deepEqual(registeredActions(['mora'],'track.actions'),[])
   const mora=await src('mora/MoraDialog.vue'),integrity=await src('integrity/IntegrityDialog.vue')
-  assert.match(mora,/endpoint="\/extensions\/mora\/scans"/)
-  assert.match(integrity,/endpoint="\/extensions\/integrity\/scans"/)
+  assert.match(mora,/extension-id="mora"/)
+  assert.match(integrity,/extension-id="integrity"/)
 })
 
 for(const plugin of ['integrity','mora'])test(`${plugin} report search resets page, persists through polling and ignores stale requests`,async()=>{
-  const {state,calls,timers,dispose}=await integrityFixture(`/extensions/${plugin}/scans`)
+  const {state,calls,timers,dispose}=await integrityFixture(plugin)
   const first=state.start();calls[0].resolve({id:'job',state:'running'});await flush()
   calls[1].resolve({id:'job',state:'running',result_total:130});await first
   state.goPage(3);assert.equal(state.currentPage.value,3)
   state.keyword.value='君が & mix';assert.equal(state.currentPage.value,1);assert.equal(calls[2].signal.aborted,true)
-  const params=call=>new URL(call.path,'http://localhost').searchParams
+  const params=call=>{assert.equal(call.extension,plugin);return new URLSearchParams(call.params)}
   assert.equal(params(calls[3]).get('q'),'君が & mix');assert.equal(params(calls[3]).get('offset'),'0')
   state.keyword.value='Brave';assert.equal(calls[3].signal.aborted,true)
   calls[4].resolve({id:'job',state:'running',result_total:60});await flush()
@@ -244,15 +244,15 @@ test('page host denies unregistered and offline pages without importing them',as
 test('context-free demo reads configured roots and only their first-level directories; aborts on exit',async()=>{
   const source=(await src('demo/DemoLibraryPage.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,query:p=>new URLSearchParams(p).toString(),api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,signal});return d.promise}}
+  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {roots,loading,error,load}')(...Object.values(deps))
-  const first=mount();assert.equal(calls[0].path,'/stats')
-  calls[0].resolve({roots:[{id:'R / A',name:'Online',online:true},{id:'off',name:'Offline',online:false},{id:'broken',name:'Error',online:true}]});await flush()
-  assert.equal(calls[1].path,'/folders/R%20%2F%20A?path=')
-  calls[1].resolve([{name:'一级',rel:'一级',directory:true},{name:'song.flac',directory:false}]);await flush()
-  assert.equal(calls[2].path,'/folders/broken?path=');calls[2].reject(new Error('offline now'));await first
+  const first=mount();assert.equal(calls[0].action,'library.list')
+  calls[0].resolve([{id:'R / A',name:'Online',online:true},{id:'off',name:'Offline',online:false},{id:'broken',name:'Error',online:true}]);await flush()
+  assert.equal(calls[1].action,'library.folders');assert.deepEqual(calls[1].params,{rootId:'R / A'})
+  calls[1].resolve([{name:'一级',rel:'一级',directory:true}]);await flush()
+  assert.deepEqual(calls[2].params,{rootId:'broken'});calls[2].reject(new Error('offline now'));await first
   assert.deepEqual(state.roots.value.map(r=>[r.name,r.children.map(x=>x.name),r.error]),[['Online',['一级'],''],['Offline',[],''],['Error',[],'offline now']]);assert.equal(state.loading.value,false)
-  const second=state.load();dispose();assert.equal(calls[3].signal.aborted,true);calls[3].resolve({roots:[{id:'late',online:true}]});await second;assert.equal(calls.length,4);assert.deepEqual(state.roots.value,[])
+  const second=state.load();dispose();assert.equal(calls[3].signal.aborted,true);calls[3].resolve([{id:'late',online:true}]);await second;assert.equal(calls.length,4);assert.deepEqual(state.roots.value,[])
   const third=state.load();calls[4].reject(new Error('stats failed'));await third;assert.equal(state.error.value,'stats failed')
 })
 
@@ -264,4 +264,72 @@ test('desktop and mobile navigation use the same declared context-free page cont
   assert.equal(items.label,'EXTENSIONS');assert.deepEqual(items.items,[['/extensions/demo/library','Demo · 目录库','Puzzle']])
   assert.equal(navigationGroups([]).some(g=>g.label==='EXTENSIONS'),false)
   for(const file of ['App.vue','views/MenuView.vue'])assert.match(await readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8'),/computed\(\(\)=>navigationGroups\(extensions.pages\(\)\)\)/)
+})
+
+const extensionItems=(demoEnabled=true,integrityEnabled=true)=>[
+  {id:'demo',enabled:demoEnabled,state:demoEnabled?'enabled':'disabled'},
+  {id:'integrity',enabled:integrityEnabled,state:integrityEnabled?'enabled':'disabled'},
+  {id:'mora',enabled:true,state:'enabled'}
+]
+test('manager immediately updates all mounts, closes active components and rejects stale imports',async()=>{
+  const {host,calls,loads,access}=await hostFixture();access(true)
+  const load=host.manage();assert.equal(calls[1].path,'/extensions/manage')
+  calls[1].resolve(extensionItems());await load
+  calls[0].resolve(['demo']);await flush() // older startup response must not override manager
+  assert.equal(host.actions('folder.actions').length,2)
+  const dialog=host.open(host.actions('track.actions')[0],{trackId:'A'})
+  const disable=host.manage('demo',false)
+  assert.equal(calls[2].method,'PUT');assert.deepEqual(calls[2].data,{enabled:false})
+  await host.manage('mora',false);assert.equal(calls.length,3)
+  calls[2].resolve(extensionItems(false,true));await disable
+  assert.equal(host.active.value,null);assert.deepEqual(host.actions('track.actions'),[]);assert.deepEqual(host.pages(),[])
+  loads[0].resolve({default:'stale'});await dialog;assert.equal(host.active.value,null)
+  const enable=host.manage('demo',true);calls[3].resolve(extensionItems());await enable
+  assert.equal(host.pages().length,2);assert.equal(host.actions('track.actions').length,2)
+  const off=host.manage('integrity',false);calls[4].resolve(extensionItems(true,false));await off
+  for(const mount of ['album.actions','folder.actions'])assert.deepEqual(host.actions(mount).map(a=>a.extensionId),['mora'])
+})
+test('manager handles immediate enable, errors, session invalidation and empty registry',async()=>{
+  const {host,calls,access}=await hostFixture();access(true);calls[0].resolve(['mora']);await flush()
+  const load=host.manage();calls[1].resolve(extensionItems(false,false));await load
+  const enable=host.manage('demo',true);calls[2].resolve(extensionItems(true,false));await enable
+  assert.equal(host.pages().length,2);assert.equal(host.management.value[0].enabled,true)
+  const failed=host.manage('demo',false);calls[3].reject(new Error('disk full'));await flush();assert.equal(calls[4].path,'/extensions/manage');calls[4].resolve(extensionItems(true,false));await failed
+  assert.equal(host.management.value[0].enabled,true);assert.equal(host.managementError.value,'disk full');assert.equal(host.managing.value,false)
+  const pending=host.manage('mora',false);access(false);assert.equal(calls[5].signal.aborted,true)
+  access(true);calls[6].resolve(['demo']);await flush();calls[5].resolve([]);await pending
+  assert.equal(host.management.value,null);assert.equal(host.pages().length,2);assert.equal(host.managing.value,false)
+  const empty=host.manage();calls[7].resolve([]);await empty;assert.deepEqual(host.management.value,[]);assert.deepEqual(host.pages(),[])
+})
+test('management labels describe the actual lifecycle states, and settings remains outside the registry',async()=>{
+  const source=(await src('ExtensionSettings.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const deps={onMounted:()=>{},useExtensions:()=>({}),extensionName}
+  const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
+  assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
+  assert.equal(extensionName('mora'),'mora 标准标签检查');assert.equal(extensionName('other'),'other')
+  assert.match(await readFile(new URL('../frontend/src/views/SettingsView.vue',import.meta.url),'utf8'),/<ExtensionSettings v-if="getWorkspace\(\).online"\/>/)
+  assert.match(await src('ExtensionSettings.vue'),/role="switch" :aria-checked="item.enabled"/)
+  assert.match(await src('ExtensionPage.vue'),/watch\(\[\(\)=>host.status.value,\(\)=>route.fullPath,\(\)=>!!page.value,retry\]/)
+})
+
+test('active extension page unmounts and discards a pending import when disabled',async()=>{
+  const {state,status,loads,redirects,change,setIds}=await pageFixture()
+  status.value='ready';const loading=change()
+  setIds([]);await change();assert.equal(state.component.value,null);assert.deepEqual(redirects,['/albums'])
+  loads[0].resolve({default:'disabled page'});await loading;assert.equal(state.component.value,null)
+  setIds(['demo']);const reenabled=change();loads[1].resolve({default:'enabled page'});await reenabled
+  assert.equal(state.component.value,'enabled page');setIds([]);await change();assert.equal(state.component.value,null)
+})
+
+
+test('dispatch wrapper sends exactly one envelope and preserves errors and result fields',async()=>{
+  const source=(await src('dispatch.js')).replace(/^import .*\n/gm,'').replace('export async function','async function')
+  const calls=[],api=async(...args)=>{calls.push(args);return {ok:true,data:{processed:64,items:[]}}}
+  const dispatch=new Function('api',source+'\nreturn dispatch')(api)
+  const signal=new AbortController().signal
+  assert.deepEqual(await dispatch('integrity','scan.report',{scanId:'X'},signal),{processed:64,items:[]})
+  assert.deepEqual(calls,[['/extensions/dispatch','POST',{extension:'integrity',action:'scan.report',params:{scanId:'X'}},signal]])
+  const error=new Error('Extension unavailable');error.status=404
+  const failed=new Function('api',source+'\nreturn dispatch')(async()=>{throw error})
+  await assert.rejects(failed('demo','track.info',{}),e=>e===error&&e.status===404)
 })

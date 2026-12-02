@@ -1,6 +1,7 @@
 <script setup>
 import {ref,onMounted,onBeforeUnmount} from 'vue'
-import {api,quality,time} from '../../api.js'
+import {quality,time} from '../../api.js'
+import {dispatch} from '../dispatch.js'
 import Cover from '../../components/Cover.vue'
 const props=defineProps({context:{type:Object,required:true}})
 const track=ref(null),loading=ref(true),error=ref('')
@@ -10,7 +11,7 @@ async function load(){
   const request=controller=new AbortController()
   track.value=null;loading.value=true;error.value=''
   try{
-    const data=await api('/extensions/demo/tracks/'+encodeURIComponent(props.context.trackId),'GET',undefined,request.signal)
+    const data=await dispatch('demo','track.info',{trackId:props.context.trackId},request.signal)
     if(!request.signal.aborted)track.value=data
   }catch(e){if(!request.signal.aborted)error.value=e.message}
   finally{if(!request.signal.aborted)loading.value=false}

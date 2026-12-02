@@ -1,21 +1,47 @@
-"""Register the built-in extensions and expose their available IDs."""
-from flask import jsonify
-from . import demo
-from .integrity import routes as integrity
-from .mora import routes as mora
+"""Core extension discovery, management and explicit JSON action dispatch."""
+from flask import jsonify, request
+from .demo import DemoService
+from .integrity.service import IntegrityScanner
+from .mora.service import MoraScanner
+from .state import ExtensionState
 
 EXTENSIONS = {
-    'demo': demo.blueprint,
-    'integrity': integrity.blueprint,
-    'mora': mora.blueprint,
+    'demo': DemoService,
+    'integrity': IntegrityScanner,
+    'mora': MoraScanner,
 }
 
 
 def register_extensions(app, library):
-    registered = list(EXTENSIONS)
-    for extension_id, factory in EXTENSIONS.items():
-        app.register_blueprint(factory(library), url_prefix=f'/api/extensions/{extension_id}')
+    state = ExtensionState(library.data / 'extensions.json', EXTENSIONS, library)
 
     @app.get('/api/extensions')
     def extension_list():
-        return jsonify(registered)
+        return jsonify(state.available())
+
+    @app.get('/api/extensions/manage')
+    def extension_management():
+        return jsonify(state.items())
+
+    @app.put('/api/extensions/manage/<extension_id>')
+    def extension_update(extension_id):
+        payload = request.get_json()
+        if not isinstance(payload, dict):
+            raise ValueError('JSON object required')
+        return jsonify(state.set_enabled(extension_id, payload.get('enabled')))
+
+    @app.post('/api/extensions/dispatch')
+    def extension_dispatch():
+        payload = request.get_json()
+        if not isinstance(payload, dict):
+            raise ValueError('JSON object required')
+        return jsonify(ok=True, data=state.dispatch(payload.get('extension'), payload.get('action'), payload.get('params')))
+
+    @app.after_request
+    def dispatch_errors(response):
+        # Keep the core authentication/error handling and its HTTP status codes.
+        if request.endpoint == 'extension_dispatch' and response.status_code >= 400 and response.is_json:
+            data = response.get_json()
+            data['ok'] = False
+            response.set_data(app.json.dumps(data))
+        return response
