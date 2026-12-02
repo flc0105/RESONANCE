@@ -1,9 +1,11 @@
 """Register the built-in extensions and expose their available IDs."""
 from flask import jsonify
 from . import demo
+from .integrity import routes as integrity
 
 EXTENSIONS = {
     'demo': demo.blueprint,
+    'integrity': integrity.blueprint,
 }
 
 

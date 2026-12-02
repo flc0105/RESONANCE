@@ -37,3 +37,20 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 106 tests, 88 passed, 18 skipped because Flask-dependent tests cannot run in this environment. Added HTTP coverage for extension discovery, authentication, initial password restriction, selected track response, missing tracks, read-only behavior, logout and unregistering the Demo.
 - Node: 81 passed, including five extension tests covering registry intersection, mount dispatch, session cleanup, stale imports/requests, errors and retry, and selected-row context without playback changes. The new UI tests exercise actual scripts with controlled Vue lifecycle and network adapters.
 - Python compileall and changed JavaScript/Vue script syntax checks passed. Production build attempted; Vite is unavailable. Vue template compilation, real browser interaction and Flask HTTP integration remain unverified.
+
+## v0.1.59
+
+- Python: 113 tests, 94 passed and 19 skipped. Six new integrity service tests use actual FLAC 1.5.0/FFmpeg audio fixtures and SQLite library data. A 130-file scan launches exactly 3 FLAC processes; mixed batches identify PCM MD5 mismatch, unset MD5, damaged frames, truncated metadata, missing files and non-FLAC skips, including duplicate basenames and Unicode names. Source bytes are unchanged. Recursive folder/whole-album scope, mora, unavailable CLI, changed files, cancellation, single active scan and report pagination are covered.
+- Node: 85 tests passed, including registry intersections, album/folder selected-context dispatch, stale report requests, paging, cancellation and late-start cleanup. Previous Demo and Artist Identity tests remain green.
+- Python/JavaScript and changed Vue script syntax checked. Flask HTTP integration (including new scan API test), Vue template compilation, Vite build and real browser UI remain unverified because dependencies are unavailable in this environment. No production library throughput benchmark was performed.
+
+## v0.1.60
+
+- Python: 116 tests, 97 passed and 19 skipped. FLAC 1.5.0/FFmpeg fixtures retain coverage of 130 files in three processes, corrupt frames, MD5 mismatch, unset MD5 and unchanged source bytes. New tests exercise fragmented progress output, clean-exit fallback, mixed failed/unknown results and cancellation after a result has been published while the child process is still alive.
+- Node: 86 tests passed, including compact pagination, page bounds and stale-request handling.
+- Changed Python and Vue script syntax checks pass. Vite build attempted but Vite is unavailable; actual browser UI, Flask integration, the user's FLAC file and macOS audio output behavior have not been tested.
+
+## v0.1.61
+
+- Python: 117 tests, 98 passed, 19 skipped. The new terminal-output regression test exercises fragmented FLAC progress, backspaces, ANSI control sequences, unset MD5 warnings and corrupt-frame errors. Real FLAC fixtures retain 130-file/3-process coverage and cancellation/pagination tests.
+- Node: 86 tests passed. Changed Python syntax checked; the progress panel is template/CSS-only. Vite build attempted but Vite is unavailable; Vue template compilation, actual browser rendering, macOS audio behavior and Flask integration remain unverified. Artist and player logic are unchanged.

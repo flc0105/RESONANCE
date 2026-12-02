@@ -23,7 +23,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.c.get(url).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.c.get(path).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity'])
         with patch.object(self.lib,'track',wraps=self.lib.track) as track:
             result=self.c.get(path,headers=h)
             self.assertEqual(result.status_code,200)
@@ -37,6 +37,30 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get(path).json['id'],self.track['id'])
         self.c.post('/api/logout',json={},headers=self.h)
         self.assertEqual(self.c.get(path).status_code,401)
+
+    @unittest.skipUnless(shutil.which('flac'),'flac required')
+    def test_integrity_extension_scan(self):
+        import time
+        h={'Authorization':'Bearer '+self.token}
+        url='/api/extensions/integrity/scans'
+        original=self.file.read_bytes()
+        selection={'albumId':self.track['album_id']}
+        self.assertEqual(self.c.post(url,json=selection).status_code,401)
+        self.assertEqual(self.c.post(url,json={},headers=h).status_code,400)
+        result=self.c.post(url,json=selection,headers=h)
+        self.assertEqual(result.status_code,202)
+        path=url+'/'+result.json['id']
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            report=self.c.get(path+'?filter=all',headers=h).json
+            if report['state']!='running': break
+            time.sleep(.03)
+        self.assertEqual(report['state'],'complete')
+        self.assertEqual(report['counts']['passed'],1)
+        self.assertEqual(report['items'][0]['id'],self.track['id'])
+        self.assertEqual(self.c.get(path).status_code,401)
+        self.assertEqual(self.c.delete(path,headers=h).status_code,200)
+        self.assertEqual(self.file.read_bytes(),original)
 
     def test_extension_registration_can_be_removed(self):
         from unittest.mock import patch

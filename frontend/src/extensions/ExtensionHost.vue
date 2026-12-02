@@ -4,7 +4,7 @@ import {useExtensions} from './host.js'
 const {active,open,close}=useExtensions()
 </script>
 <template>
-  <UiDialog :model-value="!!active" :title="active?.action.label||''" @update:model-value="value=>{if(!value)close()}">
+  <UiDialog :model-value="!!active" :title="active?.action.label||''" :dialog-class="active?.action.dialogClass" @update:model-value="value=>{if(!value)close()}">
     <template v-if="active">
       <div v-if="active.error">
         <p class="error-text" role="alert">{{active.error}}</p>

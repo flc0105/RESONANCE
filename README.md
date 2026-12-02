@@ -10,7 +10,11 @@
 
 在线曲目列表的「更多操作」菜单提供注册的扩展入口。Demo · 曲目信息打开独立对话框，通过后端读取所选曲目的标题、艺术家、专辑、音频规格、时长和 ID。
 
-扩展代码分别放在 `backend/extensions/` 与 `frontend/src/extensions/`，在两端注册表中使用相同的扩展 ID。后端注册 Blueprint 到 `/api/extensions/<id>`，`GET /api/extensions` 返回可用 ID。前端按两端注册交集向 `track.actions` 挂载点贡献菜单项，公共对话框宿主传入 `{ trackId }`，扩展负责自己的界面及请求。移除扩展时取消两端注册、删除对应模块并重新构建和启动服务。扩展与现有播放器共用鉴权、曲库服务和 UI 组件；离线 workspace 不加载扩展入口。
+专辑详情与文件目录的三点菜单提供「音频完整性检查」。专辑按完整 Album ID 选择；目录包含子目录。检查范围为曲库中标记可用的已索引曲目，不遍历未索引的附属文件。FLAC 使用现有原生文件头读取和适用的 mora 结构检查，随后每批最多 64 个文件执行一次 `flac -t`，在同一次解码中完成音频帧和 STREAMINFO PCM MD5 校验。缺失 MD5、文件不可读、扫描中被修改及工具不可用均单独标记，非 FLAC 跳过。检查报告随 FLAC 输出更新已完成曲目进度和通过/失败/待确认/跳过统计，并提供逐曲目结果、清理终端进度控制字符后的诊断详情与页码导航。整个批次成功退出时，缺少单曲成功输出的项目仍可根据退出状态确认；失败批次中没有明确单曲结果的项目标记为待确认。单服务实例同时运行一项完整性检查；停止或关闭 Dialog 请求取消，失去客户端报告请求超过两分钟时停止。报告仅保留在当前服务内存中，检查过程不修改原文件或曲库。
+
+完整性检查需要服务进程 PATH 中存在 FLAC CLI（macOS 可使用 `brew install flac`；Linux 使用系统包管理器安装）。缺少 CLI 时仍检查文件头，音频帧与 PCM 标记为未确认。
+
+扩展代码分别放在 `backend/extensions/` 与 `frontend/src/extensions/`，在两端注册表中使用相同的扩展 ID。后端注册 Blueprint 到 `/api/extensions/<id>`，`GET /api/extensions` 返回可用 ID。前端按两端注册交集向 `track.actions`、`album.actions` 和 `folder.actions` 挂载点贡献菜单项，公共对话框宿主分别传入曲目 `{ trackId }`、专辑 `{ albumId, name }` 或目录 `{ rootId, path, name }`，扩展负责自己的界面及请求。移除扩展时取消两端注册、删除对应模块并重新构建和启动服务。扩展与现有播放器共用鉴权、曲库服务和 UI 组件；离线 workspace 不加载扩展入口。
 
 ## 安装与运行（Linux）
 
