@@ -3,6 +3,8 @@ import threading
 import time
 import uuid
 from collections import Counter
+from pathlib import PurePosixPath
+from ..library import norm
 
 PAGE_SIZE = 1000
 IDLE_TIMEOUT = 120
@@ -33,10 +35,14 @@ class Scan:
             self.counts[row['status']] += 1
             if row['status'] in ('failed', 'warning'): self.problems.append(row)
 
-    def report(self, offset=0, problems=True):
+    def report(self, offset=0, problems=True, q=""):
         with self.lock:
             self.last_seen = time.monotonic()
             rows = self.problems if problems else self.rows
+            keyword = norm(q.strip())
+            if keyword:
+                rows = [row for row in rows if keyword in norm(row['title'] or '')
+                        or keyword in norm(PurePosixPath(row['rel']).name)]
             return dict(id=self.id, state=self.state, total=self.total, processed=len(self.rows),
                         counts={key:self.counts[key] for key in ('passed','failed','warning','skipped')},
                         elapsed=round((self.finished or time.monotonic())-self.started, 1),

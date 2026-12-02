@@ -1,3 +1,7 @@
+## v0.1.67
+
+- Add case-insensitive Unicode-aware title and filename search to both scan reports, applied before pagination and combined with the existing result filter.
+
 ## v0.1.66
 
 - Add independent mora metadata audit for albums and recursive folders, with exact tag templates, integer Padding formula and complete block layout checks.

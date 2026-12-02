@@ -16,7 +16,7 @@
 
 完整性检查需要服务进程 PATH 中存在 FLAC CLI（macOS 可使用 `brew install flac`；Linux 使用系统包管理器安装）。缺少 CLI 时仍检查文件头，音频帧与 PCM 标记为未确认。
 
-专辑与目录三点菜单另有独立「mora 标准标签检查」。以原始 UUID 标记值 `10006001` 识别适用曲目，其余音源跳过。检查维度为标签结构（严格匹配两套完整22字段有序模板）、Padding 长度（40字节或基数8244、8258、8288、8302加 `18 × floor((total_samples-1)/(10 × sample_rate))`）和完整块布局（`0 → 4 → 6 → 1`）。任意确定的规范违规记为失败；无法读取或确定长度时记为待确认。标签数量、缺失、额外及顺序差异显示在标签结构详情中。扫描仅读取原生 Metadata 块头、STREAMINFO 和 Vorbis Comment，跳过图片及其他载荷；无需 FLAC CLI。与 FLAC Manager 的 Structure Validation 共用规范，与音频完整性检查分别注册、分别运行，共用报告布局、分页和扫描生命周期。
+专辑与目录三点菜单另有独立「mora 标准标签检查」。以原始 UUID 标记值 `10006001` 识别适用曲目，其余音源跳过。检查维度为标签结构（严格匹配两套完整22字段有序模板）、Padding 长度（40字节或基数8244、8258、8288、8302加 `18 × floor((total_samples-1)/(10 × sample_rate))`）和完整块布局（`0 → 4 → 6 → 1`）。任意确定的规范违规记为失败；无法读取或确定长度时记为待确认。标签数量、缺失、额外及顺序差异显示在标签结构详情中。扫描仅读取原生 Metadata 块头、STREAMINFO 和 Vorbis Comment，跳过图片及其他载荷；无需 FLAC CLI。与 FLAC Manager 的 Structure Validation 共用规范，与音频完整性检查分别注册、分别运行，共用报告布局、分页和扫描生命周期。 两种报告均支持曲名、文件名的模糊搜索，按当前结果筛选范围匹配所有已检查曲目后分页；总体检查进度与统计保持完整范围。
 
 扩展代码分别放在 `backend/extensions/` 与 `frontend/src/extensions/`，在两端注册表中使用相同的扩展 ID。后端注册 Blueprint 到 `/api/extensions/<id>`，`GET /api/extensions` 返回可用 ID。前端按两端注册交集向 `track.actions`、`album.actions` 和 `folder.actions` 挂载点贡献菜单项，公共对话框宿主分别传入曲目 `{ trackId }`、专辑 `{ albumId, name }` 或目录 `{ rootId, path, name }`，扩展负责自己的界面及请求。移除扩展时取消两端注册、删除对应模块并重新构建和启动服务。扩展与现有播放器共用鉴权、曲库服务和 UI 组件；离线 workspace 不加载扩展入口。
 

@@ -58,6 +58,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(report['state'],'complete')
         self.assertEqual(report['counts']['passed'],1)
         self.assertEqual(report['items'][0]['id'],self.track['id'])
+        self.assertEqual(self.c.get(path+'?filter=all&q=TEST',headers=h).json['result_total'],1)
+        self.assertEqual(self.c.get(path+'?filter=all&q=missing',headers=h).json['result_total'],0)
         self.assertEqual(self.c.get(path).status_code,401)
         self.assertEqual(self.c.delete(path,headers=h).status_code,200)
         self.assertEqual(self.file.read_bytes(),original)
@@ -74,6 +76,9 @@ class ApiTests(unittest.TestCase):
             if report['state']!='running': break
             time.sleep(.03)
         self.assertEqual(report['state'],'complete'); self.assertEqual(report['counts']['skipped'],1)
+        self.assertEqual(self.c.get(path+'?filter=all&q=TEST',headers=h).json['result_total'],1)
+        self.assertEqual(self.c.get(path+'?q=TEST',headers=h).json['result_total'],0)
+        self.assertEqual(self.c.get(path+'?filter=all&q=missing',headers=h).json['result_total'],0)
         self.assertEqual(self.c.get(path).status_code,401)
         self.assertEqual(self.c.get('/api/extensions/integrity/scans/'+result.json['id'],headers=h).status_code,404)
         self.assertEqual(self.file.read_bytes(),original)
