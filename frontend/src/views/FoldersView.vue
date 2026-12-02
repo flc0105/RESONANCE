@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download} from 'lucide-vue-next'
+import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle} from 'lucide-vue-next'
 import {api,query,quality,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
@@ -10,6 +10,9 @@ import UiSelect from '../components/ui/UiSelect.vue'
 import {listenForMenuDismiss} from '../components/ui/dismiss-menu.js'
 import {createFolderLoader,folderSummary,folderSize} from '../folder-data.js'
 import {getWorkspace} from '../workspace'
+import {useExtensions} from '../extensions/host.js'
+const extensions=useExtensions()
+const folderExtensionActions=computed(()=>extensions?.actions('folder.actions')||[])
 const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
@@ -42,6 +45,7 @@ watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
 async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
 function closeMenu(){menu.value=null}
+function extensionAction(action){const selection=menu.value;closeMenu();if(selection&&!selection.track)extensions.open(action,{rootId:selection.root,path:selection.path,name:selection.name})}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
 function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name})}
 function rowMenu(e,f){if(f.directory||f.track)openMenu(e,{root:root.value.id,path:f.rel,name:f.name,track:f.track})}
@@ -92,6 +96,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
     <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>下载</a>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
     <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu"><FileAudio class="ic"/>管理 FLAC</RouterLink>
+    <template v-if="!menu.track"><button v-for="a in folderExtensionActions" :key="a.key" @click="extensionAction(a)"><Puzzle class="ic"/>{{a.label}}</button></template>
   </div></Teleport>
 </section>
 </template>

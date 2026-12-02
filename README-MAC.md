@@ -17,6 +17,8 @@ node --version
 npm --version
 ```
 
+音频完整性检查需要 FLAC CLI。可先执行 `flac --version`，缺少时使用 `brew install flac`，确保启动后端的终端能找到该命令。
+
 ## 2. 首次安装（项目根目录）
 
 ```bash

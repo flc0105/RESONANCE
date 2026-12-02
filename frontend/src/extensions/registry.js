@@ -1,7 +1,8 @@
 import demo from './demo/index.js'
+import integrity from './integrity/index.js'
 
 // Built-in extensions explicitly contribute actions to named mount points.
-const extensions=[demo]
+const extensions=[demo,integrity]
 
 export function registeredActions(availableIds,mount){
   return extensions.filter(extension=>availableIds.includes(extension.id))

@@ -1,3 +1,20 @@
+## v0.1.61
+
+- Improve integrity progress presentation with a thicker rounded track and prominent percentage.
+- Remove terminal cursor/progress artifacts from FLAC diagnostics and explicitly identify unset PCM MD5 warnings.
+
+## v0.1.60
+
+- Publish completed integrity results as native FLAC output arrives, retaining batched verification.
+- Accept successful batch exits when per-file success statistics are absent; retain diagnostics for inconclusive failures.
+- Replace range-only report pagination with compact numbered page controls and result counts.
+
+## v0.1.59
+
+- Add generic `album.actions` and `folder.actions` extension mounts to the existing three-dot menus.
+- Add a read-only Audio Integrity extension with recursive directory and whole-album scans, native FLAC header/mora checks and batched `flac -t`/PCM MD5 verification.
+- Add a shared responsive report dialog with progress, cancellation, status summaries, filtered paginated results and diagnostic details.
+
 ## v0.1.58
 
 - Add explicit frontend/backend extension registries, online session availability and a shared dialog host.
