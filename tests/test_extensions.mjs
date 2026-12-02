@@ -110,11 +110,12 @@ test('album and folder menus forward the selected scope to the common host',asyn
   assert.match(folderText,/<template v-if="!menu.track"><button v-for="a in folderExtensionActions"/)
 })
 
-async function integrityFixture(){
+async function integrityFixture(endpoint='/extensions/integrity/scans'){
   const text=await src('shared/ScanReport.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let dispose;const calls=[],timers=[]
-  const deps={ref,computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},endpoint:'/extensions/integrity/scans',labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},query:p=>new URLSearchParams(p).toString(),setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout:()=>{},api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise}}
-  const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,page,goPage,currentPage,pageCount,pageNumbers,running,percent}')(...Object.values(deps))
+  const watchers=new Map(),observedRef=value=>({get value(){return value},set value(next){value=next;watchers.get(this)?.()}})
+  const deps={ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},endpoint,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},query:p=>new URLSearchParams(p).toString(),setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout:()=>{},api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise}}
+  const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,page,goPage,currentPage,pageCount,pageNumbers,running,percent,keyword,filtering}')(...Object.values(deps))
   return {state,calls,timers,dispose:()=>dispose()}
 }
 
@@ -126,9 +127,10 @@ test('integrity report starts once, pages results, and cancels on close',async()
   calls[1].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await first
   assert.equal(state.percent.value,49)
   state.changeFilter('all');assert.match(calls[2].path,/filter=all&offset=0/)
-  state.page(50);assert.equal(calls[2].signal.aborted,true);assert.match(calls[3].path,/filter=all&offset=50/)
-  calls[3].resolve({id:'job',state:'running',processed:128,total:130,result_total:128});await flush()
-  calls[2].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await flush();assert.equal(state.report.value.processed,128)
+  state.page(50);assert.equal(calls.length,3)
+  calls[2].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await flush()
+  state.page(50);assert.match(calls[3].path,/filter=all&offset=50/)
+  calls[3].resolve({id:'job',state:'running',processed:128,total:130,result_total:128});await flush();assert.equal(state.report.value.processed,128)
   dispose();assert.equal(calls[4].method,'DELETE');assert.match(calls[4].path,/\/job$/);calls[4].resolve({})
 })
 
@@ -158,4 +160,24 @@ test('mora is separately registered and contributes only album and folder action
   const mora=await src('mora/MoraDialog.vue'),integrity=await src('integrity/IntegrityDialog.vue')
   assert.match(mora,/endpoint="\/extensions\/mora\/scans"/)
   assert.match(integrity,/endpoint="\/extensions\/integrity\/scans"/)
+})
+
+for(const plugin of ['integrity','mora'])test(`${plugin} report search resets page, persists through polling and ignores stale requests`,async()=>{
+  const {state,calls,timers,dispose}=await integrityFixture(`/extensions/${plugin}/scans`)
+  const first=state.start();calls[0].resolve({id:'job',state:'running'});await flush()
+  calls[1].resolve({id:'job',state:'running',result_total:130});await first
+  state.goPage(3);assert.equal(state.currentPage.value,3)
+  state.keyword.value='君が & mix';assert.equal(state.currentPage.value,1);assert.equal(calls[2].signal.aborted,true)
+  const params=call=>new URL(call.path,'http://localhost').searchParams
+  assert.equal(params(calls[3]).get('q'),'君が & mix');assert.equal(params(calls[3]).get('offset'),'0')
+  state.keyword.value='Brave';assert.equal(calls[3].signal.aborted,true)
+  calls[4].resolve({id:'job',state:'running',result_total:60});await flush()
+  calls[3].resolve({id:'job',state:'running',result_total:0});calls[2].resolve({id:'job',state:'running',result_total:130});await flush()
+  assert.equal(state.report.value.result_total,60);assert.equal(state.pageCount.value,2)
+  state.goPage(2);assert.equal(params(calls[5]).get('q'),'Brave');assert.equal(params(calls[5]).get('offset'),'50')
+  calls[5].resolve({id:'job',state:'running',result_total:65});await flush()
+  timers.at(-1)();assert.equal(params(calls[6]).get('q'),'Brave');assert.equal(params(calls[6]).get('offset'),'50')
+  state.changeFilter('all');assert.equal(params(calls[7]).get('filter'),'all');assert.equal(params(calls[7]).get('offset'),'0');assert.equal(params(calls[7]).get('q'),'Brave')
+  calls[7].resolve({id:'job',state:'complete',result_total:3});await flush()
+  state.keyword.value='';assert.equal(params(calls[8]).get('q'),'');calls[8].resolve({id:'job',state:'complete',result_total:130});await flush();assert.equal(state.pageCount.value,3);dispose()
 })

@@ -85,3 +85,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 112 tests passed across `tests/*.mjs` and `frontend/tests/*.test.js`. Separate action registrations, shared report lifecycle and validation display covered.
 - Reconstructed ordered tags, block headers, Padding lengths and STREAMINFO sample counts from all 213 supplied Aimer metaflac records passed the actual mora validator (179 A, 34 B; 26 directories). This is metadata-log verification; original audio files were not supplied. The error log contains one AppleDouble `._` sidecar, not a FLAC.
 - Chromium static layout fixture with the shared report CSS: 84 state/viewport/theme combinations passed. Vite build attempted; Vite is not installed. Compiled Vue UI and Flask HTTP integration remain unverified.
+
+## v0.1.67 — Scan report search
+
+- Python: 129 tests, 108 passed and 21 skipped. Shared report search tested across more than one page, Unicode normalization, filename matching, literal wildcard characters, status filters, new results and unchanged global counts. HTTP search assertions added for both extensions; Flask is unavailable, so HTTP integration tests are skipped.
+- Node: 114 tests passed. Both endpoints tested through the shared report script with controlled lifecycle/network adapters: page reset, search preserved on polling and paging, stale request rejection, filter combination and clearing the query.
+- Chromium: 98 static layout state/viewport/theme combinations passed with the shared report CSS and search field. Python and extracted Vue script syntax checks passed. Vite is unavailable; compiled Vue UI and macOS browser interaction remain unverified.

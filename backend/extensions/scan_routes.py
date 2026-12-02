@@ -12,7 +12,8 @@ def scan_blueprint(name, scanner):
     @bp.get('/scans/<scan_id>')
     def report(scan_id):
         return jsonify(scanner.get(scan_id).report(max(0, request.args.get('offset', 0, type=int)),
-                                                    request.args.get('filter') != 'all'))
+                                                    request.args.get('filter') != 'all',
+                                                    request.args.get('q', '')))
 
     @bp.delete('/scans/<scan_id>')
     def cancel(scan_id):

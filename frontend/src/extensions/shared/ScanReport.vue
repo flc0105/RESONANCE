@@ -1,9 +1,9 @@
 <script setup>
-import {ref,computed,onBeforeUnmount} from 'vue'
-import {ShieldCheck,AlertTriangle,CheckCircle2,Clock,FileAudio,StopCircle} from 'lucide-vue-next'
+import {ref,computed,watch,onBeforeUnmount} from 'vue'
+import {ShieldCheck,AlertTriangle,CheckCircle2,Clock,FileAudio,StopCircle,Search} from 'lucide-vue-next'
 import {api,query,time} from '../../api.js'
 const props=defineProps({context:{type:Object,required:true},endpoint:{type:String,required:true},intro:{type:String,required:true},checks:{type:Array,required:true},labels:{type:Object,default:()=>({})}})
-const report=ref(null),error=ref(''),busy=ref(false),stopping=ref(false),filter=ref('problems'),offset=ref(0)
+const report=ref(null),error=ref(''),busy=ref(false),stopping=ref(false),filter=ref('problems'),offset=ref(0),keyword=ref(''),filtering=ref(false)
 let disposed=false,timer,scanId,requestId=0,controller
 const running=computed(()=>report.value?.state==='running')
 const percent=computed(()=>report.value?.total?Math.round(100*report.value.processed/report.value.total):0)
@@ -24,11 +24,11 @@ async function refresh(){
   clearTimeout(timer);controller?.abort();const serial=++requestId
   const request=controller=new AbortController()
   try{
-    const data=await api(`${endpoint}/${scanId}?`+query({filter:filter.value,offset:offset.value}),'GET',undefined,request.signal)
+    const data=await api(`${endpoint}/${scanId}?`+query({filter:filter.value,offset:offset.value,q:keyword.value.trim()}),'GET',undefined,request.signal)
     if(disposed||serial!==requestId)return
     report.value=data;error.value='';if(data.state!=='running')stopping.value=false
   }catch(e){if(!disposed&&serial===requestId&&!request.signal.aborted){error.value=e.message;if(e.status===404&&report.value)report.value={...report.value,state:'failed'}}}
-  finally{if(!disposed&&serial===requestId&&running.value)timer=setTimeout(refresh,900)}
+  finally{if(!disposed&&serial===requestId){filtering.value=false;if(running.value)timer=setTimeout(refresh,900)}}
 }
 async function start(){
   if(busy.value||running.value)return
@@ -37,7 +37,7 @@ async function start(){
   try{
     const result=await api(endpoint,'POST',props.context)
     if(disposed){await cancelRemote(result.id);return}
-    scanId=result.id;report.value=result;await refresh()
+    scanId=result.id;report.value=result;filtering.value=true;await refresh()
   }catch(e){if(!disposed)error.value=e.message}
   finally{if(!disposed)busy.value=false}
 }
@@ -47,8 +47,10 @@ async function stop(){
   try{await api(`${endpoint}/${scanId}`,'DELETE');if(!disposed)await refresh()}
   catch(e){if(!disposed){stopping.value=false;error.value=e.message}}
 }
-function changeFilter(value){filter.value=value;offset.value=0;refresh()}
-function goPage(n){if(n<1||n>pageCount.value||n===currentPage.value)return;offset.value=(n-1)*pageSize;refresh()}
+function refilter(){offset.value=0;filtering.value=true;return refresh()}
+function changeFilter(value){filter.value=value;return refilter()}
+watch(keyword,()=>{if(scanId)refilter()})
+function goPage(n){if(filtering.value||n<1||n>pageCount.value||n===currentPage.value)return;offset.value=(n-1)*pageSize;refresh()}
 function page(delta){goPage(currentPage.value+delta/pageSize)}
 onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);controller?.abort();if(scanId&&running.value)cancelRemote(scanId)})
 </script>
@@ -65,11 +67,12 @@ onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);controller?.abort();if(sc
       <div class="scan-report-tiles"><div v-for="tile in tiles" :key="tile.key" :class="tile.key"><span><component :is="tile.icon" :size="15"/>{{tile.label}}</span><strong>{{report.counts[tile.key]}}</strong></div></div>
       <p v-if="report.error" class="error-text" role="alert">{{report.error}}</p>
       <div class="scan-report-toolbar"><div role="group" aria-label="筛选结果"><button class="btn" :class="{primary:filter==='problems'}" @click="changeFilter('problems')">待处理</button><button class="btn" :class="{primary:filter==='all'}" @click="changeFilter('all')">全部</button></div><button v-if="running" class="btn" :disabled="stopping" @click="stop"><StopCircle class="ic"/>{{stopping?'正在停止…':'停止'}}</button><button v-else class="btn" :disabled="busy" @click="start">重新检查</button></div>
-      <div v-if="report.items.length" class="scan-report-results"><div v-for="row in report.items" :key="row.id" class="scan-report-row"><div class="scan-report-row-head"><div><strong>{{row.title||row.rel}}</strong><small>{{row.source}} · {{row.rel}}</small></div><span class="scan-report-status" :class="row.status">{{statusLabels[row.status]}}</span></div><div class="scan-report-checks"><span v-for="[key,label] in checks" :key="key">{{label}} <b :class="row[key]">{{statusLabels[row[key]]}}</b></span></div><slot name="details" :row="row"><details v-if="row.detail.length"><summary>检查详情</summary><p v-for="(line,i) in row.detail" :key="i">{{line}}</p></details></slot></div></div>
-      <p v-else class="scan-report-empty muted">{{running?'等待检查结果…':!report.total?'当前范围没有已索引曲目':filter==='problems'?'没有待处理结果':'没有已检查曲目'}}</p>
-      <nav v-if="pageCount>1" class="scan-report-pagination" aria-label="检查报告分页">
-        <span class="scan-report-page-summary">共 <strong>{{report.result_total}}</strong> 首 · 第 {{currentPage}} / {{pageCount}} 页</span>
-        <div class="scan-report-page-buttons"><button class="btn" :disabled="currentPage===1" @click="page(-pageSize)">上一页</button><template v-for="n in pageNumbers" :key="n"><span v-if="typeof n==='string'" class="scan-report-page-gap">…</span><button v-else class="btn scan-report-page-number" :class="{primary:n===currentPage}" :aria-current="n===currentPage?'page':undefined" :aria-label="`第 ${n} 页`" @click="goPage(n)">{{n}}</button></template><button class="btn" :disabled="currentPage===pageCount" @click="page(pageSize)">下一页</button></div>
+      <div class="scan-report-search"><Search :size="16" aria-hidden="true"/><input v-model="keyword" type="search" class="field" placeholder="搜索曲名 / 文件名" aria-label="搜索曲名 / 文件名"/></div>
+      <div v-if="report.items.length" class="scan-report-results" :aria-busy="filtering"><div v-for="row in report.items" :key="row.id" class="scan-report-row"><div class="scan-report-row-head"><div><strong>{{row.title||row.rel}}</strong><small>{{row.source}} · {{row.rel}}</small></div><span class="scan-report-status" :class="row.status">{{statusLabels[row.status]}}</span></div><div class="scan-report-checks"><span v-for="[key,label] in checks" :key="key">{{label}} <b :class="row[key]">{{statusLabels[row[key]]}}</b></span></div><slot name="details" :row="row"><details v-if="row.detail.length"><summary>检查详情</summary><p v-for="(line,i) in row.detail" :key="i">{{line}}</p></details></slot></div></div>
+      <p v-else class="scan-report-empty muted">{{keyword.trim()?(running?'等待匹配结果…':'没有匹配结果'):running?'等待检查结果…':!report.total?'当前范围没有已索引曲目':filter==='problems'?'没有待处理结果':'没有已检查曲目'}}</p>
+      <nav v-if="pageCount>1||keyword.trim()" class="scan-report-pagination" aria-label="检查报告分页">
+        <span class="scan-report-page-summary">共 <strong>{{report.result_total}}</strong> 首<template v-if="report.result_total"> · 第 {{currentPage}} / {{pageCount}} 页</template></span>
+        <div v-if="pageCount>1" class="scan-report-page-buttons"><button class="btn" :disabled="filtering||currentPage===1" @click="page(-pageSize)">上一页</button><template v-for="n in pageNumbers" :key="n"><span v-if="typeof n==='string'" class="scan-report-page-gap">…</span><button v-else class="btn scan-report-page-number" :class="{primary:n===currentPage}" :disabled="filtering" :aria-current="n===currentPage?'page':undefined" :aria-label="`第 ${n} 页`" @click="goPage(n)">{{n}}</button></template><button class="btn" :disabled="filtering||currentPage===pageCount" @click="page(pageSize)">下一页</button></div>
       </nav>
     </template>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
@@ -93,8 +96,9 @@ onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);controller?.abort();if(sc
 @media(prefers-reduced-motion:reduce){.scan-report-progress progress[value]::-webkit-progress-value{transition:none}.scan-report-progress progress[value]::-moz-progress-bar{transition:none}}.scan-report-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.scan-report-tiles>div{border:1px solid var(--line2);background:var(--surface2);border-radius:9px;padding:12px;display:grid;gap:8px}.scan-report-tiles span{display:flex;align-items:center;gap:5px;font-size:12px}.scan-report-tiles strong{font-size:25px;font-variant-numeric:tabular-nums}.passed{color:var(--green)}.failed{color:#e16e6e}.warning,.unknown{color:#bd9354}.skipped,.not_applicable{color:var(--muted)}.scan-report-toolbar,.scan-report-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px}.scan-report-toolbar>div{display:flex;gap:6px}.scan-report-results{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;scrollbar-color:color-mix(in srgb,var(--muted) 35%,transparent) transparent;border:1px solid var(--line2);border-radius:9px}
 .scan-report-results::-webkit-scrollbar{width:6px;height:6px}.scan-report-results::-webkit-scrollbar-track{background:transparent}.scan-report-results::-webkit-scrollbar-thumb{background:var(--line2);background:color-mix(in srgb,var(--muted) 35%,transparent);border-radius:999px}
 .scan-report-row{padding:12px;display:grid;gap:9px}.scan-report-row+.scan-report-row{border-top:1px solid var(--line)}.scan-report-row-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.scan-report-row-head>div{min-width:0;overflow-wrap:anywhere}.scan-report-row-head small{display:block;color:var(--muted);margin-top:4px}.scan-report-status{flex:none;font-size:12px}.scan-report-checks{display:flex;flex-wrap:wrap;gap:8px;font-size:11px}.scan-report-checks>span{background:var(--surface2);border-radius:5px;padding:5px 7px;color:var(--muted)}.scan-report-checks b{font-weight:600;margin-left:3px}.scan-report-row :deep(details){font-size:12px;color:var(--muted);overflow-wrap:anywhere}.scan-report-row :deep(summary){cursor:pointer}.scan-report-row :deep(details p){white-space:pre-wrap;margin-top:6px}.scan-report-empty{flex:none;text-align:center;padding:18px}.scan-report-pagination{flex-wrap:wrap;padding-top:4px;font-variant-numeric:tabular-nums}.scan-report-page-summary,.scan-report-page-gap{font-size:12px;color:var(--muted)}.scan-report-page-buttons{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.scan-report-page-buttons .btn{min-height:32px;padding:5px 10px;font-size:12px}.scan-report-page-number{min-width:32px;justify-content:center}.scan-report-page-gap{padding:0 3px}@media(max-width:480px){.scan-report-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.scan-report-tiles>div{padding:9px}.scan-report-tiles strong{font-size:21px}}
+.scan-report-search{position:relative;display:flex;align-items:center;min-width:0}.scan-report-search>svg{position:absolute;left:11px;color:var(--muted);pointer-events:none}.scan-report-search>.field{width:100%;padding-left:34px;min-height:36px}
 /* On short viewports, keep a single scroll area inside the dialog rather than clipping controls. */
-@media(max-height:680px),(max-width:480px) and (max-height:800px){
+@media(max-height:740px),(max-width:480px) and (max-height:860px){
   :global(.ui-dialog.scan-report-dialog .ui-dialog-content){overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;scrollbar-color:color-mix(in srgb,var(--muted) 35%,transparent) transparent}
   .scan-report{flex:none;gap:12px}
   .scan-report-results{flex:none;overflow:visible}
