@@ -123,6 +123,8 @@ def create_app(test_config=None):
         return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist_id=request.args.get('artist_id',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
+    @app.get('/api/tracks/<id>/artist-cover')
+    def track_artist_cover(id): return jsonify(cover=lib.artist_artwork.track_cover(id))
     @app.get('/api/tracks/<id>/related')
     def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')

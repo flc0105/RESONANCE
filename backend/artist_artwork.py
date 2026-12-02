@@ -42,6 +42,19 @@ class ArtistArtwork:
                 row['cover'] = PREFIX + key
         return rows
 
+    def track_cover(self, track_id):
+        """Return the first available custom identity preview, never album fallback."""
+        with self.library.db() as c:
+            rows = c.execute("""SELECT a.artwork_key FROM track_artists m
+                JOIN artists a ON a.id=m.artist_id
+                WHERE m.track_id=? AND a.artwork_key IS NOT NULL
+                ORDER BY a.id""", (track_id,)).fetchall()
+        for row in rows:
+            cover = PREFIX + row['artwork_key']
+            if self.preview_path(cover).is_file():
+                return cover
+        return None
+
     def replace(self, artist, raw, filename):
         if not raw or len(raw) > MAX_BYTES:
             raise ValueError('Image must be at most 32 MiB')

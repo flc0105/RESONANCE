@@ -1,3 +1,8 @@
+## v0.1.65
+
+- Allow the Now Playing cover to toggle to an associated custom Artist Identity avatar and back, only when one is available.
+- Refine integrity progress height and corner radius; omit the completed-report caption.
+
 ## v0.1.64
 
 - Size the integrity dialog to its content before scanning and for short reports; cap long reports at the existing viewport limit.
