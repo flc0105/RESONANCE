@@ -49,6 +49,12 @@ test('scan command response cannot overwrite newer SSE state',async()=>{
  const state=store.state(),start=store.actions.start.call(state);state.scan={running:false,processed:9};resolve({running:true,processed:0});await start;assert.deepEqual(state.scan,{running:false,processed:9})
 })
 
+test('scan sends optional scope through one existing command without GET polling',async()=>{
+ const calls=[],api=async(...args)=>{calls.push(args);return {running:true}},store=instantiate(await code('stores/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state()
+ await store.actions.start.call(state);await store.actions.start.call(state,false,{root:'r'});await store.actions.start.call(state,false,{root:'r',folder:'A/B'});await store.actions.start.call(state,true)
+ assert.deepEqual(calls,[['/scan','POST',{force:false}],['/scan','POST',{force:false,root:'r'}],['/scan','POST',{force:false,root:'r',folder:'A/B'}],['/scan','POST',{force:true}]])
+})
+
 test('workspace supplies one common set of views with independent resource sources and optional download UI',async()=>{
  const core=instantiate(await code('workspace.js'),{useAppSession:()=>{},readOnlineLyrics,saveOnlineLyricOffset},'{onlineWorkspace,configureWorkspace,getWorkspace}')
  const names=['Download','PlayCircle','MicVocal','Ellipsis','DownloadDialog','DownloadMenuItem','CacheSettings'];const icons=Object.fromEntries(names.map(n=>[n,n]))

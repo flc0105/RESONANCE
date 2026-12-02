@@ -28,6 +28,79 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())
         raw=self.lib.track(self.track['id'],True)['tags'];self.assertEqual([x for x in raw if x[0]=='X-Custom'],[['X-Custom','A'],['X-Custom','B']]);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
         self.lib.scan();self.assertEqual(self.lib.scan_status()['indexed'],0);self.lib.scan(True);self.assertEqual(self.lib.scan_status()['indexed'],1);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
+    def test_scoped_scan_isolates_prefixes_roots_and_missing_rows(self):
+        from unittest.mock import patch
+        from backend.library import ident
+        base=Path(self.work.name)
+        music=base/'scoped'; other=base/'other'; other.mkdir()
+        a=music/'Record_%'; sibling=music/'Record_% extra'; a.mkdir(parents=True); sibling.mkdir()
+        nested=a/'CD1';nested.mkdir()
+        for f in (a/'a.flac',nested/'b.flac',sibling/'c.flac',other/'d.flac'):shutil.copy2(self.file,f)
+        self.lib.set_config({'roots':[{'path':str(music)},{'path':str(other)}]});self.lib.scan()
+        root=ident(str(music)); other_root=ident(str(other)); before={t['rel']:t for t in self.lib.tracks()['items']}
+        self.assertEqual(len(before),4)
+        # A missing file inside the selected range is marked unavailable. Missing files
+        # outside that range must retain their prior indexed state.
+        (a/'a.flac').unlink();(sibling/'c.flac').unlink();(other/'d.flac').unlink()
+        shutil.copy2(self.file,nested/'new.flac')
+        with patch('backend.library.os.scandir',wraps=os.scandir) as walk:
+            self.lib.scan(root=root,folder='Record_%')
+            self.assertEqual({Path(c.args[0]) for c in walk.call_args_list},{a,nested})
+        self.assertEqual(self.lib.scan_status()['processed'],2)
+        self.assertEqual(self.lib.scan_status()['indexed'],1)
+        self.assertEqual(self.lib.track(before['Record_%/a.flac']['id'])['available'],0)
+        self.assertEqual(self.lib.track(before['Record_% extra/c.flac']['id'])['available'],1)
+        self.assertEqual(self.lib.track(before['d.flac']['id'])['available'],1)
+        self.assertEqual(self.lib.track(before['Record_%/CD1/b.flac']['id'])['available'],1)
+        self.lib.scan(root=root)
+        self.assertEqual(self.lib.track(before['Record_% extra/c.flac']['id'])['available'],0)
+        self.assertEqual(self.lib.track(before['d.flac']['id'])['available'],1)
+        self.lib.scan(root=other_root)
+        self.assertEqual(self.lib.track(before['d.flac']['id'])['available'],0)
+        self.assertEqual(self.lib.stats()['tracks'],2)
+
+    def test_incremental_fast_path_and_cover_fingerprint_per_directory(self):
+        from unittest.mock import patch
+        from backend import artwork
+        from backend.library import ident
+        base=Path(self.work.name)/'fast';base.mkdir();album=base/'album';album.mkdir()
+        for i in range(4):shutil.copy2(self.file,album/f'{i}.flac')
+        self.lib.set_config({'roots':[{'path':str(base)}]});self.lib.scan()
+        with self.lib.db() as c:
+            c.executescript("CREATE TABLE scan_writes(id TEXT); CREATE TRIGGER count_scan_updates AFTER UPDATE ON tracks BEGIN INSERT INTO scan_writes VALUES(new.id); END;")
+        root=ident(str(base))
+        with patch.object(artwork,'folder_candidates',wraps=artwork.folder_candidates) as candidates, patch.object(self.lib,'read_track',wraps=self.lib.read_track) as reader:
+            self.lib.scan(root=root)
+            self.assertEqual(candidates.call_count,1);reader.assert_not_called()
+            with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM scan_writes').fetchone()[0],0)
+            with self.lib.db() as c:c.execute("UPDATE tracks SET available=0 WHERE root=? AND rel='album/0.flac'",(root,));c.execute('DELETE FROM scan_writes')
+            self.lib.scan(root=root,folder='album')
+            reader.assert_not_called();self.assertEqual(candidates.call_count,2)
+            with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM scan_writes').fetchone()[0],1)
+            Image.new('RGB',(32,32),'blue').save(album/'cover.png')
+            self.lib.scan(root=root,folder='album')
+            self.assertEqual(reader.call_count,4);self.assertEqual(candidates.call_count,3)
+            self.assertEqual(self.lib.scan_status()['indexed'],4)
+            self.lib.scan(root=root,folder='album')
+            self.assertEqual(reader.call_count,4);self.assertEqual(candidates.call_count,4)
+            self.lib.scan(True,root=root,folder='album')
+            self.assertEqual(reader.call_count,8);self.assertEqual(candidates.call_count,5)
+
+    def test_scan_scope_validation_and_traversal_failure(self):
+        from unittest.mock import patch
+        root=self.track['root'];rel='Japanese/Artist/Record [mora]'
+        for args in ({'folder':rel},{'root':'unknown'},{'root':root,'folder':'../Lyrics'},{'root':root,'folder':str(self.album)},{'root':root,'folder':[]},{'root':root,'folder':rel+'/01.flac'},{'root':root,'folder':'missing'}):
+            with self.assertRaises((ValueError,KeyError,OSError)):self.lib.start_scan(**args)
+            self.assertFalse(self.lib.lock.locked())
+        link=self.music/'scan-link';link.symlink_to(self.album,target_is_directory=True)
+        try:
+            with self.assertRaises(ValueError):self.lib.start_scan(root=root,folder='scan-link')
+            with patch('backend.library.os.scandir',side_effect=PermissionError('denied')):
+                self.lib.scan(root=root,folder=rel)
+            self.assertEqual(self.lib.scan_status()['error_count'],1)
+            self.assertEqual(self.lib.track(self.track['id'])['available'],1)
+        finally:link.unlink()
+
     def test_detail_stored_flac_metadata(self):
         from backend.flac_manager.reader import read, streaminfo, tags
         snapshot=read(self.file); vendor, raw=tags(snapshot)

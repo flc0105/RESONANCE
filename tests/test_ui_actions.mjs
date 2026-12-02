@@ -263,3 +263,18 @@ test('folder failure controls retry both panes through one shared request and pr
  assert.match(viewText,/class="file-list"[\s\S]*class="folder-error-state"[\s\S]*root.online===false\?'音乐库离线':'加载失败'[\s\S]*{{err}}[\s\S]*@click="retry"/)
  assert.match(viewText,/v-if="!busy&&!items.length&&!err" class="empty-state">目录为空/)
 })
+
+
+test('global scan lives beside search, directory menu and saved settings row use exact scopes',async()=>{
+ const app=await src('App.vue'),library=await src('views/LibraryView.vue'),playlist=await src('views/PlaylistsView.vue'),folder=await src('views/FoldersView.vue'),settings=await src('views/SettingsView.vue')
+ assert.match(app,/<\/form><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
+ assert.doesNotMatch(library,/l.start\(/);assert.doesNotMatch(playlist,/l.start\(/)
+ assert.match(folder,/v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"[\s\S]*?扫描该目录[\s\S]*?扫描该音乐库/)
+ assert.match(settings,/<IconButton :icon="RefreshCw"[\s\S]*?@click="scanRoot\(root\)"\/><button class="btn"[^>]*@click="cfg.roots.splice/)
+ const calls=[],l={scan:{running:false},stats:{roots:[{path:'/music',id:'r'}]},start:async(...a)=>calls.push(a),fail:e=>assert.fail(e.message)},menu=ref(null),busy=ref(false)
+ const scanFolder=new Function('l','menu','closeMenu',folder.slice(folder.indexOf('async function scanFolder()'),folder.indexOf('function closeMenu()'))+';return scanFolder')(l,menu,()=>{menu.value=null})
+ menu.value={root:'r',path:'A/B'};await scanFolder();menu.value={root:'r',path:''};await scanFolder();menu.value={root:'r',path:'a.flac',track:{id:'t'}};await scanFolder()
+ const scanRoot=new Function('l','busy',settings.slice(settings.indexOf('function savedRoot('),settings.indexOf('const lyricOptions='))+';return scanRoot')(l,busy)
+ await scanRoot({path:'/unsaved'});await scanRoot({path:'/music'});l.scan.running=true;await scanRoot({path:'/music'})
+ assert.deepEqual(calls,[[false,{root:'r',folder:'A/B'}],[false,{root:'r'}],[false,{root:'r'}]])
+})

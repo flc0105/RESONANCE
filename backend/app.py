@@ -137,7 +137,8 @@ def create_app(test_config=None):
     def scan_status(): return jsonify(lib.scan_status())
     @app.post('/api/scan')
     def scan():
-        if not lib.start_scan(bool(body().get('force',False))): abort(409,description='Scan already running')
+        params=body()
+        if not lib.start_scan(bool(params.get('force',False)),params.get('root'),params.get('folder')): abort(409,description='Scan already running')
         return jsonify(lib.scan_status()),202
     @app.get('/api/albums')
     def albums(): return jsonify(lib.albums(request.args.get('q',''),**paging()))

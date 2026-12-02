@@ -17,7 +17,7 @@ EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff'
 
 def norm(s): return unicodedata.normalize('NFC', str(s)).casefold()
 def ident(*parts): return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()[:32]
-def scan_stamp(path, priority): return f"{SOURCE_POLICY_VERSION}:{index_stamp(path,priority)}"
+def scan_stamp(path, priority, memo=None): return f"{SOURCE_POLICY_VERSION}:{index_stamp(path,priority,memo)}"
 def number(s):
     m = re.match(r'\s*(\d+)', str(s or ''))
     return int(m.group(1)) if m else 0
@@ -189,11 +189,29 @@ class Library:
             if len(self.status['errors'])<100: self.status['errors'].append(str(msg))
     def scan_status(self):
         with self.status_lock: return json.loads(json.dumps(self.status))
-    def start_scan(self, force=False):
+    def scan_targets(self, root=None, folder=None):
+        if root is None:
+            if folder is not None: raise ValueError('Folder requires a library root')
+            return [(r, '', Path(r['path'])) for r in self.roots()]
+        if not isinstance(root, str) or not root: raise ValueError('Invalid library root')
+        if folder is not None and not isinstance(folder, str): raise ValueError('Invalid folder')
+        r=self.get_root(root); base=Path(r['path']); rel=Path(folder or '')
+        if rel.is_absolute() or '..' in rel.parts: raise ValueError('Invalid path')
+        if not rel.parts: return [(r, '', base)]
+        target=safe_path(base, rel)
+        if any(base.joinpath(*rel.parts[:i]).is_symlink() for i in range(1,len(rel.parts)+1)):
+            raise ValueError('Symbolic link directories are not scanned')
+        if not target.is_dir(): raise NotADirectoryError(str(target))
+        return [(r, rel.as_posix()+'/', base/rel)]
+    def start_scan(self, force=False, root=None, folder=None):
         if not self.lock.acquire(blocking=False): return False
+        try:
+            if root is not None or folder is not None: self.scan_targets(root,folder)
+        except Exception:
+            self.lock.release(); raise
         self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         try:
-            threading.Thread(target=self.scan,args=(force,True),daemon=True).start()
+            threading.Thread(target=self.scan,args=(force,True,root,folder),daemon=True).start()
         except Exception as e:
             self._error(e); self._finish_scan('Scan failed'); raise
         return True
@@ -218,42 +236,62 @@ class Library:
             raise
         finally:
             c.execute('RELEASE index_track')
-    def scan(self, force=False, locked=False):
+    def scan(self, force=False, locked=False, root=None, folder=None):
         if not locked:
             self.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         message='Scan failed'
         try:
-            roots=self.roots(); ids=[r['id'] for r in roots]
-            with self.db() as c:
-                if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
-                else: c.execute('UPDATE tracks SET available=0')
+            targets=self.scan_targets(root,folder)
+            if root is None:
+                ids=[r['id'] for r,_,_ in targets]
+                with self.db() as c:
+                    if ids: c.execute('UPDATE tracks SET available=0 WHERE available<>0 AND root NOT IN ('+','.join('?'*len(ids))+')',ids)
+                    else: c.execute('UPDATE tracks SET available=0 WHERE available<>0')
             processed=indexed=0
             priority=self.config()['artwork']['priority']; artwork_memo={}
-            for r in roots:
+            for r,prefix,target in targets:
                 base=Path(r['path']); seen=set(); walk_errors=[]
                 if not r['online']:
-                    with self.db() as c: c.execute('UPDATE tracks SET available=0 WHERE root=?',(r['id'],))
+                    if not prefix:
+                        with self.db() as c: c.execute('UPDATE tracks SET available=0 WHERE root=? AND available<>0',(r['id'],))
                     self._error(f"Offline: {r['name']}"); continue
-                with self.db() as c: old={x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp FROM tracks WHERE root=?',(r['id'],))}
+                # Binary path range uses ix_root, without LIKE case folding or wildcards.
+                where='root=?'; params=[r['id']]
+                if prefix:
+                    where+=' AND rel>=? AND rel<?'; params.extend((prefix,prefix[:-1]+'0'))
+                with self.db() as c: old={x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available FROM tracks WHERE '+where,params)}
+                # If the mounted root or target is replaced during traversal, do not
+                # infer missing files from the incomplete directory snapshot.
+                def directory_identity(path):
+                    st=path.stat(); return st.st_dev,st.st_ino
+                try:
+                    identity=(directory_identity(base),directory_identity(target))
+                except OSError as e:
+                    self._error(e); continue
                 with self.db() as c:
-                    for parent,dirs,files in os.walk(base,followlinks=False,onerror=walk_errors.append):
-                        dirs[:]=[d for d in dirs if not (Path(parent)/d).is_symlink()]
-                        for f in files:
-                            p=Path(parent)/f
-                            if p.suffix.lower() not in EXT or p.is_symlink(): continue
-                            rel=p.relative_to(base).as_posix(); seen.add(rel); processed+=1
-                            try:
-                                st=p.stat(); prev=old.get(rel); stamp=scan_stamp(p,priority)
-                                if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime'] and stamp==prev['index_stamp']:
-                                    c.execute('UPDATE tracks SET available=1 WHERE root=? AND rel=?',(r['id'],rel))
-                                else:
-                                    t=self.read_track(p,r,rel,st,priority,stamp,artwork_memo)
-                                    self.index_track(c,t); indexed+=1
-                            except Exception as e:
-                                self._error(f'{rel}: {e}'); c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel=?',(r['id'],rel))
-                            if processed%50==0: c.commit(); self._update(processed=processed,indexed=indexed)
-                    if not walk_errors and base.is_dir():
-                        c.executemany('UPDATE tracks SET available=0 WHERE root=? AND rel=?',[(r['id'],rel) for rel in old.keys()-seen])
+                    for entry in self.scan_files(target,walk_errors):
+                        p=Path(entry.path); rel=p.relative_to(base).as_posix(); seen.add(rel); processed+=1
+                        prev=old.get(rel)
+                        try:
+                            st=entry.stat(follow_symlinks=False); stamp=scan_stamp(p,priority,artwork_memo)
+                            if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime'] and stamp==prev['index_stamp']:
+                                if not prev['available']: c.execute('UPDATE tracks SET available=1 WHERE root=? AND rel=?',(r['id'],rel))
+                            else:
+                                t=self.read_track(p,r,rel,st,priority,stamp,artwork_memo)
+                                self.index_track(c,t); indexed+=1
+                        except Exception as e:
+                            self._error(f'{rel}: {e}')
+                            if prev and prev['available']: c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel=?',(r['id'],rel))
+                        if processed%50==0:
+                            if c.in_transaction: c.commit()
+                            self._update(processed=processed,indexed=indexed)
+                    try:
+                        if identity!=(directory_identity(base),directory_identity(target)):
+                            walk_errors.append(f'Directory changed during scan: {target}')
+                    except OSError as e: walk_errors.append(e)
+                    if not walk_errors and base.is_dir() and target.is_dir():
+                        missing=[(r['id'],rel) for rel in old.keys()-seen if old[rel]['available']]
+                        if missing: c.executemany('UPDATE tracks SET available=0 WHERE root=? AND rel=?',missing)
                     else:
                         for e in walk_errors: self._error(e)
                 self._update(processed=processed,indexed=indexed)
@@ -262,6 +300,21 @@ class Library:
             self._error(e); message='Scan failed'
         finally:
             self._finish_scan(message)
+    @staticmethod
+    def scan_files(target, errors):
+        # DirEntry reuses directory-entry attributes; never follow symbolic links.
+        pending=[target]
+        while pending:
+            directory=pending.pop()
+            try:
+                if directory.is_symlink(): raise ValueError(f'Symbolic link directory: {directory}')
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_dir(follow_symlinks=False): pending.append(Path(entry.path))
+                            elif Path(entry.name).suffix.lower() in EXT and entry.is_file(follow_symlinks=False): yield entry
+                        except OSError as e: errors.append(e)
+            except (OSError,ValueError) as e: errors.append(e)
     def public(self,row, raw=False):
         d=dict(row); d.pop('search',None); d.pop('lyrics_artist',None); d.pop('index_stamp',None)
         t=d.pop('tags',None)

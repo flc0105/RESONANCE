@@ -22,7 +22,7 @@
 
 侧栏 EXTENSIONS → Qobuz Downloader。设置中的 App ID、App Secret、App Token 可手动输入；前两项的获取按钮分别读取当前 Web Player 配置和提供 Secret 候选，Token 必须手动填写。凭据保存在服务端 `DATA_DIR/extensions/qobuz/settings.json`（私有文件权限，非加密），界面不回显已保存的 Secret/Token。测试连接显示目录响应语言，不证明音频下载授权。Qobuz 设置可填写独立代理地址（如 `socks5h://127.0.0.1:7891` 或 `http://127.0.0.1:7890`，使用实际端口，不含认证信息）；留空继承后端的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 和 `NO_PROXY` 等环境变量。填写后优先使用该代理，应用于凭据获取、目录查询、封面和音频下载。测试连接和凭据获取使用当前表单中的代理，保存后供后续任务使用；正在执行的任务保留启动时配置。网络功能使用可选依赖 `requests[socks]`，仅实际发起网络操作时加载。在项目 Python 虚拟环境执行 `python -m pip install "requests[socks]>=2.31,<3"` 安装；缺少依赖时仍可启动服务、管理插件、读取任务和归档已下载的音频。媒体地址仍需通过后端本机 DNS 公网地址检查；浏览器中的封面预览走浏览器自身网络。
 
-输入专辑 URL 或 ID，预览曲目、选择 Format 6/7/27（默认27）和曲目后开始下载。页面以获取专辑、下载、写入、完成四步显示当前专辑；点击已到达步骤可回看提交参数和下载记录，返回当前步骤继续操作。URL/ID 输入仅在新建任务时出现。页面进入时恢复最近未完成的任务，没有未完成任务时进入获取专辑步骤。页面标题右侧提供「新建任务」，可排入另一张专辑；未完成的其他任务与已完成的历史记录在下方分别折叠显示，点击可查看。切换任务保留当前页面内的命名和目录草稿。后台按创建顺序串行执行下载与写入，离开页面不取消；仅在有排队、下载、暂停处理或写入中的任务时轮询，进入页面、展开其他任务或执行任务操作时主动刷新。限高曲目队列按正在下载、待下载、已完成排序，显示单曲字节进度、速度、剩余时间和实际规格。暂停后可继续，重启后未完成的下载保持暂停。全部原始音频和封面下载完成后原位进入「待写入标签」。可点击单曲信息图标读取实际待写入的 Metadata。通过「目标音乐库」打开公共音乐库目录选择器，按音乐库和子目录逐级浏览，支持面包屑、返回上一级及选择当前目录，进入目录时按需读取。离线库不可选，取消保留原保存位置。选择按钮显示目标目录绝对路径，专辑目录名单独编辑。选择目录、编辑专辑目录名和文件名后点击「写入标签并保存」；默认 `Artist - Title (Year) [Qobuz] [FLAC 16-44]/01-Title.flac`，规格读取实际音频，多碟保留 CD 子目录，混合规格显示为混合。命名编辑不改变标签。复用参考下载器标签顺序、Vendor、PERFORMERS 和 8192 字节 Padding。拒绝目标目录冲突；发布成功后可打开目录或手动刷新曲库。
+输入专辑 URL 或 ID，预览曲目、选择 Format 6/7/27（默认27）和曲目后开始下载。页面以获取专辑、下载、写入、完成四步显示当前专辑；点击已到达步骤可回看提交参数和下载记录，返回当前步骤继续操作。URL/ID 输入仅在新建任务时出现。页面进入时恢复最近未完成的任务，没有未完成任务时进入获取专辑步骤。页面标题右侧提供「新建任务」，可排入另一张专辑；未完成的其他任务与已完成的历史记录在下方分别折叠显示，点击可查看。切换任务保留当前页面内的命名和目录草稿。后台按创建顺序串行执行下载与写入，离开页面不取消；仅在有排队、下载、暂停处理或写入中的任务时轮询，进入页面、展开其他任务或执行任务操作时主动刷新。限高曲目队列按正在下载、待下载、已完成排序，显示单曲字节进度、速度、剩余时间和实际规格。暂停后可继续，重启后未完成的下载保持暂停。全部原始音频和封面下载完成后原位进入「待写入标签」。可点击单曲信息图标读取实际待写入的 Metadata。通过「目标音乐库」打开公共音乐库目录选择器，按音乐库和子目录逐级浏览，支持面包屑、返回上一级及选择当前目录，进入目录时按需读取。离线库不可选，取消保留原保存位置。选择按钮显示目标目录绝对路径，专辑目录名单独编辑。选择目录、编辑专辑目录名和文件名后点击「写入标签并保存」；默认 `Artist - Title (Year) [Qobuz] [FLAC 16-44]/01-Title.flac`，规格读取实际音频，多碟保留 CD 子目录，混合规格显示为混合。命名编辑不改变标签。复用参考下载器标签顺序、Vendor、PERFORMERS 和 8192 字节 Padding。拒绝目标目录冲突；发布成功后可打开目录或手动刷新已发布专辑目录的索引。
 
 任务工作区为 `DATA_DIR/extensions/qobuz/tasks/<task_id>/`，保留 `.evidence` 中原始 JSON、来源记录、封面和 `qd.log`、任务状态及 `.work` 中的原始下载文件。只有发布成功并保存任务状态后，按页面清理开关（默认开启）清理原始音频。普通写入失败保留原件；意外进程终止时需检查目标目录，再重试，绝不自动覆盖已有目录。工作区必须在音乐库之外。当前仅支持服务端允许取得完整音频的发行，不支持购买专属下载入口或预览片段。
 
@@ -66,7 +66,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 1. 启动后端时查看首次启动日志中的 `Username: admin` 和 `Initial password:`。首次登录必须输入旧密码并设置至少 8 个字符的新密码，之后才能使用音乐库。密码使用带随机盐的 PBKDF2-SHA256（600,000 次迭代）存入独立的 `data/auth.sqlite3`（权限 0600）。没有注册或多用户。Web 使用 HttpOnly、SameSite=Strict 的 Flask Session Cookie（默认 30 天），媒体原生 Range 请求不需要 Token。`.env` 中的 `ADMIN_TOKEN` 仅供外部脚本通过 `Authorization: Bearer <token>` 使用，不会建立 Web Session。修改密码后旧浏览器会话失效，外部 API Token 不变；修改密码可在设置完成。
 2. 设置 → 添加音乐目录，填写服务端绝对路径，例如 `/mnt/music`，可以多个不重叠的根目录。USB/NAS/SMB/NFS 挂载由 Linux 管理，播放器不负责远程挂载，也不访问手机本地文件。仅播放时可使用只读挂载；使用 FLAC Manager 保存时需要目标文件及目录的写权限。
 3. 设置 → 同步歌词：勾选同目录同名 LRC，填写可选独立目录，选择优先级。
-4. 保存并扫描；扫描在后台线程运行，页面可随时切换或刷新。Online 页面通过同源 SSE 接收扫描状态及曲库更新通知，连接建立和重连时同步当前状态与索引；扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后手动增量扫描；如封面 sidecar 修改但音频文件时间没变化，执行完整重扫。
+4. 保存并扫描；扫描在后台线程运行，页面可随时切换或刷新。Online 页面通过同源 SSE 接收扫描状态及曲库更新通知，连接建立和重连时同步当前状态与索引；扫描完成后专辑、曲目、目录和来源分类更新。外部文件变化后，顶栏搜索旁的扫描图标执行全库增量扫描；文件目录的音乐库、子目录及当前目录菜单提供对应范围的扫描；设置中的音乐库行也可扫描已保存的单个音乐库。保存并扫描仍执行全库增量扫描，完整重扫强制读取 Metadata。增量扫描按文件大小、修改时间及封面/音源规则特征识别变化；未变化且可用的曲目无需重新读取或写入索引。目录封面特征在每次扫描中按目录复用。局部扫描仅更新选中范围，包含子目录。
 5. 在专辑或目录点击播放。底部播放器始终存在，进度拖动、暂停、切歌、队列、随机、循环、桌面音量、Media Session（系统支持时）均已实现。单曲行的 `···` 菜单可查看信息、加入队列或歌单。歌单可创建、重命名、删除、增删曲目、上下移动；歌单详情的播放按钮旁三点菜单提供加入队列、缓存、编辑及删除操作；专辑详情的播放按钮旁三点菜单提供加入队列、加入歌单、缓存和管理 FLAC。专辑曲目筛选与排序使用曲目列表标题旁的筛选菜单。可用曲目的书本图标用于查找其他同艺术家、同曲名版本，离线索引记录可通过更多菜单查找可用版本。
 
 ## 第一版的约定
@@ -87,7 +87,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## API
 
-认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET（按需状态查询）/POST（启动后台扫描，202）；事件 `/api/events` GET（SSE）；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（返回身份 ID）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
+认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET（按需状态查询）/POST（启动后台扫描，202；`force` 强制重扫，可选 `root` 指定音乐库 ID，`folder` 指定该库下的相对目录，省略二者为全库）；事件 `/api/events` GET（SSE）；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（返回身份 ID）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
 
 ### Online 事件通道
 

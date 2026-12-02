@@ -107,3 +107,11 @@ test('completed tasks never take initial focus and remain available only in hist
 test('page actions use the existing title row, with no separate toolbar, and history remains separate',async()=>{
   const text=await readFile(new URL('../frontend/src/extensions/qobuz/QobuzPage.vue',import.meta.url),'utf8');const template=text.split('<template>')[1];assert.match(template,/<Teleport v-if="headerActions" :to="headerActions"><div class="qd-header-actions">[\s\S]*?新建任务[\s\S]*?<\/div><\/Teleport>\s*<section class="panel qd-panel">\s*<UiStepper/);assert.match(text,/inject\('extensionPageActions'\)/);assert.doesNotMatch(text,/qd-page-actions/);assert.match(template,/v-for="group in taskGroups"/);assert.doesNotMatch(text,/qd-toolbar/);
 });
+
+
+test('completed publication scans only its saved destination including multi-disc children',async()=>{
+ const calls=[],job={id:'finished',state:'completed',tracks:[],plan:{rootId:'r',rel:'Japanese',folder:'Release'}}
+ const dispatch=async(id,action,params)=>{if(action==='settings.get')return {};if(action==='task.list')return [job];if(action==='task.detail'){assert.equal(params.taskId,'finished');return job}throw Error(action)}
+ const l={scan:{running:false},start:async(...args)=>calls.push(args),fail:e=>assert.fail(e.message)}
+ const f=await fixture('QobuzPage','selectTask,scan',dispatch,{deps:{useLibrary:()=>l}});await f.mounted();await f.state.selectTask('finished');await f.state.scan();assert.deepEqual(calls,[[false,{root:'r',folder:'Japanese/Release'}]]);f.unmounted()
+})

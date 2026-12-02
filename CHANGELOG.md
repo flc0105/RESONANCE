@@ -1,3 +1,9 @@
+## v0.1.86
+
+- Move the normal full-library scan command from library page headings into the Online banner beside search. Add scoped scan commands to the existing folder context menu and saved music-root rows; keep explicit settings scans and save-and-scan behavior.
+- Use a single scan implementation with optional root and directory scope, exact indexed path bounds, per-directory artwork fingerprint caching, DirEntry traversal, and no per-track updates for unchanged available rows. Preserve forced rescans, source/artist indexing, original files, SSE completion and Offline separation.
+- Refresh only the published album directory from Qobuz completion. Reject invalid or symlink directory scopes; preserve out-of-scope records and avoid missing-file inference after traversal failures.
+
 ## v0.1.85
 
 - Replace permanent Online Session scan polling with one authenticated same-origin SSE channel. Start scans asynchronously and push current state and completion; restore state and refresh the library on connection/reconnection.
