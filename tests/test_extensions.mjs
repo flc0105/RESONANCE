@@ -151,16 +151,38 @@ test('closing while scan creation is pending cancels the returned job',async()=>
  })
 
 
-test('mora is separately registered and contributes only album and folder actions',async()=>{
+test('mora registers album, folder and FLAC validation actions',async()=>{
   for(const mount of ['album.actions','folder.actions']){
     const actions=registeredActions(['integrity','mora'],mount)
     assert.deepEqual(actions.map(a=>a.label),['音频完整性检查','mora 标准标签检查'])
     assert.equal(registeredActions(['mora'],mount)[0].key,`mora:${mount}`)
   }
+  assert.deepEqual(registeredActions([], 'flac-manager.validation'),[])
+  assert.deepEqual(registeredActions(['integrity','organizer'],'flac-manager.validation'),[])
+  const [validation]=registeredActions(['mora'],'flac-manager.validation')
+  assert.equal(validation.label,'Structure Validation');assert.equal(validation.dialogClass,'fm-tool-dialog');assert.equal(validation.descriptionKey,'rel')
   assert.deepEqual(registeredActions(['mora'],'track.actions'),[])
   const mora=await src('mora/MoraDialog.vue'),integrity=await src('integrity/IntegrityDialog.vue')
   assert.match(mora,/extension-id="mora"/)
   assert.match(integrity,/extension-id="integrity"/)
+})
+
+test('registered FLAC validator dispatches the selected original snapshot and discards closed requests',async()=>{
+  const source=(await src('mora/StructureValidation.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  let mount,dispose;const calls=[]
+  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'T',token:'snapshot',rel:'file.flac'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const state=new Function(...Object.keys(deps),source+'\nreturn {result,loading,error,load}')(...Object.values(deps))
+  const first=mount();assert.equal(calls[0].extension,'mora');assert.equal(calls[0].action,'structure.validate');assert.deepEqual(calls[0].params,{trackId:'T',token:'snapshot'})
+  calls[0].reject(new Error('reload'));await first;assert.equal(state.error.value,'reload')
+  const retry=state.load();calls[1].resolve({applicable:false});await retry;assert.deepEqual(state.result.value,{applicable:false})
+  const pending=state.load();dispose();assert.equal(calls[2].signal.aborted,true);calls[2].resolve({applicable:true,passed:true});await pending;assert.equal(state.result.value,null)
+  const {host,calls:requests,loads,access}=await hostFixture()
+  access(true);requests[0].resolve(['mora']);await flush()
+  const [action]=host.actions('flac-manager.validation');const opening=host.open(action,{trackId:'T',token:'snapshot',rel:'file.flac'});loads[0].resolve({default:'validation'});await opening
+  assert.equal(host.active.value.context.rel,'file.flac')
+  const disable=host.manage('mora',false);requests[1].resolve([{id:'mora',enabled:false,state:'disabled'}]);await disable
+  assert.equal(host.active.value,null);assert.deepEqual(host.actions('flac-manager.validation'),[])
+  await host.open(action,{});assert.equal(loads.length,1)
 })
 
 for(const plugin of ['integrity','mora'])test(`${plugin} report search resets page, persists through polling and ignores stale requests`,async()=>{

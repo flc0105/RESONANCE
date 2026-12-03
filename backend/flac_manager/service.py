@@ -8,18 +8,20 @@ import shutil
 import subprocess
 from .reader import read,tags,streaminfo,block_summary,picture,Conflict,stat_key,digest
 from .writer import plan,stage,frame_hash
-from .validators import mora
 from ..artwork import folder_candidates
 from PIL import Image
 from io import BytesIO
 
+def track_snapshot(library,id):
+    t=library.track(id)
+    if not t['available'] or t['codec']!='FLAC': raise ValueError('Select an available FLAC track')
+    return t,read(library.path(t))
+
+
 class Manager:
     def __init__(self,lib): self.lib=lib; self.secret=secrets.token_bytes(32)
     def snapshot(self,id):
-        t=self.lib.track(id)
-        if not t['available'] or t['codec']!='FLAC': raise ValueError('Select an available FLAC track')
-        path=self.lib.path(t)
-        return t,read(path)
+        return track_snapshot(self.lib,id)
     def files(self,scope,id=None,album=None,root=None,folder=None):
         if scope=='track': rows=[self.lib.track(id)]
         elif scope in ('album','folder'):
@@ -33,7 +35,7 @@ class Manager:
         return [dict(id=t['id'],rel=t['rel'],title=t['title'],source=t['source'],bits=t['bits'],rate=t['rate']) for t in rows if t['codec']=='FLAC' and t['available']]
     def inspect(self,id):
         t,s=self.snapshot(id); vendor,rows=tags(s); info=streaminfo(s.blocks[0]); duration=info['duration']
-        return dict(id=id,rel=t['rel'],source=t['source'],token=s.token,tags=rows,vendor=vendor,blocks=[block_summary(b,i) for i,b in enumerate(s.blocks)],info=dict(info,size=s.stat.st_size,audio_offset=s.audio_offset,bitrate=round((s.stat.st_size-s.audio_offset)*8/duration) if duration else 0,metadata_sha256=s.metadata_hash),mora=mora(s))
+        return dict(id=id,rel=t['rel'],source=t['source'],token=s.token,tags=rows,vendor=vendor,blocks=[block_summary(b,i) for i,b in enumerate(s.blocks)],info=dict(info,size=s.stat.st_size,audio_offset=s.audio_offset,bitrate=round((s.stat.st_size-s.audio_offset)*8/duration) if duration else 0,metadata_sha256=s.metadata_hash))
     def image(self,id,index,token):
         _,s=self.snapshot(id)
         if token!=s.token: raise Conflict('File changed; reload')

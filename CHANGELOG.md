@@ -1,3 +1,7 @@
+## v0.1.106
+
+- Register FLAC Manager Structure Validation as an on-demand mora extension action; keep the existing layout and validation rules, hide the action when disabled.
+
 ## v0.1.105
 
 - Store Organizer source rules solely in editable JSON; initialize the data file on first use, remove reset and in-code defaults.

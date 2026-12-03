@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from mutagen.flac import FLAC
 from ...artwork import NAMES as COVER_NAMES
-from ...flac_manager.validators import TRACK, PRODUCT
+from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...file_locations import file_stamp, validate_locations, relocate_files
 from ...library import EXT, atomic_json, norm
 from ...lyrics import find_exact

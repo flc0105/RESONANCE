@@ -1,14 +1,12 @@
 """mora metadata profile, shared by single-file and batch validation."""
 from collections import Counter
-from .reader import comments, streaminfo
+from ...flac_manager.reader import comments, streaminfo
+from ...sources import MORA_MARKER as MARKER, MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 
-MARKER='45b1d925-1448-5784-b4da-b89901050a13'
 LAST=('50dbf5a2-f864-5c17-be00-c36dfd3df7b4','ff8ca75f-2d68-52eb-85d6-1580486025a4')
 BASES=(8244,8258,8288,8302)
 PREFIX=tuple('ARTIST TITLE ALBUM ALBUMARTIST GENRE GENRENUMBER DATE COMPOSER DISCNUMBER TRACKNUMBER COPYRIGHT ORGANIZATION COMMENT PERFORMER MOOD'.split())
-TRACK='be242671-3d48-5ac8-b762-7d2db4f584b8'
 ISRC='93a74bea-ce97-5571-a56a-c5084dba9873'
-PRODUCT='8e90f26b-372a-5c8c-bb05-1ec0f36ee60c'
 OTHER='07f42305-3c75-529c-ba48-09435e88980d'
 ORDER_A=PREFIX+(MARKER,TRACK,LAST[1],ISRC,PRODUCT,OTHER,LAST[0])
 ORDER_B=PREFIX+(TRACK,ISRC,PRODUCT,OTHER,LAST[0],MARKER,LAST[1])
@@ -43,6 +41,3 @@ def validate_mora(blocks):
     passed=False if any(c['passed'] is False for c in checks) else None if any(c['passed'] is None for c in checks) else True
     return {'applicable':True,'passed':passed,'checks':checks}
 
-
-def mora(s):
-    return validate_mora(s.blocks)
