@@ -2,10 +2,10 @@
 import {ref,computed,nextTick,onBeforeUnmount,watch,useId} from 'vue'
 import {ArrowDownUp,ChevronDown,Check,X} from 'lucide-vue-next'
 import {listenForMenuDismiss} from './dismiss-menu.js'
-const props=defineProps({favoriteOnly:Boolean,showFavorite:Boolean,sort:String,sortOptions:{type:Array,default:()=>[]},artist:String,source:String})
+const props=defineProps({favoriteOnly:Boolean,showFavorite:Boolean,sort:String,sortOptions:{type:Array,default:()=>[]},artist:String,source:String,filterGroups:{type:Array,default:()=>[]}})
 const emit=defineEmits(['change'])
 const id=useId(),trigger=ref(null),popup=ref(null),opened=ref(false),position=ref({})
-const filtered=computed(()=>props.showFavorite&&props.favoriteOnly||!!props.artist||!!props.source)
+const filtered=computed(()=>props.showFavorite&&props.favoriteOnly||!!props.artist||!!props.source||props.filterGroups.some(g=>g.value!==g.options[0].value))
 let stopDismiss
 function place(){
   if(!trigger.value)return
@@ -20,13 +20,17 @@ function entries(){return [...(popup.value?.querySelectorAll('button:not(:disabl
 async function open(){if(opened.value)return;place();opened.value=true;stopDismiss=listenForMenuDismiss({outside,escape:e=>{e.preventDefault();close()}});window.addEventListener('resize',place);window.addEventListener('scroll',scrolled,true);await nextTick();if(opened.value){place();(popup.value?.querySelector('[aria-checked="true"]')||entries()[0])?.focus({preventScroll:true})}}
 function choose(key,value){emit('change',key,value);close()}
 function key(e){const a=entries(),i=a.indexOf(document.activeElement);if(e.key==='Tab'){close(false);trigger.value?.focus({preventScroll:true});return}if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?a.length-1:(i+(e.key==='ArrowDown'?1:-1)+a.length)%a.length;a[n]?.focus()}
-watch(()=>[props.showFavorite,props.favoriteOnly,props.sort,props.artist,props.source],()=>close(false))
+watch(()=>[props.showFavorite,props.favoriteOnly,props.sort,props.artist,props.source,props.filterGroups],()=>close(false))
 onBeforeUnmount(()=>close(false))
 </script>
 <template>
   <button ref="trigger" type="button" class="track-filter-trigger" :class="{filtered, 'is-open':opened}" aria-label="筛选与排序" title="筛选与排序" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="opened?id:undefined" @click="opened?close():open()" @keydown.down.prevent="open()" @keydown.up.prevent="open()"><ArrowDownUp class="ic"/><ChevronDown class="track-filter-chevron"/><span v-if="filtered" class="track-filter-dot" aria-hidden="true"/></button>
   <Teleport to="body">
     <div v-if="opened" :id="id" ref="popup" class="track-filter-popup" :style="position" role="menu" aria-label="筛选与排序" @keydown="key">
+      <div v-for="group in filterGroups" :key="group.key" role="group" :aria-label="group.label" class="track-filter-group">
+        <div class="track-filter-label">{{group.label}}</div>
+        <button v-for="option in group.options" :key="option.value" type="button" role="menuitemradio" :aria-checked="group.value===option.value" @click="choose(group.key,option.value)"><span class="track-filter-check"><Check v-if="group.value===option.value" class="ic"/></span>{{option.label}}</button>
+      </div>
       <div v-if="showFavorite||artist||source" role="group" aria-label="筛选" class="track-filter-group">
         <div class="track-filter-label">筛选</div>
         <template v-if="showFavorite">

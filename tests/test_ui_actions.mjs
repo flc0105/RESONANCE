@@ -265,7 +265,7 @@ test('folder failure controls retry both panes through one shared request and pr
  view.retrySignal.value={rootId:'other',path:''};await settle();assert.equal(requests.length,5)
  assert.match(nodeText,/v-if="error&&open"[\s\S]*class="icon-btn node-retry"[\s\S]*@click.stop="retry"/);assert.doesNotMatch(nodeText,/class="plain-button node-hint"/)
  assert.match(viewText,/class="file-list"[\s\S]*class="folder-error-state"[\s\S]*root.online===false\?'音乐库离线':'加载失败'[\s\S]*{{err}}[\s\S]*@click="retry"/)
- assert.match(viewText,/v-if="!busy&&!items.length&&!err" class="empty-state">目录为空/)
+ assert.match(viewText,/v-if="!busy&&!items.length&&!err" class="empty-state">\{\{searchTerm\?'没有匹配结果':'目录为空'\}\}/)
 })
 
 

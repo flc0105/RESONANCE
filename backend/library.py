@@ -532,7 +532,13 @@ class Library:
             c.execute('BEGIN')
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
-            if sort=='plays': order='(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,'+order
+            sorts={'artist':'artist COLLATE NOCASE,title COLLATE NOCASE',
+                   'title':'title COLLATE NOCASE,artist COLLATE NOCASE',
+                   'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC',
+                   'recent':'mtime DESC',
+                   'favorite_added':'(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) DESC'}
+            if sort in sorts: order=sorts[sort]+','+order
+            order+=',id'
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             year=self.album_years(c,[album]).get(album,'') if album else ''
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
@@ -582,11 +588,11 @@ class Library:
             favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
             favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
             return dict(artist=artist,primary=primary,appearances=appearances,favorites=[self.public(r) for r in favorites],favorite_count=favorite_count)
-    def facets(self,field,scope='primary',q=''):
+    def facets(self,field,scope='primary',q='',pinned=False,sort=''):
         assert field in ('artist','source')
         with self.db() as c:
             if field == 'artist':
-                rows=self.artists.facets(c,scope)
+                rows=self.artists.facets(c,scope,pinned=pinned,sort=sort)
                 if q: rows=[row for row in rows if norm(q) in norm(row['name'])]
                 return self.artist_artwork.decorate(rows)
             return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
@@ -596,9 +602,10 @@ class Library:
             d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
             d['artists']=self.artists.count(c)
         return dict(d,roots=self.roots())
-    def folder(self,root,rel=''):
+    def folder(self,root,rel='',q=''):
         p=safe_path(self.get_root(root)['path'],rel)
         if not p.is_dir(): raise ValueError('Not a directory')
+        if q.strip(): return self.search_folder(root,rel,p,norm(q.strip()))
         entries=[]
         prefix=rel.rstrip('/')+'/' if rel else ''
         # Summarize indexed, available audio recursively in one database read.
@@ -621,13 +628,38 @@ class Library:
             if path in tracks: entry['track']=tracks[path]
             entries.append(entry)
         return entries
+    def search_folder(self,root,rel,directory,keyword):
+        # Search the real directory tree without following links or reading audio metadata.
+        prefix=rel.rstrip('/')+'/' if rel else ''
+        tracks={}; totals={}
+        with self.db() as c:
+            for row in c.execute('SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?',(root,len(prefix),prefix)):
+                tracks[row['rel']]=self.public(row)
+                for parent in PurePosixPath(row['rel']).parents:
+                    key=str(parent)
+                    if key=='.' or key==rel: break
+                    count,size=totals.get(key,(0,0));totals[key]=(count+1,size+(row['size'] or 0))
+        def fail(error): raise error
+        entries=[]
+        for current,dirs,files in os.walk(directory,followlinks=False,onerror=fail):
+            dirs[:]=[name for name in dirs if not name.startswith('.') and not (Path(current)/name).is_symlink()]
+            for name,is_dir in [(name,True) for name in dirs]+[(name,False) for name in files]:
+                f=Path(current)/name
+                if name.startswith('.') or f.is_symlink() or keyword not in norm(name): continue
+                path=(Path(rel)/f.relative_to(directory)).as_posix()
+                entry={'name':name,'rel':path,'directory':is_dir}
+                if is_dir:
+                    count,size=totals.get(path,(0,0));entry.update(music_count=count,music_size=size)
+                elif path in tracks: entry['track']=tracks[path]
+                entries.append(entry)
+        return sorted(entries,key=lambda x:(not x['directory'],norm(x['rel']),x['rel']))
     def playlists(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT p.*,count(i.id) AS count FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.id')]
     def playlist(self,id):
         with self.db() as c:
             p=c.execute('SELECT * FROM playlists WHERE id=?',(id,)).fetchone()
             if not p: raise KeyError('Playlist not found')
-            rows=c.execute('SELECT tracks.*,i.id AS item_id, '+self.RELATED_COUNT+' FROM playlist_items i JOIN tracks ON tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
+            rows=c.execute('SELECT tracks.*,i.id AS item_id,(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) AS favorite_added, '+self.RELATED_COUNT+' FROM playlist_items i JOIN tracks ON tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
         return dict(p,items=[self.public(x) for x in rows])
     def create_playlist(self,name):
         name=str(name).strip()

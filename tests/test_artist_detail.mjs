@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fetchLibraryPages,createLibraryPositions} from '../frontend/src/library-position.js'
 import {query} from '../frontend/src/api.js'
+import {trackSortOptions,favoriteSortOption} from '../frontend/src/track-sort.js'
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const instantiate=(text,args,result)=>new Function(...Object.keys(args),script(text)+'\nreturn '+result)(...Object.values(args))
@@ -18,7 +19,7 @@ test('artist page preserves both scopes, sorts albums and uses existing track fi
  await state.playArtist();assert.match(requests.at(-1),/artist_id=7/);assert.deepEqual(plays[0][0].map(x=>x.id),['x','y','z']);state.playFavorite(1);assert.equal(plays[1][1],1);player.current={id:'y'};player.playing=true;state.playFavorite(1);assert.equal(plays[2],'toggle');assert.deepEqual(errors,[])
  assert.match(text,/<AlbumCard v-for="album in primary"/);assert.match(text,/<AlbumCard v-for="album in appearances"/);assert.match(text,/<TrackCollectionActions :track="track" compact/);assert.match(text,/\(\)=>l\.collectionRevision/)
  const list=await src('views/LibraryView.vue'),card=await src('components/ArtistCard.vue'),main=await src('main.js')
- assert.match(list,/role="switch"[^>]*:aria-checked="route.query.scope==='all'"/);assert.match(list,/query\(\{scope:route.query.scope==='all'\?'all':undefined,q:q.value\}\)/);assert.match(card,/path:'\/artists\/'\+artist.id/);assert.match(main,/path:'\/artists\/:id'/)
+ assert.match(list,/:filter-groups="artistFilters"/);assert.match(list,/scope:route.query.scope==='all'\?'all':undefined,q:q.value,pinned:/);assert.match(card,/path:'\/artists\/'\+artist.id/);assert.match(main,/path:'\/artists\/:id'/)
 })
 
 test('artist navigation ignores stale responses and stops pending playback on unmount',async()=>{
@@ -35,22 +36,20 @@ test('shared album card collects all tracks using the same pagination utility',a
  assert.match(await src('views/LibraryView.vue'),/<AlbumCard v-for="a in items"/)
 })
 
-test('artist discovery switch preserves the original compact theme-token styling',async()=>{
- const list=await src('views/LibraryView.vue')
- assert.match(list,/\.artist-scope-switch\{[^}]*border:1px solid var\(--line\);background:var\(--surface\);color:var\(--muted\)/)
- assert.match(list,/\.scope-track\{width:29px;height:16px;[^}]*background:var\(--line2\)/)
- assert.match(list,/\.artist-scope-switch\[aria-checked=true\]\{color:var\(--accent\)\}/)
- assert.match(list,/role="switch"[^>]*:aria-checked="route.query.scope==='all'"/)
- assert.match(list,/setFilter\('scope',route.query.scope==='all'\?'':'all'\)/)
- assert.doesNotMatch(list,/\.artist-scope-switch:(hover|focus-visible)/)
+test('artist discovery uses independent scope and star groups in the shared menu',async()=>{
+ const list=await src('views/LibraryView.vue'),menu=await src('components/ui/TrackFilterMenu.vue')
+ assert.doesNotMatch(list,/artist-scope-switch/)
+ assert.match(list,/:filter-groups="artistFilters"/)
+ assert.match(list,/key:'scope'.*label:'全部艺术家'/)
+ assert.match(list,/key:'pinned'.*label:'仅收藏（置顶）'/)
+ assert.match(menu,/choose\(group.key,option.value\)/)
 })
-
 
 test('discovery search and sorting preserve the current URL filters',async()=>{
  const text=await src('views/LibraryView.vue'),card=await src('components/ArtistCard.vue'),calls=[],requests=[]
  const route={path:'/artists',fullPath:'/artists?scope=all&q=Aimer',query:{scope:'all',q:'Aimer'},params:{}}
  const router={push:x=>calls.push(x),replace:x=>calls.push(x)}
- const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>router,usePlayer:()=>({}),useLibrary:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,api:async path=>{requests.push(path);return path.startsWith('/artists')?[{id:1,name:'Aimer'}]:{items:[{id:'a'}],total:1}}},'{load,search,setFilter,filter,items,albumSortOptions}')
+ const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>router,usePlayer:()=>({}),useLibrary:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,trackSortOptions,favoriteSortOption,api:async path=>{requests.push(path);return path.startsWith('/artists')?[{id:1,name:'Aimer'}]:{items:[{id:'a'}],total:1}}},'{load,search,setFilter,filter,items,albumSortOptions}')
  await vm.load();assert.match(requests.at(-1),/scope=all/);assert.match(requests.at(-1),/q=Aimer/);assert.equal(vm.items.value[0].name,'Aimer')
  vm.filter.value='UBIQUE';vm.search();assert.deepEqual(calls.at(-1),{path:'/artists',query:{scope:'all',q:'UBIQUE'}})
  vm.setFilter('scope','');assert.equal(calls.at(-1).query.q,'Aimer')
