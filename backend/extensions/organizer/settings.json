@@ -1,0 +1,34 @@
+{
+  "rules": [
+    {
+      "tag": "45b1d925-1448-5784-b4da-b89901050a13",
+      "op": "equals",
+      "value": "10006001",
+      "source": "mora"
+    },
+    {
+      "tag": "comment",
+      "op": "starts_with",
+      "value": "Brought to you by OTOTOY.JP",
+      "source": "OTOTOY"
+    },
+    {
+      "tag": "description",
+      "op": "starts_with",
+      "value": "Interprètes",
+      "source": "Qobuz"
+    },
+    {
+      "tag": "comment",
+      "op": "url_host",
+      "value": "music.amazon.co.jp",
+      "source": "Amazon Music"
+    },
+    {
+      "tag": "comment",
+      "op": "url_host",
+      "value": "play.qobuz.com",
+      "source": "Qobuz"
+    }
+  ]
+}

@@ -306,3 +306,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python unittest: 201 total, 172 passed, 29 skipped; Organizer 19/19. Actual FLAC no-op preview/execution, simulated normalization-insensitive directory lookup, distinct hard links, existing collision and personal-reference relocation regressions passed. No native macOS filesystem test.
 - Node: 171/171 across tests/*.mjs and frontend/tests/*.test.js. Python AST checked; Chromium static layout with actual CSS: 8/8 theme/viewport checks confirmed the dialog and nested preview scrollbars match the existing main-page colors and thin width. Explicitly hidden scrollbar remains hidden. Vite build attempted, unavailable (vite not found); Vue mounting, Flask HTTP and Safari not verified.
+
+## v0.1.105 Shared online metadata and source configuration
+
+- Python unittest: 207 total, 178 passed, 29 skipped. Organizer 21/21 and online metadata 4/4: persisted editable JSON rules and empty-rule restart, exact source hosts, shared album/group context, extension enable/disable, Apple JP search and validated full track pagination, raw JSON export and rejected invalid pagination. Existing Apple artwork and FLAC relocation regression tests pass.
+- Node: 173/173 across tests/*.mjs and frontend/tests/*.test.js. Shared metadata panel, provider change, explicit year confirmation, registry visibility and raw download tested. Changed Python AST and Vue script syntax checked. Chromium static fixture using actual CSS: 12 theme/viewport cases (320–1280 px), equal 38px controls, no horizontal overflow, thin scrollbars; actual Blob download function produced byte-identical JSON and JSONP files from mocked responses.
+- DNS resolution unavailable for mora.jp, music.apple.com and amp-api.music.apple.com; live provider requests unverified. Vite build attempted, unavailable (vite not found); actual Vue mounting, Flask HTTP and Safari not verified.

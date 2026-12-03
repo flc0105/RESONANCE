@@ -1,3 +1,8 @@
+## v0.1.105
+
+- Store Organizer source rules solely in editable JSON; initialize the data file on first use, remove reset and in-code defaults.
+- Share online metadata search, preview and raw download across Organizer and album actions; support mora and Apple Music JP with complete track pagination and explicit year confirmation. Reuse Apple catalog transport and token lifecycle.
+
 ## v0.1.104
 
 - Recognize already-organized files by actual directory-entry identity, including filesystem path aliases; keep distinct hard links and occupied destinations blocked. Label unchanged files in Organizer previews.

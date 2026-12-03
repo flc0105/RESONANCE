@@ -16,16 +16,21 @@ from backend.library import Library, ident
 from backend.file_locations import relocate_files, same_location
 from backend.lyrics import save_lyric_offset, resolve
 from backend.extensions.organizer.service import AlbumOrganizer, spec_label
+from backend.extensions.state import ExtensionState
 from backend.extensions.organizer import mora
-from backend.extensions.organizer.rules import default_rules, source_for, validate_rules, year_for
+from backend.extensions.organizer.rules import source_for, validate_rules, year_for
 from backend.flac_manager.validators import MARKER, PRODUCT, TRACK
+
+
+def initial_rules():
+    return json.loads((Path(__file__).resolve().parents[1]/'backend/extensions/organizer/settings.json').read_text())['rules']
 
 
 class OrganizerRulesTests(unittest.TestCase):
     def test_sources_and_years(self):
         for tags,label in [({MARKER:['10006001']},'mora'),({'comment':['Brought to you by OTOTOY.JP text']},'OTOTOY'),({'description':['Interprètes ...']},'Qobuz'),({'comment':['https://play.qobuz.com/album/id']},'Qobuz'),({'comment':['https://music.amazon.co.jp/albums/id']},'Amazon Music')]:
-            self.assertEqual(source_for(tags,default_rules()),label)
-        self.assertEqual(source_for({'comment':['https://music.amazon.com.evil.test/albums/id']},default_rules()),'')
+            self.assertEqual(source_for(tags,initial_rules()),label)
+        self.assertEqual(source_for({'comment':['https://music.amazon.com.evil.test/albums/id']},initial_rules()),'')
         self.assertEqual(source_for({},[]),'')
         rules=validate_rules([dict(tag='CUSTOM',op='starts_with',value='store:',source='Custom'),dict(tag='CUSTOM',op='equals',value='store:abc',source='mora')])
         self.assertEqual(source_for({'custom':['ignored','store:abc']},rules),'Custom')
@@ -36,14 +41,14 @@ class OrganizerRulesTests(unittest.TestCase):
         self.assertEqual(spec_label([(24,48000),(16,44100),(24,48000)]),'16-44+24-48')
 
     def test_default_streaming_hosts_are_exact(self):
-        defaults=default_rules()
+        defaults=initial_rules()
         self.assertEqual(len(defaults),5)
         self.assertEqual({r['value'] for r in defaults if r['op']=='url_host'}, {'music.amazon.co.jp','play.qobuz.com'})
         for host in ('music.amazon.com','amazon.jp','music.amazon.de','amazon.com','music.amazon.co.jp.evil.test','www.amazon.jp','amazon.co.jp','www.amazon.co.jp','music.amazon.co.uk','qobuz.com','open.qobuz.com','www.qobuz.com','play.qobuz.com.evil.test'):
             self.assertEqual(source_for({'comment':[f'https://{host}/album/a']}, defaults),'',host)
 
     def test_defaults_are_the_only_detection_rules(self):
-        defaults=validate_rules(default_rules())
+        defaults=validate_rules(initial_rules())
         tags={MARKER:['10006001']}
         self.assertEqual(source_for(tags,defaults),'mora')
         self.assertEqual(source_for(tags,[]),'')
@@ -67,7 +72,7 @@ class OrganizerRulesTests(unittest.TestCase):
         raw={'title':'Album','artistName':'Artist','dispStartDate':'2024-02-03','distPartNo':'ABC','trackList':[{'musicId':'track1','title':'Song'},{'musicId':'track2'}]}
         with patch.object(mora,'fetch_text',side_effect=[page,'moraCallback('+json.dumps(raw)+');']) as fetch:
             c=mora.candidate(url,['ABC'],['track1','missing'])
-            self.assertEqual(c['rawJsonp'],'moraCallback('+json.dumps(raw)+');');self.assertEqual(c['catalogMatches'],['ABC']);self.assertEqual(c['matchedTracks'],1);self.assertEqual(c['date'],'2024-02-03');self.assertTrue(fetch.call_args.args[0].endswith('/0000/000/123/packageMeta.jsonp'))
+            self.assertEqual(c['raw'],'moraCallback('+json.dumps(raw)+');');self.assertEqual(c['catalogMatches'],['ABC']);self.assertEqual(c['matchedTracks'],1);self.assertEqual(c['date'],'2024-02-03');self.assertTrue(fetch.call_args.args[0].endswith('/0000/000/123/packageMeta.jsonp'))
         with self.assertRaises(ValueError):mora.product_url('https://mora.jp.evil.test/package/a/b/')
         with self.assertRaises(ValueError):mora.parse_metadata('evil({});')
 
@@ -127,17 +132,49 @@ class OrganizerTests(unittest.TestCase):
         job=self.execute(plan);self.assertEqual(job['state'],'failed');self.assertTrue(self.file.exists());self.assertFalse(dest.exists());self.assertEqual(self.lib.collections.state()['favorites'],[self.old]);self.assertEqual(self.lib.track(self.old)['available'],1)
         with self.lib.db() as c:c.execute('DROP TRIGGER block_move')
 
-    def test_default_rules_edit_delete_and_persist(self):
+    def test_json_rules_edit_delete_and_persist(self):
         settings=self.svc.get_settings({})
-        self.assertEqual(settings['rules'],default_rules())
+        self.assertTrue(self.svc.settings_path.is_file())
+        self.assertEqual(json.loads(self.svc.settings_path.read_text()),settings)
+        self.assertEqual(settings['rules'],initial_rules())
         settings['rules']=[r for r in settings['rules'] if r['source']!='Qobuz']
         self.svc.save_settings({'rules':settings['rules']})
         self.assertEqual(self.scan()['groups'][0]['source'],'')
         self.svc.save_settings({'rules':[]})
         self.assertEqual(self.svc.get_settings({})['rules'],[])
         self.assertEqual(self.scan()['groups'][0]['source'],'')
-        self.svc.save_settings({'rules':self.svc.get_settings({})['defaults']})
-        self.assertEqual(self.scan()['groups'][0]['source'],'Qobuz')
+        self.assertEqual(set(self.svc.get_settings({})),{'rules'})
+        reopened=AlbumOrganizer(self.lib);self.addCleanup(reopened.close)
+        self.assertEqual(reopened.get_settings({}),{'rules':[]})
+        self.assertEqual(json.loads(self.svc.settings_path.read_text()),{'rules':[]})
+
+    def test_online_metadata_shared_context(self):
+        audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scan()
+        album_id=self.lib.track(self.old)['album_id']
+        scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id}
+        local=self.svc.metadata_context(scope)
+        self.assertEqual(local,self.svc.metadata_context(album))
+        self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
+        for context in (scope,album):
+            with patch.object(self.svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
+                self.assertEqual(self.svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
+            with patch('backend.extensions.organizer.mora.candidate',return_value={'date':'2020'}) as candidate:
+                self.assertEqual(self.svc.fetch_metadata(dict(context,provider='mora',url='link')),{'date':'2020'});candidate.assert_called_once_with('link',['CAT'],['T1'])
+        with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
+        with self.assertRaises(KeyError):self.svc.metadata_context({'albumId':'missing'})
+        self.assertNotIn('mora.search',self.svc.actions)
+        self.assertNotIn('mora.metadata',self.svc.actions)
+
+    def test_metadata_and_organizer_disable_together(self):
+        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer},self.lib)
+        album={'albumId':self.lib.track(self.old)['album_id']}
+        self.assertEqual(state.dispatch('organizer','metadata.context',album)['album'],'Album')
+        state.set_enabled('organizer',False)
+        for action in ('metadata.context','metadata.search','metadata.fetch','scan'):
+            with self.assertRaises(KeyError):state.dispatch('organizer',action,album)
+        state.set_enabled('organizer',True)
+        self.assertEqual(state.dispatch('organizer','metadata.context',album)['album'],'Album')
+        state.set_enabled('organizer',False)
 
     def test_cross_device_copy_path_and_settings(self):
         self.svc.save_settings({'rules':[dict(tag='COMMENT',op='starts_with',value='https://play.qobuz',source='Custom')]})

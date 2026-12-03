@@ -14,8 +14,8 @@ from ...file_locations import file_stamp, validate_locations, relocate_files
 from ...library import EXT, atomic_json, norm
 from ...lyrics import find_exact
 from ...sources import first
-from . import mora
-from .rules import default_rules, source_for, source_label, validate_rules, year_for, year_of
+from .metadata import OnlineMetadata
+from .rules import source_for, source_label, validate_rules, year_for, year_of
 
 
 def folder_name(value):
@@ -49,6 +49,10 @@ class AlbumOrganizer:
         self.library=library
         directory=library.data/'extensions'/'organizer'
         self.settings_path=directory/'settings.json'
+        if not self.settings_path.exists():
+            config=json.loads(Path(__file__).with_name('settings.json').read_text(encoding='utf-8'))
+            atomic_json(self.settings_path,{'rules':validate_rules(config['rules'])})
+        self.metadata=OnlineMetadata()
         self.plan_path=directory/'last-plan.json'
         self.job_path=directory/'last-job.json'
         self.lock=threading.RLock()
@@ -63,7 +67,7 @@ class AlbumOrganizer:
         self.closed=False
         self.actions={'settings.get':self.get_settings,'settings.save':self.save_settings,
                       'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
-                      'mora.search':self.search_mora,'mora.metadata':self.metadata_mora}
+                      'metadata.context':self.metadata_context,'metadata.search':self.search_metadata,'metadata.fetch':self.fetch_metadata}
 
     def close(self):
         with self.lock:
@@ -81,9 +85,8 @@ class AlbumOrganizer:
 
     def get_settings(self,params):
         with self.lock:
-            try: config=json.loads(self.settings_path.read_text(encoding='utf-8'))
-            except FileNotFoundError: config={'rules':default_rules()}
-            return {'rules':validate_rules(config['rules']), 'defaults':default_rules()}
+            config=json.loads(self.settings_path.read_text(encoding='utf-8'))
+            return {'rules':validate_rules(config['rules'])}
 
     def save_settings(self,params):
         rules=validate_rules(params.get('rules'))
@@ -197,16 +200,29 @@ class AlbumOrganizer:
             if not group: raise ValueError('专辑已变化，请重新扫描')
             return copy.deepcopy(group)
 
-    def search_mora(self,params):
-        group=self._group(params)
-        keyword=params.get('keyword') or f"{group['artist']} {group['album']}"
-        try:return mora.search(keyword)
-        except OSError as exc:raise ValueError(f'mora 搜索失败：{exc}') from None
+    def metadata_context(self,params):
+        if 'albumId' not in params:
+            g=self._group(params)
+            return {k:g[k] for k in ('artist','album','catalogs','trackIds')}
+        album_id=params['albumId']
+        if not isinstance(album_id,str) or not album_id:
+            raise ValueError('请选择专辑')
+        with self.library.db() as c:
+            rows=c.execute('SELECT albumartist,album,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
+        if not rows: raise KeyError('专辑不存在')
+        catalogs,ids=set(),set()
+        for row in rows:
+            for key,value in json.loads(row['tags'] or '[]'):
+                if norm(key)==PRODUCT and value: catalogs.add(value)
+                if norm(key)==TRACK and value: ids.add(value)
+        return dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids))
 
-    def metadata_mora(self,params):
-        group=self._group(params)
-        try:return mora.candidate(params.get('url'),group['catalogs'],group['trackIds'])
-        except OSError as exc:raise ValueError(f'mora 元数据请求失败：{exc}') from None
+    def search_metadata(self,params):
+        self.metadata_context(params)
+        return self.metadata.search(params)
+
+    def fetch_metadata(self,params):
+        return self.metadata.candidate(params,self.metadata_context(params))
 
     def preview(self,params):
         with self.lock:
