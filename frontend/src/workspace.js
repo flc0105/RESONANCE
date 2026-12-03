@@ -3,7 +3,7 @@ import {readOnlineLyrics,saveOnlineLyricOffset} from './lyrics-resource'
 
 export const onlineWorkspace={
   online:true,
-  homePath:()=>'/albums',
+  homePath:()=>'/home',
   useSession:useAppSession,
   details:(id,api)=>api('/tracks/'+encodeURIComponent(id)),
   lyrics:readOnlineLyrics,

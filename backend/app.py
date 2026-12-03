@@ -3,6 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
+from .home import Home
 from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
 from .lyrics import resolve, lyric_offset, save_lyric_offset
 from . import online_lyrics
@@ -109,6 +110,8 @@ def create_app(test_config=None):
         return jsonify(lib.set_config(body()))
     @app.get('/api/stats')
     def stats(): return jsonify(lib.stats())
+    @app.get('/api/home')
+    def home(): return jsonify(Home(lib).read(request.args.get('period','30'),request.args.get('section',''),**paging(100)))
     @app.get('/api/events')
     def events():
         if request.method == 'HEAD': return Response(mimetype='text/event-stream')

@@ -16,7 +16,7 @@ const pageTitle=computed(()=>{
   return groups.value.flatMap(g=>g.items).find(n=>n[0]===path)?.[1]||(path==='/flac-manager'?'管理 FLAC':path==='/menu'?'更多':'音乐库')
 })
 const storage=browserStorage(),rightVisible=ref(readPanel(storage));function toggleRight(){rightVisible.value=!rightVisible.value;savePanel(storage,rightVisible.value)}
-const playbackView=computed(()=>['/now-playing','/lyrics','/signal','/info'].includes(r.path));const wide=computed(()=>playbackView.value||['/settings','/flac-manager'].includes(r.path)||r.path.startsWith('/extensions/'));const mode=computed(()=>theme.value==='light'||(theme.value==='system'&&!matchMedia('(prefers-color-scheme: dark)').matches))
+const playbackView=computed(()=>['/now-playing','/lyrics','/signal','/info'].includes(r.path));const wide=computed(()=>playbackView.value||['/home','/settings','/flac-manager'].includes(r.path)||r.path.startsWith('/extensions/'));const mode=computed(()=>theme.value==='light'||(theme.value==='system'&&!matchMedia('(prefers-color-scheme: dark)').matches))
 function find(){router.push({path:'/tracks',query:{q:search.value}})}function key(e){if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();searchInput.value?.focus()}}
 const {ready,auth,mustChange,username,password,newPassword,confirmation,busy,error,login,changePassword,logout,switchMode}=workspace.useSession({p,l,storage,onKey:key})
 const extensions=provideExtensions(()=>!offline&&ready.value&&auth.value&&!mustChange.value,router)

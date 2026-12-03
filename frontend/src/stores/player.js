@@ -34,7 +34,7 @@ export const usePlayer=defineStore('player',{
    observe(()=>store.position,()=>{
      if(persistenceActive&&!checkpointTimer)checkpointTimer=setTimeout(()=>checkpoint(store),1000)
    })
-   listen(window,'pagehide',()=>{if(persistenceActive)persistence.saveQueue(store)})
+   listen(window,'pagehide',()=>{if(persistenceActive)persistence.saveQueue(store);if(!audio.paused&&!audio.seeking)sample();source?.listening?.pagehide?.()})
    listen(document,'visibilitychange',()=>{if(document.visibilityState==='hidden'&&persistenceActive)persistence.saveQueue(store)})
    listen(audio,'timeupdate',()=>{
      if(preparing||pendingSeek!==null||!store.resource)return

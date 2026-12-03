@@ -77,6 +77,8 @@ class Collections:
             if not c.execute('SELECT 1 FROM tracks WHERE id=?',(track_id,)).fetchone(): raise KeyError('Track not found')
             old=c.execute('SELECT track_id FROM play_events WHERE session_id=?',(key,)).fetchone()
             if old and old[0]!=track_id: raise ValueError('Playback session belongs to another track')
-            c.execute('INSERT OR IGNORE INTO play_events(session_id,track_id,listened) VALUES(?,?,?)',(key,track_id,listened))
+            # A session contributes one play; cumulative updates can arrive out of order.
+            c.execute('''INSERT INTO play_events(session_id,track_id,listened) VALUES(?,?,?)
+                ON CONFLICT(session_id) DO UPDATE SET listened=max(play_events.listened,excluded.listened)''',(key,track_id,listened))
             count=c.execute('SELECT count(*) FROM play_events WHERE track_id=?',(track_id,)).fetchone()[0]
         return {'id':track_id,'count':count}

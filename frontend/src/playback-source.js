@@ -17,17 +17,22 @@ function listeningTracker(audio){
     sending=true
     try{for(const [id,event] of pending){
       if(disposed)break
-      try{await useLibrary().recordPlay(event);if(disposed)break;pending.delete(id)}
-      catch(e){if(disposed)break;if([400,404,422].includes(e.status)){pending.delete(id);continue}break}
+      try{await useLibrary().recordPlay(event);if(disposed)break;if(pending.get(id)===event)pending.delete(id)}
+      catch(e){if(disposed)break;if([400,404,422].includes(e.status)){if(pending.get(id)===event)pending.delete(id);continue}break}
     }}finally{sending=false}
   }
-  function select(track){listening=track?new ListeningSession(track.id,track.duration):null}
-  return {flush,select,
+  function report(force=false){const event=listening?.event(force);if(event){pending.set(event.session_id,event);flush()}}
+  function select(track){report(true);listening=track?new ListeningSession(track.id,track.duration):null}
+  function pagehide(){
+    report(true)
+    for(const event of pending.values())api('/play-events','POST',event,undefined,{keepalive:true}).catch(()=>{})
+  }
+  return {flush,select,pagehide,
     start(track){if(!listening&&track)select(track);listening?.start(audio.currentTime,performance.now())},
-    sample(){if(!listening)return;listening.sample(audio.currentTime,performance.now(),audio.playbackRate);const event=listening.event();if(event){pending.set(event.session_id,event);flush()}},
-    stop(){listening?.stop()},
+    sample(){if(!listening)return;listening.sample(audio.currentTime,performance.now(),audio.playbackRate);report()},
+    stop(){report(true);listening?.stop()},
     reset(){listening=null;pending.clear()},
-    dispose(){disposed=true;listening=null;pending.clear()}
+    dispose(){pagehide();disposed=true;listening=null;pending.clear()}
   }
 }
 

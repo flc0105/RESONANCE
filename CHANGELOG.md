@@ -1,3 +1,13 @@
+## v0.1.108
+
+- Group Home recent activity by Album ID, use the latest indexed file modification or recorded playback time, and retain direct album playback and detail navigation.
+- Arrange three listening rankings side by side on wide screens, use full width in expanded rankings, and show recorded durations to the second. Keep existing play events and other tabs unchanged.
+
+## v0.1.107
+
+- Add the approved Home dashboard with library counts, recent activity by file mtime or recorded playback, and period-based listening rankings. Keep other library views unchanged.
+- Accumulate qualifying online playback time in the existing session record without increasing the original play count; preserve Offline routing and use existing cover/player services.
+
 ## v0.1.106
 
 - Register FLAC Manager Structure Validation as an on-demand mora extension action; keep the existing layout and validation rules, hide the action when disabled.
