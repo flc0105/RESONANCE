@@ -1,3 +1,11 @@
+## v0.1.110
+
+- Open recent album artwork and titles in the album detail page. Add artist name search and album sorting by Album Artist, album title or latest mtime. Reduce the artist pin border in Light only.
+
+## v0.1.109
+
+- Preserve relative Home activity labels and display absolute recent album dates as yyyy/mm/dd and hide duplicate album-list summary cards by commenting out their template. Keep the existing mtime-based activity query and Home startup routing.
+
 ## v0.1.108
 
 - Group Home recent activity by Album ID, use the latest indexed file modification or recorded playback time, and retain direct album playback and detail navigation.
