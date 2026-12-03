@@ -223,3 +223,28 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 178 tests, 150 passed, 28 skipped. Synthetic FLAC fixtures reproduce stale case/Unicode spellings after scan (Unicode previous spelling seeded independently of filesystem normalization; old path resolution simulated on Linux), preserve playlist/favorite/lyric-offset references on explicit merge, reject different physical files even if normalized spelling matches, and distinguish unreadable present media. Existing cleanup, offline/removed root merges and scan regressions pass.
 - Node: 155/155. Candidate selection remains explicit; removed notices and checkbox selector are checked. Python AST and modified Vue script syntax pass.
 - Chromium: 40 static CSS fixture checks (20 before and 20 after, 320–1280 px, both theme attributes and stylesheet orders). Checkbox text and mark share a row after the fix; ordinary labels and scoped lyric-offset radio controls keep their layout. No mounted Vue, Vite production build, authenticated HTTP or actual macOS filesystem verification in this environment. The user’s database and audio files were not supplied.
+
+## v0.1.91 Artist detail
+
+- Python unittest: 181 discovered, 152 passed, 29 skipped (Flask HTTP and environment-dependent checks), zero failures. Added tests for primary and track membership, multi-value tags and aliases, full album aggregation, disjoint appearance albums, available favorites, startup rebuild, reindexing, cascading deletion, and high-resolution artwork caching. Updated explicit FLAC save tests to exercise both relations.
+- Node tests (tests/*.mjs and frontend/tests/*.test.js): 158 passed. Includes artist navigation, sort, stale response handling, shared album pagination, playback, original artist actions and extension integration.
+- Chromium static layout fixture using project theme/runtime/UI CSS and new artist styles: 24 cases across dark/light themes and six viewport/main-pane widths (320–1440px), no horizontal overflow; photo fit and scope-switch CSS state checks passed. This fixture does not mount Vue.
+- Full Vite build / template compilation, actual Flask HTTP and Vue integration, and Safari device testing not run. Offline npm installation failed because the required dependency archives are not cached; Flask is not installed.
+
+## v0.1.92 Artist presentation
+
+- Python unittest: 182 discovered, 153 passed, 29 skipped. Presentation tests exercise defaults, per-artist separation, restart persistence, validation, unchanged original artwork/list preview, crop reset on replacement/deletion, and rejected stale artwork saves. The HTTP route assertions are included but skipped because Flask is unavailable.
+- Node: 160/160 across `tests/*.mjs` and `frontend/tests/*.test.js`. New checks cover crop geometry, drag bounds, save/reset/cancel draft behavior and stale photo response handling using the actual header script. Python AST and modified JS/Vue script syntax pass.
+- Chromium static layout fixtures: 24 cases (Banner and Avatar, dark/light, six viewport/main-pane widths). No horizontal overflow; controls remain in bounds; Banner/Avatar cover and centered Avatar identity confirmed. Fixtures use project CSS, not mounted Vue. Full Vite build, Vue template compilation/mount, authenticated HTTP and Safari device testing remain unverified.
+
+## v0.1.93 Artist presentation refinement
+
+- Python unittest: 182 discovered, 153 passed, 29 skipped. Default Avatar, no-custom-artwork Banner rejection, persistence, replacement and deletion reset covered.
+- Node: 160/160. Actual header script tests cover menu routing, custom artwork eligibility, crop/blur save and reset, stale photo response, original actions, and the existing detail navigation.
+- Chromium static CSS fixtures: 72 cases across both themes, six widths, two name lengths, and three artwork/mode states. Header height, menu x/y and primary section start match exactly between modes; no horizontal overflow. Not mounted Vue.
+- Python AST, changed JS/SFC script syntax, increment-only ZIP CRC and byte comparison passed. Full Vite build, Vue template compile/mount, Flask HTTP and Safari device tests not run (dependencies unavailable).
+
+## v0.1.94 Artist media-area alignment
+
+- Chromium static CSS fixtures: 72 cases, across two themes, six viewport/main-pane widths, two name lengths and three artwork/mode states. Banner photo frame height matches the full Avatar background height; toolbar x/y match, and Banner identity remains below its photo. 24 paired comparisons with v0.1.93 preserve the Avatar height and toolbar position exactly. No horizontal overflow. The fixtures use actual project CSS with static markup, not mounted Vue.
+- Node: 160/160. ArtistHero template and script are unchanged. Backend and database code are unchanged; Python suite was not rerun for this CSS-only fix. Vite build, mounted Vue, HTTP and Safari device testing were not performed.

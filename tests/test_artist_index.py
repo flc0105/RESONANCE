@@ -120,3 +120,105 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertEqual(self.lib.scan_status()['error_count'],0)
         self.assertEqual(set(self.rows()),{'A / B','C'});self.assertEqual(self.rows()['C']['count'],1)
         self.assertEqual(path.read_bytes(),before)
+
+    def test_primary_and_participation_share_identity_and_complete_album_rows(self):
+        self.rules(separators=[' & '],aliases={'Lead alias':'Lead'},protected_names=['MYTH & ROID'])
+        def add(tid,album,artists,albumartists=None,available=1,year='2024'):
+            tags=[['ARTIST',v] for v in artists]+[['ALBUMARTIST',v] for v in (albumartists or [])]
+            row=dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(artists),
+                albumartist=albumartists[0] if albumartists else ' / '.join(artists),tags=json.dumps(tags),
+                title=tid,album=album,album_id=album,date=year,available=available,source='mora',duration=50)
+            with self.lib.db() as c: self.lib.index_track(c,row)
+        add('1','Main',['Lead alias','Guest'],['Lead','Co-owner'])
+        add('2','Main',['Other'],['Lead','Co-owner'])
+        add('3','Guest album',['Lead','Other'],['Various Artists'])
+        add('4','Guest album',['Other'],['Various Artists'])
+        add('5','Missing',['Lead'],['Lead'],0)
+        add('6','Fallback',['Solo','MYTH & ROID'])
+        primary=self.rows();all_rows={r['name']:r for r in self.lib.facets('artist','all')}
+        self.assertEqual(set(primary),{'Lead','Co-owner','Various Artists','Solo','MYTH & ROID'})
+        self.assertEqual(set(all_rows)-set(primary),{'Guest','Other'})
+        self.assertEqual(self.lib.stats()['artists'],5)
+        lead=primary['Lead']['id'];co=primary['Co-owner']['id'];guest=all_rows['Guest']['id']
+        self.assertEqual(primary['Lead']['count'],2);self.assertEqual(primary['Co-owner']['count'],0)
+        self.lib.collections.favorite('1',True);self.lib.collections.favorite('3',True);self.lib.collections.favorite('5',True)
+        detail=self.lib.artist_detail(lead)
+        self.assertEqual([(a['id'],a['count']) for a in detail['primary']],[('Main',2)])
+        self.assertEqual([(a['id'],a['count']) for a in detail['appearances']],[('Guest album',2)])
+        self.assertEqual({t['id'] for t in detail['favorites']},{'1','3'});self.assertEqual(detail['favorite_count'],2)
+        self.assertEqual({t['id'] for t in self.lib.tracks(artist_id=lead)['items']},{'1','3'})
+        self.assertEqual(self.lib.artist_detail(co)['primary'][0]['id'],'Main')
+        self.assertEqual(self.lib.artist_detail(guest)['primary'],[])
+        self.assertEqual(self.lib.artist_detail(guest)['appearances'][0]['id'],'Main')
+        # Re-index a track, preserve identity and pin; startup rebuild must agree.
+        self.lib.artists.set_pin(lead,True)
+        add('3','Guest album',['Other'],['Various Artists'])
+        self.assertEqual(self.lib.artist_detail(lead)['appearances'],[])
+        self.lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(self.lib.artist_detail(lead)['artist']['id'],lead);self.assertTrue(self.lib.artist_detail(lead)['artist']['pinned'])
+        self.rules(separators=[' & '],aliases={'Lead':'Display','Lead alias':'Display'},protected_names=['MYTH & ROID'])
+        self.assertEqual(self.rows()['Display']['id'],lead)
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET available=0 WHERE album_id='Main'")
+            self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
+        self.assertNotIn('Display',self.rows())
+        with self.lib.db() as c:
+            c.execute("DELETE FROM tracks WHERE id='2'")
+            self.assertEqual(c.execute("SELECT count(*) FROM primary_track_artists WHERE track_id='2'").fetchone()[0],0)
+        with self.assertRaises(ValueError): self.lib.facets('artist','invalid')
+        with self.assertRaises(KeyError): self.lib.artist_detail(999999)
+
+    def test_detail_limits_favorite_preview_and_builds_high_resolution_photo(self):
+        for i in range(8):
+            self.add(str(i),'A');self.lib.collections.favorite(str(i),True)
+        aid=self.rows()['A']['id']
+        self.assertEqual(self.lib.artist_detail(aid)['favorite_count'],8)
+        self.assertEqual(len(self.lib.artist_detail(aid)['favorites']),6)
+        raw=io.BytesIO();Image.new('RGB',(3000,1800),'red').save(raw,'PNG')
+        self.lib.artist_artwork.replace(aid,raw.getvalue(),'a.png')
+        artist=self.lib.artist_detail(aid)['artist'];self.assertTrue(artist['custom_avatar'])
+        thumb=self.lib.artist_artwork.preview_path(artist['cover'])
+        hero=self.lib.artist_artwork.preview_path(artist['photo'])
+        with Image.open(thumb) as im:self.assertEqual(im.size,(640,384))
+        with Image.open(hero) as im:self.assertEqual(im.size,(2560,1536))
+        self.assertEqual(self.lib.artist_artwork.original(aid)[0].read_bytes(),raw.getvalue())
+        with patch('backend.artist_artwork.cache_image',side_effect=AssertionError('must reuse preview')):
+            self.assertEqual(self.lib.artist_artwork.preview_path(artist['photo']),hero)
+        self.lib.artist_artwork.delete(aid);self.assertFalse(hero.exists());self.assertIsNone(self.lib.artist_detail(aid)['artist']['photo'])
+
+    def test_artist_presentation_settings_persist_and_reset_crop_on_new_photo(self):
+        self.add('1','A'); self.add('2','B')
+        aid,bid=(self.rows()[n]['id'] for n in ('A','B'))
+        defaults=dict(mode='avatar',x=50,y=20,blur=36)
+        def detail(identity): return self.lib.artist_detail(identity)['artist']
+        self.assertEqual(detail(aid)['presentation'],defaults)
+        with self.assertRaises(ValueError):
+            self.lib.artist_artwork.set_presentation(aid,dict(defaults,mode='banner',photo=None))
+        raw=io.BytesIO();Image.new('RGB',(48,80),'red').save(raw,'PNG')
+        self.lib.artist_artwork.replace(aid,raw.getvalue(),'a.png')
+        photo=detail(aid)['photo']; thumb=detail(aid)['cover']
+        values=dict(mode='banner',x=12.5,y=4,blur=17,photo=photo)
+        expected={k:values[k] for k in defaults}
+        self.assertEqual(self.lib.artist_artwork.set_presentation(aid,values),expected)
+        self.assertEqual(detail(bid)['presentation'],defaults)
+        self.lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(detail(aid)['presentation'],expected)
+        self.assertEqual(detail(aid)['cover'],thumb)
+        self.assertEqual(self.lib.artist_artwork.original(aid)[0].read_bytes(),raw.getvalue())
+        for bad in ({'mode':'other'},{'x':101},{'y':-1},{'blur':65},{'x':True},{'y':float('nan')},{'blur':'12'},{'photo':None}):
+            with self.assertRaises(ValueError): self.lib.artist_artwork.set_presentation(aid,dict(values,**bad))
+        self.assertEqual(detail(aid)['presentation'],expected)
+        self.lib.artist_artwork.replace(aid,raw.getvalue(),'same.png')
+        self.assertEqual(detail(aid)['presentation'],expected)
+        other=io.BytesIO();Image.new('RGB',(80,48),'blue').save(other,'PNG')
+        self.lib.artist_artwork.replace(aid,other.getvalue(),'b.png')
+        reset=dict(expected,x=50,y=20)
+        self.assertEqual(detail(aid)['presentation'],reset)
+        with self.assertRaises(ValueError): self.lib.artist_artwork.set_presentation(aid,values)
+        self.lib.artist_artwork.delete(aid)
+        self.assertEqual(detail(aid)['presentation'],dict(reset,mode='avatar'))
+        with self.assertRaises(ValueError):
+            self.lib.artist_artwork.set_presentation(aid,dict(reset,photo=None))
+        self.assertIsNone(detail(aid)['photo'])
+        self.lib.artist_artwork.set_presentation(aid,dict(defaults,photo=None))
+        self.assertEqual(detail(aid)['presentation'],defaults)

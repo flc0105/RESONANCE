@@ -306,6 +306,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.put('/api/artist-pin',headers=h,json={'artist':'Artist','pinned':True}).status_code,404)
         self.assertEqual(self.c.get('/api/artist-avatar?artist=Artist',headers=h).status_code,404)
 
+    def test_artist_detail_route_and_large_photo(self):
+        h={'Authorization':'Bearer '+self.token}
+        artist=self.lib.facets('artist')[0]
+        url='/api/artists/'+str(artist['id'])
+        self.assertEqual(self.c.get(url).status_code,401)
+        detail=self.c.get(url,headers=h).json
+        self.assertEqual(detail['artist']['id'],artist['id'])
+        self.assertEqual(len(detail['primary']),1)
+        self.assertEqual(detail['appearances'],[])
+        self.assertEqual(self.c.get('/api/artists?scope=all',headers=h).json[0]['id'],artist['id'])
+        self.assertEqual(self.c.get('/api/artists?scope=invalid',headers=h).status_code,400)
+        self.assertEqual(self.c.get('/api/artists/999999',headers=h).status_code,404)
+        raw=io.BytesIO();Image.new('RGB',(1000,800),'blue').save(raw,'PNG')
+        self.lib.artist_artwork.replace(artist['id'],raw.getvalue(),'test.png')
+        photo=self.c.get(url,headers=h).json['artist']['photo']
+        response=self.c.get('/api/artwork/'+photo,headers=h)
+        self.assertEqual(response.status_code,200)
+        with Image.open(io.BytesIO(response.data)) as image:self.assertEqual(image.size,(1000,800))
+        self.assertEqual(self.c.get(url+'/avatar',headers=h).data,raw.getvalue())
+        payload=dict(mode='avatar',x=25,y=15,blur=12,photo=photo)
+        self.assertEqual(self.c.put(url+'/presentation',json=payload).status_code,401)
+        self.assertEqual(self.c.put(url+'/presentation',headers=h,json=payload).status_code,200)
+        self.assertEqual(self.c.get(url,headers=h).json['artist']['presentation'],dict(mode='avatar',x=25,y=15,blur=12))
+        self.assertEqual(self.c.put(url+'/presentation',headers=h,json=dict(payload,y=101)).status_code,400)
+
     def test_related_route(self):
         url='/api/tracks/'+self.track['id']+'/related'
         self.assertEqual(self.c.get(url).status_code,401)

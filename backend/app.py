@@ -164,7 +164,12 @@ def create_app(test_config=None):
     @app.get('/api/tracks/<id>/related')
     def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')
-    def artists(): return jsonify(lib.facets('artist'))
+    def artists(): return jsonify(lib.facets('artist',request.args.get('scope','primary')))
+    @app.get('/api/artists/<int:artist_id>')
+    def artist_detail(artist_id): return jsonify(lib.artist_detail(artist_id))
+    @app.put('/api/artists/<int:artist_id>/presentation')
+    def artist_presentation(artist_id):
+        return jsonify(lib.artist_artwork.set_presentation(artist_id,body()))
     @app.put('/api/artists/<int:artist_id>/pin')
     def artist_pin(artist_id):
         return jsonify(lib.artists.set_pin(artist_id,body().get('pinned')))

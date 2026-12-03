@@ -1,3 +1,21 @@
+## v0.1.94
+
+- Match the full Banner photo area to the Avatar background height, preserving the Avatar composition and shared toolbar position. Keep Banner identity and actions below its photo.
+
+## v0.1.93
+
+- Default artist presentation to Avatar, require custom artwork for Banner, move crop/blur controls into the shared action menu, and align header height and toolbar placement across modes. Preserve saved settings and lower detail sections.
+
+## v0.1.92
+
+- Add server-persisted Artist Banner crop position and Avatar presentation with adjustable background blur. Default to cover with an upper focal position; view the uncropped photo in an overlay and use the shared artwork menu for replacement. Preserve lower detail sections, artwork originals and list avatars.
+
+## v0.1.91
+
+- Add an Artist Identity detail page with high-resolution artwork, primary albums, favorite track cards, appearance albums and links to the existing Track Artist filters.
+- Default artist discovery to Album Artist relationships; allow all artist identities with current primary or track membership. Rebuild both derived relations from existing indexed tags and update them through the existing scan and metadata write path.
+- Share album cards and artist actions between existing lists and the new detail page; preserve original artwork, pins, alias rules, collection actions and Offline workspace boundaries.
+
 ## v0.1.90
 
 - Preserve the shared checkbox layout in dialogs and remove two redundant unavailable-removal notices.

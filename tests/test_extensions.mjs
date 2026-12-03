@@ -341,7 +341,7 @@ test('Apple artwork is independent, artist-only and hidden when disabled',async(
   assert.deepEqual(registeredActions(['demo','integrity','mora'],'artist.actions'),[])
   assert.deepEqual(registeredActions([id],'album.actions'),[])
   assert.deepEqual(registeredPages([id]),[])
-  const text=await readFile(new URL('../frontend/src/components/ArtistCard.vue',import.meta.url),'utf8')
+  const text=await readFile(new URL('../frontend/src/components/ArtistActions.vue',import.meta.url),'utf8')
   const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const opened=[],props={artist:{id:123,name:'Local artist',custom_avatar:true}}
   const deps={ref,computed:f=>({get value(){return f()}}),defineProps:()=>props,defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>({actions:mount=>registeredActions([id],mount),open:(...args)=>opened.push(args)}),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'staroff',Puzzle:'puzzle'}

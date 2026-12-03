@@ -558,20 +558,41 @@ class Library:
         placeholders=','.join('?'*len(ids))
         return {row['album_id']:(row['year_key'] or '')[1:] for row in c.execute(
             f"SELECT album_id,min(album_year_key(tags,date,rel)) AS year_key FROM tracks WHERE available=1 AND album_id IN ({placeholders}) GROUP BY album_id",ids)}
+    def album_page(self,c,where,args,limit=None,offset=0):
+        total=c.execute('SELECT count(DISTINCT album_id) FROM tracks WHERE '+where,args).fetchone()[0]
+        rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,id'+(' LIMIT ? OFFSET ?' if limit is not None else ''),args+([limit,offset] if limit is not None else [])).fetchall()
+        # Include all tracks of each displayed album, not just search matches.
+        ids=[row['id'] for row in rows]; years={}
+        for i in range(0,len(ids),500): years.update(self.album_years(c,ids[i:i+500]))
+        return {'items':[dict(x,year=years.get(x['id'],'')) for x in rows],'total':total}
     def albums(self,q='',limit=100,offset=0):
         where='available=1'; args=[]
         if q: where+=" AND search LIKE ? ESCAPE '\\'"; args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
         with self.db() as c:
-            total=c.execute('SELECT count(DISTINCT album_id) FROM tracks WHERE '+where,args).fetchone()[0]
-            rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
-            # Include all tracks of each displayed album, not just search matches.
-            years=self.album_years(c,[row['id'] for row in rows])
-        return {'items':[dict(x,year=years.get(x['id'],'')) for x in rows],'total':total}
-    def facets(self,field):
+            return self.album_page(c,where,args,limit,offset)
+    def artist_detail(self,identity):
+        identity=parse_artist_id(identity)
+        with self.db() as c:
+            c.execute('BEGIN')
+            self.artists.require(c,identity)
+            rows=self.artists.facets(c,'all',identity)
+            if not rows: raise KeyError('Artist not found')
+            presentation=self.artist_artwork.presentation(c,identity,rows[0]['artwork_key'])
+            artist=self.artist_artwork.decorate(rows,hero=True)[0]
+            artist['presentation']=presentation
+            main='SELECT t.album_id FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
+            guest='SELECT t.album_id FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
+            primary=self.album_page(c,'available=1 AND album_id IN ('+main+')',[identity])['items']
+            appearances=self.album_page(c,'available=1 AND album_id IN ('+guest+') AND album_id NOT IN ('+main+')',[identity,identity])['items']
+            where='available=1 AND id IN (SELECT track_id FROM track_artists WHERE artist_id=?) AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
+            favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
+            favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
+            return dict(artist=artist,primary=primary,appearances=appearances,favorites=[self.public(r) for r in favorites],favorite_count=favorite_count)
+    def facets(self,field,scope='primary'):
         assert field in ('artist','source')
         with self.db() as c:
             if field == 'artist':
-                return self.artist_artwork.decorate(self.artists.facets(c))
+                return self.artist_artwork.decorate(self.artists.facets(c,scope))
             return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
     def stats(self):
         with self.db() as c:

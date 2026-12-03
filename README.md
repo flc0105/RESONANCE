@@ -2,11 +2,11 @@
 
 单管理员本地音乐 Web Player。Vue 3 / Vite / Vue Router / Pinia / Lucide / 原生 CSS；Flask / SQLite / Mutagen / Pillow / Waitress。没有 Element Plus、Tailwind、UI 框架、Redis、Docker 运行时或外部 CDN。Dark / Light / System 共用同一套组件。基于之前确认的静态原型的 CSS 与布局，使用实际音乐数据代替演示内容。
 
-艺术家页默认使用现有专辑封面。右键头像可上传 JPEG、PNG 或 WebP（最多 150 MiB、1 亿像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。启用 Apple Music Artist Artwork 扩展后，右键头像可搜索艺术家或输入 Apple Music 艺术家／专辑 URL、带明确尺寸的 Apple CDN URL，选择并预览后获取 PNG；未选择候选时不展示空图片占位，预览保持图片比例。目录 API 声明尺寸用于完整图像下载；直接 CDN URL 使用其指定尺寸，原生尺寸未知。公开页面无声明尺寸时仅预览。完整 PNG 响应按原始字节保存，下载或校验失败保留旧头像。默认 JP，可选择其他地区；可选 `AM_DEVELOPER_TOKEN` 环境变量，否则从 Apple Music Web 获取 Token，并在目录搜索不可用时尝试公开搜索。
+艺术家列表默认按 Album Artist 主创身份展示，开启「全部艺术家」后同时纳入 Track Artist 中的参与艺术家；艺术家数量统计按主创身份计算。点击头像进入独立详情页，展示高清照片、主创专辑、最多六首可用收藏曲目、参与专辑；「查看全部曲目」复用 Track Artist 筛选，「查看全部收藏」进入该艺术家的收藏曲目列表。主创专辑按 Album Artist 关系归属，参与专辑须有匹配的 Track Artist 曲目且不属于主创专辑，两区按现有 Album ID 去重。默认照片背景使用现有专辑封面，已保存原图生成最长边 2560px 的详情展示图，默认使用 Avatar 模式，居中圆形头像与可调模糊背景；设置自定义头像后可切换 Banner 模式，填满并偏上裁剪，支持拖动调整构图、重置及点击查看未裁剪全图。Banner 整图区域与 Avatar 包含名称及操作的模糊背景区域等高，Banner 名称及操作位于照片下方。两种模式共用右上角切换和三点菜单，当前模式的构图或模糊设置位于三点菜单。展示模式、构图位置及模糊强度按艺术家保存在服务端 SQLite 数据库的 `artist_presentation` 表；更换图片时重置构图，删除自定义头像时恢复 Avatar。列表头像仍使用 640px 展示图。右键头像可上传 JPEG、PNG 或 WebP（最多 150 MiB、1 亿像素）、下载原图或删除自定义头像。原图按 SHA-256 保存在 `DATA_DIR/artist-artwork/`，展示图复用 640px JPEG 压缩逻辑；SQLite 的 Artist Identity 统一保存稳定 ID、展示名称、头像引用和置顶状态。替换或删除时清理不再被引用的原图和展示图，共用图片保留到最后一个引用删除。备份整个 `DATA_DIR` 即可保留头像；不修改音乐文件或原始标签。 右键头像也可置顶或取消置顶；置顶艺术家优先显示，组内按展示名称排序，头像右下角显示星标。修改或删除头像不影响置顶。启用 Apple Music Artist Artwork 扩展后，右键头像可搜索艺术家或输入 Apple Music 艺术家／专辑 URL、带明确尺寸的 Apple CDN URL，选择并预览后获取 PNG；未选择候选时不展示空图片占位，预览保持图片比例。目录 API 声明尺寸用于完整图像下载；直接 CDN URL 使用其指定尺寸，原生尺寸未知。公开页面无声明尺寸时仅预览。完整 PNG 响应按原始字节保存，下载或校验失败保留旧头像。默认 JP，可选择其他地区；可选 `AM_DEVELOPER_TOKEN` 环境变量，否则从 Apple Music Web 获取 Token，并在目录搜索不可用时尝试公开搜索。
 
 在线播放页的封面可在专辑封面与关联 Artist Identity 的自定义头像之间点击切换。有多位关联艺术家时，使用 ID 最小且有可用自定义头像的身份；默认头像不启用切换。切歌或离开封面页恢复专辑封面，歌词页、背景及播放器其他封面保持原样。
 
-在设置的「艺术家归类」中维护自定义分隔符、受保护名称和别名与归并。真实多值 ARTIST 分别解析，分隔符按原样匹配（包括空格），保护名称在完整名称边界优先保留，别名归到最终名称。同一曲目在同一身份下只计一次。规则保存后使用 SQLite 已有原始标签重建曲目关联，Artist 列表、统计和筛选直接查询关联索引。归并保留目标身份，置顶取两方的并集，头像优先使用目标头像；暂时没有曲目的身份保留个人设置。播放器署名、原始标签、专辑归类及同曲匹配仍使用原始元数据。
+在设置的「艺术家归类」中维护自定义分隔符、受保护名称和别名与归并。真实多值 ARTIST 和 ALBUMARTIST 分别解析（缺少 Album Artist 时回退到 Artist），分隔符按原样匹配（包括空格），保护名称在完整名称边界优先保留，别名归到最终名称。同一曲目在同一身份下只计一次。规则保存后使用 SQLite 已有原始标签重建主创和曲目关联，两种关系共享 Artist Identity；扫描与 FLAC 标签编辑同步维护关系，Artist 列表、统计和筛选直接查询关联索引。归并保留目标身份，置顶取两方的并集，头像优先使用目标头像；暂时没有曲目的身份保留个人设置。播放器署名、原始标签、专辑归类及同曲匹配仍使用原始元数据。
 
 ## 内置扩展（Extensions）
 
@@ -87,7 +87,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## API
 
-认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET（按需状态查询）/POST（启动后台扫描，202；`force` 强制重扫，可选 `root` 指定音乐库 ID，`folder` 指定该库下的相对目录，省略二者为全库）；事件 `/api/events` GET（SSE）；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（返回身份 ID）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
+认证 `/api/login`、`/api/logout`、`/api/session`、`/api/password`（POST）；设置 `/api/settings` GET/PUT；扫描 `/api/scan` GET（按需状态查询）/POST（启动后台扫描，202；`force` 强制重扫，可选 `root` 指定音乐库 ID，`folder` 指定该库下的相对目录，省略二者为全库）；事件 `/api/events` GET（SSE）；`/api/stats`；`/api/albums`、`/api/tracks`、`/api/artists`（默认主创，`scope=all` 扩展至全部艺术家，返回身份 ID）、`/api/artists/<id>`（身份、主创专辑、参与专辑、收藏预览与数量）、`/api/sources`、`/api/folders/<root>`；`/api/tracks/<id>`；`/api/stream/<id>`（Range）；`/api/artwork/<hash>`、`/api/lyrics/<id>`；`/api/playlists` GET/POST，`/api/playlists/<id>` GET/PATCH/DELETE，`/items` POST、`/items/<item_id>` DELETE、`/order` PUT。浏览器非 GET 请求需 `X-Resonance-Request: 1`，用于同源 CSRF 防护；仅外部业务 API 的 Bearer 请求不需要该标头；登录、改密、退出始终使用浏览器认证流程。所有库和媒体 API 都要求认证。艺术家曲目筛选使用 `/api/tracks?artist_id=<id>`，置顶使用 `/api/artists/<id>/pin`（PUT，`pinned`），头像使用 `/api/artists/<id>/avatar`（GET/POST/DELETE）。
 
 ### Online 事件通道
 
