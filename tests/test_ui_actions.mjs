@@ -131,7 +131,7 @@ test('top bar follows routes and collection headings retain counts and capacity'
  const r={path:'/albums',params:{}},l={playlists:[{id:'p',name:'My Playlist'}]},groups=[{items:[['/albums','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists','我的歌单']]}]
  const code=app.slice(app.indexOf('const pageTitle='),app.indexOf('const storage='))
  const title=new Function('computed','r','l','groups','extensions',code+'return pageTitle')(computed,r,l,ref(groups),{pages:()=>[{path:'/extensions/demo/track-info',label:'Demo · 曲目信息页面'}]})
- for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多'],['/extensions/demo/track-info','Demo · 曲目信息页面']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
+ for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/artists/7','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多'],['/extensions/demo/track-info','Demo · 曲目信息页面']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
  assert.match(app,/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
 })
 
@@ -196,7 +196,7 @@ test('artist cover uses the shared context menu at the pointer with no visible t
   const artist=await src('components/ArtistCard.vue'),view=await src('views/LibraryView.vue')
   assert.match(artist,/<template #context><span class="artist-avatar"><Cover/);assert.doesNotMatch(artist,/<IconButton|@click="select/);assert.match(view,/<ArtistCard v-for=/)
   const props={artist:{id:7,name:'A / B',custom_avatar:false}},actions=[],requests=[]
-  const state=instantiate(artist,{ref,computed,defineProps:()=>props,defineEmits:()=>e=>actions.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off',FormData,document:{createElement:()=>({click(){actions.push('download')}})}},'{actions,select,change,remove,picker,deleting}')
+  const state=instantiate(await src('components/ArtistActions.vue'),{ref,computed,defineProps:()=>props,defineEmits:()=>e=>actions.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off',FormData,document:{createElement:()=>({click(){actions.push('download')}})}},'{actions,select,change,remove,picker,deleting}')
   assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload']);state.picker.value={click:()=>actions.push('picker')};state.select('upload');assert.deepEqual(actions,['picker'])
   const file=new File(['test'],'image.png',{type:'image/png'});await state.change({target:{files:[file],value:'image.png'}});assert.equal(requests[0][0],'/artists/7/avatar');assert.equal(requests[0][1],'POST');assert.equal(requests[0][2].get('image').name,'image.png')
   props.artist.custom_avatar=true;assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload','original','delete']);state.select('delete');assert.equal(state.deleting.value,true);assert.equal(requests.length,1);await state.remove();assert.equal(requests[1][1],'DELETE');assert.equal(state.deleting.value,false)
@@ -217,14 +217,14 @@ test('API helper sends multipart with browser-generated boundaries and preserves
 test('artist pins reuse the context menu, persist explicit state, and show only the pinned star',async()=>{
   const artist=await src('components/ArtistCard.vue'),requests=[],events=[]
   const props={artist:{id:7,name:'A / B',custom_avatar:false,pinned:false}}
-  const state=instantiate(artist,{ref,computed,defineProps:()=>props,defineEmits:()=>e=>events.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off'},'{actions,select,busy}')
+  const state=instantiate(await src('components/ArtistActions.vue'),{ref,computed,defineProps:()=>props,defineEmits:()=>e=>events.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off'},'{actions,select,busy}')
   assert.equal(state.actions.value[0].label,'置顶');await state.select('pin')
   assert.deepEqual(requests[0],['/artists/7/pin','PUT',{pinned:true}]);assert.deepEqual(events,['changed'])
   props.artist.pinned=true;assert.equal(state.actions.value[0].label,'取消置顶');await state.select('pin')
   assert.deepEqual(requests[1],['/artists/7/pin','PUT',{pinned:false}]);assert.equal(events.length,2)
   state.busy.value=true;await state.select('pin');assert.equal(requests.length,2)
   assert.match(artist,/v-if="artist.pinned" class="artist-pin"/);assert.match(artist,/\.artist-pin\{[^}]*position:absolute;right:3%;bottom:3%[^}]*pointer-events:none/)
-  assert.match(artist,/RouterLink class="artist-card" :to="\{path:'\/tracks'/)
+  assert.match(artist,/RouterLink class="artist-card" :to="\{path:'\/artists\/'/)
 })
 
 test('artist rule settings preserve literal separators and use the shared save flow',async()=>{

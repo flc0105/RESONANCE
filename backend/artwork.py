@@ -60,7 +60,7 @@ def embedded_candidates(audio):
             yield pic.data
 
 
-def cache_image(raw, directory, *, max_bytes=MAX_BYTES):
+def cache_image(raw, directory, *, max_bytes=MAX_BYTES, max_size=(640, 640)):
     if not raw or len(raw) > max_bytes:
         return ''
     key = hashlib.sha256(raw).hexdigest()
@@ -71,7 +71,7 @@ def cache_image(raw, directory, *, max_bytes=MAX_BYTES):
     try:
         with Image.open(io.BytesIO(raw)) as image:
             image = ImageOps.exif_transpose(image)
-            image.thumbnail((640, 640))
+            image.thumbnail(max_size)
             with tempfile.NamedTemporaryFile(dir=directory, prefix='.art-', delete=False) as out:
                 tmp = Path(out.name)
                 image.convert('RGB').save(out, 'JPEG', quality=88)

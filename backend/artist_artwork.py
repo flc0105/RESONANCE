@@ -1,6 +1,7 @@
 """Artist identity artwork: original images and rebuildable previews."""
 import hashlib
 import io
+import math
 import re
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ MAX_PIXELS = 100_000_000
 FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp'}
 PREFIX = 'artist-'
 KEY = re.compile(r'[0-9a-f]{64}')
+DEFAULT_PRESENTATION = dict(mode='avatar', x=50, y=20, blur=36)
 
 
 class ArtistArtwork:
@@ -22,7 +24,48 @@ class ArtistArtwork:
         self.library = library
         self.directory = library.data / 'artist-artwork'
         self.directory.mkdir(exist_ok=True)
+        with library.db() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS artist_presentation (
+                artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
+                mode TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
+                blur REAL NOT NULL, artwork_key TEXT)""")
         self.prune()
+
+    @staticmethod
+    def presentation(c, artist, key):
+        row = c.execute('SELECT * FROM artist_presentation WHERE artist_id=?', (artist,)).fetchone()
+        if not row:
+            return DEFAULT_PRESENTATION.copy()
+        result = {name: row[name] for name in DEFAULT_PRESENTATION}
+        if not key:
+            result['mode'] = 'avatar'
+        if row['artwork_key'] != key:
+            result.update(x=DEFAULT_PRESENTATION['x'], y=DEFAULT_PRESENTATION['y'])
+        return result
+
+    def set_presentation(self, artist, values):
+        mode = values.get('mode')
+        if mode not in ('banner', 'avatar'):
+            raise ValueError('Invalid artist presentation mode')
+        for name, maximum in (('x', 100), ('y', 100), ('blur', 64)):
+            value = values.get(name)
+            if type(value) not in (int, float) or not 0 <= value <= maximum or not math.isfinite(value):
+                raise ValueError('Invalid artist presentation ' + name)
+        with self.library.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row = self.library.artists.require(c, artist)
+            key = row['artwork_key']
+            if mode == 'banner' and not key:
+                raise ValueError('Banner requires custom artist artwork')
+            expected = PREFIX + key + '-hero' if key else None
+            if values.get('photo') != expected:
+                raise ValueError('Artist artwork changed; reopen presentation settings')
+            result = {name: values[name] for name in DEFAULT_PRESENTATION}
+            c.execute("""INSERT INTO artist_presentation(artist_id,mode,x,y,blur,artwork_key)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET
+                mode=excluded.mode,x=excluded.x,y=excluded.y,blur=excluded.blur,artwork_key=excluded.artwork_key""",
+                (artist, result['mode'], result['x'], result['y'], result['blur'], key))
+        return result
 
     def prune(self):
         # The same SQLite write lock guards publication and pruning, including other workers.
@@ -36,11 +79,13 @@ class ArtistArtwork:
                 ):
                     shutil.rmtree(path)
 
-    def decorate(self, rows):
+    def decorate(self, rows, hero=False):
         for row in rows:
             key = row.pop('artwork_key')
             row['pinned'] = bool(row['pinned'])
             row['custom_avatar'] = bool(key)
+            if hero:
+                row['photo'] = PREFIX + key + '-hero' if key else None
             if key and self.preview_path(PREFIX + key).is_file():
                 row['cover'] = PREFIX + key
         return rows
@@ -90,6 +135,8 @@ class ArtistArtwork:
                     if cache_image(raw, target, max_bytes=MAX_BYTES) != key:
                         raise ValueError('Unable to decode image')
                     (target / ('original.' + extension)).write_bytes(raw)
+                c.execute('UPDATE artist_presentation SET x=?,y=?,artwork_key=? WHERE artist_id=? AND artwork_key IS NOT ?',
+                          (DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'], key, artist, key))
                 c.execute('UPDATE artists SET artwork_key=?,extension=?,filename=? WHERE id=?', (key,extension,filename,artist))
         finally:
             self.prune()
@@ -99,15 +146,33 @@ class ArtistArtwork:
         with self.library.db() as c:
             c.execute('BEGIN IMMEDIATE')
             self.library.artists.require(c, artist)
+            c.execute('UPDATE artist_presentation SET mode=?,x=?,y=?,artwork_key=NULL WHERE artist_id=?',
+                      (DEFAULT_PRESENTATION['mode'], DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'], artist))
             c.execute('UPDATE artists SET artwork_key=NULL,extension=NULL,filename=NULL WHERE id=?', (artist,))
         self.prune()
         return {'ok': True}
 
     def preview_path(self, cover):
         key = cover.removeprefix(PREFIX)
+        hero = key.endswith('-hero')
+        if hero: key = key.removesuffix('-hero')
         if not cover.startswith(PREFIX) or not KEY.fullmatch(key):
             raise KeyError('Artwork not found')
-        return self.directory / key / (key + '.jpg')
+        folder = self.directory / key
+        if not hero:
+            return folder / (key + '.jpg')
+        target = folder / 'hero' / (key + '.jpg')
+        if not target.is_file():
+            with self.library.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                row = c.execute('SELECT extension FROM artists WHERE artwork_key=? LIMIT 1',(key,)).fetchone()
+                if row and not target.is_file():
+                    original = folder / ('original.' + row['extension'])
+                    if original.is_file():
+                        target.parent.mkdir(exist_ok=True)
+                        with original.open('rb') as stream:
+                            cache_image(stream.read(MAX_BYTES+1),target.parent,max_bytes=MAX_BYTES,max_size=(2560,2560))
+        return target
 
     def original(self, artist):
         with self.library.db() as c:

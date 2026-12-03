@@ -72,11 +72,22 @@ class ArtistRules:
             result.append(name)
         return result
 
-    def resolve(self, track):
+    def resolve(self, track, primary=False):
         # The index already stores each original tag value separately, including MP4/ID3.
-        values = [v for k, v in json.loads(track['tags'] or '[]') if k.casefold() in ('artist', '©art', 'tpe1')]
+        tags = json.loads(track['tags'] or '[]')
+        if primary:
+            values = [v for k, v in tags if k.casefold() in ('albumartist', 'album artist', 'aart', 'tpe2') and v.strip()]
+            # The scanner falls back to ARTIST when no album artist is present.
+            # Preserve separate original ARTIST values in that case.
+            stored = track['albumartist'] if 'albumartist' in track.keys() else None
+            if not values and stored and stored != track['artist']:
+                values = [stored]
+        else:
+            values = []
         if not values:
-            values = [track['artist'] or 'Unknown Artist']
+            values = [v for k, v in tags if k.casefold() in ('artist', '©art', 'tpe1')]
+            if not values:
+                values = [track['artist'] or 'Unknown Artist']
         names = [self.aliases.get(name, name) for value in values for name in self.split(value)]
         return list(dict.fromkeys(names or ['Unknown Artist']))
 
@@ -96,6 +107,11 @@ class ArtistIndex:
                     track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
                     PRIMARY KEY(artist_id, track_id)) WITHOUT ROWID;
                 CREATE INDEX IF NOT EXISTS ix_track_artists_track ON track_artists(track_id);
+                CREATE TABLE IF NOT EXISTS primary_track_artists (
+                    artist_id INTEGER NOT NULL REFERENCES artists(id),
+                    track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                    PRIMARY KEY(artist_id, track_id)) WITHOUT ROWID;
+                CREATE INDEX IF NOT EXISTS ix_primary_track_artists_track ON primary_track_artists(track_id);
                 CREATE INDEX IF NOT EXISTS ix_artists_artwork ON artists(artwork_key);
             ''')
             # Rebuild from the authoritative settings at startup, including interrupted saves.
@@ -113,23 +129,26 @@ class ArtistIndex:
         row = c.execute('SELECT id FROM artists WHERE name=?', (name,)).fetchone()
         return row[0] if row else c.execute('INSERT INTO artists(name) VALUES(?)', (name,)).lastrowid
 
-    def memberships(self, c, track, rules, identities):
-        for name in rules.resolve(track):
+    def memberships(self, c, track, rules, identities, primary=False):
+        for name in rules.resolve(track, primary):
             if name not in identities:
                 identities[name] = self.ensure(c, name)
             yield identities[name], track['id']
 
     def replace_track(self, c, track):
-        c.execute('DELETE FROM track_artists WHERE track_id=?', (track['id'],))
-        c.executemany('INSERT INTO track_artists(artist_id,track_id) VALUES(?,?)',
-                      self.memberships(c, track, self.rules, {}))
+        identities = {}
+        for table, primary in (('track_artists', False), ('primary_track_artists', True)):
+            c.execute(f'DELETE FROM {table} WHERE track_id=?', (track['id'],))
+            c.executemany(f'INSERT INTO {table}(artist_id,track_id) VALUES(?,?)',
+                          self.memberships(c, track, self.rules, identities, primary))
 
     def rebuild(self, c, rules):
-        c.execute('DELETE FROM track_artists')
         identities = dict(c.execute('SELECT name,id FROM artists'))
-        c.executemany('INSERT INTO track_artists(artist_id,track_id) VALUES(?,?)',
-                      (membership for track in c.execute('SELECT id,artist,tags FROM tracks')
-                       for membership in self.memberships(c, track, rules, identities)))
+        for table, primary in (('track_artists', False), ('primary_track_artists', True)):
+            c.execute(f'DELETE FROM {table}')
+            c.executemany(f'INSERT INTO {table}(artist_id,track_id) VALUES(?,?)',
+                          (membership for track in c.execute('SELECT id,artist,albumartist,tags FROM tracks')
+                           for membership in self.memberships(c, track, rules, identities, primary)))
 
     def apply_rules(self, c, rules):
         # Apply personal attributes only for newly changed merges, never during ordinary indexing.
@@ -160,16 +179,29 @@ class ArtistIndex:
         self.rebuild(c, rules)
 
     @staticmethod
-    def facets(c):
-        return [dict(row) for row in c.execute('''
-            SELECT a.id,a.name,a.pinned,a.artwork_key,count(*) AS count,max(t.cover) AS cover
-            FROM artists a JOIN track_artists m ON m.artist_id=a.id
-            JOIN tracks t ON t.id=m.track_id WHERE t.available=1
-            GROUP BY a.id ORDER BY a.pinned DESC,a.name COLLATE NOCASE,a.name''')]
+    def facets(c, scope='primary', identity=None):
+        if scope not in ('primary', 'all'):
+            raise ValueError('Invalid artist scope')
+        # Use the union for discovery, but count only actual Track Artist matches.
+        membership_filter = ' WHERE artist_id=:identity' if identity is not None else ''
+        members = 'SELECT artist_id,track_id FROM primary_track_artists'+membership_filter
+        if scope == 'all':
+            members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
+        count_filter = ' AND m.artist_id=:identity' if identity is not None else ''
+        args = {'identity':parse_artist_id(identity)} if identity is not None else {}
+        return [dict(row) for row in c.execute(f'''
+            WITH members AS ({members}), track_counts AS (
+                SELECT m.artist_id,count(*) AS count FROM track_artists m
+                JOIN tracks t ON t.id=m.track_id WHERE t.available=1 {count_filter} GROUP BY m.artist_id)
+            SELECT a.id,a.name,a.pinned,a.artwork_key,coalesce(tc.count,0) AS count,max(t.cover) AS cover
+            FROM artists a JOIN members m ON m.artist_id=a.id
+            JOIN tracks t ON t.id=m.track_id LEFT JOIN track_counts tc ON tc.artist_id=a.id
+            WHERE t.available=1
+            GROUP BY a.id ORDER BY a.pinned DESC,a.name COLLATE NOCASE,a.name''',args)]
 
     @staticmethod
     def count(c):
-        return c.execute('''SELECT count(DISTINCT m.artist_id) FROM track_artists m
+        return c.execute('''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
             JOIN tracks t ON t.id=m.track_id WHERE t.available=1''').fetchone()[0]
 
     def set_pin(self, identity, pinned):
