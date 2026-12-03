@@ -34,3 +34,13 @@ test('shared album card collects all tracks using the same pagination utility',a
  await state.addAlbum();assert.deepEqual(requests,[0,1000]);assert.equal(selected[0].length,1001)
  assert.match(await src('views/LibraryView.vue'),/<AlbumCard v-for="a in items"/)
 })
+
+test('artist discovery switch preserves the original compact theme-token styling',async()=>{
+ const list=await src('views/LibraryView.vue')
+ assert.match(list,/\.artist-scope-switch\{[^}]*border:1px solid var\(--line\);background:var\(--surface\);color:var\(--muted\)/)
+ assert.match(list,/\.scope-track\{width:29px;height:16px;[^}]*background:var\(--line2\)/)
+ assert.match(list,/\.artist-scope-switch\[aria-checked=true\]\{color:var\(--accent\)\}/)
+ assert.match(list,/role="switch"[^>]*:aria-checked="route.query.scope==='all'"/)
+ assert.match(list,/setFilter\('scope',route.query.scope==='all'\?'':'all'\)/)
+ assert.doesNotMatch(list,/\.artist-scope-switch:(hover|focus-visible)/)
+})

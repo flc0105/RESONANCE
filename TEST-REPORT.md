@@ -267,3 +267,14 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 162/162 across existing frontend and project tests.
 - Chromium static fixtures with actual theme/runtime/UI/scoped CSS: 16 baseline and 16 updated state checks (four viewport widths, both themes and both switch states); 16 updated hover and 16 keyboard focus checks passed. The original switch already resolved both themes' tokens. The revised switch adds a distinct outline and hover/focus states. These are static markup checks, not mounted Vue.
 - Production build attempted; Vite is unavailable. Actual Vue mount, Flask HTTP integration and Safari device tests remain unverified.
+
+## v0.1.98 Neutral photo actions and discovery switch
+
+- Node: 163/163 across project and frontend tests; changed SFC script syntax checked.
+- Chromium static CSS fixtures with actual project theme/runtime/UI and component styles: 24 Avatar action normal-state checks, 24 hover checks, 16 discovery switch state checks across two themes and four widths. Play, pinned and ordinary actions share identical neutral translucent background, border, text and 10px blur; the switch uses different on/off surfaces and a 12px thumb movement. Banner ordinary primary action is outside the photo glass rule. Static fixtures do not mount Vue.
+- Production build attempted: Vite unavailable. Actual Vue mounting and Safari devices not tested. No backend changes; Python suite not rerun.
+
+## v0.1.99 Restore artist discovery switch
+
+- Node: 163/163 across project and frontend tests. The switch style regression assertion and existing routing/filter checks pass. LibraryView.vue is byte-identical to v0.1.96; its template and script also match v0.1.98. SFC script syntax checked.
+- Backend scope counts, ArtistHero and all unrelated files remain unchanged from v0.1.98. Vite build attempted but Vite unavailable; actual browser mount and Python suite not run.
