@@ -140,9 +140,17 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertEqual(set(all_rows)-set(primary),{'Guest','Other'})
         self.assertEqual(self.lib.stats()['artists'],5)
         lead=primary['Lead']['id'];co=primary['Co-owner']['id'];guest=all_rows['Guest']['id']
-        self.assertEqual(primary['Lead']['count'],2);self.assertEqual(primary['Co-owner']['count'],0)
+        self.assertEqual({k:v['count'] for k,v in primary.items()},
+                         {'Lead':2,'Co-owner':2,'Various Artists':2,'Solo':1,'MYTH & ROID':1})
+        self.assertEqual({k:v['count'] for k,v in all_rows.items()},
+                         {'Lead':3,'Co-owner':2,'Various Artists':2,'Solo':1,'MYTH & ROID':1,'Guest':1,'Other':3})
+        various=primary['Various Artists']['id']
+        self.assertEqual(self.lib.artist_detail(various)['primary'][0]['count'],2)
+        self.assertEqual(self.lib.artist_detail(various)['artist']['count'],0)
+        self.assertEqual(self.lib.tracks(artist_id=various)['total'],0)
         self.lib.collections.favorite('1',True);self.lib.collections.favorite('3',True);self.lib.collections.favorite('5',True)
         detail=self.lib.artist_detail(lead)
+        self.assertEqual(detail['artist']['count'],2)
         self.assertEqual([(a['id'],a['count']) for a in detail['primary']],[('Main',2)])
         self.assertEqual([(a['id'],a['count']) for a in detail['appearances']],[('Guest album',2)])
         self.assertEqual({t['id'] for t in detail['favorites']},{'1','3'});self.assertEqual(detail['favorite_count'],2)

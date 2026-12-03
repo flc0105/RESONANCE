@@ -260,3 +260,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 162/162 across `tests/*.mjs` and `frontend/tests/*.test.js`, including whole-switch conditional rendering assertions, existing presentation save/eligibility and shared overlay tests. Changed SFC script syntax checks passed.
 - Chromium static fixtures: 72 dark/light layout cases (six viewport/pane widths, two name lengths, three mode/artwork states), 216 hover checks and six mobile Lyrics style checks. Media-area height and menu position differences are 0px. Artwork control backgrounds have resolved alpha between 0 and 1 with 10px backdrop blur, including the Avatar primary action and pinned state. Banner actions below the photo keep their ordinary style. Fixtures use CSS and representative markup, not mounted Vue.
 - Production build attempted; Vite is unavailable. Actual Vue template compilation/mount and Safari device tests remain unverified. Backend files are unchanged; Python tests were not rerun.
+
+## v0.1.97 Artist scope counts and switch
+
+- Python unittest: 182 total, 153 passed, 29 skipped. Artist identity tests 8/8, including Various Artists with Album Artist-only membership, union deduplication, unavailable tracks and unchanged detail Track Artist counts.
+- Node: 162/162 across existing frontend and project tests.
+- Chromium static fixtures with actual theme/runtime/UI/scoped CSS: 16 baseline and 16 updated state checks (four viewport widths, both themes and both switch states); 16 updated hover and 16 keyboard focus checks passed. The original switch already resolved both themes' tokens. The revised switch adds a distinct outline and hover/focus states. These are static markup checks, not mounted Vue.
+- Production build attempted; Vite is unavailable. Actual Vue mount, Flask HTTP integration and Safari device tests remain unverified.

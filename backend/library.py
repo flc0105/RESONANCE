@@ -584,7 +584,10 @@ class Library:
             guest='SELECT t.album_id FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             primary=self.album_page(c,'available=1 AND album_id IN ('+main+')',[identity])['items']
             appearances=self.album_page(c,'available=1 AND album_id IN ('+guest+') AND album_id NOT IN ('+main+')',[identity,identity])['items']
-            where='available=1 AND id IN (SELECT track_id FROM track_artists WHERE artist_id=?) AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
+            # Detail playback and track links still use Track Artist, not discovery scope.
+            track_where='available=1 AND id IN (SELECT track_id FROM track_artists WHERE artist_id=?)'
+            artist['count']=c.execute('SELECT count(*) FROM tracks WHERE '+track_where,(identity,)).fetchone()[0]
+            where=track_where+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
             favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
             favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
             return dict(artist=artist,primary=primary,appearances=appearances,favorites=[self.public(r) for r in favorites],favorite_count=favorite_count)

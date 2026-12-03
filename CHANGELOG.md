@@ -1,3 +1,8 @@
+## v0.1.97
+
+- Count artist card tracks using the selected discovery scope, deduplicating primary and performing memberships in all-artists mode. Keep detail playback and track filters aligned with Track Artist.
+- Refine the all-artists switch with theme-aware selected, hover and focus states.
+
 ## v0.1.96
 
 - Share the Lyrics frosted-glass theme palette for Artist photo controls and all Avatar actions, including Play. Keep Banner actions below the photo on their normal theme styling.
