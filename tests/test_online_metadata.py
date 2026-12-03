@@ -1,0 +1,51 @@
+import copy
+import json
+import unittest
+from unittest.mock import patch
+from backend.extensions.organizer.apple import AppleMetadata, album_id
+from backend.extensions.organizer.metadata import OnlineMetadata
+
+URL='https://music.apple.com/jp/album/test/123'
+
+def song(aid):
+    return {'id':str(aid),'type':'songs','attributes':{'name':f'Song {aid}','releaseDate':'2020-01-01'}}
+
+
+def album(next_page=None):
+    rel={'data':[song(1),song(2)] if not next_page else [song(1)]}
+    if next_page: rel['next']=next_page
+    return {'id':'123','type':'albums','attributes':{'name':'Test','artistName':'Artist','url':URL,'releaseDate':'2020-01-01','trackCount':2,'upc':'0123456789'},'relationships':{'tracks':rel}}
+
+class OnlineMetadataTests(unittest.TestCase):
+    def test_apple_jp_only(self):
+        self.assertEqual(album_id('123'),'123');self.assertEqual(album_id(URL+'?i=1'),'123')
+        for url in ('https://music.apple.com/us/album/test/123','https://music.apple.com.evil.test/jp/album/test/123','https://foo@music.apple.com/jp/album/test/123','http://music.apple.com/jp/album/test/123','https://music.apple.com/jp/artist/test/123'):
+            with self.assertRaises(ValueError):album_id(url)
+
+    def test_search_jp_catalog(self):
+        service=OnlineMetadata();a=album();invalid=copy.deepcopy(a);invalid['attributes']['url']='https://evil.test/jp/album/test/123'
+        with patch.object(service.apple.client,'catalog',return_value={'results':{'albums':{'data':[invalid,a,a]}}}) as request:
+            hits=service.search({'provider':'apple','keyword':'A & B'})
+        self.assertEqual(len(hits),1);self.assertEqual(hits[0]['url'],URL);self.assertEqual(hits[0]['date'],'2020-01-01')
+        self.assertEqual(request.call_args.args[0],'jp');self.assertIn('types=albums',request.call_args.args[1]);self.assertIn('term=A+%26+B',request.call_args.args[1])
+
+    def test_apple_complete_metadata_and_raw_download(self):
+        service=AppleMetadata();a=album('/v1/catalog/jp/albums/123/tracks?offset=1');data={'data':[a]}
+        with patch.object(service.client,'catalog',side_effect=[data,{'data':[song(2)]}]) as request:
+            result=service.candidate(URL)
+        self.assertEqual(result['filename'],'123.json');self.assertEqual(result['format'],'json');self.assertEqual(result['trackTitles'],['Song 1','Song 2'])
+        exported=json.loads(result['raw']);self.assertEqual(exported['data'][0]['attributes']['upc'],'0123456789');self.assertEqual(exported['data'][0]['relationships']['tracks'],{'data':[song(1),song(2)]})
+        self.assertEqual(request.call_args_list[1].args[1],'albums/123/tracks?offset=1&l=ja')
+
+    def test_reject_bad_pagination_and_incomplete_results(self):
+        service=AppleMetadata()
+        for next_page in ('https://evil.test/v1/catalog/jp/albums/123/tracks?offset=1','/v1/catalog/us/albums/123/tracks?offset=1','/v1/catalog/jp/albums/456/tracks?offset=1'):
+            with patch.object(service.client,'catalog',return_value={'data':[album(next_page)]}) as request:
+                with self.assertRaises(ValueError):service.candidate('123')
+                self.assertEqual(request.call_count,1)
+        a=album();a['attributes']['trackCount']=5
+        with patch.object(service.client,'catalog',return_value={'data':[a]}):
+            with self.assertRaises(ValueError):service.candidate('123')
+        next_page='/v1/catalog/jp/albums/123/tracks?offset=1'
+        with patch.object(service.client,'catalog',side_effect=[{'data':[album(next_page)]},{'data':[song(2)],'next':next_page}]):
+            with self.assertRaises(ValueError):service.candidate('123')
