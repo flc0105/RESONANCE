@@ -22,6 +22,23 @@ class Collections:
             for table in cls.TRACK_DATA_TABLES:
                 c.execute(f'DELETE FROM {table} WHERE track_id IN ({placeholders})',batch)
 
+    @staticmethod
+    def transfer_track_data(c, id, target, offset):
+        """Transfer personal references inside the caller’s transaction."""
+        c.execute('''INSERT INTO favorites(track_id,added) SELECT ?,added FROM favorites WHERE track_id=?
+                     ON CONFLICT(track_id) DO UPDATE SET added=min(favorites.added,excluded.added)''',(target,id))
+        c.execute('DELETE FROM favorites WHERE track_id=?',(id,))
+        # Preserve the earliest position and item ID within each playlist.
+        rows=c.execute('SELECT id,playlist_id FROM playlist_items WHERE track_id IN (?,?) ORDER BY playlist_id,position,id',(id,target)).fetchall()
+        seen=set()
+        for row in rows:
+            if row['playlist_id'] in seen: c.execute('DELETE FROM playlist_items WHERE id=?',(row['id'],))
+            else:
+                seen.add(row['playlist_id']); c.execute('UPDATE playlist_items SET track_id=? WHERE id=?',(target,row['id']))
+        c.execute('UPDATE play_events SET track_id=? WHERE track_id=?',(target,id))
+        c.execute('DELETE FROM lyric_offsets WHERE track_id IN (?,?)',(id,target))
+        if offset is not None: c.execute('INSERT INTO lyric_offsets(track_id,offset_ms) VALUES(?,?)',(target,offset))
+
     def __init__(self, library):
         self.library = library
         # No cascading FK to tracks: the scanner uses INSERT OR REPLACE.

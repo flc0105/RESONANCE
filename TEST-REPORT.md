@@ -278,3 +278,26 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Node: 163/163 across project and frontend tests. The switch style regression assertion and existing routing/filter checks pass. LibraryView.vue is byte-identical to v0.1.96; its template and script also match v0.1.98. SFC script syntax checked.
 - Backend scope counts, ArtistHero and all unrelated files remain unchanged from v0.1.98. Vite build attempted but Vite unavailable; actual browser mount and Python suite not run.
+
+## v0.1.100 Album Organizer
+
+- Python suite: 163 passed, 29 skipped (192 total). Python Organizer: 10/10 real filesystem and synthetic FLAC tests, including cross-root relocation and simulated EXDEV copy, audio digest, personal references, companion files, collision and rollback, stale source/target, multi-disc grouping, independent releases, settings, and interrupted job record. mora HTTP transport mocked for search and the supplied product-page/CDN JSONP parsing.
+- Node: 166/166 across `tests/*.mjs` and `frontend/tests/*.test.js`. Organizer tests exercise the actual component script with controlled network/lifecycle adapters, mount scope, explicit preview, source rules and manual mora confirmation.
+- Live mora search attempted: DNS resolution failed. Vite build attempted: Vite unavailable. Flask HTTP, mounted Vue and Safari not verified.
+
+## v0.1.101 Organizer source recognition
+
+- Python unittest: 194 total, 165 passed, 29 skipped. Organizer tests 12/12, including actual FLAC scans in directories with old and current source markers, metadata-only detection, manual preview completion and exact custom labels. Existing relocation and mora mock tests pass.
+- Node: 166/166. No frontend changes; Vite build and browser mount not run. Flask-dependent tests skipped because Flask is unavailable.
+
+## v0.1.102 Organizer form and dialog interactions
+
+- Python unittest: 196 total, 167 passed, 29 skipped; Organizer 14/14. Editable defaults, deletion of recognition rules, empty rules and restoration, raw JSONP response, previous FLAC relocation and no-directory-source-fallback tests passed.
+- Node: 168/168, including the shared dialog pointer-gesture and Organizer state regressions. Changed Python and Vue script syntax checked.
+- Chromium static layout fixture using project CSS: 12 theme/viewport cases (320, 390, 540, 740, 900, 1280 px), 38px input/standard button heights and aligned adjacent controls, no horizontal overflow. Native dialog with actual handler functions: 6 mouse/keyboard/busy checks. Browser download using actual download function preserved mocked JSONP response text.
+- Vite build attempted but Vite unavailable; Vue mounting, Flask HTTP, live mora query and Safari touch behavior not verified.
+
+## v0.1.103 Organizer grouping and source defaults
+
+- Python unittest: 199 total, 170 passed, 29 skipped; Organizer 17/17. Ten actual FLAC files with distinct per-track catalog and track IDs produce one album and are relocated after one year confirmation. Mixed recognized/unrecognized source blocks preview until manually confirmed. Default URL rules match exactly music.amazon.co.jp and play.qobuz.com.
+- Node: 169/169. Chromium static markup using project CSS: 12/12 toast visibility and no layout movement, 12/12 form alignment, 6/6 native dialog pointer gestures, raw JSONP download passed. Vue script and changed Python syntax checked. Vite build unavailable (vite not found); live mora, Flask HTTP, Vue mount and Safari not tested.

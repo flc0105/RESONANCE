@@ -1,3 +1,22 @@
+## v0.1.103
+
+- Limit Organizer default streaming rules to the specified URL hosts, group per album directory rather than per-track identity fields, and require explicit confirmation for inconsistent sources.
+- Float mora notifications without moving the form; report unknown audio specifications explicitly.
+
+## v0.1.102
+
+- Align Organizer form controls, use editable initial source rules as the sole detection path, and show mora name-search results and metadata feedback at the top with raw JSONP download.
+- Require a complete backdrop pointer gesture before closing the shared dialog to preserve input drag selection.
+
+## v0.1.101
+
+- Use tag-based Organizer source recognition and exact user-defined labels; remove implicit directory-source aliases and folder-name inference.
+
+## v0.1.100
+
+- Add Album Organizer as a directory/root-only extension: FLAC album grouping, configurable source rules, destination and file preview, explicit mora candidate confirmation, and confirmed relocation with result reporting.
+- Reuse the existing personal-reference transfer and index writer for explicit file location changes. Preserve companion lyrics, copy unambiguous covers, and retain the latest confirmed plan and job record.
+
 ## v0.1.99
 
 - Restore the original compact all-artists switch styling from v0.1.96. Preserve discovery-scope counts and neutral photo actions.
