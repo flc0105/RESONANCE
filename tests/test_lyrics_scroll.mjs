@@ -39,7 +39,7 @@ test('floating mobile tool leaves the scroll viewport intact and clears the last
  assert.match(extra,/\.lyric-left\{[^}]*flex:none/)
  assert.match(extra,/\.live-lyrics\{[^}]*overflow:auto/)
  assert.match(tools,/@media\(max-width:740px\)\{[\s\S]*\.lyric-toolbar\.floating\{position:absolute;/)
- assert.match(tools,/backdrop-filter:blur\(10px\)/)
+ assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(readFileSync(new URL('../frontend/src/ui.css',import.meta.url),'utf8'),/--media-glass-filter:blur\(10px\)/)
  assert.doesNotMatch(source,/toolsExpanded|lyric-tools-collapse|lyric-tools-expand/)
  assert.match(source,/watch\(translation,\(\)=>\{if\(isMobileLyrics.value\)nextTick\(scroll\)\}\)/)
 })

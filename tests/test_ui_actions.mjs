@@ -117,7 +117,7 @@ test('page counts share the title row and English captions follow the page type'
  assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
  assert.match(playback,/<h1>播放队列<\/h1><span class="track-heading-count">{{p.queue.length}} 首/)
  assert.match(await src('views/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('views/MenuView.vue'),/class="eyebrow">MORE/)
- const tools=await src('components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:rgba\(25,31,38,\.32\)/);assert.match(tools,/backdrop-filter:blur\(10px\)/)
+ const tools=await src('components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:var\(--media-glass-bg\)/);assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(await src('ui.css'),/--media-glass-bg:rgba\(25,31,38,\.32\)/)
 })
 
 

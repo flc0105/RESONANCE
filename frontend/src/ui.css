@@ -1,4 +1,7 @@
 /* Shared primitives. All colors inherit the existing Dark / Light tokens. */
+/* Frosted controls over artwork, shared by Lyrics and Artist presentation. */
+:root{--media-glass-bg:rgba(25,31,38,.32);--media-glass-border:rgba(255,255,255,.13);--media-glass-filter:blur(10px)}
+html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-border:rgba(70,78,90,.14)}
 .ui-select{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0;min-height:36px;padding:7px 11px;border:1px solid var(--line2);border-radius:7px;background:var(--field-bg,var(--surface2));color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .ui-select>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ui-select .ic{width:15px;height:15px;flex:none;color:var(--muted)}
 .ui-select:hover,.ui-select-open{border-color:var(--accent)}.ui-select-open .ui-select-chevron{transform:rotate(180deg)}
