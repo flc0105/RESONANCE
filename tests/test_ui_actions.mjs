@@ -318,3 +318,18 @@ test('same-file alias is offered without automatically selecting or merging it',
  const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),api:async(path,method)=>{calls.push([path,method]);return {source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
  await state.openSource('old');assert.deepEqual(state.rows.value,[b]);assert.equal(state.target.value,null);assert.equal(calls.length,1)
 })
+
+test('shared dialog dismisses only a complete outside pointer gesture',async()=>{
+ const text=await src('components/ui/UiDialog.vue'),calls=[],props={busy:false}
+ const d=instantiate(text,{ref,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},useId:()=>1,defineProps:()=>props,defineEmits:()=> (...a)=>calls.push(a)},'{el,pointerDown,pointerUp,backdrop,resetBackdrop,close}')
+ const dialog={getBoundingClientRect:()=>({left:100,right:700,top:100,bottom:500})};d.el.value=dialog
+ const outside={target:dialog,clientX:30,clientY:200,pointerId:1,isPrimary:true,button:0}
+ const inside={...outside,target:{},clientX:200}
+ d.pointerDown(inside);d.pointerUp(outside);d.backdrop(outside);assert.equal(calls.length,0)
+ d.pointerDown(outside);d.pointerUp(inside);d.backdrop(outside);assert.equal(calls.length,0)
+ d.pointerDown(outside);d.resetBackdrop();d.pointerUp(outside);d.backdrop(outside);assert.equal(calls.length,0)
+ d.pointerDown(outside);d.pointerUp({...outside,pointerId:2});d.backdrop(outside);assert.equal(calls.length,0)
+ props.busy=true;d.pointerDown(outside);d.pointerUp(outside);d.backdrop(outside);assert.equal(calls.length,0)
+ props.busy=false;d.pointerDown(outside);d.pointerUp(outside);d.backdrop(outside);assert.deepEqual(calls,[['update:modelValue',false]])
+ assert.match(text,/@pointerdown="pointerDown"/);assert.match(text,/@click.self="backdrop"/)
+})

@@ -3,9 +3,10 @@ import integrity from './integrity/index.js'
 import mora from './mora/index.js'
 import appleArtistArtwork from './apple-artist-artwork/index.js'
 import qobuz from './qobuz/index.js'
+import organizer from './organizer/index.js'
 
 // Built-in extensions explicitly contribute actions and optional pages.
-const extensions=[demo,integrity,mora,appleArtistArtwork,qobuz]
+const extensions=[demo,integrity,mora,appleArtistArtwork,qobuz,organizer]
 
 export function extensionName(id){return extensions.find(extension=>extension.id===id)?.name||id}
 
