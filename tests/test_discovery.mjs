@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {playlistTracks} from '../frontend/src/track-sort.js'
+import {playlistTracks,trackSortOptions,favoriteSortOption} from '../frontend/src/track-sort.js'
+import {readListFilters,saveListFilters} from '../frontend/src/session-state.js'
 const rows=[{id:'a',artist:'Zeta',title:'Alpha',mtime:100,favorite_added:'2026-02-01'},{id:'b',artist:'Alpha',title:'Zulu',mtime:300,favorite_added:'2026-01-01'},{id:'c',artist:'Alpha',title:'Beta',mtime:200}]
 const ids=items=>items.map(x=>x.id)
 test('playlist sort and filter do not mutate the stored manual order',()=>{
@@ -22,4 +23,15 @@ test('playlist and folder entry points preserve original actions and cache scope
  assert.match(folder,/q:searchTerm.value/)
  assert.match(folder,/class="track-search-form folder-search"/)
  assert.match(node,/!path\?HardDrive:expanded\?FolderOpen:Folder/)
+})
+
+test('playlist restores per-identity local filters without navigation or rewriting manual order',async()=>{
+ const source=await readFile(new URL('../frontend/src/views/PlaylistsView.vue',import.meta.url),'utf8'),script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+ const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},route={params:{id:'1'}},calls=[],watches=[]
+ const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+ const init=()=>{const args={ref,computed,watch:(source,cb,opts)=>{watches.push([source,cb]);if(opts?.immediate&&source?.value!==undefined)cb(source.value)},useRoute:()=>route,useRouter:()=>({push:()=>calls.push('navigation')}),useLibrary:()=>({favorites:['a','c'],counts:{}}),usePlayer:()=>({}),getWorkspace:()=>({}),browserStorage:()=>storage,readListFilters,saveListFilters,playlistTracks,trackSortOptions,favoriteSortOption};return new Function(...Object.keys(args),script+'\nreturn {id,pl,sort,favoriteOnly,visible,reorderable,setFilter}')(...Object.values(args))}
+ const first=init();first.pl.value={items:rows};first.setFilter('sort','recent');first.setFilter('favorite','1');assert.deepEqual(ids(first.visible.value),['c','a']);assert.equal(first.reorderable.value,false)
+ route.params.id='2';watches.filter(([source])=>source===first.id).forEach(([,cb])=>cb('2'));assert.equal(first.sort.value,'');assert.equal(first.favoriteOnly.value,false)
+ route.params.id='1';const restored=init();restored.pl.value={items:rows};assert.equal(restored.sort.value,'recent');assert.equal(restored.favoriteOnly.value,true);assert.deepEqual(ids(restored.visible.value),['c','a'])
+ restored.setFilter('sort','');restored.setFilter('favorite','');assert.equal(restored.reorderable.value,true);assert.deepEqual(ids(restored.visible.value),['a','b','c']);assert.deepEqual(readListFilters(storage,'/playlists/1'),{});assert.deepEqual(calls,[])
 })

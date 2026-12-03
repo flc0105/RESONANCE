@@ -67,7 +67,7 @@ function activityTime(t){
 function rankName(key,t){return key==='artists'?t.name:key==='albums'?t.album:t.title}
 function rankTarget(key,t){return '/'+key+'/'+t.id}
 function rankMeta(key,t){return key==='albums'?[t.albumartist,quality(t)].filter(Boolean).join(' · '):t.artist}
-function play(t){if(p.current?.id===t.id&&p.playing)p.toggle();else p.playList([t])}
+function play(t){p.playTrack([t])}
 function ratio(key,t){return 100*t.seconds/Math.max(1,items(key)[0]?.seconds||0)}
 </script>
 

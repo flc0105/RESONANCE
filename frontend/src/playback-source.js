@@ -9,30 +9,38 @@ export function savedQuality(){try{const v=localStorage.getItem('resonance.quali
 function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index',mime:({FLAC:'audio/flac',AAC:'audio/mp4',ALAC:'audio/mp4',MP3:'audio/mpeg',WAV:'audio/wav',OGG:'audio/ogg',OPUS:'audio/ogg'})[t.codec]||''},url:'/api/stream/'+encodeURIComponent(t.id)}}
 
 // Owns network-only side effects for one player lifecycle.
-function listeningTracker(audio){
-  let listening=null,sending=false,disposed=false
-  const pending=new Map()
+function listeningTracker(audio,storage){
+  if(storage===undefined){try{storage=localStorage}catch{storage=null}}
+  let listening=null,sending=false,disposed=false,enabled=false
+  const pending=new Map(),prefix='resonance.listening.pending.'
+  // Immutable batches are saved before transmission, so retry after refresh is safe.
+  try{for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key?.startsWith(prefix)){const event=JSON.parse(storage.getItem(key));if(event?.segments?.length)pending.set(key,event)}}}catch{}
+  function acknowledge(key){pending.delete(key);try{storage.removeItem(key)}catch{}}
   async function flush(){
-    if(disposed||sending||!pending.size)return
+    if(disposed||!enabled||sending||!pending.size)return
     sending=true
-    try{for(const [id,event] of pending){
-      if(disposed)break
-      try{await useLibrary().recordPlay(event);if(disposed)break;if(pending.get(id)===event)pending.delete(id)}
-      catch(e){if(disposed)break;if([400,404,422].includes(e.status)){if(pending.get(id)===event)pending.delete(id);continue}break}
+    try{for(const [key,event] of pending){
+      if(disposed||!enabled)break
+      try{await useLibrary().recordPlay(event);acknowledge(key)}
+      catch(e){if(disposed)break;if([400,404,422].includes(e.status)){acknowledge(key);continue}break}
     }}finally{sending=false}
   }
-  function report(force=false){const event=listening?.event(force);if(event){pending.set(event.session_id,event);flush()}}
-  function select(track){report(true);listening=track?new ListeningSession(track.id,track.duration):null}
+  function report(force=false){const event=listening?.event(force);if(event){const key=prefix+event.segments[0].id;pending.set(key,event);try{storage.setItem(key,JSON.stringify(event))}catch{}flush()}}
+  function select(track,id){report(true);listening=track?new ListeningSession(track.id,id):null}
   function pagehide(){
     report(true)
-    for(const event of pending.values())api('/play-events','POST',event,undefined,{keepalive:true}).catch(()=>{})
+    if(!enabled)return
+    for(const [key,event] of pending)api('/play-events','POST',event,undefined,{keepalive:true}).then(()=>acknowledge(key)).catch(()=>{})
   }
   return {flush,select,pagehide,
-    start(track){if(!listening&&track)select(track);listening?.start(audio.currentTime,performance.now())},
+    activate(){enabled=true;flush()},
+    deactivate(){enabled=false},
+    snapshot(){return listening?{trackId:listening.trackId,id:listening.id}:null},
+    start(track){enabled=true;if(!listening&&track)select(track);if(!listening?.anchor)listening?.start(audio.currentTime,performance.now())},
     sample(){if(!listening)return;listening.sample(audio.currentTime,performance.now(),audio.playbackRate);report()},
     stop(){report(true);listening?.stop()},
-    reset(){listening=null;pending.clear()},
-    dispose(){pagehide();disposed=true;listening=null;pending.clear()}
+    reset(){select(null)},
+    dispose(){pagehide();disposed=true;listening=null}
   }
 }
 

@@ -6,7 +6,7 @@ const file=await readFile(new URL('../frontend/src/views/HomeView.vue',import.me
 const setup=file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 function fixture(){
   const requests=[],played=[],watches=[],route={query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
-  const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playList:items=>played.push(items),toggle:()=>played.push('pause')}
+  const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playTrack(items){if(this.current?.id===items[0]?.id)played.push('pause');else played.push(items)},toggle:()=>played.push('pause')}
   const api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,signal,resolve}))
   const args={fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:()=>{},useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
   const vm=new Function(...Object.keys(args),setup+'\nreturn {stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime,carousel,recentItems,canPrev,canNext}')(...Object.values(args))
@@ -27,20 +27,24 @@ test('home links use existing routes and playback uses the shared player',()=>{
   assert.equal(vm.duration(3661),'1h 1m 1s');assert.equal(vm.duration(179),'2m 59s');assert.equal(vm.duration(0),'0s');assert.equal(vm.duration(30),'30s')
 })
 
-test('a delayed playback response does not discard the newer cumulative report',async()=>{
+test('pending listening intervals survive in-flight responses and reload',async()=>{
   const {ListeningSession}=await import('../frontend/src/listening.js')
   const {webcrypto}=await import('node:crypto');if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
   const source=(await readFile(new URL('../frontend/src/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
-  let now=0;const audio={currentTime:0,playbackRate:1},calls=[],requests=[]
+  let now=0;const audio={currentTime:0,playbackRate:1},calls=[],requests=[],data=new Map()
+  const storage={get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
   const useLibrary=()=>({recordPlay:e=>new Promise(resolve=>calls.push({e,resolve}))})
-  const api=(...args)=>{requests.push(args);return Promise.resolve({})}
-  const tracker=new Function('ListeningSession','performance','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,{now:()=>now},useLibrary,api)(audio)
-  tracker.select({id:'one',duration:180});tracker.start()
+  const api=(...args)=>{requests.push(args);return new Promise(()=>{})}
+  const factory=new Function('ListeningSession','performance','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,{now:()=>now},useLibrary,api)
+  const tracker=factory(audio,storage),track={id:'one',duration:180};tracker.select(track);tracker.start()
   const at=seconds=>{now=seconds*1000;audio.currentTime=seconds;tracker.sample()}
-  at(30);at(45);assert.equal(calls.length,1);assert.equal(calls[0].e.listened,30)
-  calls[0].resolve();await new Promise(r=>setTimeout(r,0));const flush=tracker.flush();assert.equal(calls[1].e.listened,45);assert.equal(calls[0].e.session_id,calls[1].e.session_id)
-  at(52);tracker.stop();calls[1].resolve();await flush;tracker.pagehide();assert.ok(requests.some(a=>a[2].listened===52&&a[4].keepalive===true))
-  tracker.dispose()
+  at(15);at(30);assert.equal(calls.length,1);assert.equal(data.size,2)
+  calls[0].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,2);assert.equal(data.size,1)
+  const saved=tracker.snapshot();at(34);tracker.stop();assert.equal(data.size,2);tracker.dispose()
+  const restored=factory(audio,storage);restored.select(track,saved.id);assert.deepEqual(restored.snapshot(),saved)
+  restored.activate();assert.equal(calls.length,3);assert.equal(calls[2].e.session_id,saved.id)
+  calls[2].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,4);assert.equal(calls[3].e.segments[0].seconds,4);calls[3].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(data.size,0)
+  calls[1].resolve();await new Promise(r=>setTimeout(r,0));assert.ok(requests.some(a=>a[4].keepalive===true))
 })
 
 
@@ -112,4 +116,16 @@ test('expanded activity results are not horizontally reset when paginated or ref
   const [,changed]=watches.find(([source])=>source===vm.recentItems)
   changed([{id:'a'},{id:'b'}],[{id:'a'}]);changed([{id:'new'},{id:'a'}],[{id:'a'}])
   assert.equal(resets,0)
+})
+
+test('Home reuses the desktop Now Playing panel but has its own persistent toggle',async()=>{
+ const {readPanel,savePanel,readHomePanel,saveHomePanel}=await import('../frontend/src/session-state.js')
+ const app=await readFile(new URL('../frontend/src/App.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/runtime.css',import.meta.url),'utf8')
+ const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const miniLyricsExpanded=')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf(';const mode=computed'))
+ const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)},r={path:'/home',query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+ const init=()=>new Function('browserStorage','readPanel','savePanel','readHomePanel','saveHomePanel','ref','computed','r',prefs+wide+'\nreturn {wide,rightVisible,toggleRight,isHome}')(()=>storage,readPanel,savePanel,readHomePanel,saveHomePanel,ref,computed,r)
+ const view=init();assert.equal(view.wide.value,true);assert.equal(view.rightVisible.value,false);view.toggleRight();assert.equal(view.wide.value,false);assert.equal(view.rightVisible.value,true)
+ r.path='/tracks';view.toggleRight();assert.equal(view.rightVisible.value,false);r.path='/home';assert.equal(init().rightVisible.value,true);assert.equal(view.wide.value,false)
+ r.query.section='artists';assert.equal(view.wide.value,true);r.query={};r.path='/lyrics';assert.equal(view.wide.value,true);r.path='/home';view.toggleRight();assert.equal(init().rightVisible.value,false)
+ assert.match(app,/v-if="!wide\|\|isHome" class="rightbar-toggle"/);assert.match(css,/min-width:981px[^}]*home-panel-toggle/)
 })

@@ -1,6 +1,8 @@
 """User-owned collection data, independent of the read-only file index."""
 import math
 import uuid
+from datetime import datetime, timezone
+import time
 
 
 def play_threshold(duration):
@@ -45,14 +47,28 @@ class Collections:
         with library.db() as c:
             c.executescript('''
                 CREATE TABLE IF NOT EXISTS favorites(track_id TEXT PRIMARY KEY, added TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-                CREATE TABLE IF NOT EXISTS play_events(session_id TEXT PRIMARY KEY, track_id TEXT NOT NULL, listened REAL NOT NULL, played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE TABLE IF NOT EXISTS play_events(session_id TEXT PRIMARY KEY, track_id TEXT NOT NULL, listened REAL NOT NULL, played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, counted_at REAL);
                 CREATE INDEX IF NOT EXISTS ix_play_events_track ON play_events(track_id);
+                CREATE TABLE IF NOT EXISTS listening_segments(
+                    session_id TEXT NOT NULL REFERENCES play_events(session_id) ON DELETE CASCADE,
+                    segment_id TEXT NOT NULL, started_at REAL NOT NULL, ended_at REAL NOT NULL,
+                    seconds REAL NOT NULL, PRIMARY KEY(session_id,segment_id));
+                CREATE INDEX IF NOT EXISTS ix_listening_segments_end ON listening_segments(ended_at);
             ''')
+            # Existing events already passed the old threshold. Their actual intervals
+            # are unknown: preserve the recorded amount at its original timestamp.
+            c.execute('BEGIN IMMEDIATE')
+            if 'counted_at' not in {r['name'] for r in c.execute('PRAGMA table_info(play_events)')}:
+                c.execute('ALTER TABLE play_events ADD COLUMN counted_at REAL')
+                c.execute("UPDATE play_events SET counted_at=CAST(strftime('%s',played_at) AS REAL)")
+                c.execute('''INSERT INTO listening_segments(session_id,segment_id,started_at,ended_at,seconds)
+                    SELECT session_id,session_id,counted_at,counted_at,listened FROM play_events''')
+            c.execute('CREATE INDEX IF NOT EXISTS ix_play_events_counted ON play_events(counted_at)')
 
     def state(self):
         with self.library.db() as c:
             return {'favorites':[r[0] for r in c.execute('SELECT track_id FROM favorites ORDER BY added DESC, rowid DESC')],
-                    'counts':{r[0]:r[1] for r in c.execute('SELECT track_id,count(*) FROM play_events GROUP BY track_id')}}
+                    'counts':{r[0]:r[1] for r in c.execute('SELECT track_id,count(*) FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id')}}
 
     def favorite(self, track_id, enabled):
         if not isinstance(enabled, bool): raise ValueError('favorite must be a boolean')
@@ -63,22 +79,46 @@ class Collections:
             else: c.execute('DELETE FROM favorites WHERE track_id=?',(track_id,))
         return {'id':track_id,'favorite':enabled}
 
-    def record(self, track_id, session_id, listened):
+    def record(self, track_id, session_id, segments):
         try:
             key=str(uuid.UUID(session_id))
         except (TypeError, ValueError, AttributeError): raise ValueError('Invalid playback session') from None
-        if isinstance(listened,bool) or not isinstance(listened,(int,float)) or not math.isfinite(listened): raise ValueError('Invalid listening time')
         if not isinstance(track_id,str): raise ValueError('Invalid track ID')
-        track=self.library.track(track_id)
-        duration=track['duration'] or 0
-        if duration<=0 or listened<play_threshold(duration) or listened>max(duration*100,86400): raise ValueError('Listening threshold not reached or invalid duration')
+        if not isinstance(segments,list) or not 1 <= len(segments) <= 256: raise ValueError('Invalid listening segments')
+        validated=[]
+        for segment in segments:
+            try:
+                sid=str(uuid.UUID(segment['id']))
+                start,end,seconds=(segment[k] for k in ('start','end','seconds'))
+            except (KeyError, TypeError, ValueError, AttributeError): raise ValueError('Invalid listening segment') from None
+            if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in (start,end,seconds)):
+                raise ValueError('Invalid listening segment')
+            if not 0 < start < end <= time.time()+300 or not 0 < seconds <= (end-start)*16+.5 or end-start>86400:
+                raise ValueError('Invalid listening interval')
+            validated.append((key,sid,start,end,seconds))
         with self.library.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            if not c.execute('SELECT 1 FROM tracks WHERE id=?',(track_id,)).fetchone(): raise KeyError('Track not found')
-            old=c.execute('SELECT track_id FROM play_events WHERE session_id=?',(key,)).fetchone()
-            if old and old[0]!=track_id: raise ValueError('Playback session belongs to another track')
-            # A session contributes one play; cumulative updates can arrive out of order.
-            c.execute('''INSERT INTO play_events(session_id,track_id,listened) VALUES(?,?,?)
-                ON CONFLICT(session_id) DO UPDATE SET listened=max(play_events.listened,excluded.listened)''',(key,track_id,listened))
-            count=c.execute('SELECT count(*) FROM play_events WHERE track_id=?',(track_id,)).fetchone()[0]
+            track=c.execute('SELECT duration FROM tracks WHERE id=?',(track_id,)).fetchone()
+            if not track: raise KeyError('Track not found')
+            old=c.execute('SELECT track_id,counted_at FROM play_events WHERE session_id=?',(key,)).fetchone()
+            if old and old['track_id']!=track_id: raise ValueError('Playback session belongs to another track')
+            c.execute('INSERT OR IGNORE INTO play_events(session_id,track_id,listened) VALUES(?,?,0)',(key,track_id))
+            for row in validated:
+                previous=c.execute('SELECT started_at,ended_at,seconds FROM listening_segments WHERE session_id=? AND segment_id=?',row[:2]).fetchone()
+                if previous and tuple(previous)!=row[2:]: raise ValueError('Conflicting listening segment')
+                c.execute('INSERT OR IGNORE INTO listening_segments VALUES(?,?,?,?,?)',row)
+            # Derive the first threshold crossing from actual intervals, even when
+            # delivery is delayed or out of order. A session can count only once.
+            total=0.0; counted_at=None; last=0.0
+            threshold=play_threshold(track['duration'] or 0)
+            for row in c.execute('SELECT started_at,ended_at,seconds FROM listening_segments WHERE session_id=? ORDER BY started_at,ended_at,segment_id',(key,)):
+                start,end,seconds=row
+                if counted_at is None and (track['duration'] or 0)>0 and total+seconds>=threshold:
+                    counted_at=start+(end-start)*max(0,threshold-total)/seconds
+                total+=seconds;last=max(last,end)
+            if old and old['counted_at'] is not None:
+                counted_at=min(old['counted_at'],counted_at) if counted_at is not None else old['counted_at']
+            played_at=datetime.fromtimestamp(last,timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')[:23]
+            c.execute('UPDATE play_events SET listened=?,played_at=?,counted_at=? WHERE session_id=?',(total,played_at,counted_at,key))
+            count=c.execute('SELECT count(*) FROM play_events WHERE track_id=? AND counted_at IS NOT NULL',(track_id,)).fetchone()[0]
         return {'id':track_id,'count':count}

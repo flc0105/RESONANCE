@@ -209,12 +209,15 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
  .live-app .playback-panel .live-lyrics:has(>.empty-state){min-height:0;overflow:hidden}
 }
 
+.sidebar-lyrics.is-collapsed + .right-divider{margin-top:8px}
+
 /* Global Now Playing panel preference; keep mobile and dedicated wide views unchanged. */
 @media(min-width:1101px){
  .live-app.rightbar-hidden{grid-template-columns:var(--sidebar-w) minmax(0,1fr) 0px}
  .live-app.rightbar-hidden .main{grid-column:2/4}
 }
 @media(max-width:1100px){.live-app .rightbar-toggle{display:none}}
+@media(min-width:981px) and (max-width:1100px){.live-app .rightbar-toggle.home-panel-toggle{display:inline-flex}}
 
 /* v0.1.31: preserve the sidebar logo proportions at intermediate widths. */
 .live-app .sidebar .brand > .brand-mark{flex:0 0 34px;min-width:34px}

@@ -192,7 +192,7 @@ class ArtistIndex:
         pinned_filter=' AND a.pinned=1' if pinned else ''
         play_order='total_plays DESC,' if sort=='plays' else ''
         return [dict(row) for row in c.execute(f'''
-            WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events GROUP BY track_id)
+            WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id)
             SELECT a.id,a.name,a.pinned,a.artwork_key,count(*) AS count,max(t.cover) AS cover,
                 sum(coalesce(plays.n,0)) AS total_plays
             FROM artists a JOIN members m ON m.artist_id=a.id

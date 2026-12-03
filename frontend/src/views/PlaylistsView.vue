@@ -4,13 +4,14 @@ import {getWorkspace} from '../workspace'
 import UiActionMenu from '../components/ui/UiActionMenu.vue'
 import TrackFilterMenu from '../components/ui/TrackFilterMenu.vue'
 import {trackSortOptions,favoriteSortOption,playlistTracks} from '../track-sort.js'
+import {browserStorage,readListFilters,saveListFilters} from '../session-state.js'
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=getWorkspace().downloads?.useActions();const pl=ref(null),err=ref(''),editOpen=ref(false),deleteOpen=ref(false),dialogError=ref(''),busy=ref(false);let serial=0;const id=computed(()=>r.params.id);async function load(){let n=++serial;err.value='';if(!id.value){pl.value=null;return}if(String(pl.value?.id)!==String(id.value))pl.value=null;try{const data=await api('/playlists/'+id.value);if(n===serial)pl.value=data}catch(e){if(n===serial)err.value=e.message}}watch([id,()=>l.revision,()=>l.collectionRevision],load,{immediate:true});watch(id,()=>{editOpen.value=false;deleteOpen.value=false});
-const sort=ref(''),favoriteOnly=ref(false)
+const storage=browserStorage(),sort=ref(''),favoriteOnly=ref(false)
 const sortOptions=[{value:'',label:'自定义顺序'},...trackSortOptions,favoriteSortOption]
 const visible=computed(()=>playlistTracks(pl.value?.items||[],{sort:sort.value,favoriteOnly:favoriteOnly.value,favorites:l.favorites,counts:l.counts}))
 const reorderable=computed(()=>!sort.value&&!favoriteOnly.value)
-watch(id,()=>{sort.value='';favoriteOnly.value=false})
-function setFilter(key,value){if(key==='sort')sort.value=value;else if(key==='favorite')favoriteOnly.value=value==='1'}
+watch(id,value=>{const saved=value?readListFilters(storage,'/playlists/'+value):{};sort.value=saved.sort||'';favoriteOnly.value=saved.favorite==='1'},{immediate:true})
+function setFilter(key,value){if(key==='sort')sort.value=value;else if(key==='favorite')favoriteOnly.value=value==='1';else return;if(id.value)saveListFilters(storage,'/playlists/'+id.value,{sort:sort.value,favorite:favoriteOnly.value?'1':''})}
 const canPlay=computed(()=>visible.value.some(t=>t.available!==0))
 const actions=computed(()=>[
   {key:'queue',label:'加入队列',icon:ListPlus,disabled:!visible.value.length},

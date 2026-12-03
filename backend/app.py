@@ -247,7 +247,7 @@ def create_app(test_config=None):
     def favorite(id): return jsonify(lib.collections.favorite(id,body().get('favorite')))
     @app.post('/api/play-events')
     def play_event():
-        v=body(); return jsonify(lib.collections.record(v.get('track_id'),v.get('session_id'),v.get('listened')))
+        v=body(); return jsonify(lib.collections.record(v.get('track_id'),v.get('session_id'),v.get('segments')))
     @app.get('/api/playlists')
     def playlists(): return jsonify(lib.playlists())
     @app.post('/api/playlists')

@@ -1,4 +1,5 @@
 """Read-only home activity and listening summaries from the existing library index."""
+import time
 
 
 class Home:
@@ -13,14 +14,22 @@ class Home:
             raise ValueError('Invalid home filter')
         if not 1 <= limit <= 100 or offset < 0:
             raise ValueError('Invalid home paging')
-        where = '' if period == 'all' else " WHERE played_at >= datetime('now', ?)"
-        args = [] if period == 'all' else [f'-{period} days']
-        aggregate = ('WITH listened AS (SELECT track_id,sum(listened) AS seconds, '
-                     'max(played_at) AS played_at FROM play_events' + where + ' GROUP BY track_id) ')
+        # Clip intervals against one rolling UTC window, not the session's first timestamp.
+        end = time.time()
+        start = 0 if period == 'all' else end - int(period)*86400
+        args = [start, end]
+        aggregate = ("""WITH bounds(lo,hi) AS (VALUES (?,?)), listened AS (
+            SELECT e.track_id,sum(CASE WHEN s.started_at>=lo AND s.ended_at<=hi THEN s.seconds
+                ELSE s.seconds*max(0,min(s.ended_at,hi)-max(s.started_at,lo))/(s.ended_at-s.started_at) END) AS seconds,
+                max(e.played_at) AS played_at
+            FROM listening_segments s JOIN play_events e ON e.session_id=s.session_id CROSS JOIN bounds
+            WHERE s.ended_at>=lo AND s.started_at<=hi
+            GROUP BY e.track_id HAVING seconds>0) """)
         lib = self.library
         with lib.db() as c:
             c.execute('BEGIN')
-            summary = dict(c.execute('SELECT coalesce(sum(listened),0) AS seconds,count(*) AS plays FROM play_events' + where, args).fetchone())
+            summary = dict(c.execute(aggregate + """SELECT coalesce((SELECT sum(seconds) FROM listened),0) AS seconds,
+                (SELECT count(*) FROM play_events,bounds WHERE counted_at BETWEEN lo AND hi) AS plays""",args).fetchone())
             result = {'summary': summary}
             for key in (section,) if section else self.SECTIONS:
                 size = limit if section else {'added': 12, 'played': 12, 'artists': 6, 'albums': 6, 'tracks': 6}[key]
