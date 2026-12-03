@@ -278,3 +278,43 @@ test('global scan lives beside search, directory menu and saved settings row use
  await scanRoot({path:'/unsaved'});await scanRoot({path:'/music'});l.scan.running=true;await scanRoot({path:'/music'})
  assert.deepEqual(calls,[[false,{root:'r',folder:'A/B'}],[false,{root:'r'}],[false,{root:'r'}]])
 })
+
+
+test('manual merge is isolated from the existing related menu and requires explicit selection',async()=>{
+ const text=await src('components/TrackMergeDialog.vue'),table=await src('components/TrackTable.vue'),settings=await src('views/SettingsView.vue')
+ assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openMerge"/);assert.match(table,/function openAvailableVersions\(\)\{const m=menu.value,button=trigger;if\(m&&button\)openMenu/)
+ assert.match(settings,/TrackMergeDialog v-if="invalidOpen&&getWorkspace\(\).online"/)
+ const calls=[],a={id:'old',album:'A',disc:1,track:1,offset_ms:12},b={id:'new',album:'A',disc:1,track:1,offset_ms:24};let closed=false
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>closed=true,useLibrary:()=>({refresh:async()=>calls.push('refresh'),notify:()=>{},fail:()=>{}}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{calls.push([path,method,data]);if(method==='POST')return b;if(path.endsWith('/related'))return [{id:'other'},b];return {source:a,target:path.includes('target=')?b:null}}},'{openSource,select,merge,rows,target,choice,conflict,error}')
+ await state.openSource('old');assert.equal(state.rows.value[0].id,'new');assert.equal(state.target.value,null);await state.merge();assert.ok(!calls.some(c=>c[1]==='POST'))
+ await state.select('new');assert.equal(state.conflict.value,true);await state.merge();assert.ok(!calls.some(c=>c[1]==='POST'))
+ state.choice.value='target';await state.merge();assert.deepEqual(calls.find(c=>c[1]==='POST')[2],{target:'new',offsets:[12,24],offset_choice:'target'});assert.equal(closed,true)
+})
+
+test('unavailable management keeps page selection, filters and explicit confirmed removal',async()=>{
+ const dialog=await src('components/TrackMergeDialog.vue'),table=await src('components/TrackTable.vue'),remove=await src('components/TrackRemoveDialog.vue')
+ assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openRemove"/)
+ assert.match(dialog,/一键清除/);assert.match(dialog,/移除所选/);assert.match(dialog,/TrackRemoveDialog v-if="removal"/)
+ const calls=[],rows=[{id:'a'},{id:'b'}], counts={all:3,personal:1,empty:2}
+ const state=instantiate(dialog,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({}),defineEmits:()=>()=>{},useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async(path)=>{calls.push(path);return {items:path.includes('offset=100')?[{id:'c'}]:rows,total:101,counts}}},'{list,toggle,togglePage,setPersonal,selected,openRemoval,removal,personalFilter,removed,page}')
+ await state.list();state.togglePage(true);assert.deepEqual(state.selected.value,['a','b']);await state.list(1);state.toggle('c',true);assert.deepEqual(state.selected.value,['a','b','c']);state.openRemoval(state.selected.value.slice());assert.deepEqual(state.removal.value.ids,['a','b','c']);await state.removed(['c']);assert.deepEqual(state.selected.value,['a','b']);assert.equal(state.page.value,1);await state.setPersonal('empty');assert.deepEqual(state.selected.value,[]);assert.ok(calls.at(-1).includes('personal=empty'));state.openRemoval(null);assert.equal(state.removal.value.ids,null)
+ const req=[],emits=[],plan={ids:['a'],personal:1,safe_only:true,protected:2,offline:0,uncertain:0}
+ const confirm=instantiate(remove,{ref,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({ids:null}),defineEmits:()=> (...a)=>emits.push(a),useLibrary:()=>({refresh:async()=>{},notify:()=>{},fail:()=>{}}),api:async(path,method,data)=>{req.push([path,method,data]);return path.endsWith('/preview')?plan:{removed:1}}},'{preview,remove,plan,error}')
+ await confirm.remove();assert.equal(req.length,0);await confirm.preview();assert.equal(req.length,1);assert.deepEqual(req[0][2],{ids:null});await confirm.remove();assert.deepEqual(req[1][2],{ids:['a'],safe_only:true,personal:1});assert.deepEqual(emits,[['removed',['a']],['close']])
+})
+
+
+test('dialog checkbox retains shared horizontal layout and removal copy is concise',async()=>{
+ const css=await src('ui.css'),remove=await src('components/TrackRemoveDialog.vue')
+ assert.match(css,/\.ui-checkbox\{display:inline-flex;align-items:center/)
+ assert.match(css,/\.ui-dialog-content label:where\(:not\(\.ui-checkbox\)\)\{display:grid/)
+ assert.doesNotMatch(remove,/清理全部符合条件的失效记录，不限当前筛选或页码。|只移除索引及关联数据，音乐文件和 Offline 下载不变。/)
+ assert.match(remove,/相关收藏、歌单引用、播放记录、歌词偏移等将一并删除/)
+})
+
+test('same-file alias is offered without automatically selecting or merging it',async()=>{
+ const text=await src('components/TrackMergeDialog.vue'),calls=[]
+ const a={id:'old',album:'A',disc:1,track:1},b={id:'new',album:'B',disc:1,track:1}
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),api:async(path,method)=>{calls.push([path,method]);return {source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
+ await state.openSource('old');assert.deepEqual(state.rows.value,[b]);assert.equal(state.target.value,null);assert.equal(calls.length,1)
+})

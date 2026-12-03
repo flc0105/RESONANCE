@@ -197,3 +197,29 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 166 tests, 140 passed, 26 skipped. New real FLAC fixtures exercise exact folder prefix boundaries (including `%` and `_`), sibling and other-root isolation, recursive indexing, missing files, invalid scope and symlink rejection, traversal errors, unchanged-file SQL trigger counts, restoring availability, per-directory cover candidate inspection, sidecar changes and forced rescans. Scoped HTTP route test included but skipped because Flask is unavailable.
 - Node: 151/151. New tests cover exact POST payloads, Online-only banner control, removed library heading control, folder menu dispatch, saved-root action and Qobuz publication scope, alongside existing SSE/Offline and folder retry regression tests.
 - Chromium: 14 static layout checks with project Dark/Light CSS at 320, 375, 520, 740, 768, 1024 and 1280 px. Banner and settings actions stay inside their layout with no overlap. This is a markup/CSS fixture, not mounted Vue. Actual Vite build, Flask/Waitress HTTP integration and real device performance remain unverified; dependencies are unavailable.
+
+## v0.1.87 — Manual merge of unavailable tracks
+
+- Base: v0.1.86 (203 files, 1,367,617 bytes), verified against cumulative delivered ZIPs. No database schema, Track ID or scan changes.
+- Python: 169 tests, 142 passed, 27 skipped. Real FLAC fixtures validate explicit source/target choice, preservation of target metadata, duplicate live files unchanged byte-for-byte, favorites and earliest timestamp, playlist order and deduplication, playback sessions, lyric-offset conflict handling, artist references, rollback and validation of source/root/target/lock. HTTP route test is included but skipped because Flask is unavailable.
+- Node: 152/152. Verify merge confirmation and offset selection, isolated entry points, existing version menu and SSE refresh without a false scan notification; scoped scan and Offline regressions pass.
+- Chromium: 30 static Dark/Light layout checks at 320, 375, 560, 768 and 1280 px for unavailable list, target selection and comparison. Fixture previews use example data and project CSS, not mounted Vue. Flask/Waitress and Vite unavailable; actual HTTP and Vue mount not verified. Offline downloads and previously saved player queues retain their snapshots.
+
+## v0.1.88 — Unavailable merge and dialog layout correction
+
+- Base: delivered v0.1.87 (204 files, 1,397,446 bytes), matched to cumulative ZIPs.
+- Python: 170 tests, 143 passed, 27 skipped. Separate old and new roots test offline and removed source roots, preservation of source and target files and favorite transfer. Existing live-source/target validation and transaction rollback pass.
+- Node: 152/152. Existing normal version lookup, merge selection, scoped scan, SSE and Offline regressions pass.
+- Chromium: 40 static cascade/layout checks, both CSS orders, dark/light, 320–1280 px, 100 rows per index page. At 1280×900 the dialog is 1080×852 CSS px and the list viewport is 591 px; fixed footer remains visible. The layout fixture is not a mounted Vue application. Flask, Waitress and Vite remain unavailable, real HTTP/Vue integration not tested.
+
+## v0.1.89 — Unavailable record cleanup
+
+- Python: 174 tests, 146 passed, 28 skipped. Actual FLAC fixtures verify the personal-data filters for each individual data type, paging and >500-record cleanup, safe default vs explicit selection, protected offline/present/uncertain paths, reappearing files and disappearing roots, stale previews, scan-lock conflicts, transaction rollback, complete reference cleanup, and unchanged original bytes. Existing merge and scoped scan tests pass.
+- Node: 153/153. Script-level tests cover cross-page selection, filter resets, confirm-only execution, and preservation of existing related/merge entry points. Modified Python files and Vue script sections pass syntax checks.
+- Flask, Waitress, Vite and the Vue compiler remain unavailable; the authenticated HTTP route test is supplied but skipped. Actual Vue template mounting and real HTTP/Offline browser integration are not verified in this environment. No simulated UI screenshot is used as evidence of live rendering.
+
+## v0.1.90 — Checkbox layout and present stale-index merge
+
+- Python: 178 tests, 150 passed, 28 skipped. Synthetic FLAC fixtures reproduce stale case/Unicode spellings after scan (Unicode previous spelling seeded independently of filesystem normalization; old path resolution simulated on Linux), preserve playlist/favorite/lyric-offset references on explicit merge, reject different physical files even if normalized spelling matches, and distinguish unreadable present media. Existing cleanup, offline/removed root merges and scan regressions pass.
+- Node: 155/155. Candidate selection remains explicit; removed notices and checkbox selector are checked. Python AST and modified Vue script syntax pass.
+- Chromium: 40 static CSS fixture checks (20 before and 20 after, 320–1280 px, both theme attributes and stylesheet orders). Checkbox text and mark share a row after the fix; ordinary labels and scoped lyric-offset radio controls keep their layout. No mounted Vue, Vite production build, authenticated HTTP or actual macOS filesystem verification in this environment. The user’s database and audio files were not supplied.

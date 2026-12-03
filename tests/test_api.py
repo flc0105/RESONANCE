@@ -17,6 +17,30 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_manual_merge_routes(self):
+        h={'Authorization':'Bearer '+self.token};old=self.track['id']
+        renamed=self.file.with_name('renamed.flac');self.file.rename(renamed);self.lib.scan()
+        new=self.lib.tracks()['items'][0]['id']
+        self.assertEqual(self.c.get('/api/tracks/unavailable').status_code,401)
+        self.assertEqual(self.c.get('/api/tracks/unavailable',headers=h).json['items'][0]['id'],old)
+        path='/api/tracks/'+old+'/merge';preview=self.c.get(path,query_string={'target':new},headers=h).json
+        self.assertEqual(preview['target']['id'],new)
+        self.assertEqual(self.c.post(path,json={'target':new,'offsets':[None,None]},headers=h).status_code,200)
+        self.assertEqual(self.c.get('/api/tracks/'+old,headers=h).status_code,404)
+        self.assertEqual(self.c.get('/api/tracks/'+new,headers=h).status_code,200)
+
+    def test_unavailable_cleanup_routes(self):
+        h={'Authorization':'Bearer '+self.token};id=self.track['id'];path='/api/tracks/unavailable/remove'
+        self.lib.collections.favorite(id,True);self.file.unlink();self.lib.scan()
+        self.assertEqual(self.c.post(path+'/preview',json={'ids':None}).status_code,401)
+        self.assertEqual(self.c.get('/api/tracks/unavailable?personal=personal',headers=h).json['total'],1)
+        plan=self.c.post(path+'/preview',json={'ids':None},headers=h).json
+        self.assertEqual(plan['ids'],[id]);self.assertEqual(plan['personal'],1)
+        self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':0},headers=h).status_code,400)
+        self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':1},headers=h).json,{'removed':1})
+        self.assertEqual(self.c.get('/api/tracks/'+id,headers=h).status_code,404)
+        self.assertEqual(self.lib.collections.state()['favorites'],[])
+
     def test_sse_auth_capacity_snapshot_and_completion(self):
         import json
         from unittest.mock import patch

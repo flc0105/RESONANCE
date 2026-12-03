@@ -1,10 +1,12 @@
 <script setup>
 import {getWorkspace} from '../workspace'
+import TrackMergeDialog from '../components/TrackMergeDialog.vue'
 import ArtistRulesSettings from '../components/ArtistRulesSettings.vue'
 import ExtensionSettings from '../extensions/ExtensionSettings.vue'
 const CacheSettings=getWorkspace().downloads?.Settings
 import {ref,onMounted} from 'vue';import StreamingSettings from '../components/StreamingSettings.vue';import {usePlayer} from '../stores/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {api} from '../api';import {theme,coverBlur} from '../theme';import {useLibrary} from '../stores/library';import UiSelect from '../components/ui/UiSelect.vue';import UiCheckbox from '../components/ui/UiCheckbox.vue';import SettingsPanel from '../components/ui/SettingsPanel.vue';import SettingField from '../components/ui/SettingField.vue';import IconButton from '../components/IconButton.vue';const l=useLibrary(),player=usePlayer();const cfg=ref(null),busy=ref(false),changing=ref(false),currentPassword=ref(''),newPassword=ref(''),confirmation=ref(''),passwordBusy=ref(false);async function updatePassword(){if(passwordBusy.value)return;if(newPassword.value!==confirmation.value){l.fail(new Error('两次输入的新密码不一致'));return}passwordBusy.value=true;try{await api('/password','POST',{current_password:currentPassword.value,new_password:newPassword.value});currentPassword.value='';newPassword.value='';confirmation.value='';changing.value=false;l.notify('管理员密码已修改，其他登录会话已失效')}catch(e){l.fail(e)}finally{passwordBusy.value=false}};onMounted(async()=>{try{cfg.value=await api('/settings')}catch(e){l.fail(e)}});async function save(scan=false){busy.value=true;try{cfg.value=await api('/settings','PUT',cfg.value);await l.refresh();await player.loadStreamingSettings();l.notify('设置已保存');if(scan)await l.start()}catch(e){l.fail(e)}finally{busy.value=false}}async function logout(){try{await api('/logout','POST',{});window.dispatchEvent(new Event('auth-expired'))}catch(e){l.fail(e)}}
 
+const invalidOpen=ref(false)
 function savedRoot(root){return l.stats.roots.find(r=>r.path===root.path)}
 async function scanRoot(root){const saved=savedRoot(root);if(!saved||busy.value||l.scan.running)return;try{await l.start(false,{root:saved.id})}catch(e){l.fail(e)}}
 
@@ -36,7 +38,7 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
         <SettingsPanel title="音乐库索引">
           <div class="settings-scan"><div><strong>{{l.scan.message||'Ready'}}</strong><small>已处理 {{l.scan.processed||0}} · 新读取 {{l.scan.indexed||0}} · 错误 {{l.scan.error_count||0}}</small></div><span class="pill">{{l.scan.running?'Scanning':'Idle'}}</span></div>
           <details v-if="l.scan.errors?.length"><summary>扫描日志</summary><div v-for="(e,i) in l.scan.errors" :key="i" class="note-small">{{e}}</div></details>
-          <template #footer><button class="btn" :disabled="l.scan.running" @click="l.start().catch(l.fail)"><RefreshCw class="ic"/>增量扫描</button><button class="btn" :disabled="l.scan.running" @click="l.start(true).catch(l.fail)">完整重扫</button></template>
+          <template #footer><button class="btn" :disabled="l.scan.running" @click="l.start().catch(l.fail)"><RefreshCw class="ic"/>增量扫描</button><button class="btn" :disabled="l.scan.running" @click="l.start(true).catch(l.fail)">完整重扫</button><button class="btn" @click="invalidOpen=true">失效曲目</button></template>
         </SettingsPanel>
       </template>
       <ExtensionSettings v-if="getWorkspace().online"/>
@@ -52,6 +54,7 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
         <template #footer><button class="btn" @click="changing=!changing;currentPassword='';newPassword='';confirmation=''" :disabled="passwordBusy">{{changing?'取消修改':'修改密码'}}</button><button class="btn" @click="logout"><LogOut class="ic"/>退出登录</button></template>
       </SettingsPanel>
     </div>
+    <TrackMergeDialog v-if="invalidOpen&&getWorkspace().online" @close="invalidOpen=false"/>
   </section>
 </template>
 

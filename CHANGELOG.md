@@ -1,3 +1,24 @@
+## v0.1.90
+
+- Preserve the shared checkbox layout in dialogs and remove two redundant unavailable-removal notices.
+- Allow explicit unavailable-record merges to a verified same-file index after case/Unicode path spelling changes; keep different live files protected and preserve existing target validation and personal-data transfer. Distinguish present files without an available index from path aliases. No schema, Track ID, scan or Offline changes.
+
+## v0.1.89
+
+- Add confirmed single and multi-selection removal of unavailable track records, plus one-click cleanup in library settings. Filter unavailable records by the presence of any personal data and preserve cross-page selection.
+- Restrict default cleanup to missing files in accessible configured roots or removed roots. Protect offline roots, present files and uncertain paths; explicit selection can remove still-unavailable records after confirmation. Revalidate selection and personal-data count at execution.
+- Clear user-owned track references and track indexes atomically and publish the existing collection refresh event. Preserve music files, Offline downloads, normal track actions and merge behavior. No schema or scan changes.
+
+## v0.1.88
+
+- Allow explicit unavailable-record merges from removed or offline roots while protecting readable live sources and validating the selected target.
+- Expand the unavailable-track dialog to available viewport space, show 100 records per page and preserve the page after merging; correct dialog CSS precedence and improve comparison path layout.
+
+## v0.1.87
+
+- Add an explicit merge action for unavailable tracks and a searchable, paged unavailable-track dialog in library settings. Reuse exact artist/title version lookup and allow manual target search; preserve the existing version popover and normal-track actions.
+- Merge favorites, playlist references, playback events and lyric offsets in one transaction, retaining the selected available track and earliest playlist position. Validate missing source, accessible root, unchanged target and offset conflicts; leave source files and Offline downloads untouched. Notify Online clients through existing SSE. No schema, Track ID, hash or scan changes.
+
 ## v0.1.86
 
 - Move the normal full-library scan command from library page headings into the Online banner beside search. Add scoped scan commands to the existing folder context menu and saved music-root rows; keep explicit settings scans and save-and-scan behavior.

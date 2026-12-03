@@ -8,6 +8,20 @@ def play_threshold(duration):
 
 
 class Collections:
+    # All user-owned track references share the same cleanup and presence rules.
+    TRACK_DATA_TABLES = ('favorites', 'playlist_items', 'play_events', 'lyric_offsets')
+
+    @classmethod
+    def personal_track_ids_sql(cls):
+        return ' UNION '.join(f'SELECT track_id FROM {table}' for table in cls.TRACK_DATA_TABLES)
+
+    @classmethod
+    def remove_track_data(cls, c, ids):
+        for start in range(0,len(ids),500):
+            batch=ids[start:start+500]; placeholders=','.join('?' for _ in batch)
+            for table in cls.TRACK_DATA_TABLES:
+                c.execute(f'DELETE FROM {table} WHERE track_id IN ({placeholders})',batch)
+
     def __init__(self, library):
         self.library = library
         # No cascading FK to tracks: the scanner uses INSERT OR REPLACE.
@@ -25,8 +39,9 @@ class Collections:
 
     def favorite(self, track_id, enabled):
         if not isinstance(enabled, bool): raise ValueError('favorite must be a boolean')
-        self.library.track(track_id)
         with self.library.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT 1 FROM tracks WHERE id=?',(track_id,)).fetchone(): raise KeyError('Track not found')
             if enabled: c.execute('INSERT OR IGNORE INTO favorites(track_id) VALUES(?)',(track_id,))
             else: c.execute('DELETE FROM favorites WHERE track_id=?',(track_id,))
         return {'id':track_id,'favorite':enabled}
@@ -42,6 +57,7 @@ class Collections:
         if duration<=0 or listened<play_threshold(duration) or listened>max(duration*100,86400): raise ValueError('Listening threshold not reached or invalid duration')
         with self.library.db() as c:
             c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT 1 FROM tracks WHERE id=?',(track_id,)).fetchone(): raise KeyError('Track not found')
             old=c.execute('SELECT track_id FROM play_events WHERE session_id=?',(key,)).fetchone()
             if old and old[0]!=track_id: raise ValueError('Playback session belongs to another track')
             c.execute('INSERT OR IGNORE INTO play_events(session_id,track_id,listened) VALUES(?,?,?)',(key,track_id,listened))
