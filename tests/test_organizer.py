@@ -1,3 +1,4 @@
+from listening_fixture import segment
 import errno
 import hashlib
 import json
@@ -95,7 +96,7 @@ class OrganizerTests(unittest.TestCase):
 
     def test_move_personal_data_and_companions(self):
         (self.source/'01.LRC').write_text('[00:00.00]hello');Image.new('RGB',(8,8),'red').save(self.source/'cover.jpg');(self.source/'notes.txt').write_text('retain')
-        digest=hashlib.sha256(self.file.read_bytes()).hexdigest();self.lib.collections.favorite(self.old,True);self.lib.collections.record(self.old,str(uuid.uuid4()),1)
+        digest=hashlib.sha256(self.file.read_bytes()).hexdigest();self.lib.collections.favorite(self.old,True);self.lib.collections.record(self.old,str(uuid.uuid4()),[segment(1)])
         playlist=self.lib.create_playlist('test')['id'];self.lib.add_items(playlist,[self.old]);item=self.lib.playlist(playlist)['items'][0]['item_id'];save_lyric_offset(self.lib,self.old,123)
         scan=self.scan();self.assertEqual(scan['groups'][0]['year'],'2020');plan=self.preview(scan);self.assertTrue(plan['ready'],plan)
         self.assertEqual(len(plan['groups'][0]['files']),3);self.assertTrue(self.file.exists());self.assertEqual(list(self.target.iterdir()),[])

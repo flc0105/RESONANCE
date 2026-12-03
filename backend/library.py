@@ -435,7 +435,7 @@ class Library:
         if row is None: raise KeyError('Track not found')
         t=self.public(row)
         t['favorite']=bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(id,)).fetchone())
-        t['plays']=c.execute('SELECT count(*) FROM play_events WHERE track_id=?',(id,)).fetchone()[0]
+        t['plays']=c.execute('SELECT count(*) FROM play_events WHERE track_id=? AND counted_at IS NOT NULL',(id,)).fetchone()[0]
         t['playlists']=[dict(r) for r in c.execute('SELECT DISTINCT p.id,p.name FROM playlists p JOIN playlist_items i ON i.playlist_id=p.id WHERE i.track_id=? ORDER BY p.id',(id,))]
         offset=c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?',(id,)).fetchone()
         t['offset_ms']=offset[0] if offset else None
@@ -534,7 +534,7 @@ class Library:
             order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
             sorts={'artist':'artist COLLATE NOCASE,title COLLATE NOCASE',
                    'title':'title COLLATE NOCASE,artist COLLATE NOCASE',
-                   'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC',
+                   'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC',
                    'recent':'mtime DESC',
                    'favorite_added':'(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) DESC'}
             if sort in sorts: order=sorts[sort]+','+order
@@ -586,7 +586,7 @@ class Library:
             artist['count']=c.execute('SELECT count(*) FROM tracks WHERE '+track_where,(identity,)).fetchone()[0]
             where=track_where+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
             favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
-            favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
+            favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
             return dict(artist=artist,primary=primary,appearances=appearances,favorites=[self.public(r) for r in favorites],favorite_count=favorite_count)
     def facets(self,field,scope='primary',q='',pinned=False,sort=''):
         assert field in ('artist','source')

@@ -1,3 +1,4 @@
+from listening_fixture import segment
 import unittest, tempfile, shutil, subprocess, hashlib, contextlib, io, re
 from pathlib import Path
 try:
@@ -381,7 +382,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api/collection').status_code,401)
         self.assertEqual(self.c.put('/api/favorites/'+id,json={'favorite':True},headers=h).status_code,200)
         self.assertEqual(self.c.get('/api/tracks?favorite=1',headers=h).json['total'],1)
-        payload={'track_id':id,'session_id':str(uuid.uuid4()),'listened':2}
+        payload={'track_id':id,'session_id':str(uuid.uuid4()),'segments':[segment(2)]}
         self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],1)
         self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],1)
         self.assertEqual(self.c.get('/api/collection',headers=h).json['favorites'],[id])

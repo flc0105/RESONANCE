@@ -1,3 +1,4 @@
+from listening_fixture import segment
 import json
 import tempfile
 import unittest
@@ -20,7 +21,8 @@ class DiscoveryTests(unittest.TestCase):
                 f=self.music/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'flac')
                 self.lib.index_track(c,dict(id=id,root=self.root,rel=rel,artist=artist,albumartist=primary,album_id=id,title=title,mtime=mtime,size=4,duration=180,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
             c.executemany('INSERT INTO favorites(track_id,added) VALUES(?,?)',[('a','2026-02-01'),('b','2026-01-01')])
-            c.executemany('INSERT INTO play_events(session_id,track_id,listened) VALUES(?,?,?)',[('1','a',30),('2','a',30),('3','b',30),('4','c',30),('5','c',30)])
+        import uuid
+        for track in ('a','a','b','c','c'):self.lib.collections.record(track,str(uuid.uuid4()),[segment(30)])
 
     def test_tracks_sorts_and_favorites_date_before_pagination(self):
         for sort,expected in [('artist',['c','b','a']),('title',['a','c','b']),('recent',['b','c','a']),('plays',['c','a','b'])]:

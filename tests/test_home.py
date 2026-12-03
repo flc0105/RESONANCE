@@ -1,3 +1,4 @@
+from listening_fixture import segment
 import json
 import tempfile
 import unittest
@@ -19,9 +20,8 @@ class HomeTests(unittest.TestCase):
             self.lib.index_track(c,dict(id=id,root='root',rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=mtime,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
 
     def play(self,id,seconds,days=0,session=None):
-        session=session or str(uuid.uuid4()); result=self.lib.collections.record(id,session,seconds)
-        if days:
-            with self.lib.db() as c:c.execute("UPDATE play_events SET played_at=datetime('now',?) WHERE session_id=?",(f'-{days} days',session))
+        import time
+        session=session or str(uuid.uuid4()); result=self.lib.collections.record(id,session,[segment(seconds,time.time()-days*86400-1)])
         return result,session
 
     def test_empty_home(self):
@@ -45,10 +45,12 @@ class HomeTests(unittest.TestCase):
 
     def test_cumulative_event_idempotence(self):
         self.add('a','A','one',20);self.add('b','B','two',30)
-        _,session=self.play('a',30)
-        self.assertEqual(self.play('a',100,session=session)[0]['count'],1)
-        self.assertEqual(self.play('a',45,session=session)[0]['count'],1)
-        with self.assertRaises(ValueError):self.play('b',100,session=session)
+        import time
+        end=time.time()-120;session=str(uuid.uuid4());first=segment(30,end);second=segment(70,end+70)
+        self.assertEqual(self.lib.collections.record('a',session,[second])['count'],1)
+        self.assertEqual(self.lib.collections.record('a',session,[first])['count'],1)
+        self.assertEqual(self.lib.collections.record('a',session,[first,second])['count'],1)
+        with self.assertRaises(ValueError):self.lib.collections.record('b',session,[second])
         self.assertEqual(self.home.read()['summary'],{'seconds':100,'plays':1})
         self.assertEqual(self.lib.collections.state()['counts'],{'a':1})
 
@@ -77,3 +79,56 @@ class HomeTests(unittest.TestCase):
         self.assertEqual([x['id'] for x in page['played']['items']],['two']);self.assertFalse(page['played']['more'])
         # A file without play events must not appear in listening rankings.
         self.assertNotIn('d',[x['id'] for x in r['tracks']['items']])
+
+    def test_exact_rolling_cutoff_count_and_resume(self):
+        import time
+        from unittest.mock import patch
+        now=time.time()-100
+        cutoff=now-7*86400
+        self.add('a','A','one',100);self.add('b','B','two',200)
+        key=str(uuid.uuid4())
+        # A session qualifies before the cutoff; only the overlapping tail and
+        # the later resumed interval are attributed to the new window.
+        first=segment(60,cutoff+10);later=segment(20,now-5)
+        self.lib.collections.record('a',key,[later])
+        self.lib.collections.record('a',key,[first,later])
+        self.lib.collections.record('b',str(uuid.uuid4()),[segment(8,now-1)])
+        with patch('backend.home.time.time',return_value=now):
+            self.assertEqual(self.home.read('7')['summary'],{'seconds':38,'plays':0})
+            self.assertEqual(self.home.read('all')['summary'],{'seconds':88,'plays':1})
+            self.assertEqual([x['id'] for x in self.home.read('7')['played']['items']],['two','one'])
+            self.assertEqual([(x['id'],x['seconds']) for x in self.home.read('7')['tracks']['items']],[('a',30),('b',8)])
+        with self.lib.db() as c:
+            row=c.execute('SELECT listened,counted_at FROM play_events WHERE session_id=?',(key,)).fetchone()
+            self.assertEqual(row['listened'],80);self.assertAlmostEqual(row['counted_at'],cutoff-20,places=5)
+
+    def test_legacy_history_preserved_without_inventing_intervals(self):
+        self.add('a','A','one',100);key=str(uuid.uuid4())
+        # Construct exactly the pre-upgrade statistics schema in a disposable DB.
+        with self.lib.db() as c:
+            c.execute('DROP TABLE listening_segments');c.execute('DROP TABLE play_events')
+            c.execute('CREATE TABLE play_events(session_id TEXT PRIMARY KEY,track_id TEXT NOT NULL,listened REAL NOT NULL,played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
+            c.execute("INSERT INTO play_events VALUES(?,?,?,datetime('now','-8 days'))",(key,'a',30))
+        base=Path(self.tmp.name);lib=Library(base/'data',base/'config.json');home=Home(lib)
+        self.assertEqual(home.read('all')['summary'],{'seconds':30,'plays':1});self.assertEqual(home.read('7')['summary'],{'seconds':0,'plays':0})
+        self.assertEqual(lib.collections.state()['counts'],{'a':1})
+        lib=Library(base/'data',base/'config.json');self.assertEqual(Home(lib).read('all')['summary'],{'seconds':30,'plays':1})
+        with lib.db() as c:
+            r=c.execute('SELECT * FROM listening_segments').fetchone();self.assertEqual(r['started_at'],r['ended_at']);self.assertEqual(r['seconds'],30)
+            self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
+
+    def test_threshold_crossing_inside_30_day_window(self):
+        import time
+        from unittest.mock import patch
+        now=time.time()-100;cutoff=now-30*86400
+        self.add('a','A','one',100);key=str(uuid.uuid4())
+        # Out-of-order delivery: the earlier 20 seconds move the threshold
+        # crossing to 5 seconds after the cutoff, not to the final segment end.
+        before=segment(20,cutoff-5);after=segment(35,cutoff+30)
+        self.lib.collections.record('a',key,[after]);self.lib.collections.record('a',key,[before])
+        with self.lib.db() as c:
+            row=c.execute('SELECT counted_at,listened FROM play_events WHERE session_id=?',(key,)).fetchone()
+            self.assertAlmostEqual(row['counted_at'],cutoff+5);self.assertEqual(row['listened'],55)
+        with patch('backend.home.time.time',return_value=now):
+            self.assertEqual(self.home.read('30')['summary'],{'seconds':30,'plays':1})
+            self.assertEqual(self.home.read('7')['summary'],{'seconds':0,'plays':0})

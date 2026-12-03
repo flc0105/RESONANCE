@@ -1,3 +1,24 @@
+## v0.1.116
+
+- Reduce the divider spacing below collapsed sidebar lyrics and increase spacing between bilingual lyric groups by 20%.
+
+## v0.1.115
+
+- Increase the sidebar lyric viewport and center bilingual lyrics using accent text only. Keep collapse, manual follow, seek and the full lyrics view unchanged.
+- Remember discovery filters and per-entity album, artist and playlist display preferences in browser storage. Preserve explicit library query links and manual playlist order.
+- Add an independent desktop Home Now Playing panel toggle; default to the existing full-width Home layout.
+
+## v0.1.114
+
+- Add a collapsible compact synchronized lyrics panel to the Now Playing sidebar. Share lyric state, offset, seek, rendering and follow behavior with the full lyrics view; preserve its layout and tools. A collapsed or hidden sidebar does not load or follow lyrics.
+
+## v0.1.113
+
+- Unify online track/queue resume and persisted playback session identity; explicit queue restarts and completed repeats start new sessions.
+- Separate actual listening duration, effective plays and last listening timestamps; persist immutable timed intervals and retry unacknowledged online reports across reloads.
+- Clip listening intervals against rolling home filters and count threshold crossings in their actual period. Keep existing recorded history at its original timestamps; upgrade the statistics schema on startup without deleting records.
+- Offline statistics and lyric handling unchanged. Rebuild frontend and restart backend together; back up the existing library database before upgrade.
+
 ## v0.1.112
 
 - Reset the Home activity carousel after the leading album changes and preserve manual paging on timing-only refreshes; retain existing recent album queries.

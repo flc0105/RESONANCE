@@ -7,6 +7,7 @@ import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
 import {getWorkspace} from '../workspace'
 import {libraryPositions,fetchLibraryPages} from '../library-position.js'
+import {browserStorage,readListFilters,saveListFilters} from '../session-state.js'
 import ArtistActions from '../components/ArtistActions.vue'
 import AlbumCard from '../components/AlbumCard.vue'
 import Cover from '../components/Cover.vue'
@@ -15,6 +16,9 @@ import TrackCollectionActions from '../components/TrackCollectionActions.vue'
 
 const route=useRoute(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
 const view=ref(null),detail=ref(null),error=ref(''),loading=ref(false),playingAll=ref(false),sort=ref('desc'),photoFailed=ref(false)
+const storage=browserStorage()
+watch(()=>route.params.id,id=>{const saved=readListFilters(storage,'/artists/'+id);sort.value=['asc','name'].includes(saved.sort)?saved.sort:'desc'},{immediate:true})
+function setSort(value){sort.value=value;saveListFilters(storage,'/artists/'+route.params.id,{sort:value==='desc'?'':value})}
 let serial=0,controller,readyPath=null,disposed=false
 const artist=computed(()=>detail.value?.artist)
 const listLink=computed(()=>({path:'/artists',query:route.query.scope==='all'?{scope:'all'}:{}}))
@@ -39,7 +43,7 @@ async function load(){
   const current=()=>request===serial&&route.fullPath===path
   controller?.abort();controller=new AbortController()
   if(readyPath===path)remember(path)
-  if(String(artist.value?.id)!==id){detail.value=null;readyPath=null;sort.value='desc'}
+  if(String(artist.value?.id)!==id){detail.value=null;readyPath=null}
   loading.value=true;error.value=''
   try{
     const result=await api('/artists/'+encodeURIComponent(id),'GET',undefined,controller.signal)
@@ -61,7 +65,7 @@ async function playArtist(){
     if(result?.items.length)p.playList(result.items)
   }catch(e){l.fail(e)}finally{playingAll.value=false}
 }
-function playFavorite(i){if(p.current?.id===favorites.value[i]?.id&&p.playing)p.toggle();else p.playList(favorites.value,i)}
+function playFavorite(i){p.playTrack(favorites.value,i)}
 </script>
 <template>
 <section ref="view" id="artist" class="view runtime-view artist-detail">
@@ -80,7 +84,7 @@ function playFavorite(i){if(p.current?.id===favorites.value[i]?.id&&p.playing)p.
       </ArtistHero>
     </ArtistActions>
     <section class="artist-section" aria-labelledby="primary-albums-heading">
-      <div class="section-title"><h2 id="primary-albums-heading">主创专辑 <span class="count">{{primary.length}} 张</span></h2><select v-model="sort" class="field artist-sort" aria-label="专辑排序"><option value="desc">发行时间降序</option><option value="asc">发行时间升序</option><option value="name">专辑名称</option></select></div>
+      <div class="section-title"><h2 id="primary-albums-heading">主创专辑 <span class="count">{{primary.length}} 张</span></h2><select :value="sort" @change="setSort($event.target.value)" class="field artist-sort" aria-label="专辑排序"><option value="desc">发行时间降序</option><option value="asc">发行时间升序</option><option value="name">专辑名称</option></select></div>
       <div v-if="primary.length" class="album-grid artist-albums"><AlbumCard v-for="album in primary" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无主创专辑</p>
     </section>
     <section class="artist-section" aria-labelledby="artist-favorites-heading">

@@ -1,3 +1,4 @@
+from listening_fixture import segment
 import tempfile, unittest, shutil, subprocess, hashlib, io, os, unicodedata
 from pathlib import Path
 from mutagen.flac import FLAC, Picture
@@ -36,7 +37,7 @@ class LibraryTests(unittest.TestCase):
         music,a,b,d=self.merge_fixture()
         for id in (a,b):
             self.lib.collections.favorite(id,True)
-            self.lib.collections.record(id,str(uuid.uuid4()),2)
+            self.lib.collections.record(id,str(uuid.uuid4()),[segment(2)])
         p=self.lib.create_playlist('both')['id'];q=self.lib.create_playlist('old only')['id']
         self.lib.add_items(p,[a,d,b]);self.lib.add_items(q,[a])
         with self.lib.db() as c:
@@ -208,7 +209,7 @@ class LibraryTests(unittest.TestCase):
         ids={t['rel']:t['id'] for t in self.lib.tracks()['items']}
         a,b,p,u,t,o,r=[ids[n+'.flac'] for n in ('missing','empty','present','uncertain','target','offline','removed')]
         for id in (a,t,o,r):self.lib.collections.favorite(id,True)
-        self.lib.collections.record(a,str(uuid.uuid4()),2);save_lyric_offset(self.lib,a,100)
+        self.lib.collections.record(a,str(uuid.uuid4()),[segment(2)]);save_lyric_offset(self.lib,a,100)
         playlist=self.lib.create_playlist('cleanup')['id'];self.lib.add_items(playlist,[a,t,o])
         (live/'missing.flac').unlink();(live/'empty.flac').unlink()
         offline.rename(base/'unmounted');self.lib.set_config({'roots':roots[:2]});self.lib.scan()
@@ -266,7 +267,7 @@ class LibraryTests(unittest.TestCase):
         from backend.lyrics import save_lyric_offset
         music,a,b,d=self.merge_fixture();old=self.track['id']
         self.lib.collections.favorite(a,True)
-        self.lib.collections.record(b,str(uuid.uuid4()),2)
+        self.lib.collections.record(b,str(uuid.uuid4()),[segment(2)])
         save_lyric_offset(self.lib,d,200)
         playlist=self.lib.create_playlist('old')['id'];self.lib.add_items(playlist,[old])
         with self.lib.db() as c:

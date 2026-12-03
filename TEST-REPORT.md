@@ -353,3 +353,28 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Home carousel regression: 8/8 Node home tests and 5/5 Python Home tests pass. Chromium with actual Home CSS and post-render callback: inserting a new leading album or moving an existing album to the front reproduced a one-card offset; fixed callback resets to zero at 390, 740 and 1280px (6/6), preserves manually scrolled position on timing-only refresh and resets on activity switch. Browser fixture, not a Vue mount.
 - Python: 190 passed, 30 skipped. Node: 185/185 passed (including frontend/tests). Vite build attempted, unavailable (vite not found); actual Vue mount and Safari not verified.
+
+## v0.1.113 — Playback statistics
+
+- Python `python -m unittest discover -s tests`: 224 tests, 194 passed, 30 skipped, 0 failed. Collections (6) and Home (8) cover sub-threshold intervals, idempotent and out-of-order reports, conflict rollback, track transfer/cleanup, legacy database upgrade/restart, 7/30-day boundary clipping, threshold attribution and recent albums.
+- Node `node --test tests/*.mjs frontend/tests/*.test.js`: 188 passed, 0 failed. Controlled media/store tests cover pause/resume via track/queue, reload preserving UUID, explicit replay, completion, durable pending reports and unchanged Offline API isolation.
+- Full Vite build attempted: `vite: not found`. Flask HTTP tests skipped because Flask is unavailable; actual Vue mount, Safari/background media behavior, concurrent browser tabs and the user's production database have not been tested.
+
+## v0.1.114 — Sidebar synced lyrics
+
+- Python: 224 tests, 194 passed, 30 skipped. Node: 191/191 passed, including 10 lyric scroll/state cases and existing cover, Offline, playback statistics and Home regression tests. The shared state fixtures exercise saved offsets, late responses after collapse/disposal, seek and the absence of position reads or new lyric requests while collapsed.
+- Chromium fixtures with project CSS and actual shared scroll function: light/dark at 1024, 1280 and 1600px (6/6), no horizontal overflow, 14/13px fixed lyric fonts, last line reachable, outer sidebar scroll unchanged and queue returns upward on collapse. These are static DOM fixtures, not Vue mounts.
+- Vite build attempted (`vite: not found`); actual Vue mount, Flask HTTP and Safari not verified.
+
+## v0.1.115 — Sidebar lyrics, list preferences and Home panel
+
+- Node: 199/199 passed, including compact centering, collapse, offset, route-filter restoration and explicit query/clear behavior, per-playlist and artist preferences, and independent Home panel switching.
+- Python: 224 tests, 194 passed, 30 skipped.
+- Chromium static DOM fixtures using project theme CSS and the shared scroll function: light/dark at 1024, 1280 and 1600px (6/6). First, wrapped middle and last bilingual rows center within one pixel; no row background, border or shadow, horizontal overflow or outer sidebar scroll. Home toggle visible at each desktop width.
+- Vite build attempted: `vite: not found`. Real Vue router/component mount, full frontend build and Safari remain unverified.
+
+## v0.1.116 — Sidebar lyric spacing
+
+- Node: 200/200 passed, including prior playback, lyric collapse/follow, list filters and Home panel regressions. Modified Vue script syntax checks passed.
+- Chromium static DOM comparisons with project CSS and shared scroll function: both themes at 1024, 1280 and 1600px (6/6). Collapsed divider top margin 24 to 8px, bilingual group spacing 15 to 18px; intra-group gap 2px, expanded divider spacing and full lyrics styles unchanged. First, middle and last active rows remain vertically centered within one pixel.
+- Vite build attempted: `vite: not found`. Real Vue mount and Safari not verified. Python/backend tests not rerun (frontend-only layout change).
