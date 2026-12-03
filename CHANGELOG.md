@@ -1,3 +1,13 @@
+## v0.1.96
+
+- Share the Lyrics frosted-glass theme palette for Artist photo controls and all Avatar actions, including Play. Keep Banner actions below the photo on their normal theme styling.
+- Hide the entire presentation switch when custom artwork is unavailable; keep the shared artwork menu and default Avatar mode.
+
+## v0.1.95
+
+- Use a shared full-viewport image overlay for Artist photo previews, with uncropped image fit, backdrop/close/Escape dismissal and keyboard focus restoration.
+- Use application theme tokens for Artist mode switch, menu trigger and Avatar action buttons. Preserve the current media-area height and presentation settings.
+
 ## v0.1.94
 
 - Match the full Banner photo area to the Avatar background height, preserving the Avatar composition and shared toolbar position. Keep Banner identity and actions below its photo.

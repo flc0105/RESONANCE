@@ -37,8 +37,7 @@ function select(key){
 .lyric-menu-offset .icon-btn{flex:none;justify-content:center;min-width:32px;padding:5px}
 @media(max-width:740px){
  .lyric-toolbar.floating{position:absolute;right:10px;bottom:10px;z-index:2}
- .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid rgba(255,255,255,.13);border-radius:14px;background:rgba(25,31,38,.32);color:var(--text);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:none}
- html[data-theme="light"] .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){background:rgba(255,255,255,.42);border-color:rgba(70,78,90,.14)}
+ .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid var(--media-glass-border);border-radius:14px;background:var(--media-glass-bg);color:var(--text);-webkit-backdrop-filter:var(--media-glass-filter);backdrop-filter:var(--media-glass-filter);box-shadow:none}
  .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn.active){color:var(--accent);border-color:var(--accent)}
 }
 </style>

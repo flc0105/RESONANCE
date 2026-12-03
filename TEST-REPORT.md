@@ -248,3 +248,15 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Chromium static CSS fixtures: 72 cases, across two themes, six viewport/main-pane widths, two name lengths and three artwork/mode states. Banner photo frame height matches the full Avatar background height; toolbar x/y match, and Banner identity remains below its photo. 24 paired comparisons with v0.1.93 preserve the Avatar height and toolbar position exactly. No horizontal overflow. The fixtures use actual project CSS with static markup, not mounted Vue.
 - Node: 160/160. ArtistHero template and script are unchanged. Backend and database code are unchanged; Python suite was not rerun for this CSS-only fix. Vite build, mounted Vue, HTTP and Safari device testing were not performed.
+
+## v0.1.95 Artist image overlay and theme controls
+
+- Node: 161/161. The added test exercises the shared overlay script with controlled Vue lifecycle and DOM adapters: open, focus containment, close emission, listener cleanup and opener restoration; template assertions cover backdrop, Escape and Tab bindings. Changed SFC script syntax checks passed.
+- Chromium static fixtures using project CSS: 72 existing media-area alignment cases passed; 24 additional dark/light, six viewport widths and portrait/landscape image cases passed, including full viewport bounds, preserved aspect ratio, theme token colors for the toolbar, secondary actions and close control. These fixtures do not mount Vue.
+- Production build attempted; Vite is unavailable. Actual mounted Vue, HTTP and Safari device tests remain unverified. Backend and database files are unchanged; Python tests were not rerun.
+
+## v0.1.96 Frosted Artist controls
+
+- Node: 162/162 across `tests/*.mjs` and `frontend/tests/*.test.js`, including whole-switch conditional rendering assertions, existing presentation save/eligibility and shared overlay tests. Changed SFC script syntax checks passed.
+- Chromium static fixtures: 72 dark/light layout cases (six viewport/pane widths, two name lengths, three mode/artwork states), 216 hover checks and six mobile Lyrics style checks. Media-area height and menu position differences are 0px. Artwork control backgrounds have resolved alpha between 0 and 1 with 10px backdrop blur, including the Avatar primary action and pinned state. Banner actions below the photo keep their ordinary style. Fixtures use CSS and representative markup, not mounted Vue.
+- Production build attempted; Vite is unavailable. Actual Vue template compilation/mount and Safari device tests remain unverified. Backend files are unchanged; Python tests were not rerun.
