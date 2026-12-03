@@ -15,8 +15,8 @@ export async function startOfflineSupport(mountApplication){
     configureWorkspace(createOfflineWorkspace(offline))
     configurePlaybackSource(offline?createLocalPlayback:createCachedNetworkPlayback)
     if(shell){
-      if(offline||!initial||!location.hash.startsWith('#/'))history.replaceState(null,'',offline?'/#/downloads':'/#/albums')
-    }else if(!initial)history.replaceState(null,'',offline?'/':'/albums')
+      if(offline||!initial||!location.hash.startsWith('#/'))history.replaceState(null,'',offline?'/#/downloads':'/#/home')
+    }else if(!initial)history.replaceState(null,'',offline?'/':'/home')
     if(offline)return {extraRoutes,routerHistory:createMemoryHistory(),home:'/downloads',initialPath:'/downloads',guard:to=>offlinePaths.includes(to.path)?true:'/downloads',remember:()=>{}}
     return {extraRoutes,routerHistory:shell?createWebHashHistory('/'):createWebHistory()}
   })

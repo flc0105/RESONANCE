@@ -317,3 +317,17 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python unittest: 209 total, 179 passed, 30 skipped; mora 7/7, FLAC Manager targeted re-run 17 passed/1 skipped. Existing validation rules are unchanged; registry dispatch verifies the selected original snapshot, rejects stale/unavailable/non-FLAC selections and disabled extensions, and preserves source bytes. Core inspect no longer performs mora validation. Existing Organizer, online metadata and source-detection tests passed.
 - Node: 174/174 across tests/*.mjs and frontend/tests/*.test.js. Registered validation action visibility, host close on disable, snapshot request and stale-response cancellation tested. Original validation markup and manager CSS compared against the preceding baseline; validation and padding function ASTs identical. Changed Python and JS/Vue script syntax checked. Vite build attempted, unavailable (vite not found); Flask HTTP, real Vue mount and Safari not verified.
+
+## v0.1.107
+
+- Python unittest: 183 passed, 30 skipped (213 total); Home four cases passed: empty state, mtime order, period summaries, available-track ranking and pagination, and monotonic/idempotent session updates. Existing schema unchanged.
+- Node: 177/177 passed, including Home setup with controlled API responses, real player integration logic, delayed cumulative report, navigation/Offline route lifecycle, and existing extension regressions.
+- Chromium: 12 static DOM layout scenarios using actual Home and application CSS (Light/Dark, 390/540/740/900/1180/1440px), no horizontal overflow beyond the recent carousel. This is not a Vue mount test.
+- Changed Python AST, JS and Vue script syntax checked. Production build attempted; Vite unavailable. Flask HTTP, Vue template compilation/mount, Safari and physical media playback unverified.
+
+## v0.1.108
+
+- Python unittest: 214 total, 184 passed, 30 skipped. Home 5/5 covers album activity deduplication, full available album counts, mtime ordering, playback ordering independent of ranking period, album pagination, recorded threshold samples, never-played exclusion and cumulative event idempotence.
+- Node: 178/178, including Home 4/4; album playback fetches all pages through the existing track API and suppresses superseded requests. Duration formatting preserves recorded seconds. Python AST and changed Vue script/JS syntax checks passed.
+- Chromium: 14 static DOM layout scenarios (Light/Dark, 390/540/740/900/1180/1440/1920px), and 14 expanded-album-ranking checks; no page horizontal overflow, three equal columns at wide sizes, expanded row and meter reach the panel content edge within 1px. Static fixtures use actual project CSS, not a Vue mount.
+- Production build attempted, unavailable (vite not found). Flask HTTP, Vue template compilation/mount, Safari and production playback database not verified.

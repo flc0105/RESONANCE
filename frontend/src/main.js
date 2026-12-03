@@ -13,13 +13,13 @@ import './runtime.css'
 import './ui.css'
 import {startOfflineSupport} from './features/offline/bootstrap'
 import {browserStorage,folderRedirect,rememberFolder} from './session-state'
-const routes=[...['albums','albums/:id','artists','sources','tracks','favorites'].map(path=>({path:'/'+path,component:LibraryView})),{path:'/artists/:id',component:()=>import('./views/ArtistDetailView.vue')},{path:'/folders',component:FoldersView},...['now-playing','lyrics','info','signal','queue'].map(path=>({path:'/'+path,component:PlaybackView})),{path:'/flac-manager',component:()=>import('./features/flac-manager/FlacManagerView.vue')},{path:'/extensions/:extensionId/:pageId',name:'extension-page',component:()=>import('./extensions/ExtensionPage.vue')},{path:'/settings',component:SettingsView},{path:'/playlists',component:PlaylistsView},{path:'/playlists/:id',component:PlaylistsView},{path:'/menu',component:MenuView}]
+const routes=[{path:'/home',component:()=>import('./views/HomeView.vue')},...['albums','albums/:id','artists','sources','tracks','favorites'].map(path=>({path:'/'+path,component:LibraryView})),{path:'/artists/:id',component:()=>import('./views/ArtistDetailView.vue')},{path:'/folders',component:FoldersView},...['now-playing','lyrics','info','signal','queue'].map(path=>({path:'/'+path,component:PlaybackView})),{path:'/flac-manager',component:()=>import('./features/flac-manager/FlacManagerView.vue')},{path:'/extensions/:extensionId/:pageId',name:'extension-page',component:()=>import('./extensions/ExtensionPage.vue')},{path:'/settings',component:SettingsView},{path:'/playlists',component:PlaylistsView},{path:'/playlists/:id',component:PlaylistsView},{path:'/menu',component:MenuView}]
 let app,pinia,router
 // A mount owns one router and Pinia lifecycle. Features supply routes and setup options.
 async function mountApplication(setup=()=>({})){
   if(app){app.unmount();router.options.history.destroy();disposePinia(pinia)}
   const storage=browserStorage()
-  const {routerHistory=createWebHistory(),home='/albums',extraRoutes=[],initialPath,
+  const {routerHistory=createWebHistory(),home='/home',extraRoutes=[],initialPath,
     guard=to=>folderRedirect(storage,to)||true,
     remember=(to,from,failure)=>{if(!failure)rememberFolder(storage,to)}}=setup()
   router=createRouter({history:routerHistory,routes:[{path:'/',redirect:home},...routes,...extraRoutes,{path:'/:pathMatch(.*)*',redirect:home}]})
