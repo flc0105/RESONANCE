@@ -2,7 +2,7 @@ import tempfile, unittest, shutil, subprocess, hashlib, io, os, unicodedata
 from pathlib import Path
 from mutagen.flac import FLAC, Picture
 from PIL import Image
-from backend.library import Library, safe_path, DuplicatePlaylistTrack
+from backend.library import Library, safe_path, DuplicatePlaylistTrack, ident
 from backend.lyrics import parse_lrc, resolve
 
 @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg needed for synthetic fixture')
@@ -23,6 +23,274 @@ class LibraryTests(unittest.TestCase):
         self.work=tempfile.TemporaryDirectory(); self.addCleanup(self.work.cleanup)
         self.lib=Library(Path(self.work.name)/'data',Path(self.work.name)/'config.json'); self.lib.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{'sidecar':True,'directory':str(self.lyrics)}});self.lib.scan()
         self.track=self.lib.tracks()['items'][0]
+    def merge_fixture(self):
+        music=Path(self.work.name)/'merge';music.mkdir()
+        for name in ('old.flac','new.flac','copy.flac'): shutil.copy2(self.file,music/name)
+        self.lib.set_config({'roots':[{'name':'Merge','path':str(music)}]});self.lib.scan()
+        tracks={t['rel']:t['id'] for t in self.lib.tracks()['items']}
+        return music,tracks['old.flac'],tracks['new.flac'],tracks['copy.flac']
+
+    def test_manual_merge_preserves_personal_data_and_live_copies(self):
+        import uuid
+        from backend.lyrics import save_lyric_offset,lyric_offset
+        music,a,b,d=self.merge_fixture()
+        for id in (a,b):
+            self.lib.collections.favorite(id,True)
+            self.lib.collections.record(id,str(uuid.uuid4()),2)
+        p=self.lib.create_playlist('both')['id'];q=self.lib.create_playlist('old only')['id']
+        self.lib.add_items(p,[a,d,b]);self.lib.add_items(q,[a])
+        with self.lib.db() as c:
+            c.execute("UPDATE favorites SET added='2020-01-01' WHERE track_id=?",(a,))
+        save_lyric_offset(self.lib,a,200);save_lyric_offset(self.lib,b,-100)
+        before=self.lib.playlist(p)['items'][0]['item_id'];target=self.lib.track(b)
+        (music/'old.flac').unlink();self.lib.scan()
+        self.assertIn(a,[t['id'] for t in self.lib.unavailable_tracks()['items']])
+        self.assertEqual({t['id'] for t in self.lib.related_tracks(a)},{b,d})
+        preview=self.lib.merge_preview(a,b)
+        self.assertEqual(preview['source']['plays'],1);self.assertEqual(preview['target']['offset_ms'],-100)
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[200,-100])
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[200,0],'source')
+        sub=self.lib.events.subscribe();self.addCleanup(sub.close)
+        result=self.lib.merge_tracks(a,b,[200,-100],'source')
+        self.assertEqual(result['id'],b);self.assertEqual(result['plays'],2)
+        self.assertEqual(lyric_offset(self.lib,b),200)
+        self.assertEqual(self.lib.collections.state()['favorites'],[b])
+        self.assertEqual([t['id'] for t in self.lib.playlist(p)['items']],[b,d])
+        self.assertEqual(self.lib.playlist(p)['items'][0]['item_id'],before)
+        self.assertEqual(self.lib.playlist(q)['items'][0]['id'],b)
+        self.assertEqual(self.lib.track(b),target);self.assertEqual(self.lib.track(d)['available'],1)
+        self.assertEqual(self.lib.related_tracks(b)[0]['id'],d)
+        self.assertTrue(any('collection.changed' in frame for frame in sub.wait(0)))
+        with self.assertRaises(KeyError):self.lib.track(a)
+        with self.lib.db() as c:
+            for table in ('favorites','play_events','playlist_items','lyric_offsets','track_artists'):
+                self.assertEqual(c.execute(f'SELECT count(*) FROM {table} WHERE track_id=?',(a,)).fetchone()[0],0)
+            self.assertEqual(c.execute('SELECT added FROM favorites WHERE track_id=?',(b,)).fetchone()[0],'2020-01-01')
+        for name in ('new.flac','copy.flac'):self.assertEqual(hashlib.sha256((music/name).read_bytes()).hexdigest(),self.digest)
+        with self.assertRaises(KeyError):self.lib.collections.favorite(a,True)
+        with self.assertRaises(KeyError):save_lyric_offset(self.lib,a,100)
+
+    def test_manual_merge_rejects_live_stale_and_rolls_back(self):
+        import sqlite3
+        music,a,b,d=self.merge_fixture();self.lib.collections.favorite(a,True)
+        with self.assertRaises(ValueError):self.lib.merge_preview(a,b)
+        with self.lib.db() as c:c.execute('UPDATE tracks SET available=0 WHERE id=?',(a,))
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[None,None])
+        moved=music.with_name('offline');music.rename(moved)
+        try:
+            with self.assertRaises(ValueError):self.lib.merge_preview(a,b)
+        finally:moved.rename(music)
+        (music/'old.flac').unlink()
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,a,[None,None])
+        with self.lib.lock:
+            with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[None,None])
+        original=(music/'new.flac').stat();os.utime(music/'new.flac',ns=(original.st_atime_ns,original.st_mtime_ns+1000000000))
+        with self.assertRaises(ValueError):self.lib.merge_preview(a,b)
+        os.utime(music/'new.flac',ns=(original.st_atime_ns,original.st_mtime_ns))
+        with self.lib.db() as c:c.execute("CREATE TRIGGER block_merge BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.lib.merge_tracks(a,b,[None,None])
+        self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.track(a)['available'],0)
+        self.assertFalse(self.lib.lock.locked())
+        with self.lib.db() as c:c.execute('DROP TRIGGER block_merge')
+        self.lib.merge_tracks(a,b,[None,None]);self.assertEqual(self.lib.collections.state()['favorites'],[b])
+
+    def test_manual_merge_same_file_path_alias_after_scan(self):
+        from unittest.mock import patch
+        from backend.lyrics import save_lyric_offset, lyric_offset
+        music,a,b,d=self.merge_fixture()
+        self.lib.collections.favorite(a,True)
+        playlist=self.lib.create_playlist('alias')['id'];self.lib.add_items(playlist,[a])
+        save_lyric_offset(self.lib,a,135)
+        # Simulate a case spelling change on an insensitive filesystem: the
+        # enumerated name changes, but the old spelling still resolves.
+        renamed=music/'OLD.flac';(music/'old.flac').rename(renamed)
+        self.lib.scan();self.lib.scan(True)
+        new=next(t['id'] for t in self.lib.tracks()['items'] if t['rel']=='OLD.flac')
+        self.assertEqual(self.lib.track(a)['available'],0)
+        original_path=self.lib.path
+        def path(t): return renamed if t['id']==a else original_path(t)
+        with patch.object(self.lib,'path',side_effect=path):
+            preview=self.lib.merge_preview(a)
+            self.assertEqual([t['id'] for t in preview['same_file_targets']],[new])
+            self.assertIsNone(preview['target'])
+            with self.assertRaises(ValueError):self.lib.merge_preview(a,b)
+            with self.assertRaises(ValueError):self.lib.merge_tracks(a,d,[135,None])
+            self.assertEqual(self.lib.merge_preview(a,new)['target']['id'],new)
+            self.lib.merge_tracks(a,new,[135,None])
+        self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new)
+        self.assertEqual(self.lib.collections.state()['favorites'],[new])
+        self.assertEqual(lyric_offset(self.lib,new),135)
+        self.assertEqual(renamed.read_bytes(),self.file.read_bytes())
+        with self.assertRaises(KeyError):self.lib.track(a)
+
+    def test_same_spelling_different_file_remains_protected(self):
+        from unittest.mock import patch
+        music,a,b,d=self.merge_fixture()
+        other=music/'OTHER.flac';shutil.copy2(self.file,other)
+        self.lib.scan()
+        # The stale relative path may match a candidate's normalized spelling,
+        # but must never bypass protection if it resolves to a different inode.
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET rel='other.flac',available=0 WHERE id=?",(a,))
+        new=next(t['id'] for t in self.lib.tracks()['items'] if t['rel']=='OTHER.flac')
+        original_path=self.lib.path
+        def path(t): return music/'old.flac' if t['id']==a else original_path(t)
+        with patch.object(self.lib,'path',side_effect=path):
+            with self.assertRaisesRegex(ValueError,'没有对应的可用索引'):self.lib.merge_preview(a)
+            with self.assertRaises(ValueError):self.lib.merge_tracks(a,new,[None,None])
+        self.assertEqual(self.lib.track(a)['available'],0)
+        self.assertEqual((music/'old.flac').read_bytes(),other.read_bytes())
+
+    def test_unicode_path_alias_after_scan(self):
+        from unittest.mock import patch
+        music=Path(self.work.name)/'unicode';music.mkdir()
+        original=music/'が.flac';shutil.copy2(self.file,original)
+        self.lib.set_config({'roots':[{'path':str(music)}]});self.lib.scan()
+        new=self.lib.tracks()['items'][0]['id']
+        # Seed the previous spelling independently of the host filesystem's
+        # enumeration normalization, which differs between APFS and HFS+.
+        with self.lib.db() as c:
+            stale=dict(c.execute('SELECT * FROM tracks WHERE id=?',(new,)).fetchone())
+            rel=stale['rel'];alternate=unicodedata.normalize('NFD',rel)
+            if alternate==rel: alternate=unicodedata.normalize('NFC',rel)
+            self.assertNotEqual(rel,alternate)
+            old=ident(stale['root'],alternate)
+            stale.update(id=old,rel=alternate,available=0)
+            self.lib.index_track(c,stale)
+        self.lib.scan(True)
+        self.assertEqual(self.lib.track(old)['available'],0)
+        original_path=self.lib.path
+        actual=music/rel
+        with patch.object(self.lib,'path',side_effect=lambda t:actual if t['id']==old else original_path(t)):
+            self.assertEqual([t['id'] for t in self.lib.merge_preview(old)['same_file_targets']],[new])
+            self.lib.merge_tracks(old,new,[None,None])
+        self.assertEqual(self.lib.track(new)['available'],1)
+        with self.assertRaises(KeyError):self.lib.track(old)
+
+    def test_present_unindexed_file_reports_scan_problem(self):
+        music,a,b,d=self.merge_fixture()
+        (music/'old.flac').write_bytes(b'not a FLAC')
+        self.lib.scan(True)
+        self.assertEqual(self.lib.track(a)['available'],0)
+        self.assertTrue(any('old.flac' in e for e in self.lib.scan_status()['errors']))
+        with self.assertRaisesRegex(ValueError,'没有对应的可用索引'):
+            self.lib.merge_preview(a)
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[None,None])
+        self.assertEqual((music/'old.flac').read_bytes(),b'not a FLAC')
+
+    def test_manual_merge_from_offline_or_removed_root(self):
+        base=Path(self.work.name);oldroot=base/'old-root';newroot=base/'new-root'
+        oldroot.mkdir();newroot.mkdir()
+        shutil.copy2(self.file,oldroot/'old.flac');shutil.copy2(self.file,newroot/'new.flac')
+        roots=[{'name':'Old','path':str(oldroot)},{'name':'New','path':str(newroot)}]
+        self.lib.set_config({'roots':roots});self.lib.scan()
+        tracks={t['rel']:t['id'] for t in self.lib.tracks()['items']};a,b=tracks['old.flac'],tracks['new.flac']
+        self.lib.collections.favorite(a,True)
+        oldroot.rename(base/'unmounted');self.lib.scan()
+        self.assertEqual(self.lib.merge_preview(a,b)['target']['id'],b)
+        self.lib.set_config({'roots':roots[1:]})
+        self.assertEqual(self.lib.merge_preview(a,b)['target']['id'],b)
+        self.lib.merge_tracks(a,b,[None,None]);self.assertEqual(self.lib.collections.state()['favorites'],[b])
+        self.assertEqual((base/'unmounted'/'old.flac').read_bytes(),(newroot/'new.flac').read_bytes())
+        with self.assertRaises(KeyError):self.lib.track(a)
+
+    def test_unavailable_cleanup_filters_and_protects_offline_roots(self):
+        import uuid
+        from backend.lyrics import save_lyric_offset
+        from unittest.mock import patch
+        base=Path(self.work.name); live=base/'live'; offline=base/'offline'; removed=base/'removed'
+        for root,names in ((live,('missing.flac','empty.flac','present.flac','uncertain.flac','target.flac')),(offline,('offline.flac',)),(removed,('removed.flac',))):
+            root.mkdir()
+            for name in names: shutil.copy2(self.file,root/name)
+        roots=[{'name':r.name,'path':str(r)} for r in (live,offline,removed)]
+        self.lib.set_config({'roots':roots});self.lib.scan()
+        self.lib.remove_unavailable([self.track['id']],False,0)
+        ids={t['rel']:t['id'] for t in self.lib.tracks()['items']}
+        a,b,p,u,t,o,r=[ids[n+'.flac'] for n in ('missing','empty','present','uncertain','target','offline','removed')]
+        for id in (a,t,o,r):self.lib.collections.favorite(id,True)
+        self.lib.collections.record(a,str(uuid.uuid4()),2);save_lyric_offset(self.lib,a,100)
+        playlist=self.lib.create_playlist('cleanup')['id'];self.lib.add_items(playlist,[a,t,o])
+        (live/'missing.flac').unlink();(live/'empty.flac').unlink()
+        offline.rename(base/'unmounted');self.lib.set_config({'roots':roots[:2]});self.lib.scan()
+        with self.lib.db() as c:c.execute('UPDATE tracks SET available=0 WHERE id IN (?,?)',(p,u))
+        from backend.library import safe_path as original
+        def path_check(root,rel):
+            if rel=='uncertain.flac': raise PermissionError('test')
+            return original(root,rel)
+        with patch('backend.library.safe_path',side_effect=path_check):
+            rows=self.lib.unavailable_tracks(limit=100); self.assertEqual(rows['counts'],{'all':6,'personal':3,'empty':3})
+            states={x['id']:x['unavailable_reason'] for x in rows['items']};self.assertEqual(states,{a:'missing',b:'missing',p:'present',u:'unknown',o:'offline',r:'removed'})
+            self.assertEqual({x['id'] for x in self.lib.unavailable_tracks(personal='personal')['items']},{a,o,r})
+            self.assertEqual({x['id'] for x in self.lib.unavailable_tracks(personal='empty')['items']},{b,p,u})
+            plan=self.lib.removal_preview();self.assertEqual(set(plan['ids']),{a,b,r});self.assertEqual(plan['personal'],2);self.assertEqual(plan['protected'],3)
+            with self.assertRaises(ValueError):self.lib.remove_unavailable([t],False,1)
+            with self.assertRaises(ValueError):self.lib.remove_unavailable([o],True,1)
+            with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,0)
+            sub=self.lib.events.subscribe();self.addCleanup(sub.close)
+            self.assertEqual(self.lib.remove_unavailable(plan['ids'],True,2),{'removed':3})
+            self.assertTrue(any('collection.changed' in frame for frame in sub.wait(0)))
+            self.assertEqual(set(self.lib.collections.state()['favorites']),{t,o})
+            self.assertEqual([x['id'] for x in self.lib.playlist(playlist)['items']],[t,o])
+            with self.lib.db() as c:
+                for table in ('favorites','play_events','playlist_items','lyric_offsets','track_artists'):
+                    self.assertEqual(c.execute(f'SELECT count(*) FROM {table} WHERE track_id IN (?,?,?)',(a,b,r)).fetchone()[0],0)
+            # Explicit selection may remove any unavailable record, without touching files.
+            manual=self.lib.removal_preview([o,p,u]);self.assertEqual(manual['offline'],1);self.assertEqual(manual['uncertain'],2)
+            self.lib.remove_unavailable(manual['ids'],False,manual['personal'])
+        self.assertEqual(self.lib.unavailable_tracks()['total'],0)
+        for file in (live/'present.flac',live/'uncertain.flac',live/'target.flac',base/'unmounted'/'offline.flac',removed/'removed.flac'):
+            self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),self.digest)
+        self.assertEqual(self.lib.collections.state()['favorites'],[t]);self.assertEqual(self.lib.track(t)['available'],1)
+
+    def test_unavailable_cleanup_rechecks_preview_and_rolls_back(self):
+        import sqlite3
+        music,a,b,d=self.merge_fixture();self.lib.collections.favorite(a,True)
+        (music/'old.flac').unlink();self.lib.scan();plan=self.lib.removal_preview()
+        # A reappeared file and a disconnected root both invalidate default cleanup.
+        shutil.copy2(self.file,music/'old.flac')
+        with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        (music/'old.flac').unlink();moved=music.with_name('unmounted');music.rename(moved)
+        with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        moved.rename(music)
+        with self.lib.db() as c:c.execute("CREATE TRIGGER stop_cleanup BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.track(a)['available'],0)
+        self.assertFalse(self.lib.lock.locked())
+        with self.lib.lock:
+            with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        with self.lib.db() as c:c.execute('DROP TRIGGER stop_cleanup')
+        self.lib.remove_unavailable(plan['ids'],True,plan['personal']);self.assertEqual(self.lib.collections.state()['favorites'],[])
+
+    def test_unavailable_cleanup_personal_types_and_large_selection(self):
+        import uuid
+        from backend.lyrics import save_lyric_offset
+        music,a,b,d=self.merge_fixture();old=self.track['id']
+        self.lib.collections.favorite(a,True)
+        self.lib.collections.record(b,str(uuid.uuid4()),2)
+        save_lyric_offset(self.lib,d,200)
+        playlist=self.lib.create_playlist('old')['id'];self.lib.add_items(playlist,[old])
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET available=0')
+            # More than one page and one SQL deletion chunk, without copying audio.
+            cols=[r['name'] for r in c.execute('PRAGMA table_info(tracks)') if r['name'] not in ('id','rel')]
+            c.executemany('INSERT INTO tracks(id,rel,'+','.join(cols)+') SELECT ?,?,'+','.join(cols)+' FROM tracks WHERE id=?',
+                          [(f'extra-{i}',f'absent-{i}.flac',a) for i in range(501)])
+        data=self.lib.unavailable_tracks(personal='personal',limit=100)
+        self.assertEqual(data['counts'],{'all':505,'personal':4,'empty':501})
+        self.assertEqual({t['id'] for t in data['items']},{a,b,d,old})
+        self.assertTrue(all(t['has_personal_data'] for t in data['items']))
+        empty=self.lib.unavailable_tracks(personal='empty',limit=100,offset=500)
+        self.assertEqual(len(empty['items']),1);self.assertFalse(empty['items'][0]['has_personal_data'])
+        plan=self.lib.removal_preview();self.assertEqual(len(plan['ids']),502);self.assertEqual(plan['protected'],3)
+        self.assertEqual(self.lib.remove_unavailable(plan['ids'],True,plan['personal'])['removed'],502)
+        self.assertEqual(self.lib.unavailable_tracks()['counts'],{'all':3,'personal':3,'empty':0})
+        remaining=self.lib.removal_preview([a,b,d]);self.lib.remove_unavailable(remaining['ids'],False,remaining['personal'])
+        self.assertEqual(self.lib.unavailable_tracks()['total'],0)
+        for name in ('old.flac','new.flac','copy.flac'):self.assertEqual(hashlib.sha256((music/name).read_bytes()).hexdigest(),self.digest)
+        with self.lib.db() as c:
+            for table in ('favorites','playlist_items','play_events','lyric_offsets','track_artists'):
+                self.assertEqual(c.execute(f'SELECT count(*) FROM {table}').fetchone()[0],0)
+
     def test_scan_specs_and_integrity(self):
         self.assertEqual(self.lib.stats()['tracks'],1); self.assertEqual(self.track['bits'],24);self.assertEqual(self.track['rate'],96000);self.assertEqual(self.track['channels'],2)
         self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())

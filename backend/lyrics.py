@@ -69,8 +69,9 @@ def save_lyric_offset(library, id, offset_ms):
     # Positive values advance the display. Store separately from the LRC time axis.
     if type(offset_ms) is not int or abs(offset_ms) > 2**53 - 1:
         raise ValueError('offset_ms must be a safe integer')
-    library.track(id)
     with library.db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute('SELECT 1 FROM tracks WHERE id=?',(id,)).fetchone(): raise KeyError('Track not found')
         if offset_ms:
             c.execute('INSERT INTO lyric_offsets(track_id,offset_ms) VALUES(?,?) '
                       'ON CONFLICT(track_id) DO UPDATE SET offset_ms=excluded.offset_ms', (id, offset_ms))

@@ -38,9 +38,10 @@ test('SSE snapshots restore active scans, completion refreshes, and reconnect do
  const session=create(ctx);await session.accept({authenticated:true});assert.equal(sources.length,1);assert.equal(timers.length,0)
  const first=sources[0];first.emit('snapshot',{'scan.state':{running:true,processed:12}});await tick();assert.deepEqual(l.scan,{running:true,processed:12});assert.equal(calls.filter(x=>x==='refresh').length,2)
  first.emit('scan.state',{running:false,processed:30});first.emit('library.changed',{running:false,processed:30});await tick();assert.equal(l.scan.running,false);assert.equal(calls.filter(x=>x==='refresh').length,3);assert.ok(calls.includes('扫描结束：30 个文件'));assert.equal(timers.length,0)
+ first.emit('collection.changed',{source:'old',target:'new'});await tick();assert.equal(calls.filter(x=>x==='refresh').length,4);assert.equal(calls.filter(x=>x.startsWith('扫描结束')).length,1);
  first.onerror();assert.equal(first.closed,true);assert.equal(timers[0].delay,1000);await timers[0].fn();assert.equal(sources.length,2);assert.equal(calls.filter(x=>x==='/session').length,1)
  first.emit('scan.state',{running:true,processed:99});assert.equal(l.scan.running,false)
- const second=sources[1];second.emit('snapshot',{'scan.state':{running:false,processed:45}});await tick();assert.equal(l.scan.processed,45);assert.equal(calls.filter(x=>x==='refresh').length,4);assert.ok(!calls.includes('/scan'))
+ const second=sources[1];second.emit('snapshot',{'scan.state':{running:false,processed:45}});await tick();assert.equal(l.scan.processed,45);assert.equal(calls.filter(x=>x==='refresh').length,5);assert.ok(!calls.includes('/scan'))
  second.onerror();assert.equal(timers[1].delay,2000);session.dispose();await timers[1].fn();assert.equal(sources.length,2);assert.equal(second.closed,true)
 })
 

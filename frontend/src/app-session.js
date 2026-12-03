@@ -41,6 +41,7 @@ export function createOnlineSession(ctx,onAccess){
       if(!valid())return
       const scan=JSON.parse(event.data);l.notify('扫描结束：'+scan.processed+' 个文件');sync(current)
     })
+    source.addEventListener('collection.changed',()=>{if(valid())sync(current)})
     source.onerror=()=>{
       if(!valid())return
       source.close();current.source=null
