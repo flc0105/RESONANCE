@@ -6,13 +6,14 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unicodedata
 import uuid
 from pathlib import Path
 from unittest.mock import patch
 from mutagen.flac import FLAC
 from PIL import Image
 from backend.library import Library, ident
-from backend.file_locations import relocate_files
+from backend.file_locations import relocate_files, same_location
 from backend.lyrics import save_lyric_offset, resolve
 from backend.extensions.organizer.service import AlbumOrganizer, spec_label
 from backend.extensions.organizer import mora
@@ -190,7 +191,42 @@ class OrganizerTests(unittest.TestCase):
 
     def test_already_sorted_noop(self):
         scan=self.scan();plan=self.preview(scan);job=self.execute(plan);self.assertEqual(job['state'],'completed',job)
-        scope=self.svc.scan({'rootId':self.t,'path':plan['groups'][0]['folder']});p=self.svc.preview({'scanId':scope['id'],'destination':scope['destination'],'edits':{}});self.assertTrue(p['ready']);self.assertEqual(self.execute(p)['results'][0]['moved'],0)
+        scope=self.svc.scan({'rootId':self.t,'path':plan['groups'][0]['folder']});p=self.svc.preview({'scanId':scope['id'],'destination':scope['destination'],'edits':{}});self.assertTrue(p['ready']);self.assertTrue(all(f['unchanged'] for f in p['groups'][0]['files']));self.assertEqual(self.execute(p)['results'][0]['moved'],0)
+
+    def test_unicode_directory_alias_is_unchanged(self):
+        # Simulate macOS normalization-insensitive lookup on Linux. The actual
+        # FLAC and directory are real; only lookup of the NFC alias is simulated.
+        audio=FLAC(self.file);audio['album']='君が笑って仕舞えば';audio.save()
+        folder='Artist - 君が笑って仕舞えば (2020) [Qobuz] [FLAC 16-44]'
+        actual=self.music/unicodedata.normalize('NFD',folder)
+        alias=self.music/folder
+        self.assertNotEqual(actual,alias)
+        self.source.rename(actual)
+        track=actual/'01.flac';before=track.read_bytes()
+        scan=self.svc.scan({'rootId':self.r,'path':actual.name})
+        original_exists=Path.exists;original_samefile=Path.samefile;original_lexists=os.path.lexists
+        def resolve_alias(path):
+            path=Path(path)
+            return actual/path.relative_to(alias) if path.is_relative_to(alias) else path
+        with patch.object(Path,'exists',lambda p: original_exists(resolve_alias(p))), \
+             patch.object(Path,'samefile',lambda p,q: original_samefile(resolve_alias(p),resolve_alias(q))), \
+             patch('backend.file_locations.os.path.lexists',lambda p: original_lexists(resolve_alias(p))):
+            plan=self.svc.preview({'scanId':scan['id'],'destination':scan['destination'],'edits':{}})
+            self.assertTrue(plan['ready'],plan)
+            self.assertTrue(plan['groups'][0]['files'][0]['unchanged'])
+            self.assertEqual(self.execute(plan)['results'][0]['moved'],0)
+        self.assertEqual(track.read_bytes(),before)
+        self.assertFalse(alias.exists())
+
+    def test_existing_distinct_hardlinks_remain_conflicts(self):
+        plan=self.preview(self.scan());dest=self.target/plan['groups'][0]['folder']/'01.flac'
+        dest.parent.mkdir();os.link(self.file,dest)
+        self.assertTrue(self.file.samefile(dest));self.assertFalse(same_location(self.file,dest))
+        other=self.source/'01.FLAC';os.link(self.file,other)
+        self.assertFalse(same_location(self.file,other))
+        other.unlink()
+        blocked=self.preview(self.scan());self.assertFalse(blocked['ready']);self.assertIn('目标冲突',blocked['groups'][0]['error'])
+        self.assertTrue(self.file.exists());self.assertTrue(dest.exists())
 
     def test_interrupted_job_record_retains_confirmed_paths(self):
         plan=self.preview(self.scan());job=self.execute(plan)

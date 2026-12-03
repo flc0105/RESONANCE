@@ -333,3 +333,11 @@ test('shared dialog dismisses only a complete outside pointer gesture',async()=>
  props.busy=false;d.pointerDown(outside);d.pointerUp(outside);d.backdrop(outside);assert.deepEqual(calls,[['update:modelValue',false]])
  assert.match(text,/@pointerdown="pointerDown"/);assert.match(text,/@click.self="backdrop"/)
 })
+
+test('shared thin scrollbars use the original main-page theme colors, including dialogs',async()=>{
+ const css=await src('ui.css'),dark=await src('dark.css'),light=await src('light.css')
+ assert.match(css,/\*\{scrollbar-width:thin;scrollbar-color:var\(--scrollbar-thumb\) transparent\}/)
+ assert.match(css,/::-webkit-scrollbar\{width:6px;height:6px\}/)
+ assert.match(dark,/--scrollbar-thumb:#353b43/);assert.match(light,/--scrollbar-thumb:#c8cdd6/)
+ for(const theme of [dark,light])assert.match(theme,/\.filters\{[^}]*scrollbar-width:none/)
+})

@@ -90,7 +90,7 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);dismissNotice();cont
           <div class="org-fields"><label>来源<input class="field" :value="edits[g.id].source" :disabled="busy" placeholder="来源" @input="update(g,'source',$event.target.value)"/></label><label>年份<input class="field" :value="edits[g.id].year" :disabled="busy" maxlength="4" inputmode="numeric" placeholder="YYYY" @input="update(g,'year',$event.target.value)"/></label><button v-if="edits[g.id].source.toLowerCase()==='mora'" class="btn" :disabled="busy" @click="openMora(g)"><Search class="ic"/>查询 mora</button></div>
           <label>目标目录名<input class="field" :value="edits[g.id].folder" :placeholder="rows[g.id]?.folder||'按标签自动生成'" :disabled="busy" @input="update(g,'folder',$event.target.value)"/></label>
           <small v-for="warning in g.warnings" :key="warning" class="muted">{{warning}}</small><p v-if="rows[g.id]?.error" class="error-text small">{{rows[g.id].error}}</p>
-          <details v-if="rows[g.id]?.files?.length"><summary>查看整理结果 · {{rows[g.id].files.length}} 个文件</summary><div class="org-files"><div v-for="f in rows[g.id].files" :key="f.rel+'>'+f.target"><small class="muted">{{f.copy?'复制':'移动'}} · {{f.rel}}</small><span>→ {{f.target}}</span></div></div></details>
+          <details v-if="rows[g.id]?.files?.length"><summary>查看整理结果 · {{rows[g.id].files.length}} 个文件</summary><div class="org-files"><div v-for="f in rows[g.id].files" :key="f.rel+'>'+f.target"><small class="muted">{{f.unchanged?'无需移动':f.copy?'复制':'移动'}} · {{f.rel}}</small><span>→ {{f.target}}</span></div></div></details>
         </article>
         <div v-if="plan" class="org-destination muted small">{{plan.sourcePath}} → {{plan.targetPath}}</div>
       </template>

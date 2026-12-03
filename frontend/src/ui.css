@@ -1,3 +1,6 @@
+/* Shared thin scrollbars, including modal and nested scroll containers. */
+*{scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) transparent}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border-radius:999px}
 /* Shared primitives. All colors inherit the existing Dark / Light tokens. */
 /* Frosted controls over artwork, shared by Lyrics and Artist presentation. */
 :root{--media-glass-bg:rgba(25,31,38,.32);--media-glass-border:rgba(255,255,255,.13);--media-glass-filter:blur(10px)}

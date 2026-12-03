@@ -238,7 +238,10 @@ class AlbumOrganizer:
                     for f in group['files']:
                         entry=dict(root=snap['root'],rel=f['rel'],target_root=target['id'],target=(rel/f['subpath']).as_posix(),stamp=f['stamp'],copy=f['copy'],target_base=dest['rel'],target_stamp=target_stamp)
                         row['files'].append(entry)
-                    with self.library.db() as c: validate_locations(self.library,row['files'],c)
+                    with self.library.db() as c:
+                        moves=validate_locations(self.library,row['files'],c)
+                    moving={id(entry) for entry, *_ in moves}
+                    for entry in row['files']: entry['unchanged']=id(entry) not in moving
                 except (OSError,ValueError,KeyError) as exc:row['error']=str(exc)
                 groups.append(row)
             for rows in dirs.values():
