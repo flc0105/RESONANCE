@@ -9,7 +9,7 @@ function fixture(){
   const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playList:items=>played.push(items),toggle:()=>played.push('pause')}
   const api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,signal,resolve}))
   const args={fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:()=>{},useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
-  const vm=new Function(...Object.keys(args),setup+'\nreturn {stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime}')(...Object.values(args))
+  const vm=new Function(...Object.keys(args),setup+'\nreturn {stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime,carousel,recentItems,canPrev,canNext}')(...Object.values(args))
   return {vm,requests,route,played,p,watches}
 }
 test('home loads real sections, paginates and ignores late responses',async()=>{
@@ -82,4 +82,34 @@ test('album-list duplicate statistics are commented out while the existing toolb
   const active=library.replace(/<!--[\s\S]*?-->/g,'')
   assert.doesNotMatch(active,/class="library-stats"/);assert.match(active,/<div v-if="mode==='albums'\|\|mode==='artists'" class="toolbar live-toolbar discovery-toolbar">/)
   assert.match(file,/v-for="s in stats"/)
+})
+
+
+test('recent album carousel returns to the first card after the leading album changes, not after timing-only refreshes',async()=>{
+  const {vm,watches}=fixture()
+  const calls=[],c={scrollLeft:200,clientWidth:1000,scrollWidth:2400,scrollTo(options){calls.push(options);this.scrollLeft=options.left}}
+  vm.carousel.value=c
+  const [,changed,options]=watches.find(([source])=>source===vm.recentItems)
+  assert.equal(options.flush,'post')
+  for(const key of ['added','played']){
+    vm.activity.value=key;c.scrollLeft=200;calls.length=0
+    changed([{id:'new'},{id:'old'}],[{id:'old'}])
+    assert.deepEqual(calls,[{left:0,behavior:'instant'}]);assert.equal(vm.canPrev.value,false);assert.equal(vm.canNext.value,true)
+    c.scrollLeft=400;calls.length=0
+    changed([{id:'new',played_at:'updated'},{id:'old'}],[{id:'new',played_at:'before'},{id:'old'}])
+    assert.equal(c.scrollLeft,400);assert.equal(calls.length,0);assert.equal(vm.canPrev.value,true)
+  }
+  vm.chooseActivity('added');await Promise.resolve()
+  assert.equal(vm.activity.value,'added');assert.equal(c.scrollLeft,0)
+  vm.carousel.value=null
+  const [,elementChanged]=watches.find(([source])=>source===vm.carousel)
+  elementChanged(null);assert.equal(vm.canPrev.value,false);assert.equal(vm.canNext.value,false)
+})
+
+test('expanded activity results are not horizontally reset when paginated or refreshed',()=>{
+  const {vm,watches,route}=fixture();route.query.section='played'
+  let resets=0;vm.carousel.value={scrollLeft:0,clientWidth:800,scrollWidth:800,scrollTo(){resets++}}
+  const [,changed]=watches.find(([source])=>source===vm.recentItems)
+  changed([{id:'a'},{id:'b'}],[{id:'a'}]);changed([{id:'new'},{id:'a'}],[{id:'a'}])
+  assert.equal(resets,0)
 })

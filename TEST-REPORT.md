@@ -342,3 +342,14 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python unittest: 216 total, 186 passed, 30 skipped. New album order tests cover full-release mtime, unavailable tracks, search and pagination. Artist search tests cover case and Unicode normalization without changing the displayed identity or discovery scope.
 - Node: 181/181 across tests/*.mjs and frontend/tests/*.test.js. Home activity artwork and names use album detail routes; relative date labels, commented album summary, root Home routing, artist scope/search and album sort query state are covered. Changed Python AST and Vue setup script syntax checks passed.
 - Production build attempted, unavailable (vite not found). Vue template compilation/mount, browser visual verification and Flask HTTP integration not performed.
+
+## v0.1.111
+
+- Python unittest: 220 total, 190 passed, 30 skipped. Discovery tests cover all new track sorts before pagination, collection timestamps, deduplicated artist play counts and scope/pin/search combinations, recursive folder search including Unicode normalization, hidden entries, links and boundary checks, and saved playlist order.
+- Node: 183/183 across tests/*.mjs and frontend/tests/*.js. New tests cover independent playlist display order, filters, shared menu and directory cache boundary. Previous Home, discovery and other regression tests pass.
+- Chromium static fixtures: both themes, six viewport widths, folder and playlist header layouts (24/24). Folder search remains right-aligned on the header row; playlist play/sort controls align. Production build attempted, unavailable (vite not found); Vue mount, Flask HTTP and Safari not verified.
+
+## v0.1.112
+
+- Home carousel regression: 8/8 Node home tests and 5/5 Python Home tests pass. Chromium with actual Home CSS and post-render callback: inserting a new leading album or moving an existing album to the front reproduced a one-card offset; fixed callback resets to zero at 390, 740 and 1280px (6/6), preserves manually scrolled position on timing-only refresh and resets on activity switch. Browser fixture, not a Vue mount.
+- Python: 190 passed, 30 skipped. Node: 185/185 passed (including frontend/tests). Vite build attempted, unavailable (vite not found); actual Vue mount and Safari not verified.

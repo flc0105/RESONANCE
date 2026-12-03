@@ -1,3 +1,12 @@
+## v0.1.112
+
+- Reset the Home activity carousel after the leading album changes and preserve manual paging on timing-only refreshes; retain existing recent album queries.
+
+## v0.1.111
+
+- Distinguish music-library roots with disk icons and add compact recursive filename search in the current folder tree.
+- Reuse the filter/sort menu for artist scope and starred artists, track and favorite ordering, and playlist display ordering without changing saved manual positions. Use existing mtime, favorite timestamps and play-event counts.
+
 ## v0.1.110
 
 - Open recent album artwork and titles in the album detail page. Add artist name search and album sorting by Album Artist, album title or latest mtime. Reduce the artist pin border in Light only.

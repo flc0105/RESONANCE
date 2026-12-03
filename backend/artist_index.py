@@ -179,7 +179,7 @@ class ArtistIndex:
         self.rebuild(c, rules)
 
     @staticmethod
-    def facets(c, scope='primary', identity=None):
+    def facets(c, scope='primary', identity=None, *, pinned=False, sort=''):
         if scope not in ('primary', 'all'):
             raise ValueError('Invalid artist scope')
         # Discovery and card counts share the same membership scope.
@@ -188,12 +188,17 @@ class ArtistIndex:
         if scope == 'all':
             members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
         args = {'identity':parse_artist_id(identity)} if identity is not None else {}
+        if sort not in ('','plays'): raise ValueError('Invalid artist sort')
+        pinned_filter=' AND a.pinned=1' if pinned else ''
+        play_order='total_plays DESC,' if sort=='plays' else ''
         return [dict(row) for row in c.execute(f'''
-            WITH members AS ({members})
-            SELECT a.id,a.name,a.pinned,a.artwork_key,count(*) AS count,max(t.cover) AS cover
+            WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events GROUP BY track_id)
+            SELECT a.id,a.name,a.pinned,a.artwork_key,count(*) AS count,max(t.cover) AS cover,
+                sum(coalesce(plays.n,0)) AS total_plays
             FROM artists a JOIN members m ON m.artist_id=a.id
-            JOIN tracks t ON t.id=m.track_id WHERE t.available=1
-            GROUP BY a.id ORDER BY a.pinned DESC,a.name COLLATE NOCASE,a.name''',args)]
+            JOIN tracks t ON t.id=m.track_id LEFT JOIN plays ON plays.track_id=t.id
+            WHERE t.available=1{pinned_filter}
+            GROUP BY a.id ORDER BY a.pinned DESC,{play_order}a.name COLLATE NOCASE,a.name,a.id''',args)]
 
     @staticmethod
     def count(c):

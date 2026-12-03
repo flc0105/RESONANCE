@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw} from 'lucide-vue-next'
+import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X} from 'lucide-vue-next'
 import {api,query,quality,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
@@ -31,22 +31,25 @@ const root=computed(()=>l.stats.roots.find(x=>x.id===r.query.root)||l.stats.root
 const path=computed(()=>r.query.root&&root.value?.id!==r.query.root?'':String(r.query.path||'')),segments=computed(()=>path.value.split('/').filter(Boolean))
 const parentPath=computed(()=>segments.value.slice(0,-1).join('/'))
 const crumbs=computed(()=>segments.value.map((n,i)=>({name:n,path:segments.value.slice(0,i+1).join('/')})))
+const searchInput=ref(''),searchTerm=computed(()=>String(r.query.q||'').trim())
+function search(){router.replace({path:'/folders',query:{...r.query,q:searchInput.value.trim()||undefined}})}
+watch(searchTerm,value=>{searchInput.value=value},{immediate:true})
 const tracks=computed(()=>items.value.filter(x=>x.track).map(x=>x.track))
 function go(id,rel=''){closeMenu();router.push({path:'/folders',query:{root:id,path:rel||undefined}})}
 async function load(){
-  const n=++seq,id=root.value?.id,rel=path.value,key=JSON.stringify([id,rel]);err.value='';closeMenu()
+  const n=++seq,id=root.value?.id,rel=path.value,key=JSON.stringify([id,rel,searchTerm.value]);err.value='';closeMenu()
   if(!id){items.value=[];busy.value=false;visibleKey='';return}
-  const changed=visibleKey!==key,cached=loader.peek(id,rel,l.revision)
+  const changed=visibleKey!==key,cached=searchTerm.value?null:loader.peek(id,rel,l.revision)
   if(cached!==null){items.value=cached;visibleKey=key;busy.value=false;return}
   if(changed){items.value=[];visibleKey=key}
   if(!items.value.length)busy.value=true
-  try{const rows=await loader.load(id,rel,l.revision);if(n===seq)items.value=rows}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}
+  try{const rows=searchTerm.value?await api('/folders/'+encodeURIComponent(id)+'?'+query({path:rel,q:searchTerm.value})):await loader.load(id,rel,l.revision);if(n===seq)items.value=rows}catch(e){if(n===seq)err.value=e.message}finally{if(n===seq)busy.value=false}
 }
 watch([()=>root.value?.id,()=>r.query.root],([id,requested])=>{if(r.path==='/folders'&&id&&requested&&id!==requested)router.replace({path:'/folders',query:{root:id}})},{immediate:true})
-watch([()=>root.value?.id,path,()=>l.revision],load,{immediate:true})
+watch([()=>root.value?.id,path,searchTerm,()=>l.revision],load,{immediate:true})
 function retry(){if(root.value)retrySignal.value={rootId:root.value.id,path:path.value}}
 watch(retrySignal,target=>{if(target.rootId===root.value?.id&&target.path===path.value)load()})
-watch([()=>root.value?.id,path],()=>{if(fileList.value)fileList.value.scrollTop=0})
+watch([()=>root.value?.id,path,searchTerm],()=>{if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playList(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
 async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
 async function scanFolder(){const selection=menu.value;closeMenu();if(!selection||selection.track||l.scan.running)return;try{await l.start(false,{root:selection.root,...(selection.path?{folder:selection.path}:{})})}catch(e){l.fail(e)}}
@@ -69,13 +72,13 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
 </script>
 <template>
 <section class="view runtime-view" id="folders">
-  <div class="section-head"><div><div class="eyebrow">FILE DIRECTORY</div><div class="track-heading-line"><h1>文件目录</h1><span v-if="root&&!busy&&!err" class="track-heading-count">{{items.length}} 项</span></div><p>按文件夹浏览你的音乐</p></div></div>
+  <div class="section-head folder-heading"><div><div class="eyebrow">FILE DIRECTORY</div><div class="track-heading-line"><h1>文件目录</h1><span v-if="root&&!busy&&!err" class="track-heading-count">{{items.length}} 项</span></div><p>按文件夹浏览你的音乐</p></div><form v-if="root" class="track-search-form folder-search" @submit.prevent="search"><button type="submit" aria-label="搜索" title="搜索"><Search class="ic"/></button><input v-model="searchInput" type="search" class="track-search-input" placeholder="搜索目录" aria-label="递归搜索当前目录"><button v-if="searchInput||searchTerm" type="button" aria-label="清除搜索" @click="searchInput='';search()"><X class="ic"/></button></form></div>
   <div v-if="!root" class="panel empty-state"><RouterLink class="btn primary" to="/settings">添加音乐目录</RouterLink></div>
   <template v-else>
     <div class="pathbar compact-path" @contextmenu.prevent="folderMenu($event,root.id,path,segments.at(-1)||root.name)">
       <button class="icon-btn path-up" @click="go(root.id,parentPath)" :disabled="!path" aria-label="上一级"><ArrowUp class="ic"/></button>
       <button class="icon-btn tree-toggle" :class="{active:showTree}" :aria-pressed="showTree" :aria-label="showTree?'隐藏目录树':'显示目录树'" :title="showTree?'隐藏目录树':'显示目录树'" @click="toggleTree"><component :is="showTree?PanelLeftClose:PanelLeftOpen" class="ic"/></button>
-      <div class="path-crumbs"><UiSelect v-if="l.stats.roots.length>1" compact class="folder-root-picker" aria-label="切换音乐库" :model-value="root.id" :options="l.stats.roots.map(x=>({value:x.id,label:x.name}))" @update:model-value="go($event)"/><button v-else class="plain-button" @click="go(root.id)">{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><Folder class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
+      <div class="path-crumbs"><UiSelect v-if="l.stats.roots.length>1" compact class="folder-root-picker" aria-label="切换音乐库" :model-value="root.id" :options="l.stats.roots.map(x=>({value:x.id,label:x.name}))" @update:model-value="go($event)"/><button v-else class="plain-button" @click="go(root.id)"><HardDrive class="ic"/>{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><HardDrive class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
       <button class="icon-btn folder-menu-trigger" aria-label="当前目录操作" @click="folderMenu($event,root.id,path,segments.at(-1)||root.name)"><Ellipsis class="ic"/></button>
     </div>
     <div ref="layout" class="folder-layout resizable-folders" :class="{'tree-hidden':!showTree}" :style="{'--tree-width':treeWidth+'px'}">
@@ -91,10 +94,10 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
             <button type="button" class="btn folder-error-retry" @click="retry"><RefreshCw class="ic"/>重试</button>
           </div>
           <div v-for="f in items" :key="f.rel" class="folder-file-row" @contextmenu.prevent="rowMenu($event,f)">
-            <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}} · {{folderSize(f.track.size)}}</small><small v-else-if="f.directory" :title="'包含子目录的已索引音乐总量'">{{folderSummary(f)}}</small><small v-else>未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
+            <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="searchTerm" :title="f.rel">{{f.rel}}</small><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}} · {{folderSize(f.track.size)}}</small><small v-else-if="f.directory" :title="'包含子目录的已索引音乐总量'">{{folderSummary(f)}}</small><small v-else>未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
             <button v-if="f.directory||f.track" class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f)"><Ellipsis class="ic"/></button>
           </div>
-          <div v-if="!busy&&!items.length&&!err" class="empty-state">目录为空</div>
+          <div v-if="!busy&&!items.length&&!err" class="empty-state">{{searchTerm?'没有匹配结果':'目录为空'}}</div>
         </div>
       </div>
     </div>
@@ -112,3 +115,11 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
   </div></Teleport>
 </section>
 </template>
+
+<style scoped>
+.folder-heading{align-items:center;flex-wrap:nowrap;gap:12px}
+.folder-heading>div{min-width:0}
+.folder-search{flex:0 1 210px;max-width:44%;margin-left:auto}
+.folder-search .track-search-input{min-width:0;width:100%}
+@media(max-width:740px){.folder-search{flex-basis:144px}.folder-heading{gap:8px}}
+</style>

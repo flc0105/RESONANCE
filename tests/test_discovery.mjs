@@ -1,0 +1,25 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {playlistTracks} from '../frontend/src/track-sort.js'
+const rows=[{id:'a',artist:'Zeta',title:'Alpha',mtime:100,favorite_added:'2026-02-01'},{id:'b',artist:'Alpha',title:'Zulu',mtime:300,favorite_added:'2026-01-01'},{id:'c',artist:'Alpha',title:'Beta',mtime:200}]
+const ids=items=>items.map(x=>x.id)
+test('playlist sort and filter do not mutate the stored manual order',()=>{
+ const saved=Object.freeze(rows.slice())
+ for(const [sort,expected] of [['',['a','b','c']],['artist',['c','b','a']],['title',['a','c','b']],['recent',['b','c','a']],['plays',['c','a','b']],['favorite_added',['a','b','c']]])
+   assert.deepEqual(ids(playlistTracks(saved,{sort,counts:{a:2,b:1,c:3}})),expected)
+ assert.deepEqual(ids(playlistTracks(saved,{favoriteOnly:true,favorites:['c','a'],sort:'recent'})),['c','a'])
+ assert.deepEqual(ids(saved),['a','b','c'])
+})
+test('playlist and folder entry points preserve original actions and cache scope',async()=>{
+ const src=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
+ const playlist=await src('views/PlaylistsView.vue'),folder=await src('views/FoldersView.vue'),node=await src('components/FolderNode.vue')
+ assert.match(playlist,/label:'自定义顺序'/)
+ assert.match(playlist,/p.playList\(visible\)/)
+ assert.match(playlist,/if\(!reorderable.value\)return/)
+ assert.match(playlist,/:items="visible" editable :reorderable="reorderable"/)
+ assert.match(folder,/searchTerm.value\?null:loader.peek/)
+ assert.match(folder,/q:searchTerm.value/)
+ assert.match(folder,/class="track-search-form folder-search"/)
+ assert.match(node,/!path\?HardDrive:expanded\?FolderOpen:Folder/)
+})
