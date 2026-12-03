@@ -10,7 +10,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from PIL import Image
 from backend.library import Library
-from backend.extensions.apple_artist_artwork import AppleArtistArtwork, BASE, API, catalog_art, cdn_url, image_url, target_url, token_expiry, public_art
+from backend.extensions.apple_artist_artwork import AppleArtistArtwork, catalog_art, cdn_url, image_url, target_url, public_art
+from backend.extensions.apple_catalog import BASE, API, token_expiry
 from backend.extensions.state import ExtensionState
 from backend.artist_artwork import MAX_BYTES, MAX_PIXELS
 
@@ -82,7 +83,7 @@ class AppleArtworkTests(unittest.TestCase):
         enc=lambda v:base64.urlsafe_b64encode(json.dumps(v).encode()).decode().rstrip('=')
         token='.'.join((enc({'alg':'ES256'}),enc({'exp':time.time()+300}), 'signature'))
         html='<script src="https://evil.example/x.js"></script><link rel="modulepreload" href="https://js-cdn.music.apple.com/index.js">'
-        with patch.dict(os.environ,{'AM_DEVELOPER_TOKEN':''}),patch('backend.extensions.apple_artist_artwork.fetch',side_effect=[(html.encode(),BASE+'/jp'),(token.encode(),'')]) as call:
+        with patch.dict(os.environ,{'AM_DEVELOPER_TOKEN':''}),patch('backend.extensions.apple_catalog.fetch',side_effect=[(html.encode(),BASE+'/jp'),(token.encode(),'')]) as call:
             self.assertEqual(self.service.get_token('jp',time.monotonic()+30),token)
             self.assertEqual(self.service.get_token('jp',time.monotonic()+30),token)
             self.assertEqual(call.call_count,2);self.assertIn('js-cdn.music.apple.com',call.call_args.args[0])

@@ -2,65 +2,73 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
-
-const source=await readFile(new URL('../frontend/src/extensions/organizer/OrganizerDialog.vue',import.meta.url),'utf8')
-const script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const root='../frontend/src/extensions/organizer/'
+const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
+const panel=await readFile(new URL(root+'MetadataPanel.vue',import.meta.url),'utf8')
+const css=await readFile(new URL(root+'organizer.css',import.meta.url),'utf8')
 const ref=value=>({value})
-function fixture(){
-  const calls=[];let mount,dispose
-  const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
-  const deps={ref,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,
-    nextTick:async()=>{},defineProps:()=>({context:{rootId:'r',path:'folder',name:'folder'}}),defineEmits:()=>()=>{},
+const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
+function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true){
+  const calls=[],events=[];let mount,dispose
+  const deps={ref,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
       case 'report':return null
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
       case 'preview':return {id:'plan',ready:!!params.edits.g.year,groups:[],errors:[]}
-      case 'mora.search':return [{url:'https://mora.jp/package/1/2/'}]
-      case 'mora.metadata':return {date:'2024-05-06',rawJsonp:'moraCallback({"title":"B"});'}
+      case 'metadata.context':return group
+      case 'metadata.search':return [{url:params.provider==='apple'?'https://music.apple.com/jp/album/test/1':'https://mora.jp/package/1/2/'}]
+      case 'metadata.fetch':return params.provider==='apple'?{date:'2020-01-01',raw:'{"data":[]}',format:'json',filename:'1.json'}:{date:'2024-05-06',raw:'moraCallback({"title":"B"});',format:'jsonp',filename:'packageMeta.jsonp'}
       case 'execute':return {id:'job',state:'completed',completed:1,total:1}
-      case 'settings.get':return {rules:[],defaults:[{tag:'comment',op:'starts_with',value:'store:',source:'Default'}]}
+      case 'settings.get':return {rules:[]}
       case 'settings.save':return {rules:params.rules}
     }}}
-  const state=new Function(...Object.keys(deps),script+'\nreturn {scan,destination,edits,plan,job,busy,settingsOpen,rules,defaults,resetRules,notice,noticeError,moraSpec,keyword,candidates,metadata,moraGroup,openSettings,addRule,saveRules,openMora,searchMora,fetchMora,acceptMora,changeDestination,update,preview,execute}')( ...Object.values(deps))
-  return {state,calls,group,mount:()=>mount(),dispose:()=>dispose()}
+  const script=code.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,moraSpec,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
+  const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))
+  return {state,calls,events,mount:()=>mount(),dispose:()=>dispose()}
 }
-test('Organizer contributes only the existing directory/root action',()=>{
+test('Organizer has folder organization and album metadata actions, both disabled together',()=>{
   assert.equal(registeredActions(['organizer'],'folder.actions')[0].label,'整理目录')
-  for(const mount of ['album.actions','track.actions','artist.actions'])assert.deepEqual(registeredActions(['organizer'],mount),[])
+  assert.equal(registeredActions(['organizer'],'album.actions')[0].label,'获取在线元数据')
+  for(const mount of ['folder.actions','album.actions'])assert.deepEqual(registeredActions([],mount),[])
+  for(const mount of ['track.actions','artist.actions'])assert.deepEqual(registeredActions(['organizer'],mount),[])
   assert.deepEqual(registeredPages(['organizer']),[])
-  assert.match(source,/MusicLibraryPicker/);assert.match(source,/UiDialog/)
+  assert.match(source,/MusicLibraryPicker/);assert.match(source,/UiDialog/);assert.match(source,/<MetadataPanel/)
 })
-test('preview is invalidated by changes; mora candidates require explicit confirmation',async()=>{
-  const {state,calls,group,mount,dispose}=fixture();await mount()
+test('preview invalidation and explicit metadata year selection',async()=>{
+  const {state,calls,mount,dispose}=fixture();await mount()
   assert.equal(state.plan.value.ready,false);await state.execute();assert.equal(calls.filter(c=>c.action==='execute').length,0)
-  state.openMora(group);assert.equal(state.keyword.value,'A B');await state.searchMora();assert.equal(calls.at(-1).params.keyword,'A B');assert.equal(state.notice.value,'找到 1 个商品')
-  await state.fetchMora(state.candidates.value[0].url);assert.equal(state.notice.value,'已获取 mora 元数据');assert.equal(state.metadata.value.rawJsonp,'moraCallback({"title":"B"});');assert.equal(state.edits.value.g.year,'');state.acceptMora();assert.equal(state.edits.value.g.year,'2024');assert.equal(state.plan.value,null)
+  state.openMetadata(group);assert.equal(state.edits.value.g.year,'');state.acceptYear('2024');assert.equal(state.edits.value.g.year,'2024');assert.equal(state.plan.value,null)
   await state.preview();assert.equal(state.plan.value.ready,true)
   state.changeDestination({rootId:'t',rel:'out'});assert.equal(state.plan.value,null);await state.execute();assert.equal(calls.filter(c=>c.action==='execute').length,0)
   await state.preview();await state.execute();assert.deepEqual(calls.at(-1).params,{planId:'plan'});assert.equal(state.job.value.state,'completed');dispose()
 })
-test('source rule changes are saved and cause a fresh scan',async()=>{
+test('source rule changes save and rescan; no reset',async()=>{
   const {state,calls,mount,dispose}=fixture();await mount();await state.openSettings();state.addRule();state.rules.value[0]={tag:'COMMENT',op:'starts_with',value:'store:',source:'Custom'};await state.saveRules()
-  assert.deepEqual(calls.find(c=>c.action==='settings.save').params.rules,[{tag:'COMMENT',op:'starts_with',value:'store:',source:'Custom'}]);assert.equal(calls.filter(c=>c.action==='scan').length,2);dispose()
+  assert.deepEqual(calls.find(c=>c.action==='settings.save').params.rules,[{tag:'COMMENT',op:'starts_with',value:'store:',source:'Custom'}]);assert.equal(calls.filter(c=>c.action==='scan').length,2);assert.doesNotMatch(source,/resetRules|恢复默认规则|data.defaults/);dispose()
 })
-
-test('mora name search, top metadata, raw download and editable defaults',async()=>{
-  assert.doesNotMatch(source,/keyword=id|Catalog 或曲目 ID|点击用作关键词/)
-  assert.ok(source.indexOf('v-if="metadata"') < source.indexOf('v-for="c in candidates"'))
-  assert.match(source,/link.download='packageMeta.jsonp'/)
-  assert.match(source,/new Blob\(\[metadata.value.rawJsonp\]/)
-  const {state,mount,dispose}=fixture();await mount();await state.openSettings();state.resetRules();assert.equal(state.rules.value[0].source,'Default');state.rules.value[0].source='Edited';assert.equal(state.defaults.value[0].source,'Default');dispose()
+test('shared metadata panel preserves confirmation, clears stale results on provider switch',async()=>{
+  const {state,calls,events,mount,dispose}=fixture(panel,{scanId:'scan',groupId:'g',source:'mora'});await mount();assert.equal(state.keyword.value,'A B');await state.search();assert.equal(calls.at(-1).params.keyword,'A B');assert.equal(state.notice.value,'找到 1 个商品')
+  await state.fetchMetadata(state.candidates.value[0].url);assert.equal(state.notice.value,'已获取 mora 元数据');assert.equal(state.metadata.value.format,'jsonp');assert.deepEqual(events,[]);state.acceptYear();assert.deepEqual(events,[['year','2024']]);state.switchProvider('apple');assert.equal(state.metadata.value,null);assert.deepEqual(state.candidates.value,[]);await state.search();await state.fetchMetadata(state.candidates.value[0].url);assert.equal(state.candidateYear.value,'2020');assert.equal(state.metadata.value.format,'json');dispose()
 })
-
-test('mora feedback does not occupy a form row; unknown audio spec is explicit',()=>{
-  assert.match(source,/\.organizer \.org-toast\{position:fixed;/)
-  assert.doesNotMatch(source,/\.org-toast\{position:sticky/)
-  const {state}=fixture()
-  assert.equal(state.moraSpec({bits:null,rate:44100}),'位深未知 / 44100 Hz')
-  assert.equal(state.moraSpec({bits:16,rate:44100}),'16 bit / 44100 Hz')
-  assert.equal(state.moraSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
+test('album action is read-only and raw data download is shared',async()=>{
+  const {state,calls,events,mount,dispose}=fixture(panel,{albumId:'a'},false);await mount();state.switchProvider('apple');await state.search();await state.fetchMetadata(state.candidates.value[0].url);state.acceptYear();assert.deepEqual(events,[]);assert.equal(calls.at(-1).params.albumId,'a');assert.equal(calls.at(-1).params.provider,'apple');dispose()
+  assert.ok(panel.indexOf('v-if="metadata"')<panel.indexOf('v-for="c in candidates"'));assert.match(panel,/link.download=metadata.value.filename/);assert.match(panel,/new Blob\(\[metadata.value.raw\]/);assert.doesNotMatch(panel,/keyword=id|Catalog 或曲目 ID|点击用作关键词/)
 })
+test('floating notice and unknown mora spec preserved',()=>{
+  assert.match(css,/\.organizer \.org-toast\{position:fixed;/);assert.doesNotMatch(css,/\.org-toast\{position:sticky/)
+  const {state}=fixture(panel);assert.equal(state.moraSpec({bits:null,rate:44100}),'位深未知 / 44100 Hz');assert.equal(state.moraSpec({bits:16,rate:44100}),'16 bit / 44100 Hz');assert.equal(state.moraSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
+})
+test('already-organized files are labeled unchanged',()=>assert.match(source,/f\.unchanged\?'无需移动':f\.copy\?'复制':'移动'/))
 
-test('already-organized files are labeled as unchanged in the preview',()=>{
-  assert.match(source,/f\.unchanged\?'无需移动':f\.copy\?'复制':'移动'/)
+test('download uses raw text and provider filename without executing JSONP',async()=>{
+  const fn=panel.slice(panel.indexOf('function downloadMetadata()'),panel.indexOf('function moraSpec('))
+  for(const [format,raw,filename] of [['jsonp','moraCallback({"title":"テスト"});','packageMeta.jsonp'],['json','{"data":[]}\n','123.json']]){
+    let blob,clicked=false,removed=false,revoked=false
+    const link={click(){clicked=true},remove(){removed=true}}
+    const body={appendChild(value){assert.equal(value,link)}}
+    const url={createObjectURL(value){blob=value;return 'blob:test'},revokeObjectURL(value){assert.equal(value,'blob:test');revoked=true}}
+    new Function('metadata','top','document','URL','setTimeout',fn+'\ndownloadMetadata()')({value:{raw,format,filename}},{value:body},{body,createElement:()=>link},url,fn=>fn())
+    assert.equal(link.download,filename);assert.equal(await blob.text(),raw);assert.ok(clicked&&removed&&revoked)
+  }
 })

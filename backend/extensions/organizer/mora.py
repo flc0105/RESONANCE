@@ -134,7 +134,7 @@ def candidate(value, catalogs, track_ids):
     remote_catalogs = {str(data[k]) for k in ('distPartNo','cdPartNo','packageId','materialNo') if data.get(k)}
     tracks = [t for t in (data.get('trackList') or []) if isinstance(t, dict)]
     remote_tracks = {str(t['musicId']) for t in tracks if t.get('musicId') is not None}
-    return dict(url=product_url(value), rawJsonp=raw, title=data.get('title'), artist=data.get('artistName'),
+    return dict(url=product_url(value), raw=raw, filename='packageMeta.jsonp', format='jsonp', title=data.get('title'), artist=data.get('artistName'),
                 date=data.get('dispStartDate') or data.get('startDate') or '',
                 bits=data.get('bitPerSample'), rate=data.get('samplingFreq'), tracks=len(tracks),
                 catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(catalogs)&remote_catalogs),

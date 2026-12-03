@@ -3,17 +3,6 @@ import re
 from urllib.parse import urlsplit
 from ...sources import first
 
-def default_rules():
-    # Defaults are editable rows, not an additional detection path.
-    return [
-        dict(tag='45b1d925-1448-5784-b4da-b89901050a13', op='equals', value='10006001', source='mora'),
-        dict(tag='comment', op='starts_with', value='Brought to you by OTOTOY.JP', source='OTOTOY'),
-        dict(tag='description', op='starts_with', value='Interprètes', source='Qobuz'),
-        dict(tag='comment', op='url_host', value='music.amazon.co.jp', source='Amazon Music'),
-        dict(tag='comment', op='url_host', value='play.qobuz.com', source='Qobuz'),
-    ]
-
-
 def source_label(value):
     if not isinstance(value, str):
         raise ValueError('无效来源')
