@@ -182,21 +182,17 @@ class ArtistIndex:
     def facets(c, scope='primary', identity=None):
         if scope not in ('primary', 'all'):
             raise ValueError('Invalid artist scope')
-        # Use the union for discovery, but count only actual Track Artist matches.
+        # Discovery and card counts share the same membership scope.
         membership_filter = ' WHERE artist_id=:identity' if identity is not None else ''
         members = 'SELECT artist_id,track_id FROM primary_track_artists'+membership_filter
         if scope == 'all':
             members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
-        count_filter = ' AND m.artist_id=:identity' if identity is not None else ''
         args = {'identity':parse_artist_id(identity)} if identity is not None else {}
         return [dict(row) for row in c.execute(f'''
-            WITH members AS ({members}), track_counts AS (
-                SELECT m.artist_id,count(*) AS count FROM track_artists m
-                JOIN tracks t ON t.id=m.track_id WHERE t.available=1 {count_filter} GROUP BY m.artist_id)
-            SELECT a.id,a.name,a.pinned,a.artwork_key,coalesce(tc.count,0) AS count,max(t.cover) AS cover
+            WITH members AS ({members})
+            SELECT a.id,a.name,a.pinned,a.artwork_key,count(*) AS count,max(t.cover) AS cover
             FROM artists a JOIN members m ON m.artist_id=a.id
-            JOIN tracks t ON t.id=m.track_id LEFT JOIN track_counts tc ON tc.artist_id=a.id
-            WHERE t.available=1
+            JOIN tracks t ON t.id=m.track_id WHERE t.available=1
             GROUP BY a.id ORDER BY a.pinned DESC,a.name COLLATE NOCASE,a.name''',args)]
 
     @staticmethod
