@@ -5,7 +5,7 @@ import os
 import shutil
 import stat
 from pathlib import Path
-from .library import EXT, ident, safe_path
+from .library import EXT, ident, norm, safe_path
 
 
 def file_stamp(path):
@@ -65,6 +65,22 @@ def _stage(source, dest, *, copy_only=False):
         raise
 
 
+def same_location(source, dest):
+    """Recognize one directory entry, not separate hard links to the same inode."""
+    if source == dest:
+        return True
+    if not dest.exists() or not source.samefile(dest) or not source.parent.samefile(dest.parent):
+        return False
+    if source.name == dest.name:
+        return True
+    # A filesystem can resolve case/Unicode aliases to a single directory entry.
+    # If both spellings are actually listed, they are separate entries.
+    if norm(source.name) != norm(dest.name):
+        return False
+    names = {p.name for p in source.parent.iterdir()}
+    return not (source.name in names and dest.name in names)
+
+
 def validate_locations(library, entries, c=None):
     """Validate an immutable plan without writing. Return resolved paths."""
     result = []
@@ -84,7 +100,10 @@ def validate_locations(library, entries, c=None):
         dest = location(target, entry['target'], exists=False)
         if file_stamp(source) != entry['stamp']:
             raise ValueError(f'源文件已变化，请重新预览：{source}')
-        if source == dest:
+        unchanged = same_location(source, dest)
+        if 'unchanged' in entry and entry['unchanged'] != unchanged:
+            raise ValueError(f'源文件与目标位置关系已变化，请重新预览：{dest}')
+        if unchanged:
             continue
         if dest in destinations or source in sources or os.path.lexists(dest):
             raise ValueError(f'目标冲突或重复源文件：{dest}')

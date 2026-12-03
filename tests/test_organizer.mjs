@@ -60,3 +60,7 @@ test('mora feedback does not occupy a form row; unknown audio spec is explicit',
   assert.equal(state.moraSpec({bits:16,rate:44100}),'16 bit / 44100 Hz')
   assert.equal(state.moraSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
 })
+
+test('already-organized files are labeled as unchanged in the preview',()=>{
+  assert.match(source,/f\.unchanged\?'无需移动':f\.copy\?'复制':'移动'/)
+})

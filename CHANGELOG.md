@@ -1,3 +1,8 @@
+## v0.1.104
+
+- Recognize already-organized files by actual directory-entry identity, including filesystem path aliases; keep distinct hard links and occupied destinations blocked. Label unchanged files in Organizer previews.
+- Share thin, theme-colored scrollbars across the application, including dialogs and nested file previews.
+
 ## v0.1.103
 
 - Limit Organizer default streaming rules to the specified URL hosts, group per album directory rather than per-track identity fields, and require explicit confirmation for inconsistent sources.

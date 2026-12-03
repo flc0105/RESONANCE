@@ -301,3 +301,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python unittest: 199 total, 170 passed, 29 skipped; Organizer 17/17. Ten actual FLAC files with distinct per-track catalog and track IDs produce one album and are relocated after one year confirmation. Mixed recognized/unrecognized source blocks preview until manually confirmed. Default URL rules match exactly music.amazon.co.jp and play.qobuz.com.
 - Node: 169/169. Chromium static markup using project CSS: 12/12 toast visibility and no layout movement, 12/12 form alignment, 6/6 native dialog pointer gestures, raw JSONP download passed. Vue script and changed Python syntax checked. Vite build unavailable (vite not found); live mora, Flask HTTP, Vue mount and Safari not tested.
+
+## v0.1.104 Organizer no-op detection and shared scrollbars
+
+- Python unittest: 201 total, 172 passed, 29 skipped; Organizer 19/19. Actual FLAC no-op preview/execution, simulated normalization-insensitive directory lookup, distinct hard links, existing collision and personal-reference relocation regressions passed. No native macOS filesystem test.
+- Node: 171/171 across tests/*.mjs and frontend/tests/*.test.js. Python AST checked; Chromium static layout with actual CSS: 8/8 theme/viewport checks confirmed the dialog and nested preview scrollbars match the existing main-page colors and thin width. Explicitly hidden scrollbar remains hidden. Vite build attempted, unavailable (vite not found); Vue mounting, Flask HTTP and Safari not verified.
