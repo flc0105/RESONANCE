@@ -16,7 +16,7 @@
 
 完整性检查需要服务进程 PATH 中存在 FLAC CLI（macOS 可使用 `brew install flac`；Linux 使用系统包管理器安装）。缺少 CLI 时仍检查文件头，音频帧与 PCM 标记为未确认。
 
-专辑与目录三点菜单另有独立「mora 标准标签检查」。以原始 UUID 标记值 `10006001` 识别适用曲目，其余音源跳过。检查维度为标签结构（严格匹配两套完整22字段有序模板）、Padding 长度（40字节或基数8244、8258、8288、8302加 `18 × floor((total_samples-1)/(10 × sample_rate))`）和完整块布局（`0 → 4 → 6 → 1`）。任意确定的规范违规记为失败；无法读取或确定长度时记为待确认。标签数量、缺失、额外及顺序差异显示在标签结构详情中。扫描仅读取原生 Metadata 块头、STREAMINFO 和 Vorbis Comment，跳过图片及其他载荷；无需 FLAC CLI。与 FLAC Manager 的 Structure Validation 共用规范，与音频完整性检查分别注册、分别运行，共用报告布局、分页和扫描生命周期。 两种报告均支持曲名、文件名的模糊搜索，按当前结果筛选范围匹配所有已检查曲目后分页；总体检查进度与统计保持完整范围。
+专辑与目录三点菜单另有独立「mora 标准标签检查」。以原始 UUID 标记值 `10006001` 识别适用曲目，其余音源跳过。检查维度为标签结构（严格匹配两套完整22字段有序模板）、Padding 长度（40字节或基数8244、8258、8288、8302加 `18 × floor((total_samples-1)/(10 × sample_rate))`）和完整块布局（`0 → 4 → 6 → 1`）。任意确定的规范违规记为失败；无法读取或确定长度时记为待确认。标签数量、缺失、额外及顺序差异显示在标签结构详情中。扫描仅读取原生 Metadata 块头、STREAMINFO 和 Vorbis Comment，跳过图片及其他载荷；无需 FLAC CLI。mora 插件还提供 FLAC Manager 底部的 Structure Validation，按需检查当前原始文件，使用相同校验规则。mora 批量检查与音频完整性检查分别注册、分别运行，共用报告布局、分页和扫描生命周期。两种报告均支持曲名、文件名的模糊搜索，按当前结果筛选范围匹配所有已检查曲目后分页；总体检查进度与统计保持完整范围。
 
 ### Qobuz Downloader
 
@@ -148,13 +148,13 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ## FLAC Manager（v0.1.14）
 
-在曲目菜单、文件目录菜单、专辑详情或曲目信息中选择「管理 FLAC」。独立 Block 中心工作区：选择原始 Metadata Block 即可在下方查看或编辑。Vorbis Comment 管理 Vendor 和有序标签，Picture 管理对应图片，Padding 管理长度，STREAMINFO 只读；计算信息和 mora 结构验证各自独立。所有来源都允许手动编辑。
+在曲目菜单、文件目录菜单、专辑详情或曲目信息中选择「管理 FLAC」。独立 Block 中心工作区：选择原始 Metadata Block 即可在下方查看或编辑。Vorbis Comment 管理 Vendor 和有序标签，Picture 管理对应图片，Padding 管理长度，STREAMINFO 只读；计算信息独立提供；mora 插件启用时通过标准扩展挂载点提供结构验证。所有来源都允许手动编辑。
 
 - 检查、编辑草稿、取消、预览均不写音乐文件。Review & Save 打开差异预览，只有弹窗内 Save 才提交。后端以源文件快照和签名绑定预览。
 - 仅支持已索引、可访问且原生 fLaC 头的 FLAC。每次选取最多 100 个文件；批量 Block 编辑需要 Block Code 序列一致，批量标签还需字段大小写和顺序一致。支持删除、重排非 STREAMINFO Block，新增 Picture、Padding、缺失的 Vorbis Comment；可在一次保存中编辑多个 Picture。目录封面不再属于管理工作区。
 - 显式保存时创建同目录临时副本，使用 Mutagen FLAC.save(padding=...) 写入，再验证 STREAMINFO、未修改的非 Padding Block payload 和压缩音频数据，校验后逐文件原子替换。单个末尾 Padding 默认保留长度；多个/非末尾 Padding 会归并至末尾，缺失或删除全部 Padding 会新增零长度块，预览明确显示变化。若 Mutagen 不能保留未修改的非 Padding Block，则拒绝保存。全部临时文件预先验证，批量替换不是跨文件事务；若中途失败，报告已经保存及未保存的文件。暂不保留完整自动备份。硬链接文件不支持此版本的替换。
 - 保存后定向刷新索引，Track ID、收藏、歌单不改变。专辑字段修改可能导致专辑重新分组。文件系统 ACL、所有者、macOS 特殊扩展属性等未承诺逐项保留。
-- Computed Information 中可计算校验和，Structure Validation 以状态标签显示检查结果，仅失败项列出实际值和期望值。File MD5 和音频帧 SHA-256 按需计算，PCM 完整性使用 flac CLI（可选）或 FFmpeg（8/16/24/32 bit）。没有新 Python/npm 依赖。
+- Computed Information 中可计算校验和；mora 插件提供的 Structure Validation 以状态标签显示检查结果，仅失败项列出实际值和期望值。停用 mora 后隐藏该按钮，FLAC Manager 的查看、编辑与保存保持可用。File MD5 和音频帧 SHA-256 按需计算，PCM 完整性使用 flac CLI（可选）或 FFmpeg（8/16/24/32 bit）。没有新 Python/npm 依赖。
 
 ## 客户端离线音乐
 

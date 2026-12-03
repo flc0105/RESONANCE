@@ -12,7 +12,7 @@ from mutagen.flac import FLAC
 from backend.extensions.integrity import service
 from backend.extensions.scan import Scan
 from backend.extensions.scan import Scan, IDLE_TIMEOUT
-from backend.flac_manager.validators import MARKER
+from backend.sources import MORA_MARKER as MARKER
 from backend.library import Library
 
 

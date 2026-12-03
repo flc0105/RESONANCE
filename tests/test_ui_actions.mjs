@@ -160,8 +160,8 @@ test('mobile playback header spacing applies to all four detail views',async()=>
 })
 
 test('FLAC validation values retain order and distinguish alternatives',async()=>{
- const view=await src('features/flac-manager/FlacManagerView.vue'),info=await src('features/flac-manager/FileInformation.vue')
- const fn=new Function(view.slice(view.indexOf('function validationValue('),view.indexOf('function close(){'))+'return validationValue')()
+ const view=await src('extensions/mora/StructureValidation.vue'),info=await src('features/flac-manager/FileInformation.vue')
+ const fn=new Function(view.slice(view.indexOf('function validationValue('),view.indexOf('</script>'))+'return validationValue')()
  assert.equal(fn({name:'Padding length',actual:8600,expected:[40,8604,8618,8648,8662]}),8600)
  assert.equal(fn({name:'Padding length',expected:[40,8604,8618]},true),'40 / 8604 / 8618')
  assert.equal(fn({name:'Tag structure',actual:['ARTIST','uuid1'],expected:['ARTIST','uuid1','uuid2']}),'ARTIST → uuid1')
@@ -176,9 +176,13 @@ test('FLAC validation values retain order and distinguish alternatives',async()=
 
 
 test('FLAC validation displays failure details only and aligns PCM results',async()=>{
- const view=await src('features/flac-manager/FlacManagerView.vue'),info=await src('features/flac-manager/FileInformation.vue'),css=await src('features/flac-manager/manager.css')
+ const view=await src('extensions/mora/StructureValidation.vue'),info=await src('features/flac-manager/FileInformation.vue'),css=await src('features/flac-manager/manager.css')
+ const manager=await src('features/flac-manager/FlacManagerView.vue'),host=await src('extensions/ExtensionHost.vue')
+ assert.match(manager,/v-for="action in validationActions"[^>]+@click="openValidation\(action\)"/)
+ assert.match(manager,/extensions\?\.actions\('flac-manager.validation'\)/);assert.doesNotMatch(manager,/Structure Validation|snapshot\.mora|validationOpen/)
+ assert.match(host,/descriptionKey/)
  const section=view.slice(view.indexOf('<ul class="fm-validation">'),view.indexOf('</ul>',view.indexOf('<ul class="fm-validation">')))
- assert.match(section,/<li v-for="c in snapshot.mora.checks"/);assert.match(section,/class="fm-validation-heading"[\s\S]*c.passed===true\?'PASS':c.passed===false\?'FAIL':'N\/A'/)
+ assert.match(section,/<li v-for="c in result.checks"/);assert.match(section,/class="fm-validation-heading"[\s\S]*c.passed===true\?'PASS':c.passed===false\?'FAIL':'N\/A'/)
  assert.match(section,/<div v-if="c.passed===false" class="fm-validation-values">[\s\S]*Actual:[\s\S]*validationValue\(c\)[\s\S]*Expected:[\s\S]*validationValue\(c,true\)/)
  assert.doesNotMatch(section,/<dl|<dt|<dd/);assert.match(css,/\.fm-validation-heading\{display:flex;align-items:center;justify-content:space-between/);assert.match(css,/\.fm-tool-dialog \.kv>\.fm-pcm-row\{align-items:center\}/);assert.match(css,/\.fm-pcm-result\{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap/)
  assert.match(info,/<div class="fm-pcm-row"><dt>PCM verification<\/dt>/);assert.doesNotMatch(css,/\.fm-result\.pill\{[^}]*align-self:start/)

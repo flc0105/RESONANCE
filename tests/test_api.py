@@ -188,6 +188,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('integrity','scan.report',params,h).status_code,404)
         self.assertEqual(self.file.read_bytes(),original)
 
+    def test_mora_structure_validation_dispatch(self):
+        h={'Authorization':'Bearer '+self.token};id=self.track['id']
+        path='/api/flac-manager/'+id
+        snap=self.c.get(path,headers=h).json
+        self.assertNotIn('mora',snap);params={'trackId':id,'token':snap['token']}
+        self.assertEqual(self.dispatch('mora','structure.validate',params).status_code,401)
+        self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
+        self.assertEqual(self.c.put('/api/extensions/manage/mora',headers=h,json={'enabled':False}).status_code,200)
+        self.assertEqual(self.dispatch('mora','structure.validate',params,h).status_code,404)
+        self.assertEqual(self.c.get(path,headers=h).json,snap)
+        self.assertEqual(self.c.put('/api/extensions/manage/mora',headers=h,json={'enabled':True}).status_code,200)
+        self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
+
     def test_extension_registration_can_be_removed(self):
         from unittest.mock import patch
         from backend.extensions.registry import EXTENSIONS

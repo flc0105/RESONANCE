@@ -7,8 +7,10 @@ from unittest.mock import patch
 
 from backend.extensions.mora.service import MoraScanner, scan_track
 from backend.extensions.scan import Scan
+from backend.extensions.state import ExtensionState
+from backend.flac_manager.service import track_snapshot
 from backend.flac_manager.reader import Block, read, read_metadata
-from backend.flac_manager.validators import MARKER, ORDER_A, ORDER_B, BASES, validate_mora, padding_lengths, mora
+from backend.extensions.mora.validators import MARKER, ORDER_A, ORDER_B, BASES, validate_mora, padding_lengths
 from mutagen.flac import VCFLACDict
 
 
@@ -59,8 +61,39 @@ class MoraTests(unittest.TestCase):
             path=Path(tmp)/'sample.flac'; payload=serialize(fixture()); path.write_bytes(payload+b'audio')
             selected=read_metadata(path,{0,4}); self.assertEqual([b.code for b in selected],[0,4,6,1]); self.assertEqual(selected[2].data,b''); self.assertEqual(selected[2].length,1024)
             self.assertEqual(selected[3].length,8294); self.assertEqual(selected[3].data,b'')
-            s=read(path);self.assertEqual(s.metadata_hash,hashlib.sha256(payload).hexdigest());self.assertEqual(validate_mora(selected),mora(s));self.assertEqual(path.read_bytes(),payload+b'audio')
+            s=read(path);self.assertEqual(s.metadata_hash,hashlib.sha256(payload).hexdigest());self.assertEqual(validate_mora(selected),validate_mora(s.blocks));self.assertEqual(path.read_bytes(),payload+b'audio')
             path.write_bytes(payload[:-1]);self.assertRaises(ValueError,read_metadata,path,{0,4})
+
+    def test_registered_structure_validation_and_disable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);path=base/'sample.flac'
+            track=dict(id='T',rel=path.name,available=True,codec='FLAC')
+            class Library:
+                def track(self,id):
+                    if id!='T': raise KeyError(id)
+                    return track
+                def path(self,t):return path
+            lib=Library();state=ExtensionState(base/'extensions.json',{'mora':MoraScanner},lib)
+            for blocks,applicable,passed in ((fixture(),True,True),(fixture(padding=8192),True,False),(fixture(marker=False),False,None)):
+                original=serialize(blocks)+b'audio';path.write_bytes(original)
+                _,snapshot=track_snapshot(lib,'T')
+                params={'trackId':'T','token':snapshot.token}
+                result=state.dispatch('mora','structure.validate',params)
+                self.assertEqual(result,validate_mora(snapshot.blocks));self.assertEqual(result['applicable'],applicable)
+                self.assertEqual(result.get('passed'),passed);self.assertEqual(path.read_bytes(),original)
+            with self.assertRaises(ValueError):state.dispatch('mora','structure.validate',{'trackId':'T'})
+            with self.assertRaises(ValueError):state.dispatch('mora','structure.validate',{**params,'token':'stale'})
+            with self.assertRaises(KeyError):state.dispatch('mora','structure.validate',{**params,'trackId':'missing'})
+            track['available']=False
+            with self.assertRaises(ValueError):state.dispatch('mora','structure.validate',params)
+            track['available']=True;track['codec']='MP3'
+            with self.assertRaises(ValueError):state.dispatch('mora','structure.validate',params)
+            track['codec']='FLAC';state.set_enabled('mora',False)
+            self.assertEqual(state.available(),[])
+            with self.assertRaises(KeyError):state.dispatch('mora','structure.validate',params)
+            # Core file reading is independent of whether the extension is enabled.
+            self.assertEqual(track_snapshot(lib,'T')[1].token,params['token'])
+            state.set_enabled('mora',True);self.assertEqual(state.dispatch('mora','structure.validate',params),{'applicable':False})
 
     def test_scan_mixed_scope_pagination_cancel_and_no_subprocess(self):
         with tempfile.TemporaryDirectory() as tmp:

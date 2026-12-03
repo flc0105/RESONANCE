@@ -1,7 +1,8 @@
 """Read-only mora profile scan; no audio decoding or image payload reads."""
 from ..scan import Scanner
-from ...flac_manager.reader import read_metadata
-from ...flac_manager.validators import validate_mora
+from ...flac_manager.reader import Conflict, read_metadata
+from ...flac_manager.service import track_snapshot
+from .validators import validate_mora
 
 
 def scan_track(library, track):
@@ -34,6 +35,19 @@ def scan_track(library, track):
 
 
 class MoraScanner(Scanner):
+    def __init__(self, library):
+        super().__init__(library)
+        self.actions['structure.validate'] = self.validate_action
+
+    def validate_action(self, params):
+        track_id, token = params.get('trackId'), params.get('token')
+        if not isinstance(track_id, str) or not track_id or not isinstance(token, str) or not token:
+            raise ValueError('Select a FLAC snapshot')
+        _, snapshot = track_snapshot(self.library, track_id)
+        if snapshot.token != token:
+            raise Conflict('File changed; reload')
+        return validate_mora(snapshot.blocks)
+
     def scan_tracks(self, scan, tracks):
         for track in tracks:
             if scan.cancelled(): break

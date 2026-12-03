@@ -8,6 +8,11 @@ Fields = Mapping[str, Sequence[str]]
 # Increment when source rules change so old index rows are refreshed.
 SOURCE_POLICY_VERSION = 2
 
+# Shared mora Vorbis identifiers used by source detection and metadata tools.
+MORA_MARKER = '45b1d925-1448-5784-b4da-b89901050a13'
+MORA_TRACK = 'be242671-3d48-5ac8-b762-7d2db4f584b8'
+MORA_PRODUCT = '8e90f26b-372a-5c8c-bb05-1ec0f36ee60c'
+
 
 def first(fields: Fields, key: str) -> str:
     values = fields.get(key.casefold(), ())
@@ -22,7 +27,7 @@ class SourceAdapter:
 
 # Order follows the original collection rules supplied by the owner.
 ADAPTERS = (
-    SourceAdapter('mora', lambda f: first(f, '45b1d925-1448-5784-b4da-b89901050a13') == '10006001'),
+    SourceAdapter('mora', lambda f: first(f, MORA_MARKER) == '10006001'),
     SourceAdapter('OTOTOY', lambda f: first(f, 'comment').startswith('Brought to you by OTOTOY.JP')),
     SourceAdapter('Qobuz', lambda f: first(f, 'description').startswith('Interprètes')),
 )

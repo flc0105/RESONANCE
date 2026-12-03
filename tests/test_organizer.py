@@ -19,7 +19,7 @@ from backend.extensions.organizer.service import AlbumOrganizer, spec_label
 from backend.extensions.state import ExtensionState
 from backend.extensions.organizer import mora
 from backend.extensions.organizer.rules import source_for, validate_rules, year_for
-from backend.flac_manager.validators import MARKER, PRODUCT, TRACK
+from backend.sources import MORA_MARKER as MARKER, MORA_PRODUCT as PRODUCT, MORA_TRACK as TRACK
 
 
 def initial_rules():
