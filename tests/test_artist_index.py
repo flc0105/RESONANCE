@@ -49,6 +49,16 @@ class ArtistIdentityTests(unittest.TestCase):
         row = dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(values),tags=json.dumps([['ARTIST',v] for v in values]),title=tid,album_id='album',available=1)
         with self.lib.db() as c: self.lib.index_track(c, row)
 
+    def test_artist_search_preserves_scope_and_normalizes_names(self):
+        with self.lib.db() as c:
+            for tid,artist,primary in [('a','Guest','Aimer'),('b','Other','Cafe\u0301')]:
+                self.lib.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist=artist,albumartist=primary,album_id=tid,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
+        self.assertEqual([r['name'] for r in self.lib.facets('artist',q='aIM')],['Aimer'])
+        self.assertEqual([r['name'] for r in self.lib.facets('artist',q='CAFÉ')],['Cafe\u0301'])
+        self.assertEqual(self.lib.facets('artist',q='guest'),[])
+        self.assertEqual([r['name'] for r in self.lib.facets('artist','all',q='guest')],['Guest'])
+        self.assertEqual(self.lib.facets('artist','all',q='%'),[])
+
     def rows(self): return {r['name']:r for r in self.lib.facets('artist')}
 
     def rules(self, **rules):

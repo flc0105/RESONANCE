@@ -9,7 +9,7 @@ function fixture(){
   const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playList:items=>played.push(items),toggle:()=>played.push('pause')}
   const api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,signal,resolve}))
   const args={fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:()=>{},useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
-  const vm=new Function(...Object.keys(args),setup+'\nreturn {stats,load,section,period,activity,items,summary,chooseActivity,more,play,playAlbum,data,error,busy,ratio,duration,rankTarget}')(...Object.values(args))
+  const vm=new Function(...Object.keys(args),setup+'\nreturn {stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime}')(...Object.values(args))
   return {vm,requests,route,played,p,watches}
 }
 test('home loads real sections, paginates and ignores late responses',async()=>{
@@ -44,15 +44,42 @@ test('a delayed playback response does not discard the newer cumulative report',
 })
 
 
-test('recent album playback uses all album tracks and cancels an obsolete request',async()=>{
-  const {vm,requests,played}=fixture()
-  const first=vm.playAlbum({id:'old'}),second=vm.playAlbum({id:'new'})
-  assert.equal(requests[0].signal.aborted,true);assert.match(requests[1].path,/album=new/)
-  requests[0].resolve({items:[{id:'old-song'}],total:1});await first
-  requests[1].resolve({items:[{id:'a'},{id:'b'}],total:3});await new Promise(r=>setTimeout(r,0));assert.match(requests[2].path,/offset=2/)
-  requests[2].resolve({items:[{id:'c'}],total:3});await second
-  assert.deepEqual(played,[[{id:'a'},{id:'b'},{id:'c'}]])
-  const third=vm.playAlbum({id:'new'});vm.play({id:'direct'});requests[3].resolve({items:[{id:'late'}],total:1});await third
-  assert.deepEqual(played[1],[{id:'direct'}]);assert.equal(played.length,2)
+test('recent album artwork and title open the album rather than playing it',()=>{
+  const {vm,played,requests}=fixture()
+  assert.equal(vm.rankTarget('albums',{id:'release'}),'/albums/release')
+  assert.match(file,/<RouterLink class="artwrap"[^>]*:to="rankTarget\('albums',t\)"/)
   assert.match(file,/class="card-title"[^>]*:to="rankTarget\('albums',t\)"/)
+  assert.doesNotMatch(file,/playAlbum|playingAlbum|cover-play/)
+  assert.deepEqual(played,[]);assert.deepEqual(requests,[])
+})
+
+
+test('recent activity preserves relative labels and formats older dates as yyyy/mm/dd',()=>{
+  const {vm,route}=fixture()
+  const today=new Date(),localDay=offset=>new Date(today.getFullYear(),today.getMonth(),today.getDate()+offset,12)
+  const stamp=new Date(today.getFullYear()-1,0,2,12),expected=`${stamp.getFullYear()}/01/02`
+  const mtime=d=>d.getTime()*1e6
+  const played_at=d=>d.toISOString().slice(0,19).replace('T',' ')
+  for(const [offset,label] of [[0,'今天'],[-1,'昨天'],[-2,'2 天前'],[-6,'6 天前']]){
+    vm.activity.value='added';assert.equal(vm.activityTime({mtime:mtime(localDay(offset))}),label+'添加')
+    vm.activity.value='played';assert.equal(vm.activityTime({played_at:played_at(localDay(offset))}),label+'播放')
+  }
+  vm.activity.value='added';assert.equal(vm.activityTime({mtime:mtime(stamp)}),expected)
+  assert.equal(vm.activityTime({mtime:null}),'');assert.equal(vm.activityTime({mtime:'invalid'}),'')
+  vm.activity.value='played';assert.equal(vm.activityTime({played_at:played_at(stamp)}),expected)
+  assert.equal(vm.activityTime({played_at:'invalid'}),'')
+  route.query.section='added';assert.equal(vm.activityTime({mtime:mtime(stamp)}),expected)
+  assert.equal(vm.activityTime({mtime:mtime(localDay(0))}),'今天添加')
+  route.query.section='played';vm.activity.value='added';assert.equal(vm.activityTime({played_at:played_at(stamp)}),expected)
+  assert.equal(vm.activityTime({played_at:played_at(localDay(-1))}),'昨天播放')
+})
+
+test('album-list duplicate statistics are commented out while the existing toolbar stays active',async()=>{
+  const library=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
+  const commented=library.match(/<!--\s*(<div v-if="mode==='albums'" class="library-stats">[\s\S]*?)\s*-->/)
+  assert.ok(commented)
+  for(const field of ['l.stats.albums','l.stats.tracks','l.stats.artists','l.stats.roots.length'])assert.ok(commented[1].includes(field))
+  const active=library.replace(/<!--[\s\S]*?-->/g,'')
+  assert.doesNotMatch(active,/class="library-stats"/);assert.match(active,/<div v-if="mode==='albums'\|\|mode==='artists'" class="toolbar live-toolbar discovery-toolbar">/)
+  assert.match(file,/v-for="s in stats"/)
 })

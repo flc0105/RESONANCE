@@ -42,4 +42,20 @@ class AlbumYearTests(unittest.TestCase):
             self.assertEqual(lib.track('a')['album_id'],'release')
             self.assertNotIn('year',lib.tracks())
 
+    def test_album_sorting_across_pages_and_search(self):
+        with tempfile.TemporaryDirectory() as work:
+            lib=Library(Path(work)/'data',Path(work)/'config.json')
+            rows=[('a','a','Alpha','Zulu',10,1,'match'),('b','b','Zulu','Alpha',20,1,'match'),
+                  ('c','c','Beta','Beta',30,1,'match'),('aa','a','Alpha','Zulu',40,1,'other'),
+                  ('gone','b','Zulu','Alpha',999,0,'other')]
+            with lib.db() as c:
+                c.executemany('INSERT INTO tracks(id,album_id,album,albumartist,mtime,available,search,root,rel) VALUES (?,?,?,?,?,?,?,\'root\',?)', [(*r,r[0]+'.flac') for r in rows])
+            ids=lambda **kw:[r['id'] for r in lib.albums(**kw)['items']]
+            self.assertEqual(ids(),['b','c','a'])
+            self.assertEqual(ids(sort='album'),['a','c','b'])
+            self.assertEqual(ids(sort='recent'),['a','c','b'])
+            self.assertEqual(ids(q='match',sort='recent',limit=1,offset=1),['c'])
+            self.assertEqual(ids(q='match',sort='recent'),['a','c','b'])
+            with self.assertRaises(ValueError): lib.albums(sort='invalid')
+
 if __name__ == '__main__': unittest.main()

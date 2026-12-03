@@ -144,7 +144,7 @@ def create_app(test_config=None):
         if not lib.start_scan(bool(params.get('force',False)),params.get('root'),params.get('folder')): abort(409,description='Scan already running')
         return jsonify(lib.scan_status()),202
     @app.get('/api/albums')
-    def albums(): return jsonify(lib.albums(request.args.get('q',''),**paging()))
+    def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),**paging()))
     @app.get('/api/tracks')
     def tracks():
         return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist_id=request.args.get('artist_id',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
@@ -167,7 +167,7 @@ def create_app(test_config=None):
     @app.get('/api/tracks/<id>/related')
     def related_tracks(id): return jsonify(lib.related_tracks(id))
     @app.get('/api/artists')
-    def artists(): return jsonify(lib.facets('artist',request.args.get('scope','primary')))
+    def artists(): return jsonify(lib.facets('artist',request.args.get('scope','primary'),q=request.args.get('q','')))
     @app.get('/api/artists/<int:artist_id>')
     def artist_detail(artist_id): return jsonify(lib.artist_detail(artist_id))
     @app.put('/api/artists/<int:artist_id>/presentation')

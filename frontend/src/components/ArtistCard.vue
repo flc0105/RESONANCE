@@ -19,5 +19,6 @@ defineEmits(['changed'])
 <style scoped>
 .artist-avatar{position:relative;display:block;max-width:145px;margin:auto}
 .artist-pin{position:absolute;right:3%;bottom:3%;display:grid;place-items:center;width:25px;height:25px;border:2px solid var(--surface);border-radius:50%;background:var(--accent);color:var(--surface);box-shadow:0 2px 6px #0003;pointer-events:none}
+html[data-theme="light"] .artist-pin{border-color:var(--accent)}
 @media(max-width:740px){.artist-avatar{max-width:110px}.artist-pin{width:23px;height:23px}}
 </style>

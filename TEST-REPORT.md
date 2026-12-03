@@ -331,3 +331,14 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 178/178, including Home 4/4; album playback fetches all pages through the existing track API and suppresses superseded requests. Duration formatting preserves recorded seconds. Python AST and changed Vue script/JS syntax checks passed.
 - Chromium: 14 static DOM layout scenarios (Light/Dark, 390/540/740/900/1180/1440/1920px), and 14 expanded-album-ranking checks; no page horizontal overflow, three equal columns at wide sizes, expanded row and meter reach the panel content edge within 1px. Static fixtures use actual project CSS, not a Vue mount.
 - Production build attempted, unavailable (vite not found). Flask HTTP, Vue template compilation/mount, Safari and production playback database not verified.
+
+## v0.1.109
+
+- Node: 180/180 passed. Home tests (6/6) also pass with Asia/Shanghai and America/Los_Angeles time zones. Relative activity labels are unchanged; absolute dates use yyyy/mm/dd. Album summary template is retained in a comment; root Online route remains Home.
+- No backend or schema changes. Production build unavailable (vite not found); Vue mount and physical browser testing not performed.
+
+## v0.1.110
+
+- Python unittest: 216 total, 186 passed, 30 skipped. New album order tests cover full-release mtime, unavailable tracks, search and pagination. Artist search tests cover case and Unicode normalization without changing the displayed identity or discovery scope.
+- Node: 181/181 across tests/*.mjs and frontend/tests/*.test.js. Home activity artwork and names use album detail routes; relative date labels, commented album summary, root Home routing, artist scope/search and album sort query state are covered. Changed Python AST and Vue setup script syntax checks passed.
+- Production build attempted, unavailable (vite not found). Vue template compilation/mount, browser visual verification and Flask HTTP integration not performed.
