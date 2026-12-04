@@ -243,6 +243,16 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .live-app .right-view-actions .icon-btn.active .ic{color:var(--accent)}
 .live-app .right-view-switch .icon-btn.active:after{content:"";position:absolute;bottom:0;left:7px;right:7px;height:2px;background:var(--accent);border-radius:2px}
 .live-app .right-queue-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.live-app .right-empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:0;height:100%;padding:8px;text-align:center}
+.live-app .right-empty-state .ic{width:32px;height:32px;stroke-width:1.5;opacity:.65}
+/* The signal card belongs to the lower pane; keep the Now Playing identity unchanged. */
+.live-app .rightbar.both-empty .right-lower{flex:0 1 auto;overflow:auto;border-top:0;overscroll-behavior:contain;scrollbar-width:thin}
+.live-app .rightbar.both-empty .right-view-head{border-top:1px solid var(--line);padding-top:4px}
+.live-app .rightbar.both-empty .right-queue-scroll,.live-app .rightbar.both-empty .sidebar-lyrics{flex:0 0 auto;overflow:hidden}
+.live-app .rightbar.both-empty .right-empty-state{height:clamp(64px,16cqh,110px)}
+.live-app .rightbar.both-empty .right-quality{flex:none;margin:0 0 7px}
+.live-app .rightbar.both-empty .right-quality strong,.live-app .rightbar.both-empty .right-quality small{overflow:hidden;text-overflow:ellipsis}
+
 @container (max-height:440px){
  .live-app .right-identity{flex-direction:row;align-items:center;gap:10px}
  .live-app .right-identity .right-cover{width:64px}

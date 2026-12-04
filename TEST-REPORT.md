@@ -403,3 +403,17 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 208/208 passed, including native selection/drag suppression, unrelated selection and editable control preservation, desktop/mobile search layout contract and sidebar bottom-padding regression. App.vue script and context-hold.js syntax passed.
 - Chromium with Vue runtime compilation, actual App header/sidebar template fragments, mocked app dependencies and project CSS: six desktop size/theme combinations (741–1440px, including 440px height), same-row search, unchanged right action coordinates, focus, Escape, Ctrl+K and submission; queue and lyrics panel reach sidebar bottom. Mobile below-toolbar search preserved. CDP touch events on text/image fixtures confirmed one menu per hold, no selection/trailing click, normal tap, movement cancellation and editable input.
 - Full Vite build attempted: `vite: not found`. Physical iOS Safari and complete deployed app not tested. No backend code changed.
+
+
+## v0.1.121 — Sidebar empty states and touch link preview
+
+- Node: 209/209 passed, including lyric presence, late/error/override handling, no queue-mode playback clock, existing seek/follow and artist navigation regressions.
+- Chromium with runtime Vue template compilation, mocked dependencies and project CSS: five desktop viewport/theme combinations (981–1440px, 440–1200px height), both empty modes, four queue/lyric availability combinations, compact 64–110px empty regions, complete original signal card, previous inline search and sidebar bottom-padding regression. Narrow touch viewport does not request sidebar lyrics and keeps the search popup.
+- Chromium with the actual ArtistCard template, mocked child components and actual context-hold.js: touch markup has no native ancestor link, single menu per hold, no trailing navigation, ordinary tap and keyboard Enter; desktop retains href and right-click. This does not exercise the iOS native preview UI.
+- Full Vite build attempted: `vite: not found`. Physical iOS Safari and complete deployed app not tested. No backend changes.
+
+## v0.1.122 — Signal card placement
+
+- Node: 210/210 passed. Added a regression for the card as the first lower-pane child and unchanged cover sizing.
+- Chromium using the actual Vue template fragments, project CSS and mocked dependencies: five viewport/theme combinations, both sidebar views and all four content states passed. The card is between song identity and the view header; cover bounding boxes remain identical when the card appears/disappears. Previous search, bottom-padding and artist touch navigation checks also passed.
+- Full Vite build attempted: `vite: not found`. Physical Safari and complete deployed app not tested.
