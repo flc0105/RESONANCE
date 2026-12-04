@@ -4,6 +4,8 @@ import {browserStorage,playbackPersistence} from '../session-state'
 import {defaultStreaming} from '../stream-quality'
 import {shuffledIndices,newShuffleOrder,nextShuffleOrder,validShuffleState,remapShuffle,sequentialNext} from '../queue-order.js'
 import {createPlaybackSource,networkQuality,savedQuality} from '../playback-source'
+import {createOutputDiagnostics} from '../audio-diagnostics'
+const outputDiagnostics=createOutputDiagnostics()
 const audio=markRaw(new Audio()); audio.preload='metadata'
 let modeCleanup=[],source,persistence
 let persistenceActive=false,checkpointTimer=null,switching=false
@@ -13,6 +15,8 @@ function invalidateRandom(){randomGeneration++;refillPending=null}
 function checkpoint(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive&&!switching)persistence.savePosition(store,source?.listening?.snapshot()??null)}
 function pauseForChange(){switching=true;try{audio.pause()}finally{switching=false}}
 let generation=0,pendingSeek=null,preparing=false,wantPlay=false
+let attachment=0,outputStart=null
+function probingOutput(){return outputStart?.generation===generation&&outputStart.attachment===attachment}
 function releaseResource(resource){source?.cancel?.();source?.release?.(resource)}
 function sample(){if(!preparing&&pendingSeek===null)source?.listening?.sample()}
 function stopListening(){if(!audio.seeking)sample();source?.listening?.stop()}
@@ -20,7 +24,7 @@ function newListening(track,id){source?.listening?.select(track,id)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const usePlayer=defineStore('player',{
- state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],browser:{ready:0,network:0,buffered:0, support:'',output:'System Default',deviceKnown:false}}),
+ state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,browser:{ready:0,network:0,buffered:0, support:'',output:'System Default',deviceKnown:false}}),
  getters:{current:s=>s.queue[s.index]||null,upNextIndices:s=>s.shuffle?s.shuffleOrder.slice(s.shuffleCursor+1):Array.from({length:Math.max(0,s.queue.length-s.index-1)},(_,i)=>s.index+i+1),upNext:s=>s.upNextIndices.slice(0,50).map(i=>s.queue[i]),
  queuePosition:s=>s.shuffle?s.shuffleCursor:s.index,
  queueView:s=>{
@@ -31,6 +35,7 @@ export const usePlayer=defineStore('player',{
  init(){
    if(this._initialized)return
    this._initialized=true
+   this.outputProbe=outputDiagnostics.result
    source=createPlaybackSource(audio,this)
    persistence=playbackPersistence(browserStorage(),source.persistenceSuffix||'')
    const store=this
@@ -84,7 +89,7 @@ export const usePlayer=defineStore('player',{
      store.updateBrowser()
    })
    for(const event of ['progress','loadeddata','playing','waiting','pause','emptied','error'])listen(audio,event,()=>store.updateBrowser())
-   listen(navigator.mediaDevices,'devicechange',()=>store.detectOutput())
+   listen(navigator.mediaDevices,'devicechange',()=>{store.outputProbe=outputDiagnostics.result;store.detectOutput()})
    source.start?.()
    try{this.volume=Number(localStorage.getItem('resonance.volume')??1);audio.volume=Math.min(1,Math.max(0,this.volume))}catch{}
    if('mediaSession' in navigator){
@@ -185,12 +190,12 @@ export const usePlayer=defineStore('player',{
    if(!this.shuffleNext.length)this.shuffleNext=nextShuffleOrder(this.queue.length,this.index)
    return this.shuffleNext[0]
  },
- async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
+ async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing||probingOutput()?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
  updateBrowser(){let end=0;try{for(let i=0;i<audio.buffered.length;i++)if(audio.buffered.start(i)<=audio.currentTime&&audio.buffered.end(i)>=audio.currentTime)end=audio.buffered.end(i)}catch{};this.browser={...this.browser,ready:audio.readyState,network:audio.networkState,buffered:end,support:this.resource?.stream?.mime?audio.canPlayType(this.resource.stream.mime):''}},
- // Diagnostics may only open a temporary output context while the media engine is idle.
- canProbeOutput(){return !preparing&&!this.loading&&!this.playing&&audio.paused},
+ // Refresh invalidates the preference; only the next playback start may probe.
+ refreshOutput(){outputDiagnostics.invalidate();this.outputProbe=null;this.detectOutput()},
  async detectOutput(){let label='System Default',known=false;try{const devices=await navigator.mediaDevices?.enumerateDevices?.();const outputs=devices?.filter(d=>d.kind==='audiooutput')||[];const id=audio.sinkId||'default';const selected=outputs.find(d=>d.deviceId===id);if(selected?.label){label=selected.label;known=true}}catch{}this.browser={...this.browser,output:label,deviceKnown:known}},
- async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
+ async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||probingOutput()||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false){
    if(i<0||i>=this.queue.length)return
    if(this.lyricOverride?.id!==this.queue[i].id)this.lyricOverride=null
@@ -219,7 +224,7 @@ export const usePlayer=defineStore('player',{
    }catch(e){if(!active())return;preparing=false;pendingSeek=null;this.loading=false;this.playing=false;this.preparation='';this.error=e.message||'音频准备失败'}
  },
  // All audio resources use the same attachment and playback lifecycle.
- async attachResource(data,at,play){stopListening();preparing=true;audio.pause();this.resource=data;this.position=at;pendingSeek=at>0?at:null;wantPlay=play;this.playing=false;this.error='';this.loading=true;this.preparation='';preparing=false;audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay)await this.resume();else this.loading=false},
+ async attachResource(data,at,play){attachment++;stopListening();preparing=true;audio.pause();this.resource=data;this.position=at;pendingSeek=at>0?at:null;wantPlay=play;this.playing=false;this.error='';this.loading=true;this.preparation='';preparing=false;audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay)await this.resume();else this.loading=false},
  // The same audio engine can be mounted again without retaining old mode callbacks.
  disposeMode(){
    if(!this._initialized)return;this.leaveMode()
@@ -230,9 +235,30 @@ export const usePlayer=defineStore('player',{
  },
  // Save the active mode's queue, stop the media resource and invalidate pending reads before navigation.
  leaveMode(){invalidateRandom();this.pause();checkpoint(this);generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
- async resume(){const n=generation;if(!this.current)return;if(preparing){wantPlay=true;return}if(!this.resource||audio.error){if(source?.listening&&!source.listening.snapshot()&&this.duration>0&&this.position>=this.duration)this.position=0;this.loadResource(this.position,true);return}if(audio.ended){if(!source?.listening?.snapshot())newListening(this.current);checkpoint(this)}wantPlay=true;try{await audio.play()}catch(e){if(n===generation&&e.name!=='AbortError'){this.loading=false;this.error='播放未开始，请再次点击播放或检查文件。'}}},
+ async resume(){
+   const n=generation,attached=attachment
+   if(!this.current)return
+   if(preparing){wantPlay=true;return}
+   if(!this.resource||audio.error){if(source?.listening&&!source.listening.snapshot()&&this.duration>0&&this.position>=this.duration)this.position=0;this.loadResource(this.position,true);return}
+   wantPlay=true
+   if(probingOutput())return
+   if(audio.ended){if(!source?.listening?.snapshot())newListening(this.current);checkpoint(this)}
+   // Never construct an AudioContext over active media. Wait for its close
+   // before calling play(), but keep the cached path free of an extra await.
+   if(audio.paused){
+     const pending=outputDiagnostics.prepare()
+     if(pending){
+       const start={generation:n,attachment:attached};outputStart=start
+       try{await pending}finally{if(outputStart===start)outputStart=null}
+       if(n!==generation||attached!==attachment)return
+       this.outputProbe=outputDiagnostics.result
+       if(!wantPlay||!audio.paused){if(!wantPlay)this.loading=false;return}
+     }else this.outputProbe=outputDiagnostics.result
+   }
+   try{await audio.play()}catch(e){if(n===generation&&attached===attachment&&e.name!=='AbortError'){this.loading=false;this.error='播放未开始，请再次点击播放或检查文件。'}}
+ },
  pause(){wantPlay=false;audio.pause()},
- toggle(){if(!this.current)return;if(preparing){wantPlay=!wantPlay;return}audio.paused?this.resume():this.pause()},
+ toggle(){if(!this.current)return;if(preparing||probingOutput()){wantPlay=!wantPlay;return}audio.paused?this.resume():this.pause()},
  seek(v){if(this.current&&Number.isFinite(Number(v))){const t=Math.max(0,Math.min(this.duration||0,Number(v)));if(preparing||pendingSeek!==null)return;if(!this.resource){this.position=t;this.media();return}try{stopListening();audio.currentTime=t;this.position=t}catch{}}},
  schedulePrefetch(){source?.cancelPrefetch?.();const n=this.repeat==='one'?this.index:this.shuffle?this.shuffleCandidate():sequentialNext(this.queue.length,this.index,this.repeat);const t=this.queue[n];if(this.resource&&t&&n!==this.index)source?.prefetch?.(t,this.qualityId)},
  toggleShuffle(){
