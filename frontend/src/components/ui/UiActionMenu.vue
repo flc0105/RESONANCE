@@ -3,7 +3,7 @@ import {ref,nextTick,onBeforeUnmount,useId,watch} from 'vue'
 import {Ellipsis,Check} from 'lucide-vue-next'
 import IconButton from '../IconButton.vue'
 import {listenForMenuDismiss} from './dismiss-menu.js'
-const props=defineProps({items:{type:Array,required:true},label:{type:String,default:'更多操作'},disabled:Boolean,icon:[Object,Function],active:Boolean,outlined:Boolean})
+const props=defineProps({items:{type:Array,required:true},label:{type:String,default:'更多操作'},disabled:Boolean,icon:[Object,Function],active:Boolean,outlined:Boolean,primary:Boolean})
 const emit=defineEmits(['select'])
 const id=useId(),anchor=ref(null),popup=ref(null),opened=ref(false),position=ref({})
 let dismiss,point=null
@@ -28,7 +28,7 @@ onBeforeUnmount(()=>close())
 </script>
 <template>
   <span v-if="$slots.context" ref="anchor" class="action-menu-context" data-context-hold @contextmenu.prevent.stop="contextMenu"><slot name="context"/></span>
-  <span v-else ref="anchor" class="action-menu-anchor" :class="{outlined}"><IconButton :icon="icon||Ellipsis" :label="label" :disabled="disabled" :active="opened||active" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="opened?id:undefined" @click="opened?close(true):open()" @keydown.down.prevent="open()" @keydown.up.prevent="open()"/></span>
+  <span v-else ref="anchor" class="action-menu-anchor" :class="{outlined}"><IconButton :icon="icon||Ellipsis" :class="{btn:primary,primary}" :label="label" :disabled="disabled" :active="opened||active" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="opened?id:undefined" @click="opened?close(true):open()" @keydown.down.prevent="open()" @keydown.up.prevent="open()"/></span>
   <Teleport to="body"><div v-if="opened" :id="id" ref="popup" class="menu-pop track-floating-menu action-menu-popup" :style="position" role="menu" :aria-label="label" @keydown="key"><button v-for="item in items" :key="item.key" type="button" :role="typeof item.checked==='boolean'?'menuitemcheckbox':'menuitem'" :aria-checked="typeof item.checked==='boolean'?item.checked:undefined" :disabled="item.disabled" :class="{'error-text':item.danger}" @click="select(item)"><component :is="item.icon" class="ic"/><span>{{item.label}}</span><Check v-if="item.checked" class="ic action-menu-check"/></button><div v-if="$slots.footer" class="action-menu-footer" role="group"><slot name="footer"/></div></div></Teleport>
 </template>
 <style scoped>

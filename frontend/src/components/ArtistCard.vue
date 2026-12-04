@@ -4,7 +4,7 @@ import {Star} from 'lucide-vue-next'
 import Cover from './Cover.vue'
 import ArtistActions from './ArtistActions.vue'
 import UiActionMenu from './ui/UiActionMenu.vue'
-defineProps({artist:{type:Object,required:true}})
+defineProps({artist:{type:Object,required:true},scope:String})
 defineEmits(['changed'])
 // On touch devices the avatar's app menu must not be inside a native hyperlink:
 // iOS may preview the ancestor URL before/without a DOM contextmenu event.
@@ -15,7 +15,7 @@ onUnmounted(()=>touchMedia.removeEventListener('change',updateTouchLink))
 </script>
 <template>
   <ArtistActions :artist="artist" @changed="$emit('changed')" v-slot="{actions,select,busy}">
-  <RouterLink :to="{path:'/artists/'+artist.id,query:$route.query.scope==='all'?{scope:'all'}:{}}" custom v-slot="{href,navigate}">
+  <RouterLink :to="{path:'/artists/'+artist.id,query:scope==='all'?{scope:'all'}:{}}" custom v-slot="{href,navigate}">
   <component :is="touchLink?'div':'a'" class="artist-card" :href="touchLink?undefined:href" :role="touchLink?'link':undefined" :tabindex="touchLink?0:undefined" @click="navigate" @keydown.enter.self="touchLink&&navigate($event)">
     <UiActionMenu :items="actions" :disabled="busy" label="头像操作" @select="select">
       <template #context><span class="artist-avatar"><Cover :cover="artist.cover" :alt="artist.name"/><span v-if="artist.pinned" class="artist-pin" title="已置顶" role="img" aria-label="已置顶"><Star :size="13" :stroke-width="1.6" fill="currentColor" aria-hidden="true"/></span></span></template>

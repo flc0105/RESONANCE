@@ -1,3 +1,33 @@
+## v0.1.129
+
+- Reduce the split Play dropdown width by 20%, preserving all other styles and interactions.
+
+## v0.1.128
+
+- Simplify the split Play control to a single rounded surface with no divider or inset overlays. Each action has a full-height, more visible hover/press state; preserve keyboard focus, disabled state and the existing action menu.
+
+## v0.1.127
+
+- Refine the split Play button aesthetics: replace the harsh center rule with a shorter soft divider, keep the two hit areas visually integrated, and use subtler per-side hover/press overlays so the control feels less cheap while preserving the current menu behavior.
+
+## v0.1.126
+
+- Fix the split Play menu styling anchor: use a real wrapper around the multi-root action menu. Keep both hit areas aligned and give each its own theme-consistent hover, press and focus feedback.
+
+## v0.1.125
+
+- Keep the split Play control visually unified during hover, press and menu expansion; preserve separate actions, visible keyboard focus and touch behavior.
+
+## v0.1.124
+
+- Render the split Play control as one primary surface with an inset divider and theme-consistent hover, focus and disabled states. Preserve the existing playback menu and actions.
+
+## v0.1.123
+
+- Persist list and per-entity filters in browser storage without putting sort in page URLs. Keep searches and explicit contextual queries temporary; remove the shared preference eviction limit.
+- Add a split Play button with Shuffle Play to tracks, favorites and playlist detail, using all matching tracks and the existing action menu.
+- Shuffle queue entries without replacement per cycle, preserve the original queue order and restore the shuffle cursor; synchronize Previous, Next, queue edits, Up Next and prefetch with the actual order.
+
 ## v0.1.122
 
 - Place the double-empty Signal Path card at the top of the lower sidebar pane, before its view header. Keep the cover size unchanged and allow the lower pane to scroll when space is limited.

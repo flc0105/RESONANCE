@@ -353,3 +353,11 @@ test('desktop search expands inside the toolbar while mobile retains its popup',
  assert.match(app,/@media\(max-width:740px\)\{[^\n]*\.live-app \.global-search \.live-search\{position:absolute;/)
  assert.match(app,/function showSearch\(\)\{[^}]*searchInput\.value\?\.focus\(\)/)
 })
+
+test('split play owns a real menu wrapper instead of passing styling classes to a fragment',async()=>{
+ const split=await src('components/ui/PlayMenu.vue')
+ assert.match(split,/<span class="play-split-menu">\s*<UiActionMenu\b[^>]*\/>\s*<\/span>/)
+ assert.doesNotMatch(split,/<UiActionMenu\b[^>]*\bclass=/)
+ assert.match(split,/\.play-split-menu :deep\(\.action-menu-anchor\)\{[^}]*height:100%/)
+ assert.match(split,/\.play-split-menu :deep\(\.icon-btn:not\(:disabled\):hover\)/)
+})

@@ -16,7 +16,7 @@ test('playlist and folder entry points preserve original actions and cache scope
  const src=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
  const playlist=await src('views/PlaylistsView.vue'),folder=await src('views/FoldersView.vue'),node=await src('components/FolderNode.vue')
  assert.match(playlist,/label:'自定义顺序'/)
- assert.match(playlist,/p.playList\(visible\)/)
+ assert.match(playlist,/p.playList\(visible,0,false\)/)
  assert.match(playlist,/if\(!reorderable.value\)return/)
  assert.match(playlist,/:items="visible" editable :reorderable="reorderable"/)
  assert.match(folder,/searchTerm.value\?null:loader.peek/)

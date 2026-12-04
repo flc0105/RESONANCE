@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,rememberListFilters,listFilterRedirect,readListFilters,saveListFilters} from '../src/session-state.js'
+import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters} from '../src/session-state.js'
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),m}}
 const a={id:'a',title:'A',duration:300,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',title:'B',duration:180}
 test('queue, duplicates, cursor, modes survive reload; resource URLs and raw tags are excluded',()=>{
@@ -19,40 +19,27 @@ test('folder navigation remembers last explicit directory, root navigation and o
 test('global right panel preference defaults visible, remembers hidden, handles blocked storage',()=>{const s=storage();assert.equal(readPanel(s),true);savePanel(s,false);assert.equal(readPanel(s),false);savePanel(s,true);assert.equal(readPanel(s),true);assert.equal(readPanel(null),true);savePanel(null,false)})
 
 const route=(path,query={})=>({path,query})
-test('list filters survive re-entry and reload; explicit URL and same-page clear win',()=>{
- const s=storage(),home=route('/home'),tracks=route('/tracks',{q:'日本語',sort:'plays',favorite:'1'})
- rememberListFilters(s,tracks)
- assert.deepEqual(listFilterRedirect(s,route('/tracks'),home),{...tracks,hash:''})
- assert.deepEqual(listFilterRedirect(s,route('/tracks')), {...tracks,hash:''})
- assert.equal(listFilterRedirect(s,route('/tracks',{q:'new'}),home),null)
- assert.equal(listFilterRedirect(s,route('/tracks',{q:''}),home),null)
- assert.equal(listFilterRedirect(s,route('/tracks'),tracks),null)
- rememberListFilters(s,route('/tracks'));assert.equal(listFilterRedirect(s,route('/tracks'),home),null)
+test('only browser preferences survive re-entry; searches and contextual links never save',()=>{
+ const s=storage();saveListFilters(s,'/tracks',{q:'日本語',sort:'plays',favorite:'1'});saveListFilters(s,'/artists',{scope:'all',pinned:'1',sort:'plays'})
+ assert.deepEqual(readListFilters(s,'/tracks'),{favorite:'1',sort:'plays'})
+ assert.deepEqual(initialListFilters(s,route('/tracks',{q:'new'})),{favorite:'1',sort:'plays'})
+ assert.deepEqual(initialListFilters(s,route('/tracks',{source:'mora'})),{})
+ assert.deepEqual(initialListFilters(s,route('/tracks',{artist_id:'7',favorite:'1'})),{favorite:'1'})
+ for(const query of [{q:'new'},{artist_id:'7'},{source:'mora'},{favorite:'1'}])assert.equal(canSaveListFilters(route('/tracks',query)),false)
+ assert.equal(canSaveListFilters(route('/tracks')),true);assert.equal(canSaveListFilters(route('/sources')),false)
+ assert.deepEqual(withoutListSort(route('/tracks',{q:'new',sort:'recent'})),{path:'/tracks',query:{q:'new'},hash:'',replace:true})
+ assert.equal(withoutListSort(route('/tracks',{q:'new'})),null);assert.equal(withoutListSort(route('/folders',{sort:'recent'})),null)
+ saveListFilters(s,'/tracks',{sort:'',favorite:''});assert.deepEqual(readListFilters(s,'/tracks'),{})
 })
-test('list and entity filter preferences are isolated; contextual links do not pollute the global list',()=>{
- const s=storage(),home=route('/home'),artist=route('/artists',{q:'Aimer',scope:'all',pinned:'1',sort:'plays'}),tracks=route('/tracks',{sort:'title'}),playlist=route('/playlists/1',{sort:'recent',favorite:'1'})
- for(const r of [artist,tracks,route('/albums',{sort:'recent'}),route('/albums/a',{favorite:'1'})])rememberListFilters(s,r)
- saveListFilters(s,playlist.path,playlist.query);saveListFilters(s,'/artists/7',{sort:'asc'})
- rememberListFilters(s,route('/playlists/1'));rememberListFilters(s,route('/artists/7',{scope:'all'}))
- rememberListFilters(s,route('/tracks',{artist_id:'7',favorite:'1'}));rememberListFilters(s,route('/tracks',{source:'mora',sort:'recent'}))
- assert.equal(listFilterRedirect(s,route('/tracks',{artist_id:'7'}),home),null)
- assert.equal(listFilterRedirect(s,route('/tracks',{source:'mora'}),home),null)
- assert.deepEqual(listFilterRedirect(s,route('/tracks'),home).query,tracks.query)
- assert.deepEqual(listFilterRedirect(s,route('/artists'),home).query,artist.query)
- assert.deepEqual(listFilterRedirect(s,route('/artists',{scope:'all'}),route('/artists/7')).query,artist.query)
- assert.deepEqual(readListFilters(s,'/artists/7'),{sort:'asc'})
- assert.deepEqual(readListFilters(s,'/playlists/1'),playlist.query)
- assert.deepEqual(readListFilters(s,'/playlists/2'),{})
- assert.equal(listFilterRedirect(s,route('/playlists/1'),home),null)
- saveListFilters(s,'/playlists/1',{sort:'',favorite:''});assert.deepEqual(readListFilters(s,'/playlists/1'),{})
- assert.deepEqual(listFilterRedirect(s,route('/albums/a'),home).query,{favorite:'1'})
- assert.deepEqual(listFilterRedirect(s,route('/albums'),home).query,{sort:'recent'})
- assert.equal(listFilterRedirect(s,route('/downloads'),home),null)
+test('per-entity preferences are independent and never evict main pages',()=>{
+ const s=storage();saveListFilters(s,'/albums',{sort:'recent'});saveListFilters(s,'/artists/7',{sort:'asc'});saveListFilters(s,'/playlists/1',{favorite:'1',sort:'recent'})
+ for(let i=0;i<150;i++)saveListFilters(s,'/albums/'+i,{favorite:'1'})
+ assert.deepEqual(readListFilters(s,'/albums'),{sort:'recent'});assert.deepEqual(readListFilters(s,'/artists/7'),{sort:'asc'});assert.deepEqual(readListFilters(s,'/playlists/1'),{favorite:'1',sort:'recent'});assert.deepEqual(readListFilters(s,'/playlists/2'),{})
 })
 test('filter persistence tolerates malformed and unavailable storage',()=>{
- const s=storage();s.setItem('resonance.listFilters','{');assert.equal(listFilterRedirect(s,route('/tracks')),null)
- rememberListFilters(s,route('/tracks',{sort:['x'],q:'ok',unknown:'no'}));assert.deepEqual(listFilterRedirect(s,route('/tracks')).query,{q:'ok'})
- rememberListFilters(null,route('/tracks',{sort:'title'}));assert.equal(listFilterRedirect(null,route('/tracks')),null)
+ const s=storage();s.setItem('resonance.listFilters','{');assert.deepEqual(initialListFilters(s,route('/tracks')),{})
+ saveListFilters(s,'/tracks',{sort:['x'],q:'ok',unknown:'no'});assert.deepEqual(readListFilters(s,'/tracks'),{})
+ saveListFilters(null,'/tracks',{sort:'title'});assert.deepEqual(readListFilters(null,'/tracks'),{})
 })
 test('home panel defaults hidden and persists independently of the ordinary right panel',()=>{
  const s=storage();assert.equal(readHomePanel(s),false);assert.equal(readPanel(s),true)
