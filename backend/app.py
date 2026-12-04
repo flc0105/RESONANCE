@@ -148,6 +148,10 @@ def create_app(test_config=None):
     @app.get('/api/tracks')
     def tracks():
         return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist_id=request.args.get('artist_id',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
+    @app.post('/api/tracks/random')
+    def random_tracks():
+        p=body()
+        return jsonify(lib.random_tracks(p.get('selection',{}),p.get('exclude',[]),p.get('recent',[]),p.get('limit',100)))
     @app.get('/api/tracks/unavailable')
     def unavailable_tracks(): return jsonify(lib.unavailable_tracks(request.args.get('q',''),personal=request.args.get('personal','all'),**paging(100)))
     @app.post('/api/tracks/unavailable/remove/preview')

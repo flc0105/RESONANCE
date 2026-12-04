@@ -46,3 +46,17 @@ test('home panel defaults hidden and persists independently of the ordinary righ
  saveHomePanel(s,true);savePanel(s,false);assert.equal(readHomePanel(s),true);assert.equal(readPanel(s),false)
  saveHomePanel(s,false);assert.equal(readPanel(s),false);assert.equal(readHomePanel(s),false);assert.equal(readHomePanel(null),false);saveHomePanel(null,true)
 })
+
+test('failed replacement keeps last committed queue and checkpoint; new cursor cannot contaminate old revision',()=>{
+ const s=storage(),p=playbackPersistence(s),state={queue:[a,b],index:0,position:5,repeat:'off'}
+ p.saveQueue(state);p.savePosition({...state,index:1,position:42});const before=new Map(s.m),set=s.setItem
+ s.setItem=(k,v)=>{if(k==='resonance.playback.v1')throw new Error('QuotaExceededError');set(k,v)}
+ assert.equal(p.saveQueue({...state,queue:[b,a],index:0}),false);p.savePosition({...state,index:0,position:99});assert.deepEqual(s.m,before)
+ const restored=playbackPersistence(s).load();assert.equal(restored.queue[restored.index].id,'b');assert.equal(restored.position,42)
+ s.setItem=set;p.saveQueue({...state,index:0,position:0});assert.equal(playbackPersistence(s).load().index,0)
+})
+test('cursor, repeat and listening checkpoint changes do not rewrite queue payload',()=>{
+ const s=storage(),p=playbackPersistence(s),state={queue:[a,b],index:0,position:3,repeat:'off',shuffle:true,shuffleOrder:[0,1],shuffleCursor:0,rollingSelection:{favorite:true},rollingTotal:1500,rollingRecent:['a']}
+ p.saveQueue(state);const snapshot=s.getItem('resonance.playback.v1');p.savePosition({...state,index:1,shuffleCursor:1,repeat:'one',position:20,rollingRecent:['a','b']},{trackId:'b',id:'12345678-1234-1234-1234-123456789abc'})
+ assert.equal(s.getItem('resonance.playback.v1'),snapshot);const saved=playbackPersistence(s).load();assert.equal(saved.index,1);assert.equal(saved.shuffleCursor,1);assert.equal(saved.position,20);assert.equal(saved.repeat,'one');assert.equal(saved.listening.trackId,'b');assert.deepEqual(saved.rollingSelection,{favorite:true});assert.deepEqual(saved.rollingRecent,['a','b']);assert.equal(saved.rollingTotal,1500)
+})

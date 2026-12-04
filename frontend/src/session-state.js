@@ -20,20 +20,27 @@ export function playbackPersistence(storage,scope=''){
   const queue=data.queue.map(track)
   if(queue.some(t=>!t)||!Number.isInteger(data.index)||data.index< -1||data.index>=queue.length)return null
   revision=data.revision
-  const checkpoint=read(storage,positionKey),current=queue[data.index]
-  const valid=checkpoint?.revision===revision&&checkpoint.index===data.index&&checkpoint.id===current?.id
-  const listening=data.listening?.trackId===current?.id&&typeof data.listening?.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.listening.id)?data.listening:null
-  const shuffleState=data.shuffle===true&&validShuffleState(data.shuffleOrder,data.shuffleCursor,queue.length,data.index)?{shuffleOrder:data.shuffleOrder,shuffleCursor:data.shuffleCursor}:{}
-  return {...shuffleState,queue,index:data.index,listening,position:current?position(valid?checkpoint.position:data.position,current):0,shuffle:data.shuffle===true,repeat:['off','all','one'].includes(data.repeat)?data.repeat:'off'}
+  const checkpoint=read(storage,positionKey)
+  const valid=checkpoint?.revision===revision&&Number.isInteger(checkpoint.index)&&checkpoint.index>=-1&&checkpoint.index<queue.length&&checkpoint.id===(queue[checkpoint.index]?.id??null)
+  const state=valid?{...data,...checkpoint}:data,index=state.index,current=queue[index]
+  const listening=state.listening?.trackId===current?.id&&typeof state.listening?.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(state.listening.id)?state.listening:null
+  const shuffleState=data.shuffle===true&&validShuffleState(data.shuffleOrder,state.shuffleCursor,queue.length,index)?{shuffleOrder:data.shuffleOrder,shuffleCursor:state.shuffleCursor}:{}
+  return {...shuffleState,queue,index,listening,position:current?position(state.position,current):0,shuffle:data.shuffle===true,repeat:['off','all','one'].includes(state.repeat)?state.repeat:'off',rollingSelection:data.rollingSelection||null,rollingTotal:data.rollingTotal||0,rollingRecent:Array.isArray(state.rollingRecent)?state.rollingRecent.slice(-100):[]}
+ }
+ function progress(state,listening){
+  const current=state.queue[state.index]
+  return {index:state.index,id:current?.id??null,position:position(state.position,current),repeat:state.repeat,shuffleCursor:state.shuffleCursor,rollingRecent:state.rollingRecent,...(listening!==undefined?{listening:listening?.trackId===current?.id?listening:null}:{})}
  }
  function saveQueue(state,listening=null){
-  if(!state.queue.length){clear();return}
-  const queue=state.queue.map(track);if(queue.some(t=>!t))return
+  if(!state.queue.length){clear();return true}
+  const queue=state.queue.map(track);if(queue.some(t=>!t)){revision=null;return false}
   const next=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
-  const data={version:1,revision:next,queue,index:state.index,position:position(state.position,queue[state.index]),shuffle:!!state.shuffle,repeat:state.repeat,...(state.shuffle&&validShuffleState(state.shuffleOrder,state.shuffleCursor,queue.length,state.index)?{shuffleOrder:state.shuffleOrder,shuffleCursor:state.shuffleCursor}:{}),...(listening?.trackId===queue[state.index]?.id?{listening}:{})}
-  if(write(storage,queueKey,data)){revision=next;remove(storage,positionKey)}else{clear()}
+  const data={version:1,revision:next,queue,...progress(state,listening),shuffle:!!state.shuffle,...(state.shuffle&&validShuffleState(state.shuffleOrder,state.shuffleCursor,queue.length,state.index)?{shuffleOrder:state.shuffleOrder}:{}),rollingSelection:state.rollingSelection,rollingTotal:state.rollingTotal}
+  if(write(storage,queueKey,data)){revision=next;remove(storage,positionKey);return true}
+  // Do not overwrite the last successful session or associate a new cursor with its queue.
+  revision=null;return false
  }
- function savePosition(state){const t=state.queue[state.index];if(revision&&t)write(storage,positionKey,{revision,index:state.index,id:t.id,position:position(state.position,t)})}
+ function savePosition(state,listening){if(revision)write(storage,positionKey,{revision,...progress(state,listening)})}
  return {load,saveQueue,savePosition,clear}
 }
 export function rememberedFolder(storage){const v=read(storage,FOLDER);return typeof v?.root==='string'&&v.root&&typeof v.path==='string'?{root:v.root,path:v.path}:null}

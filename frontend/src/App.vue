@@ -76,6 +76,8 @@ watch(()=>r.fullPath,()=>{main.value?.scrollTo(0,0);if(r.path==='/tracks')search
     <SidebarLyrics v-if="sidebarView==='lyrics'" :target="sidebarTarget" :lines="sidebarLyricData.lines" :active="sidebarActive" v-model:follow="sidebarFollow" @seek="sidebarSeekLine"/>
     <div v-else class="right-queue-scroll" aria-label="播放队列">
       <button v-for="(t,i) in p.upNext" :key="i" class="mini-track plain-button" @click="p.select(p.upNextIndices[i])"><Cover class="tiny" :cover="t.cover"/><div><strong>{{t.title}}</strong><small>{{t.artist}}</small></div></button>
+      <p v-if="p.upNextIndices.length>p.upNext.length" class="muted small">其他 {{p.upNextIndices.length-p.upNext.length}} 首歌曲</p>
+      <p v-if="p.rollingSelection" class="muted small">来源共 {{p.rollingTotal}} 首 · 自动补充</p>
       <div v-if="!p.upNext.length" class="right-empty-state muted small"><ListMusic class="ic" aria-hidden="true"/><p>播放队列为空</p></div>
     </div>
   </div>
