@@ -228,7 +228,7 @@ test('artist pins reuse the context menu, persist explicit state, and show only 
   assert.deepEqual(requests[1],['/artists/7/pin','PUT',{pinned:false}]);assert.equal(events.length,2)
   state.busy.value=true;await state.select('pin');assert.equal(requests.length,2)
   assert.match(artist,/v-if="artist.pinned" class="artist-pin"/);assert.match(artist,/\.artist-pin\{[^}]*position:absolute;right:3%;bottom:3%[^}]*pointer-events:none/)
-  assert.match(artist,/RouterLink class="artist-card" :to="\{path:'\/artists\/'/)
+  assert.match(artist,/RouterLink :to="\{path:'\/artists\/'/);assert.match(artist,/:is="touchLink\?'div':'a'" class="artist-card" :href="touchLink\?undefined:href"/);assert.match(artist,/@click="navigate" @keydown.enter.self="touchLink&&navigate\(\$event\)"/)
 })
 
 test('artist rule settings preserve literal separators and use the shared save flow',async()=>{

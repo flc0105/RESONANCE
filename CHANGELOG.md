@@ -1,3 +1,12 @@
+## v0.1.122
+
+- Place the double-empty Signal Path card at the top of the lower sidebar pane, before its view header. Keep the cover size unchanged and allow the lower pane to scroll when space is limited.
+
+## v0.1.121
+
+- Center the sidebar queue/lyrics empty states with icons. Restore the original themed Signal Path card only when both are empty, with a compact empty region and a one-time lyric resource lookup when needed.
+- Avoid the native hyperlink ancestor in touch artist cards while retaining existing context-menu and tap navigation; preserve real desktop links.
+
 ## v0.1.120
 
 - Expand desktop search inline in the toolbar, retaining the mobile search popup. Remove the unused bottom padding from the Now Playing sidebar.

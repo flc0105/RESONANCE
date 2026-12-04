@@ -132,7 +132,7 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 
 /* Keep touch callouts from covering the app context menu. Native scrolling stays enabled. */
 @media (any-pointer:coarse){
- [data-context-hold],[data-context-hold] *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+ [data-context-hold],[data-context-hold] *,a:has([data-context-hold]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
  [data-context-hold] img{-webkit-user-drag:none}
  [data-context-hold] :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])),[data-context-hold] [contenteditable]:not([contenteditable="false"]) *{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
 }

@@ -23,8 +23,8 @@ function save(){
 }
 </script>
 <template>
-  <SettingsPanel title="艺术家归类" description="按规则整理艺术家，不修改原始标签。">
-    <SettingField label="自定义分隔符" description="按原样匹配，空格也有效。">
+  <SettingsPanel title="艺术家归类" description="按规则整理艺术家。">
+    <SettingField label="自定义分隔符" description="按原样匹配。">
       <div class="artist-rule-list">
         <div v-for="(value,i) in separators" :key="i" class="artist-rule-row"><input v-model="separators[i]" class="field" aria-label="分隔符" placeholder="、"><button type="button" class="btn" aria-label="移除分隔符" :disabled="busy" @click="separators.splice(i,1)"><Trash2 class="ic"/></button></div>
         <button type="button" class="btn" :disabled="busy" @click="separators.push('')"><Plus class="ic"/>添加分隔符</button>
@@ -36,7 +36,7 @@ function save(){
         <button type="button" class="btn" :disabled="busy" @click="protectedNames.push('')"><Plus class="ic"/>添加名称</button>
       </div>
     </SettingField>
-    <SettingField label="别名与归并" description="多个名称归入同一个艺术家。已有目标头像优先保留。">
+    <SettingField label="别名与归并" description="多个名称归入同一个艺术家。">
       <div class="artist-rule-list">
         <div v-for="(alias,i) in aliases" :key="i" class="artist-rule-row"><input v-model="alias.source" class="field" aria-label="别名" placeholder="原名称"><span aria-hidden="true">→</span><input v-model="alias.target" class="field" aria-label="归并目标" placeholder="目标名称"><button type="button" class="btn" aria-label="移除别名" :disabled="busy" @click="aliases.splice(i,1)"><Trash2 class="ic"/></button></div>
         <button type="button" class="btn" :disabled="busy" @click="aliases.push({source:'',target:''})"><Plus class="ic"/>添加别名</button>

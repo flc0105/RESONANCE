@@ -94,24 +94,46 @@ test('save failure is visible without discarding current adjustment',async()=>{
  await f.load();f.adjustOffset(.25);await new Promise(r=>setTimeout(r,0));assert.equal(f.offset.value,.25);assert.deepEqual(f.errors,['歌词偏移保存失败：write failed'])
 })
 
-// The sidebar is unmounted outside the lyrics view; the shared resource is disposed.
-test('sidebar loads the current track, supports seek and follow, and is not mounted in queue or narrow layouts',async()=>{
- const calls=[],seeks=[];let pos=0,positionReads=0,watchHandler,state
- const p={current:{id:'a'},lyricOverride:null,get position(){positionReads++;return pos},seek:v=>seeks.push(v)}
- const workspace={lyrics:async id=>{calls.push(id);return {offset_ms:500,lines:[{time_ms:1000,text:id},{time_ms:2000,text:'next'}]}}}
- const setup=sidebar.slice(sidebar.indexOf('const target='),sidebar.indexOf('</script>'))
+// Execute the actual App sidebar state against the shared lyric resource.
+function sidebarFixture({workspace,p}){
+ const ready=ref(true),auth=ref(true),mustChange=ref(false),wide=ref(false),rightVisible=ref(true),rightbarDesktop=ref(true),sidebarView=ref('queue');let run,state
+ const watch=(sources,fn)=>{run=()=>fn(sources.map(get=>typeof get==='function'?get():get.value))}
  const useSyncedLyrics=args=>{state=sharedFixture(args);return state}
- const watch=(source,fn)=>watchHandler=()=>fn(source.value)
- const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','defineExpose',setup+'\nreturn {target,hasLines,active,follow,seekLine,toggleFollow}')(computed,watch,p,workspace,()=>{},useSyncedLyrics,()=>{})
- await watchHandler();assert.deepEqual(calls,['a']);assert.equal(result.hasLines.value,true)
- pos=1.5;assert.equal(result.active.value,1);result.seekLine({time_ms:1000});assert.deepEqual(seeks,[.5]);result.toggleFollow();assert.equal(result.follow.value,false)
- p.current=null;await watchHandler();const reads=positionReads;assert.equal(result.active.value,-1);assert.equal(positionReads,reads);assert.deepEqual(calls,['a']);assert.equal(result.hasLines.value,false)
- p.current={id:'b'};await watchHandler();assert.deepEqual(calls,['a','b']);assert.equal(state.lyrics.value.lines[0].text,'b');assert.equal(result.active.value,1);assert.equal(result.follow.value,true)
- state.dispose()
- assert.match(sidebar,/<SyncedLyricLines v-if="hasLines" compact/);assert.match(sidebar,/defineExpose\(\{hasLines,follow,toggleFollow\}\)/)
- assert.match(app,/<aside class="rightbar" v-if="!wide&&rightVisible&&rightbarDesktop">[\s\S]*<SidebarLyrics v-if="sidebarView==='lyrics'" ref="sidebarLyrics"\/>/)
+ const setup=app.slice(app.indexOf('const sidebarTarget='),app.indexOf('const groups=computed'))
+ const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','ready','auth','mustChange','wide','rightVisible','rightbarDesktop','sidebarView',setup+'\nreturn {sidebarTarget,sidebarHasLines,sidebarBothEmpty,sidebarActive,sidebarFollow,sidebarSeekLine}')(computed,watch,p,workspace,()=>{},useSyncedLyrics,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView)
+ return {...result,sidebarView,rightVisible,rightbarDesktop,wide,auth,run:()=>run(),state}
+}
+test('sidebar loads only visible lyrics or an empty queue, with no playback clock in queue mode',async()=>{
+ const calls=[],seeks=[];let pos=0,positionReads=0
+ const p={current:{id:'a'},upNext:[{id:'b'}],lyricOverride:null,get position(){positionReads++;return pos},seek:v=>seeks.push(v)}
+ const workspace={lyrics:async id=>{calls.push(id);return {offset_ms:500,lines:id==='empty'?[]:[{time_ms:1000,text:id},{time_ms:2000,text:'next'}]}}}
+ const f=sidebarFixture({workspace,p})
+ await f.run();assert.deepEqual(calls,[]);assert.equal(f.sidebarBothEmpty.value,false)
+ p.upNext=[];await f.run();assert.deepEqual(calls,['a']);assert.equal(f.sidebarHasLines.value,true);assert.equal(f.sidebarBothEmpty.value,false);assert.equal(positionReads,0)
+ f.sidebarView.value='lyrics';await f.run();pos=1.5;assert.equal(f.sidebarActive.value,1);f.sidebarSeekLine({time_ms:1000});assert.deepEqual(seeks,[.5]);f.sidebarFollow.value=false;assert.equal(f.sidebarFollow.value,false)
+ p.current={id:'empty'};await f.run();assert.equal(f.sidebarBothEmpty.value,true);assert.equal(f.sidebarHasLines.value,false);assert.equal(f.sidebarFollow.value,true)
+ p.upNext=[{id:'b'}];assert.equal(f.sidebarBothEmpty.value,false)
+ f.sidebarView.value='queue';await f.run();assert.equal(f.sidebarTarget.value,null)
+ p.upNext=[];f.rightbarDesktop.value=false;await f.run();assert.equal(f.sidebarTarget.value,null)
+ f.rightbarDesktop.value=true;f.rightVisible.value=false;await f.run();assert.equal(f.sidebarTarget.value,null)
+ f.rightVisible.value=true;f.wide.value=true;await f.run();assert.equal(f.sidebarTarget.value,null)
+ f.wide.value=false;p.current=null;await f.run();assert.equal(f.sidebarBothEmpty.value,true)
+ f.state.dispose()
+ assert.match(sidebar,/<SyncedLyricLines v-if="lines.length" compact/);assert.match(sidebar,/@update:follow="emit\('update:follow',\$event\)"/)
+ assert.match(app,/<aside class="rightbar" v-if="!wide&&rightVisible&&rightbarDesktop"[^>]*>[\s\S]*<SidebarLyrics v-if="sidebarView==='lyrics'"/)
  assert.match(app,/<div v-else class="right-queue-scroll"/)
 })
+test('signal card waits for confirmed lyric absence, rejects late/error results and reacts to an override',async()=>{
+ let finish;const p={current:{id:'old'},upNext:[],lyricOverride:null,position:0,seek(){}}
+ const workspace={lyrics:id=>id==='old'?new Promise(r=>finish=r):id==='error'?Promise.reject(Error('offline')):Promise.resolve({lines:[]})}
+ const f=sidebarFixture({workspace,p});const old=f.run();assert.equal(f.sidebarBothEmpty.value,false)
+ p.current={id:'new'};await f.run();assert.equal(f.sidebarBothEmpty.value,true)
+ finish({lines:[{time_ms:0,text:'late'}]});await old;assert.equal(f.sidebarBothEmpty.value,true)
+ p.lyricOverride={id:'new',data:{lines:[{time_ms:0,text:'override'}]}};await f.run();assert.equal(f.sidebarBothEmpty.value,false)
+ p.lyricOverride=null;p.current={id:'error'};await f.run();assert.equal(f.sidebarBothEmpty.value,false)
+ f.state.dispose()
+})
+
 test('a pending read after collapse or disposal cannot restore stale lyrics',async()=>{
  let finish;const pending=new Promise(r=>finish=r)
  const f=offsetFixture({lyrics:()=>pending})
@@ -123,7 +145,7 @@ test('sidebar shares active time, offset seek, rendering and scroll behavior wit
  const f=offsetFixture({lyrics:async()=>({lines:[{time_ms:1000,text:'a'},{time_ms:2000,text:'b'}],offset_ms:-250})})
  await f.load();f.p.position=1.24;assert.equal(f.active.value,-1);f.p.position=1.25;assert.equal(f.active.value,0);f.p.position=2.25;assert.equal(f.active.value,1)
  const seeks=[];f.p.seek=v=>seeks.push(v);f.follow.value=false;f.seekLine({time_ms:1000});assert.deepEqual(seeks,[1.25]);assert.equal(f.follow.value,true)
- assert.equal((source.match(/<SyncedLyricLines /g)||[]).length,2);assert.match(sidebar,/useSyncedLyrics\(/);assert.match(source,/useSyncedLyrics\(/)
+ assert.equal((source.match(/<SyncedLyricLines /g)||[]).length,2);assert.match(app,/useSyncedLyrics\(/);assert.match(source,/useSyncedLyrics\(/)
  assert.match(linesComponent,/scrollActiveLyric\(scroller.value,props.follow,props.active,props.compact\)/);assert.match(linesComponent,/font-size:14px/);assert.match(linesComponent,/font-size:13px/)
 })
 
@@ -138,7 +160,7 @@ test('sidebar uses the same fixed identity for both views and preserves bilingua
  const panel=app.slice(app.indexOf('<aside class="rightbar"'),app.indexOf('</aside>',app.indexOf('<aside class="rightbar"')))
  assert.equal((panel.match(/class="right-cover"/g)||[]).length,1)
  assert.match(panel,/<div class="right-identity">[\s\S]*<div class="right-lower">/)
- assert.doesNotMatch(panel,/right-quality|right-tabs|miniLyricsExpanded|slice\(0,5\)/)
+ assert.doesNotMatch(panel,/right-tabs|miniLyricsExpanded|slice\(0,5\)/);assert.match(panel,/<RouterLink v-if="sidebarBothEmpty" class="right-quality" to="\/signal"/);assert.match(panel,/class="right-empty-state muted small"/)
  assert.match(panel,/:icon="MicVocal"[\s\S]*@click="sidebarView='lyrics'"/)
  assert.match(panel,/:icon="ListMusic"[\s\S]*@click="sidebarView='queue'"/)
  assert.match(panel,/v-for="\(t,i\) in p.upNext"[\s\S]*@click="p.select\(p.index\+i\+1\)"/)
@@ -158,7 +180,7 @@ test('sidebar defaults to Up Next and places the queue icon first',()=>{
  const group=app.match(/<div class="right-view-switch"[^>]*>([\s\S]*?)<\/div>/)?.[1]
  assert.ok(group)
  assert.deepEqual([...group.matchAll(/<IconButton :icon="(\w+)"[^>]*@click="sidebarView='(\w+)'"\/>/g)].map(m=>m.slice(1)),[['ListMusic','queue'],['MicVocal','lyrics']])
- assert.match(app,/<SidebarLyrics v-if="sidebarView==='lyrics'" ref="sidebarLyrics"\/>\s*<div v-else class="right-queue-scroll"/)
+ assert.match(app,/<SidebarLyrics v-if="sidebarView==='lyrics'"[^>]*\/>\s*<div v-else class="right-queue-scroll"/)
  assert.match(source,/if\(mode.value==='lyrics'\)await loadLyrics\(id\)/)
 })
 
@@ -167,4 +189,13 @@ test('sidebar scroll viewport uses the space left by the removed status row',()=
  assert.doesNotMatch(panel,/Ready|right-status|sidebar-status/)
  assert.match(css,/\.live-app \.rightbar\{display:flex;[^}]*padding-bottom:0\}/)
  assert.doesNotMatch(css,/@media \(max-height:450px\)\{\.live-app \.rightbar\{[^}]*padding-bottom/)
+})
+
+
+test('double-empty signal card is the first lower-pane child and never changes cover size',()=>{
+ const panel=app.slice(app.indexOf('<aside class="rightbar"'),app.indexOf('</aside>',app.indexOf('<aside class="rightbar"')))
+ assert.match(panel,/<div class="right-lower">\s*<RouterLink v-if="sidebarBothEmpty" class="right-quality"[^>]*>[\s\S]*?<\/RouterLink>\s*<div class="right-title queue-head right-view-head">/)
+ assert.doesNotMatch(css,/\.rightbar\.both-empty \.right-identity/)
+ assert.match(css,/\.rightbar\.both-empty \.right-lower\{[^}]*overflow:auto/)
+ assert.match(css,/\.rightbar\.both-empty \.right-quality\{flex:none;/)
 })
