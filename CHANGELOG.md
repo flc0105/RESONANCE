@@ -1,3 +1,9 @@
+## v0.1.130
+
+- Persist library creation time and album entry dates in dedicated SQLite metadata tables; track entry dates remain independent of file modification time.
+- Use the stored dates for recent additions, including album/track/favorite/playlist sorting. Preserve entry dates through rescans, metadata edits, confirmed relocation and record merges. Maintain album dates transactionally on track changes.
+- Use the canonical library schema directly, without runtime migration or schema version assignment. Existing databases require the separate one-time maintenance command.
+
 ## v0.1.129
 
 - Reduce the split Play dropdown width by 20%, preserving all other styles and interactions.

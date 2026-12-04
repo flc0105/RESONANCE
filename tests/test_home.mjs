@@ -62,18 +62,18 @@ test('recent activity preserves relative labels and formats older dates as yyyy/
   const {vm,route}=fixture()
   const today=new Date(),localDay=offset=>new Date(today.getFullYear(),today.getMonth(),today.getDate()+offset,12)
   const stamp=new Date(today.getFullYear()-1,0,2,12),expected=`${stamp.getFullYear()}/01/02`
-  const mtime=d=>d.getTime()*1e6
+  const added_at=d=>d.getTime()
   const played_at=d=>d.toISOString().slice(0,19).replace('T',' ')
   for(const [offset,label] of [[0,'今天'],[-1,'昨天'],[-2,'2 天前'],[-6,'6 天前']]){
-    vm.activity.value='added';assert.equal(vm.activityTime({mtime:mtime(localDay(offset))}),label+'添加')
+    vm.activity.value='added';assert.equal(vm.activityTime({added_at:added_at(localDay(offset))}),label+'添加')
     vm.activity.value='played';assert.equal(vm.activityTime({played_at:played_at(localDay(offset))}),label+'播放')
   }
-  vm.activity.value='added';assert.equal(vm.activityTime({mtime:mtime(stamp)}),expected)
-  assert.equal(vm.activityTime({mtime:null}),'');assert.equal(vm.activityTime({mtime:'invalid'}),'')
+  vm.activity.value='added';assert.equal(vm.activityTime({added_at:added_at(stamp)}),expected)
+  assert.equal(vm.activityTime({added_at:null}),'');assert.equal(vm.activityTime({added_at:'invalid'}),'')
   vm.activity.value='played';assert.equal(vm.activityTime({played_at:played_at(stamp)}),expected)
   assert.equal(vm.activityTime({played_at:'invalid'}),'')
-  route.query.section='added';assert.equal(vm.activityTime({mtime:mtime(stamp)}),expected)
-  assert.equal(vm.activityTime({mtime:mtime(localDay(0))}),'今天添加')
+  route.query.section='added';assert.equal(vm.activityTime({added_at:added_at(stamp)}),expected)
+  assert.equal(vm.activityTime({added_at:added_at(localDay(0))}),'今天添加')
   route.query.section='played';vm.activity.value='added';assert.equal(vm.activityTime({played_at:played_at(stamp)}),expected)
   assert.equal(vm.activityTime({played_at:played_at(localDay(-1))}),'昨天播放')
 })

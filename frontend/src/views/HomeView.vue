@@ -56,9 +56,9 @@ onBeforeUnmount(()=>{request?.abort();observer?.disconnect()})
 const count=n=>Number(n||0).toLocaleString('en-US')
 function duration(seconds){const n=Math.max(0,Math.floor(Number(seconds)||0)),h=Math.floor(n/3600),m=Math.floor(n/60)%60,sec=n%60;return [h?`${h}h`:'',m?`${m}m`:'',sec||!n?`${sec}s`:''].filter(Boolean).join(' ')}
 function activityTime(t){
-  const added=(section.value||activity.value)==='added',raw=added?t.mtime:t.played_at
+  const added=(section.value||activity.value)==='added',raw=added?t.added_at:t.played_at
   if(!raw)return ''
-  const stamp=added?new Date(raw/1e6):new Date(raw.replace(' ','T')+'Z')
+  const stamp=added?new Date(raw):new Date(raw.replace(' ','T')+'Z')
   if(!Number.isFinite(stamp.getTime()))return ''
   const today=new Date(),day=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())
   const days=(day(today)-day(stamp))/86400000,action=added?'添加':'播放'

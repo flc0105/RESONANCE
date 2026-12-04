@@ -49,7 +49,7 @@ class AlbumYearTests(unittest.TestCase):
                   ('c','c','Beta','Beta',30,1,'match'),('aa','a','Alpha','Zulu',40,1,'other'),
                   ('gone','b','Zulu','Alpha',999,0,'other')]
             with lib.db() as c:
-                c.executemany('INSERT INTO tracks(id,album_id,album,albumartist,mtime,available,search,root,rel) VALUES (?,?,?,?,?,?,?,\'root\',?)', [(*r,r[0]+'.flac') for r in rows])
+                c.executemany('INSERT INTO tracks(id,album_id,album,albumartist,added_at,available,search,root,rel) VALUES (?,?,?,?,?,?,?,\'root\',?)', [(*r,r[0]+'.flac') for r in rows])
             ids=lambda **kw:[r['id'] for r in lib.albums(**kw)['items']]
             self.assertEqual(ids(),['b','c','a'])
             self.assertEqual(ids(sort='album'),['a','c','b'])
