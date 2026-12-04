@@ -5,6 +5,7 @@ import uuid
 from collections import Counter
 from pathlib import PurePosixPath
 from ..library import norm
+from ..media_paths import hidden_media_path
 
 PAGE_SIZE = 1000
 IDLE_TIMEOUT = 120
@@ -114,7 +115,7 @@ class Scanner:
             while not scan.cancelled():
                 page = self.library.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
                 for t in page['items']:
-                    if t['id'] not in seen:
+                    if t['id'] not in seen and not hidden_media_path(t['rel']):
                         tracks.append({key:t[key] for key in ('id','root','rel','title','source','codec')}); seen.add(t['id'])
                 offset += len(page['items'])
                 if offset >= page['total'] or not page['items']: break

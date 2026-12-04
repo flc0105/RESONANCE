@@ -94,22 +94,23 @@ test('save failure is visible without discarding current adjustment',async()=>{
  await f.load();f.adjustOffset(.25);await new Promise(r=>setTimeout(r,0));assert.equal(f.offset.value,.25);assert.deepEqual(f.errors,['歌词偏移保存失败：write failed'])
 })
 
-// The actual sidebar setup uses an inert null target when collapsed, not a hidden live list.
-test('collapsed sidebar neither loads lyrics nor reads position; reopening loads current track',async()=>{
- const props={expanded:true},calls=[],seeks=[];let pos=0,positionReads=0,watchHandler,state
+// The sidebar is unmounted outside the lyrics view; the shared resource is disposed.
+test('sidebar loads the current track, supports seek and follow, and is not mounted in queue or narrow layouts',async()=>{
+ const calls=[],seeks=[];let pos=0,positionReads=0,watchHandler,state
  const p={current:{id:'a'},lyricOverride:null,get position(){positionReads++;return pos},seek:v=>seeks.push(v)}
  const workspace={lyrics:async id=>{calls.push(id);return {offset_ms:500,lines:[{time_ms:1000,text:id},{time_ms:2000,text:'next'}]}}}
  const setup=sidebar.slice(sidebar.indexOf('const target='),sidebar.indexOf('</script>'))
  const useSyncedLyrics=args=>{state=sharedFixture(args);return state}
  const watch=(source,fn)=>watchHandler=()=>fn(source.value)
- const result=new Function('computed','watch','props','p','workspace','api','useSyncedLyrics',setup+'\nreturn {target,hasLines,active,follow,seekLine}')(computed,watch,props,p,workspace,()=>{},useSyncedLyrics)
+ const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','defineExpose',setup+'\nreturn {target,hasLines,active,follow,seekLine,toggleFollow}')(computed,watch,p,workspace,()=>{},useSyncedLyrics,()=>{})
  await watchHandler();assert.deepEqual(calls,['a']);assert.equal(result.hasLines.value,true)
- pos=1.5;assert.equal(result.active.value,1);result.seekLine({time_ms:1000});assert.deepEqual(seeks,[.5])
- props.expanded=false;await watchHandler();const reads=positionReads
- p.current={id:'b'};await watchHandler();pos=2;assert.equal(result.active.value,-1);assert.equal(positionReads,reads);assert.deepEqual(calls,['a']);assert.equal(result.hasLines.value,false)
- props.expanded=true;await watchHandler();assert.deepEqual(calls,['a','b']);assert.equal(state.lyrics.value.lines[0].text,'b');assert.equal(result.active.value,1)
- assert.match(sidebar,/<SyncedLyricLines v-if="hasLines" compact/);assert.match(sidebar,/:aria-expanded="expanded"/)
- assert.match(app,/<aside class="rightbar" v-if="!wide&&rightVisible">[\s\S]*<SidebarLyrics v-if="rightbarDesktop&&p.current" v-model:expanded="miniLyricsExpanded"\/>/)
+ pos=1.5;assert.equal(result.active.value,1);result.seekLine({time_ms:1000});assert.deepEqual(seeks,[.5]);result.toggleFollow();assert.equal(result.follow.value,false)
+ p.current=null;await watchHandler();const reads=positionReads;assert.equal(result.active.value,-1);assert.equal(positionReads,reads);assert.deepEqual(calls,['a']);assert.equal(result.hasLines.value,false)
+ p.current={id:'b'};await watchHandler();assert.deepEqual(calls,['a','b']);assert.equal(state.lyrics.value.lines[0].text,'b');assert.equal(result.active.value,1);assert.equal(result.follow.value,true)
+ state.dispose()
+ assert.match(sidebar,/<SyncedLyricLines v-if="hasLines" compact/);assert.match(sidebar,/defineExpose\(\{hasLines,follow,toggleFollow\}\)/)
+ assert.match(app,/<aside class="rightbar" v-if="!wide&&rightVisible&&rightbarDesktop">[\s\S]*<SidebarLyrics v-if="sidebarView==='lyrics'" ref="sidebarLyrics"\/>/)
+ assert.match(app,/<div v-else class="right-queue-scroll"/)
 })
 test('a pending read after collapse or disposal cannot restore stale lyrics',async()=>{
  let finish;const pending=new Promise(r=>finish=r)
@@ -129,15 +130,41 @@ test('sidebar shares active time, offset seek, rendering and scroll behavior wit
 test('compact follows the vertical midpoint without altering the full view anchor',()=>{
  const f=fixture();f.scroll(true);assert.deepEqual(f.calls,[['lines',{top:305,behavior:'auto'}]])
  f.follow.value=false;f.scroll(true);assert.equal(f.calls.length,1)
- assert.match(linesComponent,/height:260px/);assert.match(linesComponent,/text-align:center/);assert.doesNotMatch(linesComponent,/box-shadow:inset|background:color-mix|border:1px solid/)
+ assert.match(linesComponent,/flex:1;height:0;min-height:0/);assert.match(linesComponent,/text-align:center/);assert.doesNotMatch(linesComponent,/box-shadow:inset|background:color-mix|border:1px solid/)
 })
 
 
-test('sidebar collapse tightens only its following divider and bilingual groups gain 20 percent spacing',()=>{
- assert.match(sidebar,/<section class="sidebar-lyrics" :class="\{'is-collapsed':!expanded\}"/);
- assert.match(css,/\.sidebar-lyrics\.is-collapsed \+ \.right-divider\{margin-top:8px\}/);
- assert.match(app,/<SidebarLyrics[^>]*\/><div class="right-divider"\/>/);
- assert.match(linesComponent,/\.compact-lyrics\.live-lyrics\{[^}]*gap:8px/);
- assert.match(linesComponent,/\.compact-lyrics\.live-lyrics \.lyric-line\{padding:5px 4px/);
- assert.match(linesComponent,/\.compact-lyrics \.lyric-line small,[^}]*margin-top:2px/);
+test('sidebar uses the same fixed identity for both views and preserves bilingual spacing',()=>{
+ const panel=app.slice(app.indexOf('<aside class="rightbar"'),app.indexOf('</aside>',app.indexOf('<aside class="rightbar"')))
+ assert.equal((panel.match(/class="right-cover"/g)||[]).length,1)
+ assert.match(panel,/<div class="right-identity">[\s\S]*<div class="right-lower">/)
+ assert.doesNotMatch(panel,/right-quality|right-tabs|miniLyricsExpanded|slice\(0,5\)/)
+ assert.match(panel,/:icon="MicVocal"[\s\S]*@click="sidebarView='lyrics'"/)
+ assert.match(panel,/:icon="ListMusic"[\s\S]*@click="sidebarView='queue'"/)
+ assert.match(panel,/v-for="\(t,i\) in p.upNext"[\s\S]*@click="p.select\(p.index\+i\+1\)"/)
+ assert.match(css,/\.live-app \.rightbar\{display:flex;[^}]*overflow:hidden/)
+ assert.match(css,/\.live-app \.right-queue-scroll\{[^}]*overflow:auto/)
+ assert.match(linesComponent,/\.compact-lyrics\.live-lyrics\{[^}]*gap:8px/)
+ assert.match(linesComponent,/\.compact-lyrics\.live-lyrics \.lyric-line\{padding:5px 4px/)
+ assert.match(linesComponent,/\.compact-lyrics \.lyric-line small,[^}]*margin-top:2px/)
+ assert.match(linesComponent,/resizeObserver.observe\(scroller.value\)/)
+ assert.match(linesComponent,/onBeforeUnmount\(\(\)=>resizeObserver\?\.disconnect\(\)\)/)
+})
+
+
+test('sidebar defaults to Up Next and places the queue icon first',()=>{
+ const init=app.match(/const sidebarView=ref\('([^']+)'\)/)
+ assert.equal(init?.[1],'queue')
+ const group=app.match(/<div class="right-view-switch"[^>]*>([\s\S]*?)<\/div>/)?.[1]
+ assert.ok(group)
+ assert.deepEqual([...group.matchAll(/<IconButton :icon="(\w+)"[^>]*@click="sidebarView='(\w+)'"\/>/g)].map(m=>m.slice(1)),[['ListMusic','queue'],['MicVocal','lyrics']])
+ assert.match(app,/<SidebarLyrics v-if="sidebarView==='lyrics'" ref="sidebarLyrics"\/>\s*<div v-else class="right-queue-scroll"/)
+ assert.match(source,/if\(mode.value==='lyrics'\)await loadLyrics\(id\)/)
+})
+
+test('sidebar scroll viewport uses the space left by the removed status row',()=>{
+ const panel=app.slice(app.indexOf('<aside class="rightbar"'),app.indexOf('</aside>',app.indexOf('<aside class="rightbar"')))
+ assert.doesNotMatch(panel,/Ready|right-status|sidebar-status/)
+ assert.match(css,/\.live-app \.rightbar\{display:flex;[^}]*padding-bottom:0\}/)
+ assert.doesNotMatch(css,/@media \(max-height:450px\)\{\.live-app \.rightbar\{[^}]*padding-bottom/)
 })

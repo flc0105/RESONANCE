@@ -27,7 +27,7 @@ watch(()=>props.disabled,v=>{if(v)close()})
 onBeforeUnmount(()=>close())
 </script>
 <template>
-  <span v-if="$slots.context" ref="anchor" class="action-menu-context" @contextmenu.prevent.stop="contextMenu"><slot name="context"/></span>
+  <span v-if="$slots.context" ref="anchor" class="action-menu-context" data-context-hold @contextmenu.prevent.stop="contextMenu"><slot name="context"/></span>
   <span v-else ref="anchor" class="action-menu-anchor" :class="{outlined}"><IconButton :icon="icon||Ellipsis" :label="label" :disabled="disabled" :active="opened||active" aria-haspopup="menu" :aria-expanded="opened" :aria-controls="opened?id:undefined" @click="opened?close(true):open()" @keydown.down.prevent="open()" @keydown.up.prevent="open()"/></span>
   <Teleport to="body"><div v-if="opened" :id="id" ref="popup" class="menu-pop track-floating-menu action-menu-popup" :style="position" role="menu" :aria-label="label" @keydown="key"><button v-for="item in items" :key="item.key" type="button" :role="typeof item.checked==='boolean'?'menuitemcheckbox':'menuitem'" :aria-checked="typeof item.checked==='boolean'?item.checked:undefined" :disabled="item.disabled" :class="{'error-text':item.danger}" @click="select(item)"><component :is="item.icon" class="ic"/><span>{{item.label}}</span><Check v-if="item.checked" class="ic action-menu-check"/></button><div v-if="$slots.footer" class="action-menu-footer" role="group"><slot name="footer"/></div></div></Teleport>
 </template>

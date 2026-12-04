@@ -2,6 +2,7 @@
 import re, unicodedata
 from pathlib import Path
 from .library import norm, safe_path
+from .media_paths import hidden_media_path
 STAMP=re.compile(r'\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]')
 OFFSET=re.compile(r'^\[offset:\s*([+-]?\d+)\s*\]$',re.I)
 
@@ -23,7 +24,7 @@ def parse_lrc(text):
 
 def find_exact(parent,name):
     if not parent.is_dir(): return None
-    if '/' in name or '\\' in name or '\x00' in name: return None
+    if hidden_media_path(name) or '/' in name or '\\' in name or '\x00' in name: return None
     direct=parent/name
     if direct.is_file() and not direct.is_symlink(): return direct
     hits=[p for p in parent.iterdir() if norm(p.name)==norm(name) and p.is_file() and not p.is_symlink()]

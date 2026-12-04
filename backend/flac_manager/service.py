@@ -9,6 +9,7 @@ import subprocess
 from .reader import read,tags,streaminfo,block_summary,picture,Conflict,stat_key,digest
 from .writer import plan,stage,frame_hash
 from ..artwork import folder_candidates
+from ..media_paths import hidden_media_path
 from PIL import Image
 from io import BytesIO
 
@@ -32,7 +33,7 @@ class Manager:
                 p=self.lib.tracks(**args,limit=1000,offset=offset); rows+=p['items']; offset+=len(p['items'])
                 if offset>=p['total'] or not p['items']: break
         else: raise ValueError('Invalid scope')
-        return [dict(id=t['id'],rel=t['rel'],title=t['title'],source=t['source'],bits=t['bits'],rate=t['rate']) for t in rows if t['codec']=='FLAC' and t['available']]
+        return [dict(id=t['id'],rel=t['rel'],title=t['title'],source=t['source'],bits=t['bits'],rate=t['rate']) for t in rows if t['codec']=='FLAC' and t['available'] and not hidden_media_path(t['rel'])]
     def inspect(self,id):
         t,s=self.snapshot(id); vendor,rows=tags(s); info=streaminfo(s.blocks[0]); duration=info['duration']
         return dict(id=id,rel=t['rel'],source=t['source'],token=s.token,tags=rows,vendor=vendor,blocks=[block_summary(b,i) for i,b in enumerate(s.blocks)],info=dict(info,size=s.stat.st_size,audio_offset=s.audio_offset,bitrate=round((s.stat.st_size-s.audio_offset)*8/duration) if duration else 0,metadata_sha256=s.metadata_hash))

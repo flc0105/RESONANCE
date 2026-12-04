@@ -12,6 +12,7 @@ from ...artwork import NAMES as COVER_NAMES
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...file_locations import file_stamp, validate_locations, relocate_files
 from ...library import EXT, atomic_json, norm
+from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
 from .metadata import OnlineMetadata
@@ -110,10 +111,10 @@ class AlbumOrganizer:
             grouped={}; errors=[]; owners=defaultdict(set)
             def failed(exc): errors.append(str(exc))
             for parent,dirs,files in os.walk(directory,followlinks=False,onerror=failed):
-                dirs[:]=sorted(d for d in dirs if not d.startswith('.') and not (Path(parent)/d).is_symlink())
+                dirs[:]=sorted(d for d in dirs if not hidden_media_path(d) and not (Path(parent)/d).is_symlink())
                 for name in sorted(files):
                     path=Path(parent)/name
-                    if name.startswith('.') or path.suffix.lower()!='.flac' or path.is_symlink(): continue
+                    if hidden_media_path(name) or path.suffix.lower()!='.flac' or path.is_symlink(): continue
                     try:
                         stamp=file_stamp(path); audio=FLAC(path); fields=fields_of(audio)
                         if file_stamp(path)!=stamp: raise ValueError('读取期间文件发生变化')
@@ -148,13 +149,13 @@ class AlbumOrganizer:
                 for f in g['files']:
                     path=base/f['rel']; sub=Path(f['subpath'])
                     try:
-                        directory_audio=[p for p in path.parent.iterdir() if p.is_file() and p.suffix.lower() in EXT]
+                        directory_audio=[p for p in path.parent.iterdir() if not hidden_media_path(p.name) and p.is_file() and p.suffix.lower() in EXT]
                         lrc=find_exact(path.parent,path.stem+'.lrc')
                         if lrc is not None:
                             if sum(norm(p.stem)==norm(path.stem) for p in directory_audio)==1:
                                 companions.append((lrc,sub.with_name(lrc.name),False))
                             else:g['warnings'].append(f'歌词归属不明确，保留：{lrc.name}')
-                        only_group=len(owners[path.parent])==1 and all(p.suffix.lower()=='.flac' and not p.is_symlink() and not p.name.startswith('.') for p in directory_audio)
+                        only_group=len(owners[path.parent])==1 and all(p.suffix.lower()=='.flac' and not p.is_symlink() for p in directory_audio)
                         if only_group:
                             for name in COVER_NAMES:
                                 cover=path.parent/name

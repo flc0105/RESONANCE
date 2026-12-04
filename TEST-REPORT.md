@@ -378,3 +378,28 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 200/200 passed, including prior playback, lyric collapse/follow, list filters and Home panel regressions. Modified Vue script syntax checks passed.
 - Chromium static DOM comparisons with project CSS and shared scroll function: both themes at 1024, 1280 and 1600px (6/6). Collapsed divider top margin 24 to 8px, bilingual group spacing 15 to 18px; intra-group gap 2px, expanded divider spacing and full lyrics styles unchanged. First, middle and last active rows remain vertically centered within one pixel.
 - Vite build attempted: `vite: not found`. Real Vue mount and Safari not verified. Python/backend tests not rerun (frontend-only layout change).
+
+## v0.1.117 sidebar layout
+
+- Node suite: 200/200 passed. Modified SFC script syntax: 3/3 passed. HomeView source unchanged. The shared lyric resource disposal, seek, follow and independent Home toggle remain covered.
+- Chromium static DOM using the actual project styles and shared lyric scroll function: 120 visible view layouts (two themes, six widths, five heights, two views), 12 hidden panel layouts, 8 narrow viewport layouts and 8 old-breakpoint comparisons passed. First, middle and last lyrics centered; group spacing 18px and original/translation spacing 2px. The former 981–1100px main/sidebar overlap reproduced on the old baseline and was absent after the fix.
+- Vite build blocked by missing Vite. Real Vue mounting, browser route integration and Safari were not tested; backend tests were not rerun for this frontend-only change.
+
+## v0.1.118 — Default sidebar queue
+
+- Node: 201/201 passed, including the default queue and icon order regression, sidebar conditional mounting, late lyric response disposal, bilingual spacing and Home layout regressions. App.vue script syntax passed.
+- Sidebar lyric synchronization code unchanged: queue mode unmounts the lyric component; pending loads are invalidated on disposal, not transport-aborted. Full lyrics view and offline downloads retain their independent behavior.
+- Vite build attempted: `vite: not found`. Actual Vue mounting and Safari were not tested; backend tests not rerun for this frontend-only change.
+
+## v0.1.119 — Mobile UI and hidden media paths
+
+- Node: 204/204 passed (including three new touch gesture tests and existing playback regressions). Modified JS/Vue script and Python syntax checks passed.
+- Python: 96 related tests, 94 passed and 2 skipped (library, organizer, integrity, mora, FLAC Manager, online lyrics, scan). Hidden AppleDouble and directory regression checks preserve ordinary dotted names and reject hidden media access.
+- Vue 3.5.13 runtime template compiler: 12 changed templates passed. Chromium CDP touch events: long-press opens one context menu, trailing click suppressed, normal tap and movement cancellation preserved.
+- Full Vite build attempted: `vite: not found`; offline npm installation blocked by uncached dependencies. Flask HTTP integration and physical iOS Safari testing not performed.
+
+## v0.1.120 — Inline desktop search, sidebar space and native touch selection
+
+- Node: 208/208 passed, including native selection/drag suppression, unrelated selection and editable control preservation, desktop/mobile search layout contract and sidebar bottom-padding regression. App.vue script and context-hold.js syntax passed.
+- Chromium with Vue runtime compilation, actual App header/sidebar template fragments, mocked app dependencies and project CSS: six desktop size/theme combinations (741–1440px, including 440px height), same-row search, unchanged right action coordinates, focus, Escape, Ctrl+K and submission; queue and lyrics panel reach sidebar bottom. Mobile below-toolbar search preserved. CDP touch events on text/image fixtures confirmed one menu per hold, no selection/trailing click, normal tap, movement cancellation and editable input.
+- Full Vite build attempted: `vite: not found`. Physical iOS Safari and complete deployed app not tested. No backend code changed.

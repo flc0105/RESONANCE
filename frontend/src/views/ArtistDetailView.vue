@@ -12,6 +12,7 @@ import ArtistActions from '../components/ArtistActions.vue'
 import AlbumCard from '../components/AlbumCard.vue'
 import Cover from '../components/Cover.vue'
 import ArtistHero from '../components/ArtistHero.vue'
+import UiSelect from '../components/ui/UiSelect.vue'
 import TrackCollectionActions from '../components/TrackCollectionActions.vue'
 
 const route=useRoute(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
@@ -84,7 +85,7 @@ function playFavorite(i){p.playTrack(favorites.value,i)}
       </ArtistHero>
     </ArtistActions>
     <section class="artist-section" aria-labelledby="primary-albums-heading">
-      <div class="section-title"><h2 id="primary-albums-heading">主创专辑 <span class="count">{{primary.length}} 张</span></h2><select :value="sort" @change="setSort($event.target.value)" class="field artist-sort" aria-label="专辑排序"><option value="desc">发行时间降序</option><option value="asc">发行时间升序</option><option value="name">专辑名称</option></select></div>
+      <div class="section-title"><h2 id="primary-albums-heading">主创专辑 <span class="count">{{primary.length}} 张</span></h2><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div>
       <div v-if="primary.length" class="album-grid artist-albums"><AlbumCard v-for="album in primary" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无主创专辑</p>
     </section>
     <section class="artist-section" aria-labelledby="artist-favorites-heading">
@@ -109,4 +110,12 @@ function playFavorite(i){p.playTrack(favorites.value,i)}
 .artist-albums{grid-template-columns:repeat(5,minmax(0,1fr));gap:25px 18px}.favorite-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px}.favorite-card{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-width:0}.favorite-card:hover{border-color:var(--line2)}.mini-art{width:58px;height:58px;border-radius:5px;overflow:hidden;position:relative;flex:none;background:var(--surface2);padding:0;border:0;cursor:pointer}.mini-art :deep(.art){width:100%;height:100%;object-fit:cover}.play-overlay{position:absolute;inset:0;display:grid;place-items:center;background:#0007;color:#fff;opacity:0}.mini-art:hover .play-overlay,.mini-art:focus-visible .play-overlay,.play-overlay.active{opacity:1}.favorite-copy{min-width:0;flex:1;text-align:left}.favorite-copy strong,.favorite-copy small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.favorite-copy strong{font-weight:620;font-size:13px}.favorite-copy small{font-size:11px;color:var(--muted);margin-top:4px}.favorite-card .duration{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}.favorite-card :deep(.track-collection-actions){flex:none}.track-entry{margin-top:30px;border-top:1px solid var(--line);padding-top:17px;display:flex;justify-content:flex-end}.artist-empty{color:var(--muted);font-size:13px;padding:14px 0}
 @container(max-width:820px){.identity{align-items:flex-start;flex-direction:column;gap:13px}.identity-actions{justify-content:flex-start;flex:auto}.artist-albums{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @container(max-width:610px){.artist-albums{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}.favorite-grid{grid-template-columns:1fr;gap:7px}.identity h1{font-size:39px}.identity .summary{font-size:11px}.artist-section{margin-top:25px}.artist-section h2{font-size:17px}.mini-art{width:49px;height:49px}.favorite-card{padding:8px 9px;gap:9px}.favorite-card :deep(.icon-btn){width:28px;height:28px}.track-entry .btn{width:100%}}
+@media(max-width:740px){
+ .identity{align-items:stretch;gap:12px}
+ .identity-actions{width:100%;display:flex;flex-wrap:wrap;justify-content:flex-start!important;gap:5px;padding:0}
+ .identity-actions .btn{flex:0 1 auto;gap:4px;padding:6px 7px;font-size:11px;min-height:32px}
+ .identity-actions .ic{width:14px;height:14px;flex:none}
+ .identity-actions .btn:last-child>.ic:last-child{width:12px}
+ .artist-sort{max-width:160px}
+}
 </style>

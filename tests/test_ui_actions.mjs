@@ -271,7 +271,7 @@ test('folder failure controls retry both panes through one shared request and pr
 
 test('global scan lives beside search, directory menu and saved settings row use exact scopes',async()=>{
  const app=await src('App.vue'),library=await src('views/LibraryView.vue'),playlist=await src('views/PlaylistsView.vue'),folder=await src('views/FoldersView.vue'),settings=await src('views/SettingsView.vue')
- assert.match(app,/<\/form><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
+ assert.match(app,/<\/form><\/div><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
  assert.doesNotMatch(library,/l.start\(/);assert.doesNotMatch(playlist,/l.start\(/)
  assert.match(folder,/v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"[\s\S]*?扫描该目录[\s\S]*?扫描该音乐库/)
  assert.match(settings,/<IconButton :icon="RefreshCw"[\s\S]*?@click="scanRoot\(root\)"\/><button class="btn"[^>]*@click="cfg.roots.splice/)
@@ -344,4 +344,12 @@ test('shared thin scrollbars use the original main-page theme colors, including 
  assert.match(css,/::-webkit-scrollbar\{width:6px;height:6px\}/)
  assert.match(dark,/--scrollbar-thumb:#353b43/);assert.match(light,/--scrollbar-thumb:#c8cdd6/)
  for(const theme of [dark,light])assert.match(theme,/\.filters\{[^}]*scrollbar-width:none/)
+})
+
+test('desktop search expands inside the toolbar while mobile retains its popup',async()=>{
+ const app=await src('App.vue')
+ assert.match(app,/class="global-search" :class="\{'search-open':searchOpen\}"/)
+ assert.match(app,/@media\(min-width:741px\)\{[\s\S]*?\.global-search\.search-open>\.icon-btn\{display:none\}[\s\S]*?\.live-app \.global-search \.live-search\{position:static;/)
+ assert.match(app,/@media\(max-width:740px\)\{[^\n]*\.live-app \.global-search \.live-search\{position:absolute;/)
+ assert.match(app,/function showSearch\(\)\{[^}]*searchInput\.value\?\.focus\(\)/)
 })

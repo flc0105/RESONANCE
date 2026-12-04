@@ -2,6 +2,7 @@ import {createApp} from 'vue'
 import {createPinia,disposePinia} from 'pinia'
 import {createRouter,createWebHistory} from 'vue-router'
 import App from './App.vue'
+import {installContextHold} from './components/ui/context-hold.js'
 import LibraryView from './views/LibraryView.vue'
 import FoldersView from './views/FoldersView.vue'
 import PlaybackView from './views/PlaybackView.vue'
@@ -30,4 +31,5 @@ async function mountApplication(setup=()=>({})){
   else await router.isReady()
   app.mount('#app')
 }
+installContextHold()
 startOfflineSupport(mountApplication)

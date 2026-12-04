@@ -1,3 +1,23 @@
+## v0.1.120
+
+- Expand desktop search inline in the toolbar, retaining the mobile search popup. Remove the unused bottom padding from the Now Playing sidebar.
+- Suppress native touch selection and image dragging in context-menu targets, preserving text editing and normal scroll/tap behavior.
+
+## v0.1.119
+
+- Collapse global search to a button and remove the redundant Now Playing sidebar status row. Retain the default queue and existing playback behavior.
+- Compact mobile artist actions, widen mobile track-information cards, and separate mobile FLAC file, block and detail panels. Replace raw artist/organizer selects and FLAC checkboxes with existing themed components.
+- Reuse existing context-menu handlers for touch long-press; cancel on scrolling/movement and prevent the subsequent accidental click.
+- Exclude dot-prefixed media files and subdirectories from scanning, folder browsing and applicable media operations; preserve physical files and application-internal files.
+
+## v0.1.118
+
+- Default the Now Playing sidebar to Up Next and place the queue icon before the synchronized lyrics icon.
+
+## v0.1.117
+
+- Keep the Now Playing cover and track identity fixed, switch between synchronized lyrics and a scrollable queue with compact icons, and resize the cover in short windows. Remove the redundant sidebar quality and lyrics/info buttons. Align the desktop panel and main-column breakpoints to prevent overlap.
+
 ## v0.1.116
 
 - Reduce the divider spacing below collapsed sidebar lyrics and increase spacing between bilingual lyric groups by 20%.

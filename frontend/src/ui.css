@@ -129,3 +129,10 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
  .live-app .track-row-actions{justify-content:center}
 }
 @container (max-width:330px){.live-app .track-table-wrap .tracks .col-title{padding-left:4px}}
+
+/* Keep touch callouts from covering the app context menu. Native scrolling stays enabled. */
+@media (any-pointer:coarse){
+ [data-context-hold],[data-context-hold] *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+ [data-context-hold] img{-webkit-user-drag:none}
+ [data-context-hold] :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])),[data-context-hold] [contenteditable]:not([contenteditable="false"]) *{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
+}

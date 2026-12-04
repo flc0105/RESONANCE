@@ -175,3 +175,15 @@
 .fm-tool-dialog .kv>.fm-pcm-row{align-items:center}
 .fm-pcm-result{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .fm-pcm-details{min-width:0;overflow-wrap:anywhere}
+
+/* Separate file, block navigation and editor panels on phones. */
+@media(max-width:740px){
+ .fm-layout.fm-mobile-blocks .fm-nav{display:flex;flex-direction:column;min-width:0;margin:0!important;padding:12px!important}
+ .fm-mobile-blocks .fm-merged-heading{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;align-items:start}
+ .fm-mobile-blocks .fm-heading-text h2{overflow-wrap:anywhere}
+ .fm-mobile-blocks .fm-filename{white-space:normal;overflow-wrap:anywhere}
+ .fm-mobile-blocks .fm-block-location{text-align:left;min-width:0;line-height:1.5}
+ .fm-mobile-blocks .fm-tag-count{margin-left:auto;white-space:nowrap}
+ .fm-mobile-blocks .fm-tag-row,.fm-mobile-blocks .fm-tag-head{grid-template-columns:36px minmax(65px,.75fr) minmax(0,1.4fr);gap:4px}
+}
+.fm-row-select .ui-checkbox-mark{cursor:pointer}

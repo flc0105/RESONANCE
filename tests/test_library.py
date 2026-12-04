@@ -292,6 +292,35 @@ class LibraryTests(unittest.TestCase):
             for table in ('favorites','playlist_items','play_events','lyric_offsets','track_artists'):
                 self.assertEqual(c.execute(f'SELECT count(*) FROM {table}').fetchone()[0],0)
 
+    def test_dot_entries_are_excluded_from_scan_and_music_operations(self):
+        from backend.file_locations import location
+        from backend.lyrics import find_exact
+        music=Path(self.work.name)/'hidden-fixture';music.mkdir()
+        visible=music/'01.flac';shutil.copy2(self.file,visible)
+        apple=music/'._01.flac';apple.write_bytes(b'AppleDouble, not FLAC')
+        hidden=music/'.hidden';hidden.mkdir();shutil.copy2(self.file,hidden/'02.flac')
+        (music/'.DS_Store').write_bytes(b'keep')
+        (music/'.01.lrc').write_text('keep')
+        self.lib.set_config({'roots':[{'path':str(music)}]});self.lib.scan()
+        root=self.lib.roots()[0];rid=root['id']
+        self.assertEqual(self.lib.scan_status()['error_count'],0)
+        self.assertEqual(self.lib.scan_status()['processed'],1)
+        self.assertEqual([t['rel'] for t in self.lib.tracks()['items']],['01.flac'])
+        self.assertEqual([f['name'] for f in self.lib.folder(rid)],['01.flac'])
+        self.assertEqual([f['rel'] for f in self.lib.folder(rid,q='flac')],['01.flac'])
+        for rel in ('._01.flac','.hidden/02.flac','.hidden'):
+            with self.assertRaises(ValueError):safe_path(music,rel)
+            with self.assertRaises(ValueError):location(root,rel)
+        with self.assertRaises(ValueError):self.lib.scan_targets(rid,'.hidden')
+        self.assertIsNone(find_exact(music,'.01.lrc'))
+        self.assertEqual(apple.read_bytes(),b'AppleDouble, not FLAC')
+        self.assertTrue((hidden/'02.flac').is_file())
+        self.assertTrue((music/'.DS_Store').is_file())
+        # Ordinary directories containing dots remain available.
+        dotted=music/'album.v2';dotted.mkdir();shutil.copy2(self.file,dotted/'03.flac')
+        self.lib.scan();self.assertEqual(self.lib.scan_status()['processed'],2)
+        self.assertEqual(self.lib.scan_status()['error_count'],0)
+
     def test_scan_specs_and_integrity(self):
         self.assertEqual(self.lib.stats()['tracks'],1); self.assertEqual(self.track['bits'],24);self.assertEqual(self.track['rate'],96000);self.assertEqual(self.track['channels'],2)
         self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())
