@@ -97,7 +97,7 @@ test('album and folder menus forward the selected scope to the common host',asyn
   const albumText=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
   const section=albumText.slice(albumText.indexOf('const albumActions='),albumText.indexOf('async function action(kind)'))
   const action=registeredActions(['integrity'],'album.actions')[0],opened=[]
-  const deps={computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
+  const deps={computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
   const albumState=new Function(...Object.keys(deps),section+'return {albumActions,albumAction}')(...Object.values(deps))
   assert.equal(albumState.albumActions.value.at(-1).key,action.key);albumState.albumAction(action.key)
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])

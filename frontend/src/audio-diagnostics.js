@@ -15,7 +15,7 @@ export async function probeOutput(env=globalThis){
 // playback startup path may call prepare(); a cache hit never delays play().
 export function createOutputDiagnostics(env=globalThis){
  let result=null,fresh=false,generation=0,pending=null
- function invalidate(){generation++;fresh=false;result=null}
+ function invalidate(){generation++;fresh=false}
  env.navigator?.mediaDevices?.addEventListener?.('devicechange',invalidate)
  function prepare(){
   if(fresh)return null
@@ -27,21 +27,22 @@ export function createOutputDiagnostics(env=globalThis){
   }
   return pending
  }
- return {get result(){return result},prepare,invalidate}
+ return {get result(){return result},get refreshPending(){return generation>0&&!fresh},prepare,invalidate}
 }
 
 export function describeBrowser(browser,playing){
  return playing&&browser.ready>=3?'正在播放':browser.ready>=3?'可播放数据已就绪':browser.ready===2?'当前媒体数据已就绪':browser.ready===1?'元数据已就绪':'等待媒体数据'
 }
 
-export function describeOutput(probe,streamRate,deviceKnown){
+export function describeOutput(probe,streamRate,deviceKnown,refreshPending=false){
  const parts=[]
  if(deviceKnown)parts.push('浏览器报告的设备名称')
- if(probe?.sampleRate)parts.push(`设备首选采样率 ${probe.sampleRate/1000} kHz（Web Audio）`)
+ if(probe?.sampleRate)parts.push(`${refreshPending?'上次探测 · ':''}设备首选采样率 ${probe.sampleRate/1000} kHz（Web Audio）`)
  if(probe?.maxChannels)parts.push(`最大 ${probe.maxChannels} ch`)
  if(probe?.baseLatency)parts.push(`基础延迟 ${(probe.baseLatency*1000).toFixed(2)} ms`)
  if(probe?.outputLatency)parts.push(`输出延迟 ${(probe.outputLatency*1000).toFixed(2)} ms`)
- if(probe?.sampleRate&&Number(streamRate)>0&&probe.sampleRate!==Number(streamRate))parts.push('与 STREAM 采样率不同，可能重采样')
+ if(!refreshPending&&probe?.sampleRate&&Number(streamRate)>0&&probe.sampleRate!==Number(streamRate))parts.push('与 STREAM 采样率不同，可能重采样')
  if(!probe?.sampleRate)parts.push('设备首选采样率未知')
+ if(refreshPending)parts.push('下次播放前刷新')
  return parts.join(' · ')
 }

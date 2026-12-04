@@ -199,3 +199,22 @@ test('double-empty signal card is the first lower-pane child and never changes c
  assert.match(css,/\.rightbar\.both-empty \.right-lower\{[^}]*overflow:auto/)
  assert.match(css,/\.rightbar\.both-empty \.right-quality\{flex:none;/)
 })
+
+test('right pane drag preserves divider height across compact layout and reverses continuously',()=>{
+ const ref=value=>({value}),code=app.slice(app.indexOf('const rightPane=ref(null)'),app.indexOf("const sidebarView=ref('queue')"))
+ const s=new Function('ref','getComputedStyle',code+'\nreturn {rightPane,paneHeight,compactAt,startPaneResize,movePaneResize,stopPaneResize,keyPaneResize}')(ref,()=>({paddingTop:'20px',paddingBottom:'0px'}))
+ const height=()=>s.paneHeight.value??350,cover={getBoundingClientRect:()=>({height:s.paneHeight.value!==null&&height()<=s.compactAt.value?64:height()-60})}
+ const identity={clientWidth:290,getBoundingClientRect:()=>({height:height()}),querySelector:()=>cover}
+ s.rightPane.value={clientHeight:800,querySelector:()=>identity}
+ let capture;const e={button:0,pointerId:1,clientY:400,currentTarget:{setPointerCapture:id=>capture=id}}
+ s.startPaneResize(e);assert.equal(capture,1);assert.equal(s.compactAt.value,130);s.movePaneResize({...e,pointerId:2,clientY:250});assert.equal(s.paneHeight.value,null)
+ for(let d=1;d<=286;d++){s.movePaneResize({...e,clientY:400-d});assert.equal(s.paneHeight.value,350-d)}
+ s.movePaneResize({...e,clientY:0});assert.equal(s.paneHeight.value,64)
+ s.stopPaneResize(e);s.startPaneResize({...e,clientY:114});s.movePaneResize({...e,clientY:115});assert.equal(s.paneHeight.value,65);assert.equal(s.compactAt.value,130)
+ for(let d=285;d>0;d--){s.movePaneResize({...e,clientY:400-d});assert.equal(s.paneHeight.value,350-d)}
+ s.movePaneResize(e);assert.equal(s.paneHeight.value,null);s.stopPaneResize(e);s.movePaneResize({...e,clientY:0});assert.equal(s.paneHeight.value,null)
+ s.keyPaneResize({key:'Home',preventDefault(){}});assert.equal(s.paneHeight.value,64);s.keyPaneResize({key:'ArrowDown',preventDefault(){}});assert.equal(s.paneHeight.value,80);s.keyPaneResize({key:'End',preventDefault(){}});assert.equal(s.paneHeight.value,null)
+ assert.doesNotMatch(code,/localStorage|sessionStorage|browserStorage/);assert.match(app,/class="right-pane-splitter"[^>]*@lostpointercapture="stopPaneResize"/);assert.match(css,/var\(--right-identity-height\)/);assert.doesNotMatch(css,/right-pane-splitter::after/)
+ assert.match(css,/\.rightbar\.compact-identity \.right-identity\{flex-direction:row;align-items:center;gap:10px\}/);assert.match(css,/@container \(max-height:440px\)\{[\s\S]*?flex-direction:row/);assert.match(css,/@container \(max-height:230px\)/)
+ assert.match(app,/<QueueSummary :remaining=/);assert.match(source,/<QueueSummary :remaining=/)
+})

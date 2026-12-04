@@ -7,6 +7,8 @@ const props=defineProps({root:Object,name:String,path:{type:String,default:''},s
 const emit=defineEmits(['navigate','folder-menu'])
 const l=useLibrary(), loader=inject('folderLoader',null)||createFolderLoader()
 const retrySignal=inject('folderRetry',null)
+const contextMenu=inject('folderContext',null)
+const contextTarget=computed(()=>contextMenu?.value?.origin==='tree'&&contextMenu.value.root===props.root.id&&contextMenu.value.path===props.path)
 const open=ref(false),loaded=ref(false),busy=ref(false),children=ref([]),error=ref('')
 let requested=-1,serial=0
 const selected=computed(()=>props.root.id===props.selectedRoot&&props.path===props.selectedPath)
@@ -36,7 +38,7 @@ onBeforeUnmount(()=>serial++)
 </script>
 <template>
   <div class="folder-node">
-    <div data-context-hold @contextmenu.prevent.stop="emit('folder-menu',$event,root.id,path,name)" class="node-line" :class="{chosen:selected}" :style="{'--level':level}">
+    <div data-context-hold @contextmenu.prevent.stop="emit('folder-menu',$event,root.id,path,name)" class="node-line" :class="{chosen:selected,'context-target':contextTarget}" :style="{'--level':level}">
       <button class="icon-btn node-expand" :class="{'node-leaf':leaf}" :disabled="leaf" :aria-label="open?'收起':'展开'" :aria-expanded="expanded" :aria-busy="busy" @click.stop="toggle"><component :is="expanded?ChevronDown:ChevronRight" class="ic"/></button>
       <button class="plain-button node-name" :title="name" @click="emit('navigate',root.id,path)"><component :is="!path?HardDrive:expanded?FolderOpen:Folder" class="ic"/><span>{{name}}</span></button>
       <button v-if="error&&open" type="button" class="icon-btn node-retry" @click.stop="retry" aria-label="加载失败 · 重试" :title="'加载失败 · 重试：'+error"><RefreshCw class="ic"/></button>

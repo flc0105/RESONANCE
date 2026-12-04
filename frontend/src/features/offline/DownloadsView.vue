@@ -2,7 +2,7 @@
 import {computed,ref,onMounted,watch} from 'vue'
 import {useRouter} from 'vue-router'
 import UiActionMenu from '../../components/ui/UiActionMenu.vue'
-import {Play,Pause,Trash2,Info,ListPlus,Search} from 'lucide-vue-next'
+import {Play,Pause,Trash2,Info,ListStart,ListPlus,Search} from 'lucide-vue-next'
 import {usePlayer} from '../../stores/player'
 import {useLibrary} from '../../stores/library'
 import {time} from '../../api'
@@ -29,9 +29,9 @@ watch(()=>downloads.state.revision,()=>refresh())
 async function refresh(){try{records.value=await list();localPage.value=Math.max(0,Math.min(localPage.value,Math.ceil(filtered.value.length/pageSize)-1));localSelected.value=localSelected.value.filter(id=>records.value.some(r=>r.id===id))}catch(e){error.value=e.message}}
 function selectLocal(id,value){localSelected.value=value?[...new Set([...localSelected.value,id])]:localSelected.value.filter(x=>x!==id)}
 function play(id){if(!offline)return;const items=filtered.value.map(localTrack);if(id&&p.current?.id===id&&p.playing){p.pause();return}p.playList(items,id?items.findIndex(t=>t.id===id):0)}
-function enqueue(){if(!offline)return;p.add(filtered.value.filter(r=>localSelected.value.includes(r.id)).map(localTrack));l.notify('已加入队列')}
-const bulkActions=computed(()=>[...(offline?[{key:'queue',label:'加入队列',icon:ListPlus,disabled:!localSelected.value.length}]:[]),{key:'delete',label:`删除所选（${localSelected.value.length}）`,icon:Trash2,disabled:busy.value||!localSelected.value.length,danger:true}])
-function bulkAction(key){if(!localSelected.value.length)return;if(key==='queue'&&offline)enqueue();else if(key==='delete'&&!busy.value)requestDelete(localSelected.value)}
+function enqueue(next=false){if(!offline)return;p.add(filtered.value.filter(r=>localSelected.value.includes(r.id)).map(localTrack),next);l.notify(next?'已添加为下一首':'已添加到队列末尾')}
+const bulkActions=computed(()=>[...(offline?[{key:'next',label:'添加为下一首',icon:ListStart,disabled:!localSelected.value.length},{key:'queue',label:'添加到队列末尾',icon:ListPlus,disabled:!localSelected.value.length}]:[]),{key:'delete',label:`删除所选（${localSelected.value.length}）`,icon:Trash2,disabled:busy.value||!localSelected.value.length,danger:true}])
+function bulkAction(key){if(!localSelected.value.length)return;if((key==='next'||key==='queue')&&offline)enqueue(key==='next');else if(key==='delete'&&!busy.value)requestDelete(localSelected.value)}
 function rowActions(record){return [...(offline?[{key:'info',label:'曲目信息',icon:Info}]:[]),{key:'delete',label:'删除下载',icon:Trash2,disabled:busy.value,danger:true}]}
 function rowAction(key,record){if(key==='info'&&offline)router.push({path:'/info',query:{id:record.id}});else if(key==='delete'&&!busy.value)requestDelete([record.id])}
 function requestDelete(ids){deleteIds.value=[...ids]}

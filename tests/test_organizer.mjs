@@ -8,11 +8,11 @@ const panel=await readFile(new URL(root+'MetadataPanel.vue',import.meta.url),'ut
 const css=await readFile(new URL(root+'organizer.css',import.meta.url),'utf8')
 const ref=value=>({value})
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
-function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true){
+function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
   const deps={ref,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
-      case 'report':return null
+      case 'report':return report
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
       case 'preview':return {id:'plan',ready:!!params.edits.g.year,groups:[],errors:[]}
       case 'metadata.context':return group
@@ -71,4 +71,14 @@ test('download uses raw text and provider filename without executing JSONP',asyn
     new Function('metadata','top','document','URL','setTimeout',fn+'\ndownloadMetadata()')({value:{raw,format,filename}},{value:body},{body,createElement:()=>link},url,fn=>fn())
     assert.equal(link.download,filename);assert.equal(await blob.text(),raw);assert.ok(clicked&&removed&&revoked)
   }
+})
+
+test('reopening starts a fresh scan after a finished job but reconnects a running one',async()=>{
+ const context={rootId:'r',path:'folder',name:'folder'}
+ for(const state of ['completed','failed','running']){
+  const f=fixture(source,context,true,{state,scope:context,completed:1,total:1});await f.mount()
+  if(state==='running'){assert.equal(f.state.job.value.state,'running');assert.equal(f.calls.some(c=>c.action==='scan'),false)}
+  else{assert.equal(f.state.job.value,null);assert.equal(f.state.scan.value.id,'scan');assert.equal(f.calls.filter(c=>c.action==='scan').length,1)}
+  f.dispose()
+ }
 })
