@@ -19,17 +19,17 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
     <div class="section-head"><div><div class="eyebrow">SETTINGS</div><h1>设置</h1><p>按你的喜好调整播放器</p></div></div>
     <div class="settings-stack">
       <template v-if="cfg">
-        <SettingsPanel title="音乐库根目录" description="填写服务端实际可访问的绝对路径。外部挂载由系统负责，播放器只读扫描。">
+        <SettingsPanel title="音乐库" description="填写服务端实际可访问的绝对路径。">
           <div v-for="(root,i) in cfg.roots" :key="i" class="root-form"><FolderOpen class="ic"/><input v-model="root.name" class="field" placeholder="名称" aria-label="目录名称"><input v-model="root.path" class="field path-field" placeholder="/mnt/music" aria-label="绝对路径"><div class="root-actions"><IconButton :icon="RefreshCw" :label="savedRoot(root)?'扫描该音乐库':'请先保存音乐库'" :disabled="busy||l.scan.running||!savedRoot(root)" @click="scanRoot(root)"/><button class="btn" :disabled="l.scan.running" @click="cfg.roots.splice(i,1)"><Trash2 class="ic"/>移除</button></div></div>
           <template #footer><button class="btn" @click="cfg.roots.push({name:'Music',path:''})"><Plus class="ic"/>添加音乐目录</button><button class="btn primary" :disabled="busy||l.scan.running" @click="save(true)">保存并扫描</button></template>
         </SettingsPanel>
         <SettingsPanel title="同步歌词" description="同一 LRC 文件内相邻相同时间戳的两行识别为原文和译文。">
           <SettingField label="同目录同名 LRC"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.sidecar">启用</UiCheckbox></template></SettingField>
-          <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc · 在线歌词保存位置（手动保存）"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" class="field" placeholder="/mnt/lyrics"></template></SettingField>
+          <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" class="field" placeholder="/mnt/lyrics"></template></SettingField>
           <SettingField label="匹配优先级"><template #default="{id}"><UiSelect :id="id" aria-label="匹配优先级" v-model="cfg.lyrics.priority" :options="lyricOptions"/></template></SettingField>
           <template #footer><button class="btn primary" :disabled="busy||l.scan.running" @click="save()">保存设置</button></template>
         </SettingsPanel>
-        <SettingsPanel title="专辑封面" description="首选来源不可用时自动尝试另一种来源，不修改原始文件。">
+        <SettingsPanel title="专辑封面" description="首选来源不可用时自动尝试另一种来源。">
           <SettingField label="封面读取优先级" description="目录封面：cover.jpg 等"><template #default="{id}"><UiSelect :id="id" aria-label="封面读取优先级" v-model="cfg.artwork.priority" :options="coverOptions"/></template></SettingField>
           <template #footer><button class="btn primary" :disabled="busy||l.scan.running" @click="save(true)">保存并更新封面</button></template>
         </SettingsPanel>
