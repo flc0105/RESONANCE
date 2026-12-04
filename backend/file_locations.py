@@ -6,6 +6,7 @@ import shutil
 import stat
 from pathlib import Path
 from .library import EXT, ident, norm, safe_path
+from .media_paths import hidden_media_path
 
 
 def file_stamp(path):
@@ -18,7 +19,7 @@ def file_stamp(path):
 def location(root, relative, *, exists=False):
     base = Path(root['path']).resolve(strict=True)
     rel = Path(relative)
-    if not relative or rel.is_absolute() or '..' in rel.parts or rel == Path('.'):
+    if not relative or rel.is_absolute() or '..' in rel.parts or rel == Path('.') or hidden_media_path(rel):
         raise ValueError('无效文件位置')
     p = base
     for part in rel.parts:

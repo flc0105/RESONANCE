@@ -1,5 +1,5 @@
 <script setup>
-import {ref,watch,nextTick} from 'vue'
+import {ref,watch,nextTick,onMounted,onBeforeUnmount} from 'vue'
 import {scrollActiveLyric} from '../synced-lyrics'
 const props=defineProps({lines:{type:Array,default:()=>[]},active:{type:Number,default:-1},follow:Boolean,translation:Boolean,seekable:Boolean,mobile:Boolean,compact:Boolean,emptyText:String})
 const emit=defineEmits(['update:follow','seek'])
@@ -9,6 +9,15 @@ function resetScroll(){if(scroller.value)scroller.value.scrollTop=0}
 function pauseFollow(){emit('update:follow',false)}
 watch(()=>[props.active,props.follow,props.lines],()=>nextTick(scroll),{immediate:true})
 watch(()=>props.translation,()=>{if(props.mobile||props.compact)nextTick(scroll)})
+// The sidebar viewport changes with window height; re-center only while following.
+let resizeObserver
+onMounted(()=>{
+  if(props.compact&&scroller.value&&typeof ResizeObserver!=='undefined'){
+    resizeObserver=new ResizeObserver(()=>nextTick(scroll))
+    resizeObserver.observe(scroller.value)
+  }
+})
+onBeforeUnmount(()=>resizeObserver?.disconnect())
 defineExpose({scroll,resetScroll})
 </script>
 <template>
@@ -18,7 +27,8 @@ defineExpose({scroll,resetScroll})
   </div>
 </template>
 <style scoped>
-.compact-lyrics.live-lyrics{height:260px;min-height:0;max-height:none;padding:130px 6px!important;gap:8px;scrollbar-width:thin;overscroll-behavior:contain;scrollbar-gutter:stable both-edges}
+.compact-lyrics.live-lyrics{flex:1;height:0;min-height:0;max-height:none;padding:0 6px!important;gap:8px;scrollbar-width:thin;overscroll-behavior:contain;scrollbar-gutter:stable both-edges}
+.compact-lyrics.live-lyrics::before,.compact-lyrics.live-lyrics::after{content:"";flex:0 0 50%}
 .compact-lyrics.live-lyrics .lyric-line{padding:5px 4px;width:100%;text-align:center;text-shadow:none;color:var(--muted);opacity:1;overflow-wrap:anywhere;background:transparent}
 .compact-lyrics .lyric-line b,.compact-lyrics .lyric-line.current b{font-size:14px;font-weight:550;line-height:1.4;letter-spacing:0}
 .compact-lyrics .lyric-line small,.compact-lyrics .lyric-line.current small{font-size:13px;line-height:1.4;margin-top:2px;color:inherit}

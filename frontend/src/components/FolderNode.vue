@@ -36,7 +36,7 @@ onBeforeUnmount(()=>serial++)
 </script>
 <template>
   <div class="folder-node">
-    <div @contextmenu.prevent.stop="emit('folder-menu',$event,root.id,path,name)" class="node-line" :class="{chosen:selected}" :style="{'--level':level}">
+    <div data-context-hold @contextmenu.prevent.stop="emit('folder-menu',$event,root.id,path,name)" class="node-line" :class="{chosen:selected}" :style="{'--level':level}">
       <button class="icon-btn node-expand" :class="{'node-leaf':leaf}" :disabled="leaf" :aria-label="open?'收起':'展开'" :aria-expanded="expanded" :aria-busy="busy" @click.stop="toggle"><component :is="expanded?ChevronDown:ChevronRight" class="ic"/></button>
       <button class="plain-button node-name" :title="name" @click="emit('navigate',root.id,path)"><component :is="!path?HardDrive:expanded?FolderOpen:Folder" class="ic"/><span>{{name}}</span></button>
       <button v-if="error&&open" type="button" class="icon-btn node-retry" @click.stop="retry" aria-label="加载失败 · 重试" :title="'加载失败 · 重试：'+error"><RefreshCw class="ic"/></button>

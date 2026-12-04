@@ -6,6 +6,7 @@ from mutagen import File, MutagenError
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 from .collections import Collections
+from .media_paths import hidden_media_path
 from .events import EventBus
 from .streaming import settings as streaming_settings
 from .sources import detect_source, SOURCE_POLICY_VERSION
@@ -51,9 +52,10 @@ def album_year_key(raw_tags, date, rel):
 def safe_path(root, rel):
     base = Path(root).resolve(strict=True)
     rel = Path(rel)
-    if rel.is_absolute() or '..' in rel.parts: raise ValueError('Invalid path')
+    if rel.is_absolute() or '..' in rel.parts or hidden_media_path(rel): raise ValueError('Invalid path')
     p = (base / rel).resolve(strict=True)
     if not p.is_relative_to(base): raise ValueError('Path outside library')
+    if hidden_media_path(p.relative_to(base)): raise ValueError('Invalid path')
     return p
 
 def atomic_json(p, data):
@@ -196,7 +198,7 @@ class Library:
         if not isinstance(root, str) or not root: raise ValueError('Invalid library root')
         if folder is not None and not isinstance(folder, str): raise ValueError('Invalid folder')
         r=self.get_root(root); base=Path(r['path']); rel=Path(folder or '')
-        if rel.is_absolute() or '..' in rel.parts: raise ValueError('Invalid path')
+        if rel.is_absolute() or '..' in rel.parts or hidden_media_path(rel): raise ValueError('Invalid path')
         if not rel.parts: return [(r, '', base)]
         target=safe_path(base, rel)
         if any(base.joinpath(*rel.parts[:i]).is_symlink() for i in range(1,len(rel.parts)+1)):
@@ -310,6 +312,7 @@ class Library:
                 if directory.is_symlink(): raise ValueError(f'Symbolic link directory: {directory}')
                 with os.scandir(directory) as entries:
                     for entry in entries:
+                        if hidden_media_path(entry.name): continue
                         try:
                             if entry.is_dir(follow_symlinks=False): pending.append(Path(entry.path))
                             elif Path(entry.name).suffix.lower() in EXT and entry.is_file(follow_symlinks=False): yield entry
@@ -615,13 +618,13 @@ class Library:
             rows=c.execute("SELECT rel,size FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?",(root,len(prefix),prefix))
             for row in rows:
                 suffix=row['rel'][len(prefix):]
+                if hidden_media_path(suffix): continue
                 head,sep,_=suffix.partition('/')
                 if sep:
                     count,size=totals.get(head,(0,0))
                     totals[head]=(count+1,size+(row['size'] or 0))
             tracks={r['rel']:self.public(r) for r in c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1))}
-        for f in sorted(p.iterdir(),key=lambda x:(not x.is_dir(),norm(x.name))):
-            if f.is_symlink() or f.name.startswith('.'): continue
+        for f in sorted((x for x in p.iterdir() if not hidden_media_path(x.name) and not x.is_symlink()),key=lambda x:(not x.is_dir(),norm(x.name))):
             path=(Path(rel)/f.name).as_posix(); entry={'name':f.name,'rel':path,'directory':f.is_dir()}
             if entry['directory']:
                 count,size=totals.get(f.name,(0,0));entry.update(music_count=count,music_size=size)
@@ -634,6 +637,7 @@ class Library:
         tracks={}; totals={}
         with self.db() as c:
             for row in c.execute('SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?',(root,len(prefix),prefix)):
+                if hidden_media_path(row['rel']): continue
                 tracks[row['rel']]=self.public(row)
                 for parent in PurePosixPath(row['rel']).parents:
                     key=str(parent)
@@ -642,10 +646,10 @@ class Library:
         def fail(error): raise error
         entries=[]
         for current,dirs,files in os.walk(directory,followlinks=False,onerror=fail):
-            dirs[:]=[name for name in dirs if not name.startswith('.') and not (Path(current)/name).is_symlink()]
+            dirs[:]=[name for name in dirs if not hidden_media_path(name) and not (Path(current)/name).is_symlink()]
             for name,is_dir in [(name,True) for name in dirs]+[(name,False) for name in files]:
                 f=Path(current)/name
-                if name.startswith('.') or f.is_symlink() or keyword not in norm(name): continue
+                if hidden_media_path(name) or f.is_symlink() or keyword not in norm(name): continue
                 path=(Path(rel)/f.relative_to(directory)).as_posix()
                 entry={'name':name,'rel':path,'directory':is_dir}
                 if is_dir:

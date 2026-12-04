@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlencode, quote
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
+from .media_paths import hidden_media_path
 from .lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc, lyric_offset
 from .library import norm
 
@@ -186,7 +187,7 @@ def destination(library, id):
     artist,title = local_identity(library,id)
     directory = library.config().get('lyrics',{}).get('directory','')
     name = lyric_filename(artist,title)
-    if not directory:
+    if not directory or hidden_media_path(name):
         return None,name
     root = Path(directory)
     if not root.is_absolute() or not root.is_dir():

@@ -5,7 +5,7 @@ import TagEditor from './TagEditor.vue'
 import ArtworkEditor from './ArtworkEditor.vue'
 import UiDialog from '../../components/ui/UiDialog.vue'
 import {humanSize,exactSize} from './format.js'
-const props=defineProps({snapshot:Object,drafts:Array,split:Boolean});const emit=defineEmits(['changed'])
+const props=defineProps({snapshot:Object,drafts:Array,split:Boolean,separate:Boolean});const emit=defineEmits(['changed'])
 const names={0:'STREAMINFO',1:'PADDING',2:'APPLICATION',3:'SEEKTABLE',4:'VORBIS COMMENT',5:'CUESHEET',6:'PICTURE'}
 const detailPane=ref(null);const active=ref('b0'),insertOpen=ref(false),insertType=ref('6'),error=ref(''),dropTarget=ref(null);let seq=0,drag=null
 const layout=computed(()=>props.drafts[0]?.layout||[])
@@ -32,7 +32,7 @@ function padding(value){const n=Number(value);if(value.trim()===''||!Number.isIn
 </script>
 <template>
 <div class="fm-block-workspace">
-  <Teleport to="#fm-block-target" :disabled="!split">
+  <Teleport to="#fm-block-target" :disabled="!separate">
   <div class="fm-block-top">
     <div class="fm-toolbar fm-block-toolbar"><div class="fm-block-heading"><strong>Blocks</strong><span class="muted small">{{layout.length}} blocks</span></div><div class="fm-toolbar fm-header-actions"><button class="btn fm-small" title="Insert Block" aria-label="Insert Block" :disabled="!compatible" @click="insertType='6';insertOpen=true"><Plus class="ic"/><span class="fm-action-label">Insert Block</span></button><button class="btn fm-small" title="删除选中 Block" aria-label="删除选中 Block" :disabled="!compatible||!block||block.code===0" @click="remove"><Trash2 class="ic"/><span class="fm-action-label">删除</span></button><button class="btn fm-small" aria-label="上移 Block" title="上移 Block" :disabled="!compatible||currentPosition<=1" @click="shift(-1)"><ArrowUp class="ic"/></button><button class="btn fm-small" aria-label="下移 Block" title="下移 Block" :disabled="!compatible||currentPosition<1||currentPosition===layout.length-1" @click="shift(1)"><ArrowDown class="ic"/></button></div></div>
     <div v-if="!compatible" class="notice small">所选文件的 Block 结构不同，当前查看首个文件。请选择结构一致的文件进行批量编辑。</div>
