@@ -417,3 +417,44 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 210/210 passed. Added a regression for the card as the first lower-pane child and unchanged cover sizing.
 - Chromium using the actual Vue template fragments, project CSS and mocked dependencies: five viewport/theme combinations, both sidebar views and all four content states passed. The card is between song identity and the view header; cover bounding boxes remain identical when the card appears/disappears. Previous search, bottom-padding and artist touch navigation checks also passed.
 - Full Vite build attempted: `vite: not found`. Physical Safari and complete deployed app not tested.
+
+## v0.1.123
+
+- Node full suite: 215/215 passed (including actual Player Store with simulated Audio/API, browser preference helpers and library/playlist view scripts). New coverage: whole filtered result paging, contextual query isolation, random first entry, no-repeat shuffle cycles, repeat off/all/one, previous and next, queue edits and duplicate entries, persisted cursor, offline removal, prefetch and Up Next.
+- Python full suite: 225 collected, 195 passed, 30 skipped, 0 failures. All 48 JS/MJS modules and 73 Vue SFC scripts passed Node syntax checks.
+- v0.1.121/122 sidebar Signal Path and artist touch-link behavior retained; App.vue differs only in mapping Up Next selections to the actual queue index. No backend, package-lock or dependency changes.
+- Production Vite build and live Vue/browser testing unavailable: npm packages missing from local cache, online installation timed out, npm registry DNS resolution failed.
+
+## v0.1.124 — Split Play visual correction
+
+- Chromium component DOM fixture with project theme and component CSS: dark and light themes at 960px and 390px, normal and hovered/open states. Reproduced the former arrow segment changing to the secondary surface on hover. Corrected group shares one primary background; both hit areas align at 36px and remain contiguous. Screenshots inspected. The fixture is not a mounted Vue application.
+- Node full suite: 215/215 passed. PlayMenu script syntax check passed. Playback, menu logic, filter persistence and previous UI files unchanged. Vite build and real macOS/iOS browser verification not performed.
+
+## v0.1.125 — Split Play interaction states
+
+- Chromium DOM fixtures using project theme CSS and scoped-selector equivalents: 102 state checks passed across both themes, 320/390/960px and desktop/touch emulation. Checked transparent child backgrounds, matching foreground colors, contiguous 36px hit areas, equal background pixel samples across both halves during hover/press/open, menu-expanded arrow, keyboard focus, disabled state and layout overflow. Menu expansion was simulated with its actual active class and aria-expanded attribute.
+- Node full suite: 215/215 passed. Only PlayMenu styles changed; existing actions, menu component, filters and shuffle logic retained. Full Vue mount, Vite build and physical Safari testing remain unverified.
+
+## v0.1.126 — Split Play menu anchor and hover
+
+- Mounted the actual PlayMenu, UiActionMenu and IconButton templates and setup logic using Vue 3.5.13 runtime compilation in Chromium, with equivalent scoped selectors and stand-in SVG icons. The previous version reproduced a missing `play-split-menu` DOM class and a 25px-high secondary-color arrow hover. The real wrapper restores contiguous 36px hit areas and matching foregrounds.
+- 84 grouped checks passed across both themes, 320/390/960px and mouse/touch contexts, including independent hover, press, expanded state, emitted Play/Shuffle actions, keyboard open/Escape focus restoration and disabled state. Screenshots inspected. Node full suite: 216/216 passed, including a source guard for the wrapper.
+- Full Vite build and physical macOS/iOS browser tests remain unverified; npm dependencies are unavailable in this environment.
+
+## v0.1.127
+
+- Targeted UI refinement only. Updated `frontend/src/components/ui/PlayMenu.vue`; no global button, IconButton or UiActionMenu hover rules changed.
+- Node tests re-run: `tests/test_ui_actions.mjs`, `frontend/tests/session-state.test.js`, `tests/test_stream_quality.mjs` — 40/40 subtests passed.
+- Visual verification remains limited to code inspection and state-specific style review in this environment; no full Vite build or browser E2E was completed.
+
+
+## v0.1.128 — Split Play visual refinement
+
+- Replaced the v0.1.127 scoped split styles; template and actions unchanged. No global button styles changed.
+- Actual PlayMenu, UiActionMenu and IconButton templates and setup logic mounted in Chromium using the locally available Vue runtime, equivalent scoped CSS selectors and substitute SVG icons. 90 grouped checks passed in dark/light themes at 320/390/960px, with mouse and touch contexts: aligned hit areas, no divider/inset overlay, independent hover, pressed/expanded/disabled states, menu selection, play/shuffle emits, keyboard open/Escape and focus restore. Inspected the rendered comparison sheet.
+- Full Node suite: 216/216 passed. Reconstructed v0.1.127 from the complete v0.1.122 ZIP plus five incremental ZIPs; all 245 files matched the input worktree byte-for-byte. Full Vite build and physical macOS/iOS browser verification remain unperformed; the component harness is not the full app.
+
+## v0.1.129 — Split Play width
+
+- Desktop and mobile dropdown width reduced from 32px to 25.6px. All other component code unchanged.
+- Chromium component harness: 90 grouped checks across both themes, 320/390/960px and mouse/touch contexts, including actual dropdown width, hover, press, menu, keyboard and disabled states. Node: 216/216 passed. Full Vite build and macOS/iOS physical testing not performed.

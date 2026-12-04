@@ -1,3 +1,4 @@
+import * as queueOrder from '../frontend/src/queue-order.js'
 // Exercise the actual store action code with a controlled media element/API.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,7 +24,7 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
- const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming','nextIndex','Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality',text)(defineStore,v=>v,quality.defaultStreaming,quality.nextIndex,FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality)
+ const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueOrder),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueOrder),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality)
  const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
@@ -94,4 +95,43 @@ test('row, queue and reload preserve the same listening UUID, explicit new queue
  two.p.playList([a]);await tick();two.advance(15);two.p.pause();await tick();const restart=two.requests.filter(r=>r.path==='/play-events').at(-1).body.session_id;assert.notEqual(restart,first.session_id)
  await two.p.resume();two.advance(105);two.audio.ended=true;two.audio.dispatchEvent(new Event('ended'));await tick();assert.equal(JSON.parse(storage.get('resonance.playback.v1')).listening,undefined)
  two.audio.ended=false;two.audio.paused=true;two.p.disposeMode();const three=setup({stored:storage});three.p.restoreSession();await three.p.resume();await tick();assert.equal(three.audio.currentTime,0);three.advance(15);three.p.pause();await tick();assert.notEqual(three.requests.filter(r=>r.path==='/play-events').at(-1).body.session_id,restart);three.p.disposeMode()
+})
+
+const shuffleRows=Array.from({length:6},(_,i)=>({...a,id:`shuffle-${i}`}))
+test('split play starts sequentially or from a random first entry; shuffle visits each queue entry once and stops',async()=>{
+ const {p,audio}=setup();p.restoreSession();const original=Math.random
+ try{Math.random=()=>0;p.playList(shuffleRows,null,true)}finally{Math.random=original}
+ await tick();assert.equal(p.shuffle,true);assert.notEqual(p.index,0);assert.deepEqual(p.queue.map(t=>t.id),shuffleRows.map(t=>t.id))
+ const seen=[p.index];while(p.upNext.length){const expected=p.upNextIndices[0];p.next();await tick();assert.equal(p.index,expected);seen.push(p.index)}
+ assert.equal(new Set(seen).size,shuffleRows.length);assert.equal(seen.length,shuffleRows.length)
+ audio.ended=true;audio.dispatchEvent(new Event('ended'));await tick();assert.equal(p.index,seen.at(-1));assert.equal(p.playing,false)
+ p.playList(shuffleRows,0,false);await tick();assert.equal(p.shuffle,false);assert.equal(p.index,0);assert.deepEqual(p.upNextIndices,[1,2,3,4,5]);p.disposeMode()
+})
+test('shuffle repeat-all creates another full permutation without repeating the boundary; repeat-one still loops current',async()=>{
+ const {p,audio}=setup();p.playList(shuffleRows,null,true);await tick();p.cycleRepeat();assert.equal(p.repeat,'all')
+ while(p.upNext.length){p.next();await tick()}
+ const last=p.index,planned=p.shuffleCandidate();assert.notEqual(planned,last);assert.equal(p.shuffleCandidate(),planned)
+ p.next();await tick();assert.equal(p.index,planned);const seen=[p.index]
+ while(p.upNext.length){p.next();await tick();seen.push(p.index)}
+ assert.equal(new Set(seen).size,shuffleRows.length)
+ p.cycleRepeat();assert.equal(p.repeat,'one');const same=p.index;audio.ended=true;audio.dispatchEvent(new Event('ended'));await tick();assert.equal(p.index,same);assert.equal(p.position,0);p.disposeMode()
+})
+test('shuffle preserves previous/next order and queue entry identities across move, remove, add and reload',async()=>{
+ const storage=new Map(),first=setup({stored:storage}),p=first.p;p.restoreSession();p.playList(shuffleRows,null,true);await tick()
+ const start=p.current.id;p.next();await tick();const second=p.current.id;p.prev();await tick();assert.equal(p.current.id,start);p.next();await tick();assert.equal(p.current.id,second)
+ const before=p.upNext.map(t=>t.id),move=p.upNextIndices[0];p.move(move,move===0?1:-1);assert.deepEqual(p.upNext.map(t=>t.id),before);assert.equal(p.current.id,second)
+ const removed=p.upNextIndices[1],removedId=p.queue[removed].id;p.remove(removed);assert.deepEqual(p.upNext.map(t=>t.id),before.filter(id=>id!==removedId))
+ p.add([{...a,id:'added'},{...a,id:'unavailable',available:0}]);assert.deepEqual(new Set(p.upNext.map(t=>t.id)),new Set([...before.filter(id=>id!==removedId),'added']))
+ const savedOrder=[...p.shuffleOrder],savedCursor=p.shuffleCursor,pending=p.upNext.map(t=>t.id);first.listeners.pagehide();p.disposeMode()
+ const restored=setup({stored:storage});restored.p.restoreSession();assert.deepEqual(restored.p.shuffleOrder,savedOrder);assert.equal(restored.p.shuffleCursor,savedCursor);assert.deepEqual(restored.p.upNext.map(t=>t.id),pending)
+ restored.p.remove(restored.p.index);assert.equal(restored.p.index,-1);assert.deepEqual(restored.p.upNext.map(t=>t.id),pending);restored.p.next();await tick();assert.equal(restored.p.current.id,pending[0]);restored.p.disposeMode()
+})
+test('shuffle prefetch and manual Up Next selection use the actual planned entries, including duplicate IDs',async()=>{
+ const {p,requests}=setup();p.playList([a,b,{...a}],null,true);await tick();await p.setQuality('aac256');await new Promise(r=>setTimeout(r,300))
+ const planned=p.upNextIndices[0];assert.ok(requests.some(x=>x.body?.prefetch&&x.body.track_id===p.queue[planned].id));p.next();await tick();assert.equal(p.index,planned)
+ assert.equal(p.upNext.length,1);const last=p.upNextIndices[0];p.select(last);await tick();assert.equal(p.index,last);assert.equal(p.upNext.length,0);assert.equal(new Set(p.shuffleOrder).size,3);p.disposeMode()
+})
+test('offline shuffle restores the surviving entries and does not replay visited entries after a download disappears',async()=>{
+ const rows=shuffleRows.map(t=>({...t,available:1,download_quality:'aac256'})),storage=new Map(),one=setup({offline:true,stored:storage});one.p.restoreSession(rows);one.p.playList(rows,null,true);await tick();one.p.next();await tick();const current=one.p.current.id,remaining=one.p.upNext.map(t=>t.id),deleted=remaining[0];one.listeners.pagehide();one.p.disposeMode()
+ const two=setup({offline:true,stored:storage});two.p.restoreSession(rows.filter(t=>t.id!==deleted));assert.equal(two.p.current.id,current);assert.deepEqual(two.p.upNext.map(t=>t.id),remaining.slice(1));two.p.next();await tick();assert.equal(two.p.current.id,remaining[1]);assert.deepEqual(two.requests,[]);two.p.disposeMode()
 })

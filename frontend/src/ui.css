@@ -67,8 +67,6 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 .track-filter-trigger .ic{width:17px;height:17px}.track-filter-chevron{width:12px;height:12px}
 .track-filter-trigger:hover,.track-filter-trigger.is-open,.track-filter-trigger.filtered{color:var(--accent);border-color:var(--accent)}
 .track-filter-dot{position:absolute;width:5px;height:5px;border-radius:50%;background:var(--accent);top:4px;right:4px}
-.live-app .track-library-toolbar .track-play-results{height:36px;flex:none;white-space:nowrap;margin:0;padding:0 12px}
-.track-play-results:disabled{opacity:.45;cursor:default}
 .track-filter-popup{position:fixed;z-index:1100;overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid var(--line2);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:0 8px 28px #0003;scrollbar-width:thin;font-size:13px}
 .track-filter-group+.track-filter-group{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 .track-filter-label{padding:6px 10px 3px;color:var(--muted);font-size:11px;font-weight:500}
@@ -81,10 +79,9 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
   .live-app .track-list-heading{margin-bottom:12px}
   .track-heading-line{gap:8px}.track-heading-count{font-size:11px}
   .live-app .track-library-toolbar{gap:6px;margin-bottom:12px}
-  .track-search-form,.track-filter-trigger,.live-app .track-library-toolbar .track-play-results{height:36px}
+  .track-search-form,.track-filter-trigger{height:36px}
   .track-search-form button{width:30px}.track-search-input{font-size:12px}
   .track-filter-trigger{min-width:36px;padding:0 6px;gap:2px}.track-filter-chevron{width:10px}
-  .live-app .track-library-toolbar .track-play-results{padding:0 8px;gap:4px;font-size:12px}
   .track-filter-popup button{min-height:40px}
 }
 

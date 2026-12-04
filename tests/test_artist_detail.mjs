@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {fetchLibraryPages,createLibraryPositions} from '../frontend/src/library-position.js'
 import {query} from '../frontend/src/api.js'
 import {trackSortOptions,favoriteSortOption} from '../frontend/src/track-sort.js'
-import {readListFilters,saveListFilters} from '../frontend/src/session-state.js'
+import {readListFilters,saveListFilters,initialListFilters,canSaveListFilters} from '../frontend/src/session-state.js'
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const instantiate=(text,args,result)=>new Function(...Object.keys(args),script(text)+'\nreturn '+result)(...Object.values(args))
@@ -20,7 +20,7 @@ test('artist page preserves both scopes, sorts albums and uses existing track fi
  await state.playArtist();assert.match(requests.at(-1),/artist_id=7/);assert.deepEqual(plays[0][0].map(x=>x.id),['x','y','z']);state.playFavorite(1);assert.equal(plays[1][1],1);player.current={id:'y'};player.playing=true;state.playFavorite(1);assert.equal(plays[2],'toggle');assert.deepEqual(errors,[])
  assert.match(text,/<AlbumCard v-for="album in primary"/);assert.match(text,/<AlbumCard v-for="album in appearances"/);assert.match(text,/<TrackCollectionActions :track="track" compact/);assert.match(text,/\(\)=>l\.collectionRevision/)
  const list=await src('views/LibraryView.vue'),card=await src('components/ArtistCard.vue'),main=await src('main.js')
- assert.match(list,/:filter-groups="artistFilters"/);assert.match(list,/scope:route.query.scope==='all'\?'all':undefined,q:q.value,pinned:/);assert.match(card,/path:'\/artists\/'\+artist.id/);assert.match(main,/path:'\/artists\/:id'/)
+ assert.match(list,/:filter-groups="artistFilters"/);assert.match(list,/scope:preferences.value.scope==='all'\?'all':undefined,q:q.value,pinned:/);assert.match(card,/path:'\/artists\/'\+artist.id/);assert.match(main,/path:'\/artists\/:id'/)
 })
 
 test('artist navigation ignores stale responses and stops pending playback on unmount',async()=>{
@@ -46,16 +46,20 @@ test('artist discovery uses independent scope and star groups in the shared menu
  assert.match(menu,/choose\(group.key,option.value\)/)
 })
 
-test('discovery search and sorting preserve the current URL filters',async()=>{
- const text=await src('views/LibraryView.vue'),card=await src('components/ArtistCard.vue'),calls=[],requests=[]
- const route={path:'/artists',fullPath:'/artists?scope=all&q=Aimer',query:{scope:'all',q:'Aimer'},params:{}}
+test('library preferences stay out of navigation and contextual filters never overwrite them',async()=>{
+ const text=await src('views/LibraryView.vue'),card=await src('components/ArtistCard.vue'),calls=[],requests=[],data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}
+ saveListFilters(storage,'/artists',{scope:'all',pinned:'1',sort:'plays'});saveListFilters(storage,'/albums',{sort:'recent'})
+ const route={path:'/artists',fullPath:'/artists',query:{},params:{}}
  const router={push:x=>calls.push(x),replace:x=>calls.push(x)}
- const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>router,usePlayer:()=>({}),useLibrary:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,trackSortOptions,favoriteSortOption,api:async path=>{requests.push(path);return path.startsWith('/artists')?[{id:1,name:'Aimer'}]:{items:[{id:'a'}],total:1}}},'{load,search,setFilter,filter,items,albumSortOptions}')
- await vm.load();assert.match(requests.at(-1),/scope=all/);assert.match(requests.at(-1),/q=Aimer/);assert.equal(vm.items.value[0].name,'Aimer')
- vm.filter.value='UBIQUE';vm.search();assert.deepEqual(calls.at(-1),{path:'/artists',query:{scope:'all',q:'UBIQUE'}})
- vm.setFilter('scope','');assert.equal(calls.at(-1).query.q,'Aimer')
- route.path='/albums';route.fullPath='/albums?q=abc&sort=recent';route.query={q:'abc',sort:'recent'};await vm.load();assert.match(requests.at(-1),/sort=recent/);assert.match(requests.at(-1),/q=abc/)
- assert.deepEqual(vm.albumSortOptions.map(x=>x.value),['','album','recent']);vm.setFilter('sort','album');assert.equal(calls.at(-1).query.q,'abc')
+ let onRouteChange
+ const vm=instantiate(text,{ref,computed,watch:(source,cb,opts)=>{if(opts?.immediate)onRouteChange=cb},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>router,usePlayer:()=>({}),useLibrary:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),browserStorage:()=>storage,initialListFilters,canSaveListFilters,saveListFilters,libraryPositions:createLibraryPositions(),fetchLibraryPages,query,trackSortOptions,favoriteSortOption,api:async path=>{requests.push(path);return path.startsWith('/artists')?[{id:1,name:'Aimer'}]:{items:[{id:'a'}],total:1}}},'{load,search,setFilter,filter,items,albumSortOptions,sort,preferences}')
+ await vm.load();assert.match(requests.at(-1),/scope=all/);assert.match(requests.at(-1),/sort=plays/)
+ vm.filter.value='UBIQUE';vm.search();assert.deepEqual(calls.at(-1),{path:'/artists',query:{q:'UBIQUE'}})
+ route.query={q:'UBIQUE'};route.fullPath='/artists?q=UBIQUE';onRouteChange();await vm.load();assert.match(requests.at(-1),/scope=all/);assert.match(requests.at(-1),/q=UBIQUE/)
+ vm.setFilter('scope','');assert.equal(readListFilters(storage,'/artists').scope,'all');assert.equal(calls.length,1)
+ route.path='/albums';route.fullPath='/albums';route.query={};onRouteChange();await vm.load();assert.match(requests.at(-1),/sort=recent/)
+ assert.deepEqual(vm.albumSortOptions.map(x=>x.value),['','album','recent']);vm.setFilter('sort','album');assert.equal(readListFilters(storage,'/albums').sort,'album');assert.equal(calls.length,1)
+ route.path='/tracks';route.query={artist_id:'7',favorite:'1'};route.fullPath='/tracks?artist_id=7&favorite=1';onRouteChange();await vm.load();vm.setFilter('sort','title');assert.deepEqual(readListFilters(storage,'/tracks'),{});assert.match(requests.at(-1),/sort=title/)
  assert.match(text,/<TrackFilterMenu v-if="mode==='albums'" :sort="sort" :sort-options="albumSortOptions"/)
  assert.match(card,/html\[data-theme="light"\] \.artist-pin\{border-color:var\(--accent\)\}/)
 })
@@ -64,4 +68,14 @@ test('artist album sort is remembered per artist without issuing another detail 
  const text=await src('views/ArtistDetailView.vue'),data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},route={fullPath:'/artists/7',params:{id:'7'},query:{}},calls=[],watches=[]
  const init=()=>instantiate(text,{ref,computed,watch:(source,cb,opts)=>{watches.push([source,cb]);if(opts?.immediate&&typeof source==='function')cb(source())},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,browserStorage:()=>storage,readListFilters,saveListFilters,useLibrary:()=>({}),usePlayer:()=>({}),getWorkspace:()=>({}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,api:async path=>{calls.push(path);return response(7)}},'{sort,setSort}')
  const view=init();assert.equal(view.sort.value,'desc');view.setSort('asc');assert.equal(init().sort.value,'asc');route.params.id='8';assert.equal(init().sort.value,'desc');route.params.id='7';const again=init();assert.equal(again.sort.value,'asc');again.setSort('desc');assert.equal(init().sort.value,'desc');assert.deepEqual(calls,[])
+})
+
+test('track results shuffle all pages with the active filter and abort an obsolete collection',async()=>{
+ const text=await src('views/LibraryView.vue'),rows=Array.from({length:1205},(_,i)=>({id:String(i)})),route={path:'/tracks',query:{},fullPath:'/tracks',params:{}},requests=[],plays=[],data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}
+ saveListFilters(storage,'/tracks',{sort:'title',favorite:'1'})
+ const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>({}),usePlayer:()=>({playList:(...args)=>plays.push(args)}),useLibrary:()=>({fail:e=>{throw e}}),useExtensions:()=>null,getWorkspace:()=>({}),browserStorage:()=>storage,initialListFilters,canSaveListFilters,saveListFilters,libraryPositions:createLibraryPositions(),fetchLibraryPages,query,trackSortOptions,favoriteSortOption,api:async path=>{requests.push(path);const q=new URLSearchParams(path.split('?')[1]),offset=Number(q.get('offset')),limit=Number(q.get('limit'));return {items:rows.slice(offset,offset+limit),total:rows.length}}},'{load,action,items}')
+ await vm.load();assert.equal(vm.items.value.length,100);await vm.action('shuffle');assert.equal(plays[0][0].length,1205);assert.equal(plays[0][1],null);assert.equal(plays[0][2],true);assert.ok(requests.every(p=>p.includes('favorite=1')&&p.includes('sort=title')))
+ await vm.action('play');assert.equal(plays[1][1],0);assert.equal(plays[1][2],false)
+ const obsolete=vm.action('shuffle');route.fullPath='/albums';await obsolete;assert.equal(plays.length,2)
+ const split=await src('components/ui/PlayMenu.vue'),playlist=await src('views/PlaylistsView.vue');assert.match(split,/label:'随机播放'/);assert.match(split,/:icon="ChevronDown"/);assert.match(playlist,/@shuffle="p.playList\(visible,null,true\)"/);assert.equal((text.match(/<PlayMenu /g)||[]).length,1)
 })

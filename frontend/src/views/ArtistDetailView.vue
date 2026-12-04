@@ -22,7 +22,7 @@ watch(()=>route.params.id,id=>{const saved=readListFilters(storage,'/artists/'+i
 function setSort(value){sort.value=value;saveListFilters(storage,'/artists/'+route.params.id,{sort:value==='desc'?'':value})}
 let serial=0,controller,readyPath=null,disposed=false
 const artist=computed(()=>detail.value?.artist)
-const listLink=computed(()=>({path:'/artists',query:route.query.scope==='all'?{scope:'all'}:{}}))
+const listLink=computed(()=>({path:'/artists',query:route.query.scope==='all'&&readListFilters(storage,'/artists').scope!=='all'?{scope:'all'}:{}}))
 const trackLink=computed(()=>({path:'/tracks',query:{artist_id:route.params.id}}))
 const favoriteLink=computed(()=>({path:'/tracks',query:{artist_id:route.params.id,favorite:'1'}}))
 const photo=computed(()=>artist.value?.photo&&!photoFailed.value?workspace.cover(artist.value.photo):'')
