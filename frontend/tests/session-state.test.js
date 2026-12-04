@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters} from '../src/session-state.js'
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),m}}
-const a={id:'a',title:'A',duration:300,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',title:'B',duration:180}
+const a={id:'a',title:'A',duration:300,added_at:1600000000123,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',title:'B',duration:180}
 test('queue, duplicates, cursor, modes survive reload; resource URLs and raw tags are excluded',()=>{
  const s=storage(),p=playbackPersistence(s),state={queue:[a,b,a],index:2,position:13.5,shuffle:true,repeat:'all'}
  p.saveQueue(state);p.savePosition({...state,position:52.25});const restored=playbackPersistence(s).load()
- assert.deepEqual(restored.queue.map(t=>t.id),['a','b','a']);assert.equal(restored.index,2);assert.equal(restored.position,52.25);assert.equal(restored.shuffle,true);assert.equal(restored.repeat,'all');assert.equal('tags'in restored.queue[0],false);assert.equal('url'in restored.queue[0],false)
+ assert.deepEqual(restored.queue.map(t=>t.id),['a','b','a']);assert.equal(restored.index,2);assert.equal(restored.position,52.25);assert.equal(restored.shuffle,true);assert.equal(restored.repeat,'all');assert.equal(restored.queue[0].added_at,1600000000123);assert.equal('tags'in restored.queue[0],false);assert.equal('url'in restored.queue[0],false)
 })
 test('queue edit resets checkpoint; stale revision cannot override new selection',()=>{
  const s=storage(),p=playbackPersistence(s),state={queue:[a,b],index:0,position:20,repeat:'off'};p.saveQueue(state);p.savePosition({...state,position:99});const old=s.getItem('resonance.playback.position.v1');p.saveQueue({...state,index:1,position:0});s.setItem('resonance.playback.position.v1',old);assert.equal(playbackPersistence(s).load().position,0)

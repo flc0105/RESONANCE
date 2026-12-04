@@ -13,6 +13,7 @@ from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
 from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
+from .library_schema import TRACK_SCHEMA, TRACK_INDEXES, LIBRARY_SCHEMA, ALBUM_TRIGGERS
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
 
@@ -78,21 +79,14 @@ class Library:
         self.events = EventBus()
         self.events.publish(**{'scan.state': self.status})
         with self.db() as c:
-            c.executescript('''
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, root TEXT NOT NULL, rel TEXT NOT NULL, size INTEGER, mtime INTEGER, title TEXT, artist TEXT, album TEXT, albumartist TEXT, date TEXT, disc INTEGER, track INTEGER, duration REAL, codec TEXT, bits INTEGER, rate INTEGER, channels INTEGER, bitrate INTEGER, cover TEXT, album_id TEXT, source TEXT, search TEXT, tags TEXT, lyrics_artist TEXT, available INTEGER DEFAULT 1);
-            CREATE INDEX IF NOT EXISTS ix_album ON tracks(album_id,disc,track);
-            CREATE INDEX IF NOT EXISTS ix_root ON tracks(root,rel);
-            CREATE INDEX IF NOT EXISTS ix_artist ON tracks(artist);
-            CREATE INDEX IF NOT EXISTS ix_track_identity ON tracks(artist,title,available);
+            c.execute('PRAGMA journal_mode=WAL')
+            c.executescript("BEGIN;\n" + TRACK_SCHEMA + TRACK_INDEXES + LIBRARY_SCHEMA + ALBUM_TRIGGERS + '''
             CREATE TABLE IF NOT EXISTS lyric_offsets(track_id TEXT PRIMARY KEY, offset_ms INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);
-            PRAGMA user_version=1;
+            COMMIT;
             ''')
-            if 'index_stamp' not in {row['name'] for row in c.execute('PRAGMA table_info(tracks)')}:
-                c.execute("ALTER TABLE tracks ADD COLUMN index_stamp TEXT NOT NULL DEFAULT ''")
         self.collections = Collections(self)
         self.artists = ArtistIndex(self, ArtistRules(self.config()['artist_rules']))
         self.artist_artwork = ArtistArtwork(self)
@@ -100,6 +94,7 @@ class Library:
     def db(self):
         c = sqlite3.connect(self.data/'library.sqlite3', timeout=30); c.row_factory=sqlite3.Row
         c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=30000')
+        c.execute('PRAGMA recursive_triggers=ON')
         try:
             with c: yield c
         finally: c.close()
@@ -231,7 +226,8 @@ class Library:
         c.execute('SAVEPOINT index_track')
         try:
             keys=list(track)
-            c.execute(f"INSERT OR REPLACE INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))})",[track[k] for k in keys])
+            updates=','.join(f"{k}=excluded.{k}" for k in keys if k not in ('id','added_at'))
+            c.execute(f"INSERT INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))}) ON CONFLICT(id) DO UPDATE SET {updates}",[track[k] for k in keys])
             self.artists.replace_track(c, track)
         except Exception:
             c.execute('ROLLBACK TO index_track')
@@ -514,6 +510,7 @@ class Library:
                     offset=a if offset_choice=='source' else b
                 else: offset=a if a is not None else b
                 self.collections.transfer_track_data(c,id,target,offset)
+                c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(old['added_at'],target))
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))
                 result=self._merge_summary(c,target)
             self.events.publish(**{'collection.changed': {'source':id,'target':target}})
@@ -538,7 +535,7 @@ class Library:
             sorts={'artist':'artist COLLATE NOCASE,title COLLATE NOCASE',
                    'title':'title COLLATE NOCASE,artist COLLATE NOCASE',
                    'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC',
-                   'recent':'mtime DESC',
+                   'recent':'added_at DESC',
                    'favorite_added':'(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) DESC'}
             if sort in sorts: order=sorts[sort]+','+order
             order+=',id'
@@ -557,10 +554,10 @@ class Library:
             f"SELECT album_id,min(album_year_key(tags,date,rel)) AS year_key FROM tracks WHERE available=1 AND album_id IN ({placeholders}) GROUP BY album_id",ids)}
     def album_page(self,c,where,args,limit=None,offset=0,sort=''):
         orders={'':'albumartist COLLATE NOCASE,album COLLATE NOCASE,id','album':'album COLLATE NOCASE,albumartist COLLATE NOCASE,id',
-                'recent':'(SELECT max(t.mtime) FROM tracks t WHERE t.available=1 AND t.album_id=tracks.album_id) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,id'}
+                'recent':'added_at DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,id'}
         if sort not in orders: raise ValueError('Invalid album sort')
         total=c.execute('SELECT count(DISTINCT album_id) FROM tracks WHERE '+where,args).fetchone()[0]
-        rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY '+orders[sort]+(' LIMIT ? OFFSET ?' if limit is not None else ''),args+([limit,offset] if limit is not None else [])).fetchall()
+        rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,(SELECT a.added_at FROM albums a WHERE a.id=tracks.album_id) AS added_at,(SELECT a.first_added_at FROM albums a WHERE a.id=tracks.album_id) AS first_added_at,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY '+orders[sort]+(' LIMIT ? OFFSET ?' if limit is not None else ''),args+([limit,offset] if limit is not None else [])).fetchall()
         # Include all tracks of each displayed album, not just search matches.
         ids=[row['id'] for row in rows]; years={}
         for i in range(0,len(ids),500): years.update(self.album_years(c,ids[i:i+500]))
@@ -602,8 +599,9 @@ class Library:
     def stats(self):
         with self.db() as c:
             c.execute('BEGIN')
-            d=dict(c.execute('SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
+            d=dict(c.execute('SELECT count(*) AS tracks,(SELECT count(*) FROM albums WHERE added_at IS NOT NULL) AS albums,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
             d['artists']=self.artists.count(c)
+            d['created_at']=c.execute('SELECT created_at FROM library WHERE id=1').fetchone()[0]
         return dict(d,roots=self.roots())
     def folder(self,root,rel='',q=''):
         p=safe_path(self.get_root(root)['path'],rel)

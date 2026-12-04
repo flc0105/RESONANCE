@@ -458,3 +458,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Desktop and mobile dropdown width reduced from 32px to 25.6px. All other component code unchanged.
 - Chromium component harness: 90 grouped checks across both themes, 320/390/960px and mouse/touch contexts, including actual dropdown width, hover, press, menu, keyboard and disabled states. Node: 216/216 passed. Full Vite build and macOS/iOS physical testing not performed.
+
+## v0.1.130 — Library and album dates
+
+- Full Python regression: 228 tests, 198 passed, 30 skipped. Full Node regression: 216/216 passed. Added date lifecycle tests, updated existing sorting/date assertions, and verified actual FLAC full rescan, metadata save, cross-root move and manual merge preserve entry dates.
+- Independent maintenance command tested against v0.1.129-created disposable SQLite databases with artist memberships, favorites, playlists, listening history and lyric offsets. Original fields and other tables matched before/after; UTC millisecond conversion, album dates, known/unknown creation date, backup, integrity/foreign-key checks and rejection of repeat or invalid-mtime migration passed.
+- Backend/test Python AST checks, changed JavaScript and HomeView script syntax checks passed. No full Vite build (Vite missing), live user database migration or physical browser acceptance performed.

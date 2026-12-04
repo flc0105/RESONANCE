@@ -96,6 +96,7 @@ class OrganizerTests(unittest.TestCase):
 
     def test_move_personal_data_and_companions(self):
         (self.source/'01.LRC').write_text('[00:00.00]hello');Image.new('RGB',(8,8),'red').save(self.source/'cover.jpg');(self.source/'notes.txt').write_text('retain')
+        with self.lib.db() as c: c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(self.old,))
         digest=hashlib.sha256(self.file.read_bytes()).hexdigest();self.lib.collections.favorite(self.old,True);self.lib.collections.record(self.old,str(uuid.uuid4()),[segment(1)])
         playlist=self.lib.create_playlist('test')['id'];self.lib.add_items(playlist,[self.old]);item=self.lib.playlist(playlist)['items'][0]['item_id'];save_lyric_offset(self.lib,self.old,123)
         scan=self.scan();self.assertEqual(scan['groups'][0]['year'],'2020');plan=self.preview(scan);self.assertTrue(plan['ready'],plan)
@@ -104,7 +105,7 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertFalse(self.file.exists());self.assertTrue((self.source/'cover.jpg').exists());self.assertFalse((self.source/'01.LRC').exists());self.assertTrue((self.source/'notes.txt').exists());self.assertNotEqual((self.source/'cover.jpg').stat().st_ino,(dest.parent/'cover.jpg').stat().st_ino)
         self.assertEqual(self.lib.collections.state(),{'favorites':[new],'counts':{new:1}});self.assertEqual(self.lib.playlist(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new);self.assertEqual(resolve(self.lib,new)['offset_ms'],123);self.assertEqual(resolve(self.lib,new)['lines'][0]['text'],'hello')
         with self.assertRaises(KeyError):self.lib.track(self.old)
-        self.lib.scan();self.assertEqual(self.lib.unavailable_tracks()['total'],0);self.assertEqual(self.lib.track(new)['source'],'Qobuz')
+        self.lib.scan();self.assertEqual(self.lib.unavailable_tracks()['total'],0);self.assertEqual(self.lib.track(new)['source'],'Qobuz');self.assertEqual(self.lib.track(new)['added_at'],123456);self.assertEqual(self.lib.albums()['items'][0]['added_at'],123456)
         with self.assertRaises(ValueError):self.svc.execute({'planId':plan['id']})
 
     def test_directory_labels_do_not_supply_source(self):

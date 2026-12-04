@@ -48,8 +48,11 @@ class ManagerTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.m.save([e],token,confirmed)
             self.assertUnchanged()
     def test_explicit_save_preserves_frames_and_other_blocks(self):
+        before=self.lib.track(self.ids[0]);album_added=self.lib.albums()['items'][0]['added_at']
         s=read(self.paths[0]);v,rows=tags(s);rows[3][1]='New title';rows=rows[2:3]+rows[:2]+rows[3:]+[['ARTIST','D']]
         e=self.edit(tags=rows,vendor='New',padding={'index':3,'length':8192});preview=self.m.preview([e]);self.assertUnchanged();result=self.m.save([e],preview['token'],True);self.assertEqual(len(result['saved']),1);self.assertIsNone(result['failure']);n=read(self.paths[0]);self.assertEqual(tags(n),('New',rows));self.assertEqual(n.blocks[0].data,s.blocks[0].data);self.assertEqual([(b.code,b.data) for b in n.blocks if b.code not in (1,4)],[(b.code,b.data) for b in s.blocks if b.code not in (1,4)]);self.assertEqual(len(n.blocks[-1].data),8232);self.assertIn('padding_layout',preview['files'][0]['diff']);self.assertEqual(self.paths[0].read_bytes()[n.audio_offset:],self.frames);self.assertEqual(self.lib.track(self.ids[0])['title'],'New title');self.assertEqual(self.paths[1].read_bytes(),self.original[1]);self.assertEqual(result['saved'][0]['audio_frame_sha256'],hashlib.sha256(self.frames).hexdigest());self.assertEqual(self.m.checksums(self.ids[0],n.token,True)['verification']['status'],'verified')
+        self.assertEqual(self.lib.track(self.ids[0])['added_at'],before['added_at'])
+        self.assertEqual(self.lib.albums()['items'][0]['added_at'],album_added)
     def test_artist_memberships_refresh_after_explicit_save(self):
         old={r['name']:r for r in self.lib.facets('artist','all')}
         self.assertEqual(old['B0']['count'],1)

@@ -163,6 +163,8 @@ def relocate_files(library, entries):
                     old = ident(entry['root'], entry['rel'])
                     track = library.read_track(dest, target, entry['target'], dest.stat())
                     new = track['id']
+                    original = c.execute('SELECT added_at FROM tracks WHERE id=?', (old,)).fetchone()
+                    if original is not None: track['added_at'] = original['added_at']
                     library.index_track(c, track)
                     offset = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (old,)).fetchone()
                     library.collections.transfer_track_data(c, old, new, offset[0] if offset else None)

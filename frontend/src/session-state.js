@@ -2,7 +2,7 @@ import {validShuffleState} from './queue-order.js'
 // Local UI/session state only; no API responses, audio blobs or stream URLs are cached.
 const QUEUE='resonance.playback.v1', POSITION='resonance.playback.position.v1'
 const FOLDER='resonance.folderLocation.v1', PANEL='resonance.nowPlayingVisible'
-const fields=['id','root','rel','title','artist','album','albumartist','album_id','date','disc','track','duration','codec','bits','rate','channels','bitrate','size','mtime','cover','source','available','item_id']
+const fields=['id','root','rel','title','artist','album','albumartist','album_id','date','disc','track','duration','codec','bits','rate','channels','bitrate','size','mtime','added_at','cover','source','available','item_id']
 const scalar=v=>typeof v==='string'||typeof v==='number'&&Number.isFinite(v)||typeof v==='boolean'||v===null
 function track(t){return t&&typeof t.id==='string'&&t.id?Object.fromEntries(fields.filter(k=>scalar(t[k])).map(k=>[k,t[k]])):null}
 const read=(s,k)=>{try{return JSON.parse(s.getItem(k))}catch{return null}}

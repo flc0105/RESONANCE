@@ -14,12 +14,12 @@ class DiscoveryTests(unittest.TestCase):
         self.lib.set_config({'roots':[{'path':str(self.music)}]})
         self.root=self.lib.roots()[0]['id']
         with self.lib.db() as c:
-            for id,artist,primary,title,mtime,rel in [
+            for id,artist,primary,title,added_at,rel in [
                 ('a','Zeta','Various Artists','Alpha',100,'One/Disc/Café.flac'),
                 ('b','Alpha','Alpha','Zulu',300,'One/Disc/Zulu.flac'),
                 ('c','Alpha','Alpha','Beta',200,'Two/Beta.flac')]:
                 f=self.music/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'flac')
-                self.lib.index_track(c,dict(id=id,root=self.root,rel=rel,artist=artist,albumartist=primary,album_id=id,title=title,mtime=mtime,size=4,duration=180,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
+                self.lib.index_track(c,dict(id=id,root=self.root,rel=rel,artist=artist,albumartist=primary,album_id=id,title=title,mtime=999999999,added_at=added_at,size=4,duration=180,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
             c.executemany('INSERT INTO favorites(track_id,added) VALUES(?,?)',[('a','2026-02-01'),('b','2026-01-01')])
         import uuid
         for track in ('a','a','b','c','c'):self.lib.collections.record(track,str(uuid.uuid4()),[segment(30)])

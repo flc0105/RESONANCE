@@ -15,9 +15,9 @@ class HomeTests(unittest.TestCase):
         self.lib=Library(base/'data',base/'config.json')
         self.home=Home(self.lib)
 
-    def add(self, id, artist, album, mtime, available=1):
+    def add(self, id, artist, album, added_at, available=1):
         with self.lib.db() as c:
-            self.lib.index_track(c,dict(id=id,root='root',rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=mtime,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
+            self.lib.index_track(c,dict(id=id,root='root',rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
 
     def play(self,id,seconds,days=0,session=None):
         import time
@@ -34,7 +34,7 @@ class HomeTests(unittest.TestCase):
         self.play('a',60); self.play('b',100,10); self.play('c',90,40); self.play('gone',40)
         r=self.home.read('30')
         self.assertEqual(r['summary'],{'seconds':200,'plays':3})
-        self.assertEqual([(x['id'],x['mtime'],x['count']) for x in r['added']['items']],[('one',30,2),('two',10,1)])
+        self.assertEqual([(x['id'],x['added_at'],x['count']) for x in r['added']['items']],[('one',30,2),('two',10,1)])
         self.assertEqual([(x['id'],x['count']) for x in r['played']['items']],[('one',2),('two',1)])
         self.assertEqual([(x['id'],x['seconds']) for x in r['tracks']['items']],[('b',100),('a',60)])
         self.assertEqual([(x['name'],x['seconds']) for x in r['artists']['items']],[('B',100),('A',60)])
@@ -69,7 +69,7 @@ class HomeTests(unittest.TestCase):
         for _ in range(6):self.play('a',30,days=2)
         self.play('b',32,days=1);self.play('c',31,days=40)
         r=self.home.read('7')
-        self.assertEqual([(x['id'],x['mtime']) for x in r['added']['items']],[('three',120),('two',110),('one',100)])
+        self.assertEqual([(x['id'],x['added_at']) for x in r['added']['items']],[('three',120),('two',110),('one',100)])
         self.assertEqual([x['id'] for x in r['played']['items']],['one','two'])
         self.assertEqual(r['played']['items'][0]['count'],2)
         self.assertEqual(r['summary'],{'seconds':212,'plays':7})

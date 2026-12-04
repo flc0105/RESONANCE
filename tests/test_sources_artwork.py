@@ -81,14 +81,13 @@ class ArtworkTests(unittest.TestCase):
         self.lib.scan(); self.assertEqual(self.lib.scan_status()['indexed'],0)
         self.assertEqual(self.file.read_bytes(),before)
 
-    def test_existing_index_and_config_migration(self):
+    def test_existing_index_and_config_defaults(self):
         cfg=self.lib.config(); cfg.pop('artwork'); self.lib.config_file.write_text(json.dumps(cfg))
         self.assertEqual(self.lib.config()['artwork']['priority'],'directory')
         self.scan()
-        # Simulate v0.1.3 database shape without touching audio or playlist rows.
+        # Invalidate the current index stamp without changing the canonical schema.
         with self.lib.db() as db:
-            db.execute('ALTER TABLE tracks DROP COLUMN index_stamp')
-            db.execute("UPDATE tracks SET source='mora'")
+            db.execute("UPDATE tracks SET source='mora',index_stamp=''")
         self.lib=Library(self.lib.data,self.lib.config_file)
         self.assertEqual(self.scan()['source'],'OTOTOY'); self.assertEqual(self.lib.scan_status()['indexed'],1)
 

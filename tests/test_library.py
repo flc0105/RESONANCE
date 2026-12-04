@@ -42,6 +42,8 @@ class LibraryTests(unittest.TestCase):
         self.lib.add_items(p,[a,d,b]);self.lib.add_items(q,[a])
         with self.lib.db() as c:
             c.execute("UPDATE favorites SET added='2020-01-01' WHERE track_id=?",(a,))
+            c.execute('UPDATE tracks SET added_at=100 WHERE id=?',(a,))
+            c.execute('UPDATE tracks SET added_at=200 WHERE id=?',(b,))
         save_lyric_offset(self.lib,a,200);save_lyric_offset(self.lib,b,-100)
         before=self.lib.playlist(p)['items'][0]['item_id'];target=self.lib.track(b)
         (music/'old.flac').unlink();self.lib.scan()
@@ -59,7 +61,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([t['id'] for t in self.lib.playlist(p)['items']],[b,d])
         self.assertEqual(self.lib.playlist(p)['items'][0]['item_id'],before)
         self.assertEqual(self.lib.playlist(q)['items'][0]['id'],b)
-        self.assertEqual(self.lib.track(b),target);self.assertEqual(self.lib.track(d)['available'],1)
+        self.assertEqual(self.lib.track(b),dict(target,added_at=100));self.assertEqual(self.lib.track(d)['available'],1)
         self.assertEqual(self.lib.related_tracks(b)[0]['id'],d)
         self.assertTrue(any('collection.changed' in frame for frame in sub.wait(0)))
         with self.assertRaises(KeyError):self.lib.track(a)
@@ -326,6 +328,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())
         raw=self.lib.track(self.track['id'],True)['tags'];self.assertEqual([x for x in raw if x[0]=='X-Custom'],[['X-Custom','A'],['X-Custom','B']]);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
         self.lib.scan();self.assertEqual(self.lib.scan_status()['indexed'],0);self.lib.scan(True);self.assertEqual(self.lib.scan_status()['indexed'],1);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
+        self.assertEqual(self.lib.track(self.track['id'])['added_at'],self.track['added_at']);self.assertEqual(self.lib.albums()['items'][0]['added_at'],self.track['added_at'])
     def test_scoped_scan_isolates_prefixes_roots_and_missing_rows(self):
         from unittest.mock import patch
         from backend.library import ident

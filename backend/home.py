@@ -35,10 +35,10 @@ class Home:
                 size = limit if section else {'added': 12, 'played': 12, 'artists': 6, 'albums': 6, 'tracks': 6}[key]
                 page = [size + 1, offset if section else 0]
                 if key == 'added':
-                    rows = c.execute('''SELECT album_id AS id,max(mtime) AS mtime FROM tracks
-                        WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id
-                        ORDER BY mtime DESC,album_id LIMIT ? OFFSET ?''', page).fetchall()
-                    items = self.album_items(c, rows, 'mtime')
+                    rows = c.execute('''SELECT id,added_at FROM albums
+                        WHERE added_at IS NOT NULL
+                        ORDER BY added_at DESC,id LIMIT ? OFFSET ?''', page).fetchall()
+                    items = self.album_items(c, rows, 'added_at')
                 elif key == 'played':
                     # Recent activity ignores the ranking period; each release appears once.
                     rows = c.execute('''SELECT t.album_id AS id,max(e.played_at) AS played_at FROM play_events e
