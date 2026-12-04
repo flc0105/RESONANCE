@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {probeOutput,observeOutput,describeBrowser,describeOutput} from '../frontend/src/audio-diagnostics.js'
+import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput} from '../frontend/src/audio-diagnostics.js'
 
 function fixture(rates=[96000,44100,48000]){
  const env=new EventTarget(),devices=new EventTarget(),created=[]
@@ -32,50 +32,26 @@ test('unsupported and failing Web Audio remain unknown; WebKit fallback works',a
  assert.match(describeOutput(result,48000,true),/输出延迟 10.00 ms/)
  assert.match(describeOutput(null,88200,false),/设备首选采样率未知/)
 })
-test('opening, focus, device change and manual refresh cannot probe while playing or loading',async()=>{
- const {env,devices,created}=fixture();const received=[];let safe=false
- const observer=observeOutput(x=>received.push(x?.sampleRate??null),()=>safe,env)
- await observer.refresh();env.dispatchEvent(new Event('focus'));devices.dispatchEvent(new Event('devicechange'));await observer.refresh(true);await tick()
- assert.equal(created.length,0);assert.ok(received.every(x=>x===null))
- safe=true;await observer.refresh();assert.equal(created.length,1);assert.equal(received.at(-1),96000)
- safe=false;await observer.refresh(true);assert.equal(created.length,1);assert.equal(received.at(-1),96000)
- safe=true;await observer.refresh();assert.equal(created.length,2);assert.equal(received.at(-1),44100)
- observer.dispose()
+test('cache is passive until playback startup; device changes only invalidate',async()=>{
+ const {env,devices,created}=fixture(),cache=createOutputDiagnostics(env)
+ assert.equal(cache.result,null);env.dispatchEvent(new Event('focus'));devices.dispatchEvent(new Event('devicechange'));cache.invalidate();await tick();assert.equal(created.length,0)
+ await cache.prepare();assert.equal(cache.result.sampleRate,96000);assert.ok(created[0].closed)
+ assert.equal(cache.prepare(),null);env.dispatchEvent(new Event('focus'));assert.equal(cache.prepare(),null);assert.equal(created.length,1)
+ devices.dispatchEvent(new Event('devicechange'));assert.equal(cache.result,null);await tick();assert.equal(created.length,1)
+ await cache.prepare();assert.equal(cache.result.sampleRate,44100);cache.invalidate();assert.equal(cache.result,null);await cache.prepare();assert.equal(cache.result.sampleRate,48000)
+ assert.ok(created.every(c=>c.closed));assert.equal(created.length,3)
 })
-test('device preferences survive leaving Signal Path and switching tracks; device change invalidates even while closed',async()=>{
- const {env,devices,created}=fixture();const received=[];let safe=true
- const open=()=>observeOutput(x=>received.push(x?.sampleRate??null),()=>safe,env)
- let observer=open();await observer.refresh();observer.dispose()
- safe=false;observer=open();await observer.refresh();env.dispatchEvent(new Event('focus'));await tick();assert.equal(created.length,1);assert.equal(received.at(-1),96000)
- observer.dispose();devices.dispatchEvent(new Event('devicechange'));observer=open();await observer.refresh();assert.equal(received.at(-1),null);assert.equal(created.length,1)
- safe=true;await observer.refresh();assert.equal(received.at(-1),44100);assert.equal(created.length,2)
- devices.dispatchEvent(new Event('devicechange'));await tick();assert.equal(received.at(-1),48000);assert.equal(created.length,3)
- observer.dispose();devices.dispatchEvent(new Event('devicechange'));env.dispatchEvent(new Event('focus'));await observer.refresh();assert.equal(created.length,3)
-})
-test('focus refreshes device preferences when idle and defers refresh during playback',async()=>{
- const {env,created}=fixture();let safe=true;const received=[]
- const observer=observeOutput(x=>received.push(x?.sampleRate??null),()=>safe,env)
- await observer.refresh();env.dispatchEvent(new Event('focus'));await tick();assert.equal(created.length,2);assert.equal(received.at(-1),44100)
- safe=false;env.dispatchEvent(new Event('focus'));await tick();assert.equal(created.length,2);assert.equal(received.at(-1),44100)
- safe=true;await observer.refresh();assert.equal(created.length,3);assert.equal(received.at(-1),48000);observer.dispose()
-})
-test('in-flight probes are shared, stale device results are discarded and disposed views stay silent',async()=>{
+test('in-flight probe is shared and invalidated device results are discarded',async()=>{
  let finish;const gate=new Promise(r=>finish=r);let count=0
  const env=new EventTarget(),devices=new EventTarget();env.navigator={mediaDevices:devices}
  env.AudioContext=class{constructor(){this.sampleRate=++count*44100}close(){return count===1?gate:Promise.resolve()}}
- const received=[];const observer=observeOutput(x=>received.push(x?.sampleRate??null),()=>true,env)
- const first=observer.refresh();const second=observer.refresh(true);assert.equal(count,1)
- devices.dispatchEvent(new Event('devicechange'));finish();await Promise.all([first,second]);await tick();assert.equal(count,2);assert.deepEqual(received,[88200])
- observer.dispose();await observer.refresh(true);assert.deepEqual(received,[88200]);assert.equal(count,2)
+ const cache=createOutputDiagnostics(env),first=cache.prepare(),second=cache.prepare();assert.equal(first,second);assert.equal(count,1)
+ devices.dispatchEvent(new Event('devicechange'));finish();await first;assert.equal(cache.result,null);assert.equal(count,1)
+ await cache.prepare();assert.equal(cache.result.sampleRate,88200);assert.equal(cache.prepare(),null)
 })
-test('unsupported probe is cached, and playback never starts a second context when the device changes mid-probe',async()=>{
- let finish,count=0,safe=true;const gate=new Promise(r=>finish=r);const env=new EventTarget(),devices=new EventTarget();env.navigator={mediaDevices:devices}
- env.AudioContext=class{constructor(){count++;this.sampleRate=48000}close(){return gate}}
- const results=[];const observer=observeOutput(x=>results.push(x),()=>safe,env)
- const pending=observer.refresh();safe=false;devices.dispatchEvent(new Event('devicechange'));finish();await pending;await tick();assert.equal(count,1);assert.equal(results.at(-1),null)
- safe=true;await observer.refresh();assert.equal(count,2);assert.equal(results.at(-1).sampleRate,48000);observer.dispose()
- let attempts=0;const unavailable={AudioContext:class{constructor(){attempts++;throw Error('no device')}}};const other=observeOutput(x=>assert.equal(x,null),()=>true,unavailable)
- await other.refresh();await other.refresh();assert.equal(attempts,1);await other.refresh(true);assert.equal(attempts,2);other.dispose()
+test('unsupported or failing probes are cached until invalidated',async()=>{
+ let attempts=0;const cache=createOutputDiagnostics({AudioContext:class{constructor(){attempts++;throw Error('no device')}}})
+ await cache.prepare();assert.equal(cache.result,null);assert.equal(cache.prepare(),null);assert.equal(attempts,1);cache.invalidate();await cache.prepare();assert.equal(attempts,2)
 })
 test('browser display reports media readiness without format prediction',()=>{
  assert.match(describeBrowser({support:'probably',ready:4},true),/^正在播放$/)
@@ -86,14 +62,10 @@ test('browser display reports media readiness without format prediction',()=>{
 })
 test('Signal Path reuses current player data and refresh button, not inspected track playback',()=>{
  const view=readFileSync(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8')
- assert.match(view,/if\(view!==\x27signal\x27\|\|!current\)return/)
- assert.match(view,/onCleanup\(\(\)=>\{observer.dispose\(\)/)
- assert.match(view,/@click="refreshOutput\(\)"/)
- assert.match(view,/observeOutput\(result=>\{outputProbe.value=result\},\(\)=>p.canProbeOutput\(\)\)/)
- assert.match(view,/if\(p.canProbeOutput\(\)\)p.detectOutput\(\)/)
- assert.match(view,/if\(outputObserver&&p.canProbeOutput\(\)\)refreshOutput\(false\)/)
+ assert.match(view,/@click="p.refreshOutput\(\)"/)
+ assert.doesNotMatch(view,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver/)
  assert.match(view,/describeBrowser\(b,p.playing\)/)
- assert.match(view,/describeOutput\(outputProbe.value,ss\?\.rate,b.deviceKnown\)/)
+ assert.match(view,/describeOutput\(p.outputProbe,ss\?\.rate,b.deviceKnown\)/)
  assert.doesNotMatch(view,/内部 PCM 规格未公开|缓冲至|音质为上限|文件大小为实际|FFprobe/)
  assert.match(view,/ReadyState \${b.ready}/)
  assert.match(view,/Bit-perfect：未验证/)

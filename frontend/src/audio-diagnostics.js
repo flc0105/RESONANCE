@@ -11,49 +11,23 @@ export async function probeOutput(env=globalThis){
  finally{if(context)try{await context.close()}catch{}}
 }
 
-// Device preferences belong to the browser session, not the inspected track.
-const outputCaches=new WeakMap()
-function outputCache(env){
- let cache=outputCaches.get(env)
- if(!cache){
-  cache={result:null,fresh:false,generation:0,pending:null}
-  outputCaches.set(env,cache)
-  // Keep invalidation active even when Signal Path is closed.
-  env.navigator?.mediaDevices?.addEventListener?.('devicechange',()=>{
-   cache.generation++;cache.fresh=false;cache.result=null
-  })
- }
- return cache
-}
-
-// Observe only the current Signal Path. Probe at idle times and share in-flight work.
-export function observeOutput(onResult,canProbe,env=globalThis){
- const cache=outputCache(env)
- let revision=0,disposed=false
- async function refresh(force=false){
-  if(disposed)return
-  const current=++revision
-  if(force&&!cache.pending)cache.fresh=false
-  while(!disposed&&current===revision&&canProbe()&&!cache.fresh){
-   if(!cache.pending){
-    const generation=cache.generation
-    cache.pending=probeOutput(env).then(result=>{
-     if(cache.generation===generation){cache.result=result;cache.fresh=true}
-    }).finally(()=>{cache.pending=null})
-   }
-   await cache.pending
+// One browser-session cache, independent of the Signal Path view. Only the
+// playback startup path may call prepare(); a cache hit never delays play().
+export function createOutputDiagnostics(env=globalThis){
+ let result=null,fresh=false,generation=0,pending=null
+ function invalidate(){generation++;fresh=false;result=null}
+ env.navigator?.mediaDevices?.addEventListener?.('devicechange',invalidate)
+ function prepare(){
+  if(fresh)return null
+  if(!pending){
+   const current=generation
+   pending=probeOutput(env).then(value=>{
+    if(current===generation){result=value;fresh=true}
+   }).finally(()=>{pending=null})
   }
-  if(!disposed&&current===revision)onResult(cache.result)
+  return pending
  }
- const update=()=>refresh(),focus=()=>refresh(true)
- const devices=env.navigator?.mediaDevices
- devices?.addEventListener?.('devicechange',update)
- env.addEventListener?.('focus',focus)
- return {refresh,dispose(){
-  disposed=true;revision++
-  devices?.removeEventListener?.('devicechange',update)
-  env.removeEventListener?.('focus',focus)
- }}
+ return {get result(){return result},prepare,invalidate}
 }
 
 export function describeBrowser(browser,playing){

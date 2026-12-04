@@ -1,3 +1,7 @@
+## v0.1.132
+
+- Move output preference probing to the common media playback startup path. Wait for the temporary AudioContext to close, reuse the browser-session cache, invalidate on device changes or manual refresh, and make Signal Path read-only with respect to audio probing. Guard pending starts against pause, resource replacement and mode changes.
+
 ## v0.1.131
 
 - Remove date from album identity while retaining source, root and existing release identifiers. Forced reindex updates album membership without changing track IDs or entry dates.

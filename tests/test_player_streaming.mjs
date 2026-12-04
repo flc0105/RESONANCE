@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import * as quality from '../frontend/src/stream-quality.js'
+import {createOutputDiagnostics} from '../frontend/src/audio-diagnostics.js'
 import {ListeningSession} from '../frontend/src/listening.js'
 import {playbackPersistence} from '../frontend/src/session-state.js'
 import {webcrypto} from 'node:crypto'
@@ -12,20 +13,20 @@ const prepareText=(await readFile(new URL('../frontend/src/stream-resource.js',i
 const loadSource=async path=>(await readFile(new URL('../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const networkText=await loadSource('playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
 const localText=await loadSource('features/offline/playback.js')+'\nreturn {createLocalPlayback,createCachedNetworkPlayback,clearPlaybackCache}'
-function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure}={}){
- let state,now=0;const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
- class FakeAudio extends EventTarget{constructor(){super();this.paused=true;this.currentTime=0;this.duration=120;this.readyState=4;this.networkState=1;this.buffered={length:0};this.playbackRate=1;this.ended=false;this.src=''}pause(){this.paused=true;this.dispatchEvent(new Event('pause'))}play(){this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve()}load(){this.currentTime=0;if(this.src)this.dispatchEvent(new Event('loadedmetadata'))}getAttribute(){return this.src}removeAttribute(){this.src=''}canPlayType(){return 'probably'}}
+function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure,outputContext}={}){
+ let state,now=0;const outputEvents=[];const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
+ class FakeAudio extends EventTarget{constructor(){super();this.paused=true;this.currentTime=0;this.duration=120;this.readyState=4;this.networkState=1;this.buffered={length:0};this.playbackRate=1;this.ended=false;this.src=''}pause(){this.paused=true;this.dispatchEvent(new Event('pause'))}play(){outputEvents.push(['play',this.src]);this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve()}load(){this.currentTime=0;if(this.src)this.dispatchEvent(new Event('loadedmetadata'))}getAttribute(){return this.src}removeAttribute(){this.src=''}canPlayType(){return 'probably'}}
  const api=async(path,method,body)=>{requests.push({path,body});if(path==='/tracks/random')return randomTracks(body);if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
  const defineStore=(_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state}
- const lib=()=>({recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const nav={};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
+ const lib=()=>({recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const devices=new EventTarget();const nav={mediaDevices:devices};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
  const interval=(fn,ms)=>{timers.push({fn,ms});return timers.length},clear=id=>{if(id!=null)clearedTimers.add(id)}
  const network=new Function('api','useLibrary','ListeningSession','qualityOptions','prepareStream','localStorage','window','setInterval','clearInterval','performance',networkText)(api,lib,ListeningSession,quality.qualityOptions,new Function('api',prepareText)(api),local,win,interval,clear,{now:()=>now})
  const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
- const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueOrder),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueOrder),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality)
- const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
+ const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueOrder),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createOutputDiagnostics',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueOrder),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,()=>createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)}))
+ const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
@@ -74,14 +75,37 @@ test('late original resource description cannot overwrite the temporary cached U
  const {p,audio,gates,fallbacks}=setup({temp:true});let resolve;gates.set('a:original',new Promise(r=>resolve=r));p.playList([a]);await tick();fallbacks[0].fn('blob:temporary');await tick();resolve();await tick();assert.equal(p.resource.url,'blob:temporary');assert.equal(p.resource.transport,'temporary');assert.equal(p.resource.key,undefined);assert.equal(audio.src,'blob:temporary');p.disposeMode()
 })
 
-test('output probe is permitted only when actual media is idle, including preparation and play startup',async()=>{
- const {p,audio,gates}=setup();assert.equal(p.canProbeOutput(),true)
- let release;gates.set('a:original',new Promise(r=>release=r));p.playList([a]);assert.equal(p.canProbeOutput(),false);release();await tick();assert.equal(p.canProbeOutput(),false)
- p.pause();assert.equal(p.canProbeOutput(),true)
- p.loading=true;assert.equal(p.canProbeOutput(),false);p.loading=false
- // play() may have been invoked before the browser emits its playing event.
- audio.paused=false;assert.equal(p.playing,false);assert.equal(p.canProbeOutput(),false)
- audio.paused=true;assert.equal(p.canProbeOutput(),true);p.disposeMode()
+test('playback startup closes the context before play; cache survives tracks, pause and mode remount',async()=>{
+ const {p,audio,devices,outputEvents,remount}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=48000}async close(){events.push(['close'])}}})
+ assert.deepEqual(outputEvents,[]);p.refreshOutput();assert.deepEqual(outputEvents,[])
+ p.playList([a,b]);await tick();assert.deepEqual(outputEvents.map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbe.sampleRate,48000)
+ p.pause();await tick();assert.equal(outputEvents.length,3);await p.resume();p.next();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ devices.dispatchEvent(new Event('devicechange'));assert.equal(p.outputProbe,null);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ await p.resume();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1) // active media
+ p.pause();await p.resume();assert.deepEqual(outputEvents.slice(-3).map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbe.sampleRate,48000)
+ p.refreshOutput();assert.equal(p.outputProbe,null);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);p.pause();await p.resume();assert.deepEqual(outputEvents.slice(-3).map(e=>e[0]),['construct','close','play']);p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3);assert.equal(next.outputProbe.sampleRate,48000);next.disposeMode()
+})
+test('pending context prevents audio start; pause, toggle, stale selection and reset cannot leak playback',async()=>{
+ let release;const gate=new Promise(r=>release=r)
+ const {p,audio,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=44100}async close(){await gate;events.push(['close'])}}})
+ p.playList([a,b]);await tick();assert.equal(audio.paused,true);assert.deepEqual(outputEvents,[['construct']]);p.toggle();await tick();assert.equal(audio.paused,true)
+ p.select(1);await tick();assert.equal(audio.paused,true);assert.equal(outputEvents.length,1);p.pause();release();await tick();assert.equal(audio.paused,true);assert.deepEqual(outputEvents,[['construct'],['close']]);assert.equal(p.current.id,'b');assert.equal(p.outputProbe.sampleRate,44100)
+ await p.resume();assert.equal(audio.paused,false);assert.match(outputEvents.at(-1)[1],/\/b(?:\?|$)/);p.disposeMode()
+ const other=setup({outputContext:events=>class{constructor(){events.push(['construct'])}close(){return Promise.resolve()}}});other.p.playList([a]);other.p.reset();await tick();assert.equal(other.audio.paused,true);assert.equal(other.outputEvents.filter(e=>e[0]==='play').length,0);other.p.disposeMode()
+})
+test('quality change during probe keeps intended playback and rejects old attachment',async()=>{
+ let finish;const gate=new Promise(r=>finish=r)
+ const {p,audio,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=96000}async close(){await gate;events.push(['close'])}}})
+ p.playList([a]);await tick();const change=p.setQuality('aac256');await tick();assert.equal(audio.paused,true);finish();await change;await tick();assert.equal(p.playing,true);assert.equal(p.resource.quality,'aac256');assert.equal(outputEvents.filter(e=>e[0]==='play').length,1);assert.match(outputEvents.at(-1)[1],/aac256/);p.disposeMode()
+})
+test('temporary resource replacement shares the pending probe and only starts the new URL',async()=>{
+ let finish;const gate=new Promise(r=>finish=r)
+ const {p,audio,fallbacks,outputEvents}=setup({temp:true,outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=48000}async close(){await gate;events.push(['close'])}}})
+ p.playList([a]);await tick();assert.equal(fallbacks.length,1);fallbacks[0].fn('blob:temporary');await tick();assert.equal(audio.paused,true);assert.deepEqual(outputEvents,[['construct']]);finish();await tick();assert.equal(p.playing,true);assert.deepEqual(outputEvents,[['construct'],['close'],['play','blob:temporary']]);p.disposeMode()
+})
+test('probe construction failure never blocks media and is not retried on ordinary next track',async()=>{
+ const {p,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);throw Error('no Web Audio')}}})
+ p.playList([a,b]);await tick();assert.equal(p.playing,true);assert.equal(p.outputProbe,null);p.next();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1);assert.equal(p.current.id,'b');p.disposeMode()
 })
 
 test('row, queue and reload preserve the same listening UUID, explicit new queue and completed replay create new UUIDs',async()=>{
