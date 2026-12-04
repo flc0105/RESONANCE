@@ -1,3 +1,9 @@
+## v0.1.131
+
+- Remove date from album identity while retaining source, root and existing release identifiers. Forced reindex updates album membership without changing track IDs or entry dates.
+- Sample large random playback sources in bounded batches; preserve small and manually created fixed queues, refill with recent-history exclusion, and bound queue display using actual playback order.
+- Separate structural queue saves from cursor/listening/progress checkpoints; preserve the last committed session on storage failure.
+
 ## v0.1.130
 
 - Persist library creation time and album entry dates in dedicated SQLite metadata tables; track entry dates remain independent of file modification time.

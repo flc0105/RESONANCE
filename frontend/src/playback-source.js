@@ -53,6 +53,7 @@ export function createNetworkPlayback(audio,store){
     emptyMessage:'没有可播放的在线曲目',
     preparation:quality=>quality==='original'?'':'正在准备音频…',
     settings:()=>api('/quality-profiles'),
+    randomTracks:(selection,exclude,recent,limit)=>api('/tracks/random','POST',{selection,exclude,recent,limit}),
     changeQuality(state,value){
       if(value!==null&&!qualityOptions.some(q=>q.value===value))return false
       state.qualityOverride=value

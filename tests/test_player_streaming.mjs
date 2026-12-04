@@ -12,12 +12,12 @@ const prepareText=(await readFile(new URL('../frontend/src/stream-resource.js',i
 const loadSource=async path=>(await readFile(new URL('../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const networkText=await loadSource('playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
 const localText=await loadSource('features/offline/playback.js')+'\nreturn {createLocalPlayback,createCachedNetworkPlayback,clearPlaybackCache}'
-function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false}={}){
+function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure}={}){
  let state,now=0;const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
  class FakeAudio extends EventTarget{constructor(){super();this.paused=true;this.currentTime=0;this.duration=120;this.readyState=4;this.networkState=1;this.buffered={length:0};this.playbackRate=1;this.ended=false;this.src=''}pause(){this.paused=true;this.dispatchEvent(new Event('pause'))}play(){this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve()}load(){this.currentTime=0;if(this.src)this.dispatchEvent(new Event('loadedmetadata'))}getAttribute(){return this.src}removeAttribute(){this.src=''}canPlayType(){return 'probably'}}
- const api=async(path,method,body)=>{requests.push({path,body});if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
+ const api=async(path,method,body)=>{requests.push({path,body});if(path==='/tracks/random')return randomTracks(body);if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
  const defineStore=(_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state}
- const lib=()=>({recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const nav={};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}
+ const lib=()=>({recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const nav={};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
  const interval=(fn,ms)=>{timers.push({fn,ms});return timers.length},clear=id=>{if(id!=null)clearedTimers.add(id)}
  const network=new Function('api','useLibrary','ListeningSession','qualityOptions','prepareStream','localStorage','window','setInterval','clearInterval','performance',networkText)(api,lib,ListeningSession,quality.qualityOptions,new Function('api',prepareText)(api),local,win,interval,clear,{now:()=>now})
@@ -53,8 +53,8 @@ test('mode switch stops media without discarding the saved queue and cancels lat
 })
 
 test('mode remount preserves both sessions and removes old player listeners and online timers',async()=>{
- const ctx=setup(),{p,audio,requests,clearedTimers,listeners}=ctx;p.restoreSession();p.playList([a,b]);await tick();p.seek(32);p.disposeMode();assert.equal(audio.src,'');assert.deepEqual([...clearedTimers].sort(),[1,2]);assert.equal(ctx.watchStops(),2);assert.equal(listeners.online,undefined);assert.equal(listeners.pagehide,undefined)
- const local=ctx.remount(true);local.restoreSession([la,lb]);const onlineRequestCount=requests.length;local.playList([la,lb],1);await tick();local.seek(18);audio.currentTime=19;audio.dispatchEvent(new Event('timeupdate'));assert.equal(local.position,19);assert.equal(p.position,32);assert.equal(requests.length,onlineRequestCount);local.disposeMode();assert.equal(ctx.watchStops(),4)
+ const ctx=setup(),{p,audio,requests,clearedTimers,listeners}=ctx;p.restoreSession();p.playList([a,b]);await tick();p.seek(32);p.disposeMode();assert.equal(audio.src,'');assert.deepEqual([...clearedTimers].sort(),[1,2]);assert.equal(ctx.watchStops(),1);assert.equal(listeners.online,undefined);assert.equal(listeners.pagehide,undefined)
+ const local=ctx.remount(true);local.restoreSession([la,lb]);const onlineRequestCount=requests.length;local.playList([la,lb],1);await tick();local.seek(18);audio.currentTime=19;audio.dispatchEvent(new Event('timeupdate'));assert.equal(local.position,19);assert.equal(p.position,32);assert.equal(requests.length,onlineRequestCount);local.disposeMode();assert.equal(ctx.watchStops(),2)
  const online=ctx.remount(false);online.restoreSession();assert.equal(online.current.id,'a');assert.equal(online.position,32);online.disposeMode();const localAgain=ctx.remount(true);localAgain.restoreSession([la,lb]);assert.equal(localAgain.current.id,'b');assert.equal(localAgain.position,19);localAgain.disposeMode()
 })
 
@@ -93,7 +93,7 @@ test('row, queue and reload preserve the same listening UUID, explicit new queue
  one.listeners.pagehide();one.p.disposeMode()
  const two=setup({stored:storage});two.p.restoreSession();assert.equal(two.p.position,35);await two.p.resume();await tick();two.advance(10);two.p.pause();await tick();assert.equal(two.requests.filter(r=>r.path==='/play-events').at(-1).body.session_id,first.session_id)
  two.p.playList([a]);await tick();two.advance(15);two.p.pause();await tick();const restart=two.requests.filter(r=>r.path==='/play-events').at(-1).body.session_id;assert.notEqual(restart,first.session_id)
- await two.p.resume();two.advance(105);two.audio.ended=true;two.audio.dispatchEvent(new Event('ended'));await tick();assert.equal(JSON.parse(storage.get('resonance.playback.v1')).listening,undefined)
+ await two.p.resume();two.advance(105);two.audio.ended=true;two.audio.dispatchEvent(new Event('ended'));await tick();assert.equal(playbackPersistence({getItem:k=>storage.get(k)}).load().listening,null)
  two.audio.ended=false;two.audio.paused=true;two.p.disposeMode();const three=setup({stored:storage});three.p.restoreSession();await three.p.resume();await tick();assert.equal(three.audio.currentTime,0);three.advance(15);three.p.pause();await tick();assert.notEqual(three.requests.filter(r=>r.path==='/play-events').at(-1).body.session_id,restart);three.p.disposeMode()
 })
 
@@ -119,7 +119,7 @@ test('shuffle repeat-all creates another full permutation without repeating the 
 test('shuffle preserves previous/next order and queue entry identities across move, remove, add and reload',async()=>{
  const storage=new Map(),first=setup({stored:storage}),p=first.p;p.restoreSession();p.playList(shuffleRows,null,true);await tick()
  const start=p.current.id;p.next();await tick();const second=p.current.id;p.prev();await tick();assert.equal(p.current.id,start);p.next();await tick();assert.equal(p.current.id,second)
- const before=p.upNext.map(t=>t.id),move=p.upNextIndices[0];p.move(move,move===0?1:-1);assert.deepEqual(p.upNext.map(t=>t.id),before);assert.equal(p.current.id,second)
+ const before=p.upNext.map(t=>t.id),move=p.upNextIndices[0];p.move(move,1);[before[0],before[1]]=[before[1],before[0]];assert.deepEqual(p.upNext.map(t=>t.id),before);assert.equal(p.current.id,second);assert.deepEqual(p.queueView.map(x=>x.i),p.shuffleOrder)
  const removed=p.upNextIndices[1],removedId=p.queue[removed].id;p.remove(removed);assert.deepEqual(p.upNext.map(t=>t.id),before.filter(id=>id!==removedId))
  p.add([{...a,id:'added'},{...a,id:'unavailable',available:0}]);assert.deepEqual(new Set(p.upNext.map(t=>t.id)),new Set([...before.filter(id=>id!==removedId),'added']))
  const savedOrder=[...p.shuffleOrder],savedCursor=p.shuffleCursor,pending=p.upNext.map(t=>t.id);first.listeners.pagehide();p.disposeMode()
@@ -134,4 +134,36 @@ test('shuffle prefetch and manual Up Next selection use the actual planned entri
 test('offline shuffle restores the surviving entries and does not replay visited entries after a download disappears',async()=>{
  const rows=shuffleRows.map(t=>({...t,available:1,download_quality:'aac256'})),storage=new Map(),one=setup({offline:true,stored:storage});one.p.restoreSession(rows);one.p.playList(rows,null,true);await tick();one.p.next();await tick();const current=one.p.current.id,remaining=one.p.upNext.map(t=>t.id),deleted=remaining[0];one.listeners.pagehide();one.p.disposeMode()
  const two=setup({offline:true,stored:storage});two.p.restoreSession(rows.filter(t=>t.id!==deleted));assert.equal(two.p.current.id,current);assert.deepEqual(two.p.upNext.map(t=>t.id),remaining.slice(1));two.p.next();await tick();assert.equal(two.p.current.id,remaining[1]);assert.deepEqual(two.requests,[]);two.p.disposeMode()
+})
+
+const bigRows=Array.from({length:1200},(_,i)=>({...a,id:`r-${i}`,title:`Track ${i}`,available:1}))
+function randomSample({exclude,recent,limit}){
+ const blocked=new Set(exclude),history=new Set(recent),eligible=bigRows.filter(t=>!blocked.has(t.id)),fresh=eligible.filter(t=>!history.has(t.id))
+ return {total:bigRows.length,items:(fresh.length?fresh:eligible).slice(0,limit)}
+}
+test('rolling shuffle requests bounded batches, keeps real order and history, and restores the source',async()=>{
+ const storage=new Map(),ctx=setup({stored:storage,randomTracks:async body=>randomSample(body)}),p=ctx.p;p.restoreSession()
+ await p.startRandom({favorite:true,q:'a'});await tick();assert.equal(p.queue.length,100);assert.equal(p.upNextIndices.length,99);assert.equal(p.upNext.length,50);assert.equal(p.queueView.length,100)
+ assert.deepEqual(ctx.requests.filter(r=>r.path==='/tracks/random').map(r=>r.body.limit),[100])
+ const seen=[p.current.id];let max=0
+ for(let i=0;i<250;i++){p.next();await tick();assert.ok(!seen.slice(-100).includes(p.current.id));seen.push(p.current.id);max=Math.max(max,p.queue.length);assert.ok(p.shuffleCursor<=100);assert.ok(p.upNextIndices.length<=100);assert.equal(new Set(p.upNextIndices.map(j=>p.queue[j].id)).size,p.upNextIndices.length)}
+ assert.ok(max<=201);assert.ok(ctx.requests.filter(r=>r.path==='/tracks/random').length>=3);assert.ok(ctx.requests.filter(r=>r.path==='/tracks/random').every(r=>r.body.limit<=100&&r.body.recent.length<=100&&r.body.exclude.length<=21))
+ const current=p.current.id,next=p.upNext[0].id;ctx.listeners.pagehide();p.disposeMode();const restored=setup({stored:storage,randomTracks:async body=>randomSample(body)});restored.p.restoreSession();assert.equal(restored.p.current.id,current);assert.deepEqual(restored.p.rollingSelection,{favorite:true,q:'a'});assert.equal(restored.p.upNext[0].id,next);restored.p.next();await tick();assert.equal(restored.p.current.id,next);restored.p.disposeMode()
+})
+test('rolling refill keeps pending order, retries after failure, and rejects stale responses after switching queues',async()=>{
+ let resolver,calls=0;const ctx=setup({randomTracks:async body=>{calls++;if(calls===1)return randomSample(body);if(calls===2)throw new Error('network');return new Promise(resolve=>resolver=()=>resolve(randomSample(body)))}}),p=ctx.p
+ await p.startRandom({source:'Qobuz'});await tick();for(let i=0;i<79;i++){p.next();await tick()}assert.equal(p.upNextIndices.length,20);assert.equal(calls,2)
+ const next=p.upNext[0].id;p.next();await tick();assert.equal(p.current.id,next);assert.equal(calls,3);const pending=p.upNext.map(t=>t.id);p.add([{...a,id:'manual'}]);assert.deepEqual(p.upNext.map(t=>t.id),[...pending,'manual'])
+ p.playList([a,b],0,false);resolver();await tick();assert.deepEqual(p.queue.map(t=>t.id),['a','b']);assert.equal(p.rollingSelection,null);p.disposeMode()
+})
+test('small shuffle keeps finite queue and original ordering, stale first request is discarded',async()=>{
+ let release;const ctx=setup({randomTracks:body=>new Promise(resolve=>release=()=>resolve(randomSample(body)))}),p=ctx.p
+ await p.startRandom({playlist:'3'},()=>true,shuffleRows);assert.deepEqual(p.queue.map(t=>t.id),shuffleRows.map(t=>t.id));assert.equal(p.rollingSelection,null);assert.deepEqual(ctx.requests.filter(r=>r.path==='/tracks/random'),[])
+ const stale=p.startRandom({favorite:true});p.playList([a,b],0,false);release();await stale;assert.equal(p.current.id,'a');assert.equal(p.rollingSelection,null);p.disposeMode()
+})
+test('normal transitions and pagehide never rewrite the structural queue, quota failure preserves previous session',async()=>{
+ let writes=0,fail=false;const storage=new Map(),ctx=setup({stored:storage,storageFailure:(key)=>{if(key==='resonance.playback.v1'){writes++;return fail}return false}}),p=ctx.p;p.restoreSession();p.playList(bigRows,0,false);await tick();assert.equal(writes,1)
+ for(let i=0;i<10;i++){p.next();await tick()}p.cycleRepeat();ctx.listeners.pagehide();assert.equal(writes,1);const before=new Map(storage)
+ fail=true;p.playList([a,b],0,false);await tick();assert.equal(writes,2);p.next();await tick();ctx.listeners.pagehide();assert.equal(writes,2);assert.equal(storage.get('resonance.playback.v1'),before.get('resonance.playback.v1'));assert.equal(storage.get('resonance.playback.position.v1'),before.get('resonance.playback.position.v1'));p.disposeMode()
+ const restored=setup({stored:storage});restored.p.restoreSession();assert.equal(restored.p.current.id,'r-10');assert.equal(restored.p.repeat,'all');restored.p.disposeMode()
 })

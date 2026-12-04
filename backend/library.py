@@ -173,7 +173,7 @@ class Library:
         source=detect_source(fields,rel)
         release=get('musicbrainz_albumid','albumid','album_id','upc','barcode')
         # Metadata-driven grouping, no required directory naming. Missing album becomes a single.
-        album_id=ident(r['id'],norm(aa),norm(album),date,source,release) if album else ident(r['id'],rel)
+        album_id=ident(r['id'],norm(aa),norm(album),source,release) if album else ident(r['id'],rel)
         album=album or title
         return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,title=title,artist=artist,album=album,albumartist=aa,date=date,disc=number(get('discnumber','disc')),track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),tags=json.dumps(raw,ensure_ascii=False),lyrics_artist=get('artist',default=artist),available=1)
     def _update(self, **v):
@@ -517,7 +517,7 @@ class Library:
             return result
         finally: self.lock.release()
 
-    def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
+    def track_filters(self,q='',album='',artist_id='',source='',root='',folder=None,favorite=False):
         clauses=[] if favorite else ['available=1']; args=[]
         if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
         if q: clauses.append("search LIKE ? ESCAPE '\\'"); args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
@@ -527,6 +527,10 @@ class Library:
             if val: clauses.append(col+'=?'); args.append(val)
         if folder is not None:
             clauses.append("rel LIKE ? ESCAPE '\\'"); args.append((folder.rstrip('/')+'/').replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%' if folder else '%')
+        return clauses,args
+
+    def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
+        clauses,args=self.track_filters(q,album,artist_id,source,root,folder,favorite)
         where=' AND '.join(clauses)
         with self.db() as c:
             c.execute('BEGIN')
@@ -546,6 +550,37 @@ class Library:
         if album: result['year']=year
         if artist_id: result['artist_name']=artist_name
         return result
+    def random_tracks(self, selection, exclude, recent, limit):
+        """Bounded sample from the same available-track filters as library browsing."""
+        if not isinstance(selection,dict) or set(selection)-{'q','artist_id','source','favorite','playlist'}:
+            raise ValueError('Invalid random selection')
+        if any(not isinstance(v,str) for k,v in selection.items() if k!='favorite') or type(selection.get('favorite',False)) is not bool:
+            raise ValueError('Invalid random selection')
+        if type(limit) is not int or not 1<=limit<=100:
+            raise ValueError('Invalid random limit')
+        for ids in (exclude,recent):
+            if not isinstance(ids,list) or len(ids)>201 or any(not isinstance(i,str) or not i for i in ids):
+                raise ValueError('Invalid random exclusions')
+        clauses,args=self.track_filters(q=selection.get('q',''),artist_id=selection.get('artist_id',''),source=selection.get('source',''),favorite=selection.get('favorite',False))
+        if selection.get('favorite'): clauses.append('available=1')
+        playlist=selection.get('playlist')
+        if playlist: clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)'); args.append(playlist)
+        where=' AND '.join(clauses)
+        with self.db() as c:
+            c.execute('BEGIN')
+            if playlist and not c.execute('SELECT 1 FROM playlists WHERE id=?',(playlist,)).fetchone():
+                raise KeyError('Playlist not found')
+            total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
+            if exclude:
+                where+=' AND id NOT IN ('+','.join('?' for _ in exclude)+')'; args+=exclude
+            # Prefer tracks outside recent history; relax only if there are no fresh candidates.
+            sql='SELECT tracks.* FROM tracks WHERE '+where
+            order=' ORDER BY RANDOM() LIMIT ?'
+            for history in (recent,recent[-20:],[]) if recent else ([],):
+                rows=c.execute(sql+(' AND id NOT IN ('+','.join('?' for _ in history)+')' if history else '')+order,args+history+[limit]).fetchall()
+                if rows: break
+        return {'items':[self.public(x) for x in rows],'total':total}
+
     def album_years(self,c,ids):
         if not ids: return {}
         c.create_function('album_year_key',3,album_year_key,deterministic=True)
