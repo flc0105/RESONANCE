@@ -3,6 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
+from .file_locations import manage_location, RelocationRecoveryError
 from .home import Home
 from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
 from .lyrics import resolve, lyric_offset, save_lyric_offset
@@ -197,6 +198,14 @@ def create_app(test_config=None):
     def sources(): return jsonify(lib.facets('source'))
     @app.get('/api/folders/<root>')
     def folder(root): return jsonify(lib.folder(root,request.args.get('path',''),request.args.get('q','')))
+    @app.post('/api/folders/operate')
+    def folder_operate():
+        try: return jsonify(manage_location(lib,body()))
+        except RelocationRecoveryError as e:
+            app.logger.exception('File relocation recovery incomplete')
+            return jsonify(error=str(e)),500
+        except (PermissionError,FileNotFoundError,NotADirectoryError): raise
+        except OSError as e: return jsonify(error='文件操作失败：'+(e.strerror or str(e))),400
     @app.get('/api/quality-profiles')
     def quality_profiles(): return jsonify(**streams.capabilities(),settings=streams.config())
     @app.post('/api/stream/prepare')

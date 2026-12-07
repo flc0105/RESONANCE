@@ -1,3 +1,7 @@
+## v0.1.142
+
+- Add create-directory, rename and move actions to file-directory context menus, including unindexed files and cross-library search results. Reuse MusicLibraryPicker and the shared relocation transaction; preserve directory contents and indexed personal data, reject conflicts and unsafe paths, refresh search snapshots and follow relocated browse paths.
+
 ## v0.1.141
 
 - Keep physical parent navigation and return-to-search as two independent actions in the existing parent row. Restore in-memory search results, scope, group collapse and scroll across directory navigation and history, resume unfinished groups and refresh stale snapshots on library revision changes.

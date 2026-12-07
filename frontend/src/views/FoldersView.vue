@@ -1,12 +1,13 @@
 <script setup>
 import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {Folder,FileAudio,File,ChevronRight,ChevronDown,ArrowUp,Play,ListStart,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X} from 'lucide-vue-next'
+import {Folder,FileAudio,File,ChevronRight,ChevronDown,ArrowUp,Play,ListStart,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X,FolderPlus,Pencil,FolderInput} from 'lucide-vue-next'
 import {api,query,quality,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
 import FolderNode from '../components/FolderNode.vue'
 import UiSelect from '../components/ui/UiSelect.vue'
+import FileOperationDialog from '../components/FileOperationDialog.vue'
 import {listenForMenuDismiss} from '../components/ui/dismiss-menu.js'
 import {createFolderLoader,createFolderSearch,folderSearchScopes,folderSearchScope,folderSummary,folderSize} from '../folder-data.js'
 import {getWorkspace} from '../workspace'
@@ -16,6 +17,8 @@ const folderExtensionActions=computed(()=>extensions?.actions('folder.actions')|
 const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
+const fileOperation=ref(null)
+const menuWritable=computed(()=>!!l.stats.roots.find(x=>x.id===menu.value?.root)?.online&&!l.scan?.running)
 const loader=createFolderLoader(),folderSearch=createFolderSearch();provide('folderLoader',loader);provide('folderContext',menu)
 // Retry the same directory in both panes through the shared loader.
 const retrySignal=ref(null);provide('folderRetry',retrySignal)
@@ -148,10 +151,48 @@ async function scanFolder(){const selection=menu.value;closeMenu();if(!selection
 function closeMenu(){menu.value=null}
 function extensionAction(action){const selection=menu.value;closeMenu();if(selection&&!selection.track)extensions.open(action,{rootId:selection.root,path:selection.path,name:selection.name})}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
-function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name,origin:e.currentTarget.classList.contains('node-line')?'tree':'path'})}
-function rowMenu(e,f,id){if(f.directory||f.track)openMenu(e,{root:id,path:f.rel,name:f.name,track:f.track,origin:'row'})}
+function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name,directory:true,origin:e.currentTarget.classList.contains('node-line')?'tree':'path'})}
+function rowMenu(e,f,id){openMenu(e,{root:id,path:f.rel,name:f.name,directory:!!f.directory,track:f.track,origin:'row'})}
+function openFileOperation(action){
+  const selection=menu.value
+  if(!selection||!menuWritable.value||(action==='mkdir'?!selection.directory:!selection.path))return
+  closeMenu();fileOperation.value={action,selection}
+}
+function remapLocation(query,selection,result){
+  if(!selection.directory||query.root!==selection.root)return query
+  const rel=query.path||''
+  if(rel!==selection.path&&!rel.startsWith(selection.path+'/'))return query
+  return {...query,root:result.root,path:result.path+rel.slice(selection.path.length)}
+}
+async function fileOperationDone(result){
+  const operation=fileOperation.value
+  fileOperation.value=null
+  if(!operation)return
+  const {action,selection}=operation
+  // A mutation makes all cached filesystem snapshots stale, but keep their
+  // folds/scroll and remap a browse anchor when its directory was relocated.
+  rememberSearch();renderedSearch=null
+  const keys=new Map(),snapshots=[...searchSnapshots.entries()]
+  searchSnapshots.clear()
+  for(const [old,snapshot] of snapshots){
+    const query=action==='mkdir'?snapshot.query:remapLocation(snapshot.query,selection,result)
+    const key=searchKey(query);keys.set(old,key)
+    searchSnapshots.set(key,{...snapshot,key,query,revision:-1})
+  }
+  const original={...r.query,root:root.value?.id}
+  const query={...(action==='mkdir'?original:remapLocation(original,selection,result))}
+  const back=keys.get(query.searchBack)
+  if(back)query.searchBack=back
+  try{
+    if(query.root!==original.root||query.path!==original.path||query.searchBack!==original.searchBack)await router.replace({path:'/folders',query})
+  }catch(e){l.fail(e)}
+  // Refresh even when this browser has no SSE connection.
+  try{await l.refresh()}catch(e){l.revision++;l.fail(e)}
+  l.notify(action==='mkdir'?'目录已创建':action==='rename'?'已重命名':'已移动')
+}
 function outside(e){if(menu.value&&!menuBox.value?.contains(e.target))closeMenu()}
 function key(e){if(e.key==='Escape')closeMenu()}
+function dismissOnScroll(e){if(!(e.target instanceof Node)||!menuBox.value?.contains(e.target))closeMenu()}
 function setWidth(n){const max=Math.max(160,Math.min(520,(layout.value?.clientWidth||800)-280));treeWidth.value=Math.round(Math.max(160,Math.min(max,n)))}
 function saveWidth(){try{localStorage.setItem('resonance.folderWidth',String(treeWidth.value))}catch{}}
 function startResize(e){if(e.button!==0)return;drag={x:e.clientX,width:layout.value?.querySelector('.tree')?.getBoundingClientRect().width||treeWidth.value};e.currentTarget.setPointerCapture(e.pointerId)}
@@ -159,8 +200,8 @@ function moveResize(e){if(drag)setWidth(drag.width+e.clientX-drag.x)}
 function stopResize(){if(drag){drag=null;saveWidth()}}
 function keyResize(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();setWidth(e.key==='Home'?160:e.key==='End'?520:treeWidth.value+(e.key==='ArrowLeft'?-16:16));saveWidth()}
 let stopDismiss
-onMounted(()=>{stopDismiss=listenForMenuDismiss({outside,escape:key});window.addEventListener('resize',closeMenu);window.addEventListener('scroll',closeMenu,true)})
-onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',closeMenu,true)})
+onMounted(()=>{stopDismiss=listenForMenuDismiss({outside,escape:key});window.addEventListener('resize',closeMenu);window.addEventListener('scroll',dismissOnScroll,true)})
+onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',dismissOnScroll,true)})
 </script>
 <template>
 <section class="view runtime-view" id="folders">
@@ -180,7 +221,7 @@ onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventL
       <div v-if="showTree" class="tree-splitter" role="separator" tabindex="0" aria-label="调整目录树宽度" aria-orientation="vertical" :aria-valuenow="treeWidth" aria-valuemin="160" aria-valuemax="520" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="keyResize"></div>
       <div class="folder-content">
         <div v-if="busy" class="empty-state" role="status">正在加载…</div>
-        <div v-show="!busy" ref="fileList" class="file-list" :class="{'folder-unavailable':err&&!items.length}" tabindex="0" :aria-label="searchTerm?'搜索结果':'当前目录文件列表'">
+        <div v-show="!busy" ref="fileList" class="file-list" :class="{'folder-unavailable':err&&!items.length}" tabindex="0" @contextmenu.self.prevent="!searchTerm&&folderMenu($event,root.id,path,segments.at(-1)||root.name)" :aria-label="searchTerm?'搜索结果':'当前目录文件列表'">
           <div v-if="!searchTerm&&(segments.length||returnSnapshot)" class="folder-file-row parent-folder-row" :class="{'has-search-return':returnSnapshot}"><button v-if="segments.length" class="file-row plain-button" aria-label="返回上一级目录" @click="browse(root.id,parentPath)"><ArrowUp class="ic folder-icon"/><div><strong>..</strong><small>返回上一级目录</small></div><ChevronRight class="ic"/></button><button v-if="returnSnapshot" type="button" class="file-row plain-button folder-return-search" aria-label="返回搜索结果" :title="'返回搜索结果 · '+returnSnapshot.query.q" @click="returnToSearch"><Search class="ic"/><div><strong>返回搜索结果</strong><small>{{returnSnapshot.query.q}}</small></div><ChevronRight class="ic"/></button></div>
           <div v-if="err" class="folder-error-state" :class="{'has-rows':items.length}" role="status">
             <FolderX class="ic folder-error-icon"/>
@@ -196,13 +237,13 @@ onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventL
               <div v-if="allSearch&&group.status==='error'" class="folder-group-error" role="status">{{group.error}}</div>
               <div v-for="f in group.rows" :key="JSON.stringify([group.rootId,f.rel])" class="folder-file-row" :class="{'context-target':menu?.origin==='row'&&menu.root===group.rootId&&menu.path===f.rel}" data-context-hold @contextmenu.prevent="rowMenu($event,f,group.rootId)">
                 <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f,group.rootId)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="searchTerm" :title="f.rel">{{f.rel}}</small><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}} · {{folderSize(f.track.size)}}</small><small v-else-if="f.directory" :title="'包含子目录的已索引音乐总量'">{{folderSummary(f)}}</small><small v-else>未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
-                <button v-if="f.directory||f.track" class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f,group.rootId)"><Ellipsis class="ic"/></button>
+                <button class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f,group.rootId)"><Ellipsis class="ic"/></button>
               </div>
             </template>
           </div>
           <div v-if="allSearch" class="folder-search-summary muted small" role="status">{{count}} 项 · 已搜索 {{searchedCount}}/{{groups.length}} 个音乐库</div>
           <div v-if="allSearch&&!pendingCount&&searchedCount===groups.length&&!count" class="empty-state">没有匹配结果</div>
-          <div v-if="!allSearch&&!busy&&!items.length&&!err" class="empty-state">{{searchTerm?'没有匹配结果':'目录为空'}}</div>
+          <div v-if="!allSearch&&!busy&&!items.length&&!err" class="empty-state" @contextmenu.prevent="!searchTerm&&folderMenu($event,root.id,path,segments.at(-1)||root.name)">{{searchTerm?'没有匹配结果':'目录为空'}}</div>
         </div>
       </div>
     </div>
@@ -210,6 +251,10 @@ onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventL
   </template>
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
+    <button v-if="menu.directory" :disabled="!menuWritable" @click="openFileOperation('mkdir')"><FolderPlus class="ic"/>新建目录</button>
+    <button v-if="menu.path" :disabled="!menuWritable" @click="openFileOperation('rename')"><Pencil class="ic"/>重命名</button>
+    <button v-if="menu.path" :disabled="!menuWritable" @click="openFileOperation('move')"><FolderInput class="ic"/>{{menu.directory?'移动目录':'移动文件'}}</button>
+    <template v-if="menu.directory||menu.track"><div class="folder-menu-divider"/>
     <button v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"><RefreshCw class="ic"/>{{menu.path?'扫描该目录':'扫描该音乐库'}}</button>
     <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('next')"><ListStart class="ic"/>添加为下一首</button><button @click="action('queue')"><ListPlus class="ic"/>添加到队列末尾</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
     <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>缓存到浏览器</button>
@@ -217,11 +262,14 @@ onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventL
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
     <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu"><FileAudio class="ic"/>管理 FLAC</RouterLink>
     <template v-if="!menu.track"><button v-for="a in folderExtensionActions" :key="a.key" @click="extensionAction(a)"><Puzzle class="ic"/>{{a.label}}</button></template>
+    </template>
   </div></Teleport>
+  <FileOperationDialog v-if="fileOperation" :operation="fileOperation" :roots="l.stats.roots" @close="fileOperation=null" @done="fileOperationDone"/>
 </section>
 </template>
 
 <style scoped>
+.folder-context-menu{max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain}.folder-context-menu>button,.folder-context-menu>a{flex:none}.folder-menu-divider{height:1px;background:var(--line);margin:3px 2px;flex:none}
 .live-app .parent-folder-row.has-search-return{gap:0}
 .live-app .parent-folder-row.has-search-return:hover{background:transparent}
 .live-app .parent-folder-row.has-search-return .file-row:hover{background:var(--surface2)}
