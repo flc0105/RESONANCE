@@ -35,3 +35,18 @@ test('playlist restores per-identity local filters without navigation or rewriti
  route.params.id='1';const restored=init();restored.pl.value={items:rows};assert.equal(restored.sort.value,'recent');assert.equal(restored.favoriteOnly.value,true);assert.deepEqual(ids(restored.visible.value),['c','a'])
  restored.setFilter('sort','');restored.setFilter('favorite','');assert.equal(restored.reorderable.value,true);assert.deepEqual(ids(restored.visible.value),['a','b','c']);assert.deepEqual(readListFilters(storage,'/playlists/1'),{});assert.deepEqual(calls,[])
 })
+
+
+test('playlist batch selection is visible-scope and ordered; removal uses one scoped request',async()=>{
+ const text=await readFile(new URL('../frontend/src/views/PlaylistsView.vue',import.meta.url),'utf8'),script=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+ const route={params:{id:'7'}},calls=[],watches=[],library={favorites:['a','c'],counts:{},choose:t=>calls.push(['choose',t.map(x=>x.id)]),refreshPlaylists:async()=>{},notify:()=>{}}
+ const items=rows.map((t,i)=>({...t,item_id:100+i})),ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+ const deps={ref,computed,watch:(source,cb,opts)=>{watches.push([source,cb]);if(opts?.immediate&&source?.value!==undefined)cb(source.value)},useRoute:()=>route,useRouter:()=>({}),useLibrary:()=>library,usePlayer:()=>({}),getWorkspace:()=>({}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},playlistTracks,trackSortOptions,favoriteSortOption,api:async(...args)=>{calls.push(args);return {items:[items[1]]}}}
+ const s=new Function(...Object.keys(deps),script+'\nreturn {id,pl,visible,sort,favoriteOnly,selecting,selectedItems,selectedTracks,toggleSelection,toggleAll,endSelection,addSelection,removeSelection,batchRemoveOpen}')(...Object.values(deps))
+ s.pl.value={items};s.selecting.value=true;s.toggleSelection(102,true);s.toggleSelection(100,true);s.toggleSelection(999,true)
+ assert.deepEqual(s.selectedTracks.value.map(t=>t.id),['a','c']);s.addSelection();assert.deepEqual(calls[0],['choose',['a','c']])
+ s.favoriteOnly.value=true;watches.find(([source])=>Array.isArray(source)&&source.includes(s.sort))[1]();assert.deepEqual(s.selectedItems.value,[])
+ s.toggleAll(true);assert.deepEqual(s.selectedItems.value,[100,102]);s.batchRemoveOpen.value=true;await s.removeSelection()
+ assert.deepEqual(calls[1],['/playlists/7/items','DELETE',{item_ids:[100,102]}]);assert.deepEqual(s.selectedItems.value,[]);assert.equal(s.batchRemoveOpen.value,false)
+ route.params.id='8';watches.filter(([source])=>source===s.id).forEach(([,cb])=>cb('8'));assert.equal(s.selecting.value,false)
+})

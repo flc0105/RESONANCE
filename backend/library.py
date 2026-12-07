@@ -543,20 +543,25 @@ class Library:
             clauses.append("rel LIKE ? ESCAPE '\\'"); args.append((folder.rstrip('/')+'/').replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%' if folder else '%')
         return clauses,args
 
+    @staticmethod
+    def track_order(sort='', *, folder=False):
+        """Shared stable ordering for track listings and collection exports."""
+        order='rel COLLATE NOCASE' if folder else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
+        sorts={'artist':'artist COLLATE NOCASE,title COLLATE NOCASE',
+               'title':'title COLLATE NOCASE,artist COLLATE NOCASE',
+               'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC',
+               'recent':'added_at DESC',
+               'favorite_added':'(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) DESC'}
+        if sort in sorts: order=sorts[sort]+','+order
+        return order+',id'
+
     def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
         clauses,args=self.track_filters(q,album,artist_id,source,root,folder,favorite)
         where=' AND '.join(clauses)
         with self.db() as c:
             c.execute('BEGIN')
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
-            order='rel COLLATE NOCASE' if folder is not None else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
-            sorts={'artist':'artist COLLATE NOCASE,title COLLATE NOCASE',
-                   'title':'title COLLATE NOCASE,artist COLLATE NOCASE',
-                   'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC',
-                   'recent':'added_at DESC',
-                   'favorite_added':'(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) DESC'}
-            if sort in sorts: order=sorts[sort]+','+order
-            order+=',id'
+            order=self.track_order(sort,folder=folder is not None)
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             year=self.album_years(c,[album]).get(album,'') if album else ''
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
@@ -815,7 +820,15 @@ class Library:
             return {'playlist_id':playlist_id,'added':added,'duplicates':len(ids)-added}
         finally: self.lock.release()
     def remove_item(self,id,item):
-        with self.db() as c: c.execute('DELETE FROM playlist_items WHERE playlist_id=? AND id=?',(id,item))
+        self.remove_items(id,[item],require_all=False)
+    def remove_items(self,id,items,*,require_all=True):
+        if not isinstance(items,list) or not items or len(items)>10000 or any(type(item) is not int or item<=0 for item in items):
+            raise ValueError('Invalid playlist item list')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            existing={row[0] for row in c.execute('SELECT id FROM playlist_items WHERE playlist_id=?',(id,))}
+            if require_all and not set(items).issubset(existing): raise ValueError('歌单已变化，请刷新后重试')
+            c.executemany('DELETE FROM playlist_items WHERE playlist_id=? AND id=?',((id,item) for item in dict.fromkeys(items)))
     def reorder(self,id,items):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE'); existing=[x[0] for x in c.execute('SELECT id FROM playlist_items WHERE playlist_id=?',(id,))]

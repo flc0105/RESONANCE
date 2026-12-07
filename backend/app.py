@@ -268,7 +268,7 @@ def create_app(test_config=None):
         v=body(); return jsonify(lib.collections.record(v.get('track_id'),v.get('session_id'),v.get('segments')))
     @app.get('/api/collection/export')
     def collection_export():
-        return jsonify(export_collection(lib,request.args.get('target'),request.args.get('playlist_id',type=int),request.args.get('format')))
+        return jsonify(export_collection(lib,request.args.get('target'),request.args.get('playlist_id',type=int),request.args.get('format'),request.args.get('sort','')))
     @app.post('/api/collection/import/preview')
     def collection_import_preview():
         request.max_content_length=MAX_FILE_BYTES+65536
@@ -295,6 +295,8 @@ def create_app(test_config=None):
     def delete(id): lib.delete_playlist(id); return jsonify(ok=True)
     @app.post('/api/playlists/<int:id>/items')
     def add(id): lib.add_items(id,body().get('track_ids')); return jsonify(lib.playlist(id))
+    @app.delete('/api/playlists/<int:id>/items')
+    def remove_items(id): lib.remove_items(id,body().get('item_ids')); return jsonify(lib.playlist(id))
     @app.delete('/api/playlists/<int:id>/items/<int:item>')
     def remove(id,item): lib.remove_item(id,item); return jsonify(lib.playlist(id))
     @app.put('/api/playlists/<int:id>/order')

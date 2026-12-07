@@ -3,9 +3,10 @@ import {ref,computed} from 'vue'
 import {FileJson,FileMusic,Download,CheckCircle2,AlertCircle,XCircle} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
 import UiSelect from './ui/UiSelect.vue'
+import UiFilePicker from './ui/UiFilePicker.vue'
 import {api,query,quality} from '../api.js'
 import {importFormat,initialSelections,selectedTracks,downloadCollection} from '../collection-exchange.js'
-const props=defineProps({action:{type:String,required:true},target:{type:String,required:true},playlistId:Number,name:String,count:Number})
+const props=defineProps({action:{type:String,required:true},target:{type:String,required:true},playlistId:Number,name:String,count:Number,sort:String})
 const emit=defineEmits(['close','done'])
 const exporting=props.action==='export',favorites=props.target==='favorites',creating=props.target==='new'
 const busy=ref(false),error=ref(''),file=ref(null),format=ref(''),mode=ref('metadata'),name=ref(''),preview=ref(null),selections=ref({}),filter=ref('all'),limit=ref(50)
@@ -18,15 +19,15 @@ const filtered=computed(()=>entries.value.map((row,i)=>({row,i,state:selections.
 const filters=computed(()=>[{value:'all',label:`全部 ${entries.value.length}`},{value:'matched',label:`已匹配 ${count.value.matched}`},{value:'ambiguous',label:`多候选 ${count.value.ambiguous}`},{value:'missing',label:`未匹配 ${count.value.missing}`}])
 function candidateOptions(row){return [{value:'',label:'请选择版本'},...row.candidates.map(id=>{const t=preview.value.candidates[id];return {value:id,label:[t.source,quality(t),`${t.library_name} / ${t.rel}`].filter(Boolean).join(' · ')}})]}
 function close(){if(!busy.value)emit('close')}
-function chooseFile(event){
-  file.value=event.target.files?.[0]||null;format.value=importFormat(file.value?.name);mode.value=format.value==='m3u8'?'path':'metadata';error.value='';preview.value=null
+function chooseFile(chosen){
+  file.value=chosen||null;format.value=importFormat(file.value?.name);mode.value=format.value==='m3u8'?'path':'metadata';error.value='';preview.value=null
   if(file.value&&!format.value)error.value='请选择 JSON 或 M3U8 文件'
   if(file.value?.size>16*1024*1024)error.value='导入文件不能超过 16 MiB'
   name.value=file.value?.name.replace(/\.[^.]+$/,'').slice(0,150)||''
 }
 async function exportFile(fmt){
   if(busy.value)return;busy.value=true;error.value=''
-  try{const result=await api('/collection/export?'+query({target:props.target,playlist_id:props.playlistId,format:fmt}));downloadCollection(result,fmt);emit('close')}
+  try{const result=await api('/collection/export?'+query({target:props.target,playlist_id:props.playlistId,format:fmt,sort:favorites?props.sort:undefined}));downloadCollection(result,fmt);emit('close')}
   catch(e){error.value=e.message||String(e)}finally{busy.value=false}
 }
 async function match(){
@@ -55,7 +56,7 @@ async function commit(){
       <button v-for="fmt in ['json','m3u8']" :key="fmt" type="button" class="playlist-option" :disabled="busy" @click="exportFile(fmt)"><component :is="fmt==='json'?FileJson:FileMusic" class="ic"/><span><strong>{{fmt.toUpperCase()}}</strong><small>{{fmt==='json'?'支持路径及 Metadata 恢复':'绝对路径播放列表'}}</small></span><Download class="ic"/></button>
     </div>
     <div v-if="!exporting" v-show="!preview" class="exchange-stack">
-      <label>导入文件<input class="field exchange-file" type="file" accept=".json,.m3u8,application/json,audio/x-mpegurl" :disabled="busy" @change="chooseFile"></label>
+      <div class="exchange-file-field"><span>导入文件</span><UiFilePicker :model-value="file" accept=".json,.m3u8,application/json,audio/x-mpegurl" :disabled="busy" aria-label="导入文件" @update:model-value="chooseFile"/></div>
       <label v-if="creating&&file">歌单名称<input v-model="name" class="field" maxlength="150" :disabled="busy"></label>
       <fieldset v-if="format==='json'" class="exchange-modes"><legend>匹配方式</legend><label><input v-model="mode" type="radio" value="path" :disabled="busy"><span>路径匹配<small>音乐库 ID + 相对路径</small></span></label><label><input v-model="mode" type="radio" value="metadata" :disabled="busy"><span>Metadata 匹配<small>Artist + Title + Album，忽略路径</small></span></label></fieldset>
       <p v-else-if="format==='m3u8'" class="muted small">仅匹配服务器绝对文件路径。</p>
@@ -86,5 +87,5 @@ async function commit(){
   </UiDialog>
 </template>
 <style scoped>
-.exchange-stack{display:grid;gap:12px;min-width:0}.exchange-stack p{margin:0}.exchange-file{padding:7px;max-width:100%}.exchange-modes{border:0;padding:0;margin:0;display:grid;gap:10px}.exchange-modes legend{padding:0;margin-bottom:8px;font-size:13px}.exchange-modes label{display:flex!important;align-items:flex-start;gap:8px}.exchange-modes input{accent-color:var(--accent);margin-top:3px}.exchange-modes span{display:grid;gap:3px}.exchange-stack small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.exchange-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.exchange-counts>div{display:grid;gap:3px;background:var(--surface2);border-radius:7px;padding:10px}.exchange-counts strong{font-size:20px}.exchange-results{max-height:36dvh;overflow:auto;overscroll-behavior:contain}.exchange-row{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-bottom:1px solid var(--line)}.exchange-row>.ic{flex:none;margin-top:3px}.exchange-result-body{display:grid;gap:5px;min-width:0;flex:1;overflow-wrap:anywhere;font-size:13px}.exchange-matched{color:var(--accent)}.exchange-ambiguous,.exchange-missing{color:var(--muted)}.exchange-result-body :deep(.ui-select){width:100%;min-width:0}
+.exchange-stack{display:grid;gap:12px;min-width:0}.exchange-stack p{margin:0}.exchange-file-field{display:grid;gap:7px;min-width:0;font-size:13px}.exchange-modes{border:0;padding:0;margin:0;display:grid;gap:10px}.exchange-modes legend{padding:0;margin-bottom:8px;font-size:13px}.exchange-modes label{display:flex!important;align-items:flex-start;gap:8px}.exchange-modes input{appearance:none;flex:none;width:16px;height:16px;border:1px solid var(--line2);border-radius:50%;margin:2px 0 0;background:var(--surface);cursor:pointer}.exchange-modes input:checked{border:5px solid var(--accent)}.exchange-modes input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.exchange-modes input:disabled{opacity:.5;cursor:default}.exchange-modes span{display:grid;gap:3px}.exchange-stack small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.exchange-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.exchange-counts>div{display:grid;gap:3px;background:var(--surface2);border-radius:7px;padding:10px}.exchange-counts strong{font-size:20px}.exchange-results{max-height:36dvh;overflow:auto;overscroll-behavior:contain}.exchange-row{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-bottom:1px solid var(--line)}.exchange-row>.ic{flex:none;margin-top:3px}.exchange-result-body{display:grid;gap:5px;min-width:0;flex:1;overflow-wrap:anywhere;font-size:13px}.exchange-matched{color:var(--accent)}.exchange-ambiguous,.exchange-missing{color:var(--muted)}.exchange-result-body :deep(.ui-select){width:100%;min-width:0}
 </style>

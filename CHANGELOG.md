@@ -1,3 +1,11 @@
+## v0.1.148
+
+- Remove the redundant playlist batch toolbar divider and increase the leading checkbox inset, keeping the header and row controls aligned on narrow and wide layouts.
+
+## v0.1.147
+
+- Use the shared styled file picker for collection imports. Align favorites export with the selected list order and preserve stored playlist order, using one track-order implementation. Add optional playlist batch selection, select-all, add-to-playlist and transactional removal without changing the collection file format or database schema.
+
 ## v0.1.146
 
 - Add standard JSON and M3U8 import/export for playlists and favorites. Use the flat collection schema, independent exact library/path and three-field Metadata matching, absolute-path-only M3U8, explicit candidate selection and transactional collection writes with duplicate skipping. Reuse existing collection menus and dialogs; keep the database schema unchanged.

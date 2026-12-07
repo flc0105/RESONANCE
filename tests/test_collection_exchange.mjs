@@ -24,3 +24,17 @@ test('shared collection dialog is wired to playlists and favorites without alter
   assert.match(dialog,/\/collection\/import\/preview/);assert.match(dialog,/track_ids:selected.value/)
   assert.match(dialog,/row\.candidates\.length>1/);assert.match(dialog,/UiDialog/)
 })
+
+
+test('import file picker uses hidden native input and shared styled button',async()=>{
+  const read=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
+  const [dialog,picker,library]=await Promise.all(['components/CollectionExchangeDialog.vue','components/ui/UiFilePicker.vue','views/LibraryView.vue'].map(read))
+  assert.match(dialog,/<UiFilePicker :model-value="file"/);assert.doesNotMatch(dialog,/type="file"/)
+  assert.match(picker,/<input[^>]+type="file"[^>]+hidden/);assert.match(picker,/class="btn ui-file-trigger"/)
+  assert.match(dialog,/sort:favorites\?props.sort:undefined/);assert.match(library,/:count="l.favorites.length" :sort="sort"/)
+  const script=picker.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const picked=[],state=new Function('ref','defineProps','defineEmits',script+'\nreturn {change}') (value=>({value}),()=>{},()=> (...args)=>picked.push(args))
+  const file={name:'测试.json'},target={files:[file],value:'fakepath'};state.change({target})
+  assert.deepEqual(picked,[['update:modelValue',file]]);assert.equal(target.value,'')
+  state.change({target:{files:[],value:''}});assert.equal(picked.length,1)
+})
