@@ -46,7 +46,7 @@ def get_meta(c, album_id):
     return {key: json.loads(row[key]) if row else {} for key in ('meta', 'sources')}
 
 
-def save_meta(library, album_id, meta, sources):
+def save_meta(library, album_id, meta, sources, track_changes=None):
     if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) - FIELDS:
         raise ValueError('无效专辑元数据')
     cleaned, provenance = {}, {}
@@ -68,6 +68,9 @@ def save_meta(library, album_id, meta, sources):
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
+        if track_changes is not None:
+            from .track_meta import save_changes
+            save_changes(c, album_id, track_changes)
         if cleaned:
             c.execute('INSERT INTO album_meta(album_id,meta,sources) VALUES(?,?,?) ON CONFLICT(album_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources',
                       (album_id, json.dumps(cleaned, ensure_ascii=False), json.dumps(provenance, ensure_ascii=False)))

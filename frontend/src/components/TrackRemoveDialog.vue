@@ -33,7 +33,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
       <template v-if="plan">
         <p v-if="plan.ids.length">确定移除 {{plan.ids.length}} 首失效曲目？</p>
         <p v-else>没有符合清理条件的失效曲目。</p>
-        <p v-if="plan.personal" class="error-text small">其中 {{plan.personal}} 首有个人数据，相关收藏、歌单引用、播放记录、歌词偏移等将一并删除，无法撤销。</p>
+        <p v-if="plan.personal" class="error-text small">其中 {{plan.personal}} 首有个人数据，相关收藏、歌单引用、播放记录、歌词偏移、曲目元数据等将一并删除，无法撤销。</p>
         <p v-if="plan.protected" class="muted small">已排除 {{plan.protected}} 首所在音乐库离线、文件仍存在或无法确认的曲目。</p>
         <p v-if="plan.offline" class="error-text small">所选曲目中有 {{plan.offline}} 首所在音乐库暂时离线。</p>
         <p v-if="plan.uncertain" class="error-text small">所选曲目中有 {{plan.uncertain}} 首原文件仍存在或无法确认。</p>

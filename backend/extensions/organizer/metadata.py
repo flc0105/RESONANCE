@@ -69,7 +69,7 @@ class OnlineMetadata:
             if not self.cache_dir:
                 return self.with_genres(fetch(), params)
             path = self.cache_path(provider, url)
-            if isinstance(params.get('field'), str) and params['field'] in FIELDS and not params.get('refresh'):
+            if isinstance(params.get('field'), str) and params['field'] in FIELDS | {'composer'} and not params.get('refresh'):
                 try:
                     return self.with_genres(fetch(raw=read_raw(path, mora.MAX_RESPONSE_BYTES).decode('utf-8')), params)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):

@@ -23,7 +23,7 @@ const mode=computed(()=>route.path.startsWith('/albums/')?'album':route.path.sli
 }
 const exchange=ref(''),editingAlbum=ref('')
 watch(()=>route.params.id,()=>{editingAlbum.value=''})
-function savedAlbumMeta(data){if(albumHeader.value?.album_id===editingAlbum.value)albumHeader.value={...albumHeader.value,album_meta:data};editingAlbum.value=''}
+function savedAlbumMeta(data,tracksChanged){if(albumHeader.value?.album_id===editingAlbum.value)albumHeader.value={...albumHeader.value,album_meta:data};editingAlbum.value='';if(tracksChanged)l.revision++}
 const collectionActions=computed(()=>[{key:'import',label:'导入收藏…',icon:FileInput},{key:'export',label:'导出收藏…',icon:FileOutput}])
 watch(mode,()=>{exchange.value=''})
 async function imported(result){exchange.value='';try{const state=await api('/collection');l.favorites=state.favorites;l.collectionRevision++;l.notify(`已导入 ${result.added} 首曲目${result.duplicates?`，跳过 ${result.duplicates} 首重复曲目`:''}`)}catch(e){l.fail(e)}}

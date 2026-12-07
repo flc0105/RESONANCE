@@ -16,6 +16,8 @@ from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
 from .metadata import OnlineMetadata
+from .track_credits import match as match_composers
+from ...track_meta import album_rows
 from .qobuz import QobuzMetadata
 from ..qobuz.client import album_id as qobuz_album_id
 from .rules import source_for, source_label, validate_rules, year_for, year_of
@@ -247,7 +249,18 @@ class AlbumOrganizer:
         return self.metadata.search(params)
 
     def fetch_metadata(self,params):
-        return self.metadata.candidate(params,self.metadata_context(params))
+        result=self.metadata.candidate(params,self.metadata_context(params))
+        if params.get('field')=='composer':
+            with self.library.db() as c:
+                rows=album_rows(c,params.get('albumId'))
+                ids={}
+                for row in rows:
+                    fields=defaultdict(list)
+                    for key,value in json.loads(row['tags'] or '[]'):
+                        fields[norm(key)].append(value)
+                    ids[row['id']]=qobuz_tag_id(fields)
+                result['trackCredits']=match_composers(params['provider'],result,rows,self.library.artists.rules.protected,ids)
+        return result
 
     def preview(self,params):
         with self.lock:

@@ -13,6 +13,7 @@ from unittest.mock import patch
 from mutagen.flac import FLAC
 from backend.file_locations import manage_location
 from backend.library import Library, ident
+from backend.album_meta import save_meta
 from backend.lyrics import save_lyric_offset, lyric_offset
 from listening_fixture import segment
 
@@ -114,6 +115,8 @@ class FileLocationTests(unittest.TestCase):
         self.lib.collections.record(old,str(uuid.uuid4()),[segment(1)])
         playlist=self.lib.create_playlist('Test')['id'];self.lib.add_items(playlist,[old]);item=self.lib.playlist(playlist)['items'][0]['item_id']
         save_lyric_offset(self.lib,old,123)
+        album_id=self.lib.track(old)['album_id']
+        save_meta(self.lib,album_id,{}, {},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}])
         with self.lib.db() as c:c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(old,))
         digest=hashlib.sha256(file.read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError,'扩展名'):self.op('rename','Album/Disc/Song.flac',False,name='Song.mp3')
@@ -128,6 +131,8 @@ class FileLocationTests(unittest.TestCase):
         self.assertEqual(self.lib.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'favorites':[new],'counts':{new:1}})
         self.assertEqual(self.lib.playlist(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new)
         self.assertEqual(lyric_offset(self.lib,new),123)
+        self.assertEqual(self.lib.track(new)['track_meta']['meta'],{'composer':['Composer']})
+        with self.lib.db() as c:self.assertIsNone(c.execute('SELECT 1 FROM track_meta WHERE track_id=?',(old,)).fetchone())
         with self.assertRaises(KeyError):self.lib.track(old)
         self.assertEqual(self.lib.folder(self.t,'Album',q='Song')[0]['track']['id'],new)
         # Single-file rename leaves LRC untouched and transfers the indexed track.
