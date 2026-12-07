@@ -1,3 +1,7 @@
+## v0.1.137
+
+- Increase sidebar lyric translation spacing by 15% and inter-group spacing by 20%; dim inactive lyric groups to 65% opacity. The standalone lyrics page is unchanged.
+
 ## v0.1.136
 
 - Preserve continuous sidebar divider tracking while allowing the compact horizontal Now Playing layout during dragging as well as at short viewport heights. Keep the divider available for reverse dragging and the existing handle-free feedback.

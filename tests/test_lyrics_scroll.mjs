@@ -166,9 +166,9 @@ test('sidebar uses the same fixed identity for both views and preserves bilingua
  assert.match(panel,/v-for="\(t,i\) in p.upNext"[\s\S]*@click="p.select\(p.upNextIndices\[i\]\)"/)
  assert.match(css,/\.live-app \.rightbar\{display:flex;[^}]*overflow:hidden/)
  assert.match(css,/\.live-app \.right-queue-scroll\{[^}]*overflow:auto/)
- assert.match(linesComponent,/\.compact-lyrics\.live-lyrics\{[^}]*gap:8px/)
- assert.match(linesComponent,/\.compact-lyrics\.live-lyrics \.lyric-line\{padding:5px 4px/)
- assert.match(linesComponent,/\.compact-lyrics \.lyric-line small,[^}]*margin-top:2px/)
+ assert.match(linesComponent,/\.compact-lyrics\.live-lyrics\{[^}]*gap:9\.6px/)
+ assert.match(linesComponent,/\.compact-lyrics\.live-lyrics \.lyric-line\{padding:6px 4px/)
+ assert.match(linesComponent,/\.compact-lyrics \.lyric-line small,[^}]*margin-top:2\.3px/)
  assert.match(linesComponent,/resizeObserver.observe\(scroller.value\)/)
  assert.match(linesComponent,/onBeforeUnmount\(\(\)=>resizeObserver\?\.disconnect\(\)\)/)
 })
@@ -217,4 +217,14 @@ test('right pane drag preserves divider height across compact layout and reverse
  assert.doesNotMatch(code,/localStorage|sessionStorage|browserStorage/);assert.match(app,/class="right-pane-splitter"[^>]*@lostpointercapture="stopPaneResize"/);assert.match(css,/var\(--right-identity-height\)/);assert.doesNotMatch(css,/right-pane-splitter::after/)
  assert.match(css,/\.rightbar\.compact-identity \.right-identity\{flex-direction:row;align-items:center;gap:10px\}/);assert.match(css,/@container \(max-height:440px\)\{[\s\S]*?flex-direction:row/);assert.match(css,/@container \(max-height:230px\)/)
  assert.match(app,/<QueueSummary :remaining=/);assert.match(source,/<QueueSummary :remaining=/)
+})
+
+test('sidebar-only lyric spacing and inactive opacity preserve the full lyrics layout',()=>{
+ const styles=linesComponent.split('<style scoped>')[1].split('</style>')[0]
+ assert.match(sidebar,/<SyncedLyricLines v-if="lines.length" compact /)
+ for(const tag of source.matchAll(/<SyncedLyricLines\b[^>]*>/g))assert.doesNotMatch(tag[0],/\bcompact\b/)
+ assert.match(styles,/\.compact-lyrics\.live-lyrics\{[^}]*gap:9\.6px;/)
+ assert.match(styles,/\.compact-lyrics\.live-lyrics \.lyric-line\{[^}]*padding:6px 4px;[^}]*opacity:1;/)
+ assert.match(styles,/\.compact-lyrics \.lyric-line small,\.compact-lyrics \.lyric-line\.current small\{[^}]*margin-top:2\.3px;/)
+ assert.match(styles,/\.compact-lyrics\.live-lyrics \.lyric-line:not\(\.current\)\{opacity:\.65\}/)
 })

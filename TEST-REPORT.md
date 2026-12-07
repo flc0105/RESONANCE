@@ -499,3 +499,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node full suite: 229/229 passed. The drag regression test checks height-based forward/reverse movement, the compact threshold, a fresh pointer gesture, pointer identity, keyboard controls and reset.
 - Chromium with actual Vue App sidebar template, resize logic and project CSS (fixture tracks and substitute icons/covers), at 1440×900, in both themes: sampled continuous drags and individual 1px steps around the compact transition and reverse transition. Maximum divider position error 0.5px; cover stays square; compact cover 64px; reverse and fresh gesture, keyboard reset, actual 440/230px container breakpoints, lyrics switch, both shared queue summaries and row limits passed.
 - Full Vite build and Safari device acceptance not performed; backend unchanged.
+
+## v0.1.137 — Sidebar lyric spacing
+
+- Node full suite: 230/230 passed, including compact-only style guards and existing sidebar drag regressions.
+- Chromium with actual SyncedLyricLines Vue template/setup and project CSS, equivalent scoped selectors and fixture lyrics: dark/light, 1440/390px, baseline comparison. Measured original/translation gap 2 → 2.296875px; inter-group text-box gap 18 → 21.59375px (CSS targets 2.3 and 21.6). Active opacity 1; past/future .65. Standalone component typography, gaps, alignment and opacity unchanged. First/middle/last-line centering within 1.5px, seek event and manual scroll pause passed.
+- App.vue, runtime.css, SidebarLyrics.vue, PlaybackView.vue and shared lyric clock unchanged byte-for-byte. No Vite build or Safari acceptance run; backend unchanged.
