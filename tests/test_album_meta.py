@@ -1,0 +1,106 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from backend.library import Library
+from backend.album_meta import save_meta, get_meta, relocate_meta, release_date
+from backend.extensions.organizer import mora
+from backend.extensions.organizer.apple import AppleMetadata
+from backend.extensions.organizer.metadata import OnlineMetadata
+
+
+class AlbumMetaTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.lib = Library(self.base/'data', self.base/'config.json')
+        for tid, aid in [('one','album'),('two','album'),('three','other')]:
+            with self.lib.db() as c:
+                self.lib.index_track(c, dict(id=tid, root='root', rel=tid+'.flac', album_id=aid,
+                    artist='Artist', albumartist='Artist', album='Album', title=tid, available=1,
+                    date='1990', tags=json.dumps([['DATE','1990'],['ALBUMRELEASEDATE','1995']]), duration=100, search=tid))
+
+    def test_saved_meta_only_and_filtered_summary(self):
+        self.assertEqual(self.lib.tracks(album='album')['album_meta'],{'meta':{},'sources':{}})
+        meta = save_meta(self.lib,'album',{'description':'Intro','release_date':'2025/11/21 00:00:00'},{'description':'mora','release_date':'apple'})
+        self.assertEqual(meta['meta'],{'description':'Intro','release_date':'2025-11-21'})
+        with self.lib.db() as c:
+            self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
+            self.assertEqual(get_meta(c,'other')['meta'],{})
+        self.lib = Library(self.base/'data',self.base/'config.json')
+        result = self.lib.tracks(album='album',q='one',limit=1)
+        self.assertEqual(result['album_meta'],meta)
+        self.assertEqual(result['album_summary'],{'count':2,'duration':200.0})
+        self.assertEqual(result['total'],1)
+        self.assertEqual(save_meta(self.lib,'album',{'description':'','release_date':' '},{}),{'meta':{},'sources':{}})
+        with self.lib.db() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
+
+    def test_validation_and_atomicity(self):
+        save_meta(self.lib,'album',{'release_date':'2025'}, {})
+        for invalid in ['2025-02-29','0000','2025-13-01','2025-11','2025/11-21',123]:
+            with self.assertRaises(ValueError): save_meta(self.lib,'album',{'description':'bad','release_date':invalid},{})
+        with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':'Pop'}, {})
+        with self.assertRaises(KeyError): save_meta(self.lib,'missing',{'description':'no'}, {})
+        self.assertEqual(self.lib.tracks(album='album')['album_meta']['meta'],{'release_date':'2025'})
+        self.assertEqual(release_date('2024.02.29'),'2024-02-29')
+
+    def test_move_only_complete_album_and_conflict(self):
+        original=save_meta(self.lib,'album',{'description':'Intro'}, {})
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET album_id='other' WHERE id='one'")
+            relocate_meta(c,{'album':{'other'}})
+            self.assertEqual(get_meta(c,'album'),original)
+            self.assertEqual(get_meta(c,'other')['meta'],{})
+        save_meta(self.lib,'other',{'description':'Other'}, {})
+        with self.assertRaises(ValueError):
+            with self.lib.db() as c:
+                c.execute("UPDATE tracks SET album_id='other' WHERE id='two'")
+                relocate_meta(c,{'album':{'other'}})
+        with self.lib.db() as c:
+            self.assertEqual(c.execute("SELECT album_id FROM tracks WHERE id='two'").fetchone()[0],'album')
+        save_meta(self.lib,'other',{}, {})
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET album_id='other' WHERE id='two'")
+            relocate_meta(c,{'album':{'other'}})
+            self.assertEqual(get_meta(c,'other'),original)
+            self.assertEqual(get_meta(c,'album')['meta'],{})
+            c.execute("DELETE FROM tracks WHERE album_id='other'")
+            self.assertEqual(get_meta(c,'other'),original)
+
+    def test_mora_mapping_and_raw_cache(self):
+        service=OnlineMetadata(self.base/'cache'); url='https://mora.jp/package/123/ABC/'
+        source={'title':'Album','artistName':'Artist','packageComment':'紹介','metaDescription':'fallback',
+                'startDate':'2025/11/21 00:00:00','dispStartDate':'2025/11/22 00:00:00',
+                'packageId':'CAT','trackList':[{'musicId':'ID','title':'Song'}]}
+        raw='moraCallback('+json.dumps(source,ensure_ascii=False)+');'
+        params={'provider':'mora','url':url,'field':'description'}
+        with patch.object(mora,'metadata',return_value=(source,raw)) as fetch:
+            result=service.candidate(params,{'catalogs':['CAT'],'trackIds':['ID']})
+            self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-21'})
+            self.assertEqual(result['catalogMatches'],['CAT'])
+            # Reopen a new service and a new local album: cache hit, local matches recomputed.
+            again=OnlineMetadata(self.base/'cache').candidate(dict(params,field='release_date'),{'catalogs':[],'trackIds':[]})
+            self.assertEqual(again['raw'],raw);self.assertEqual(again['matchedTracks'],0);self.assertEqual(again['catalogMatches'],[])
+            fetch.assert_called_once()
+            service.candidate(dict(params,refresh=True),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,2)
+            # A different remote product may never reuse the first product's cache.
+            service.candidate(dict(params,url='https://mora.jp/package/123/XYZ/'),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,3)
+        self.assertEqual(service.cache_path('mora',url).read_text(),raw)
+        with self.assertRaises(ValueError):service.cache_path('mora','https://evil.test/package/123/ABC/')
+
+    def test_apple_mapping_and_cache_without_notes(self):
+        service=OnlineMetadata(self.base/'cache')
+        attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','trackCount':1}
+        def payload():return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
+        # Explicitly construct fixtures so each request owns its response.
+        params={'provider':'apple','url':'1','field':'description'}; local={'catalogs':[],'trackIds':[]}
+        with patch.object(service.apple.client,'catalog',side_effect=lambda *a:payload()) as fetch:
+            result=service.candidate(params,local)
+            self.assertEqual(result['meta'],{'release_date':'2025-11-21'})
+            self.assertEqual(service.candidate(dict(params,field='release_date'),local)['raw'],result['raw']);fetch.assert_called_once()
+            attributes['editorialNotes']={'standard':'<p>Long &amp; full</p><p>Second</p>','short':'Short'}
+            refreshed=service.candidate(dict(params,refresh=True),local)
+            self.assertIn('Long & full',refreshed['meta']['description']);self.assertIn('Second',refreshed['meta']['description'])
+            attributes['editorialNotes']={'standard':'   ','short':'Short'}
+            self.assertEqual(service.candidate(dict(params,refresh=True),local)['meta']['description'],'Short')

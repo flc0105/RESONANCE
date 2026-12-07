@@ -1,0 +1,39 @@
+"""Normalize the fields currently consumed by the album metadata editor."""
+from html.parser import HTMLParser
+from ...album_meta import release_date
+
+
+class PlainText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('br', 'p', 'div', 'li'):
+            self.parts.append('\n')
+
+    def handle_endtag(self, tag):
+        if tag in ('p', 'div', 'li'):
+            self.parts.append('\n')
+
+
+def mapped_meta(description, date, fallback=None):
+    meta = {}
+    for value in (description, fallback):
+        if not isinstance(value, str) or not value.strip():
+            continue
+        parser = PlainText()
+        parser.feed(value)
+        parser.close()
+        text = ''.join(parser.parts).strip()
+        if text:
+            meta['description'] = text
+            break
+    try:
+        meta['release_date'] = release_date(date)
+    except ValueError:
+        pass
+    return meta
