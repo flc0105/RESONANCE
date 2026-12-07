@@ -1,8 +1,8 @@
 <script setup>
 import ArtistCredit from '../components/ArtistCredit.vue'
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue'
-import {useRoute,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
-import {ChevronRight,Play,Pause,Star,StarOff,ListMusic} from 'lucide-vue-next'
+import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
+import {ChevronRight,Play,Pause,Star,StarOff,ListMusic,Tags,Plus,X} from 'lucide-vue-next'
 import {api,query,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
@@ -14,9 +14,10 @@ import AlbumCard from '../components/AlbumCard.vue'
 import Cover from '../components/Cover.vue'
 import ArtistHero from '../components/ArtistHero.vue'
 import UiSelect from '../components/ui/UiSelect.vue'
+import UiDialog from '../components/ui/UiDialog.vue'
 import TrackCollectionActions from '../components/TrackCollectionActions.vue'
 
-const route=useRoute(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
+const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
 const view=ref(null),detail=ref(null),error=ref(''),loading=ref(false),playingAll=ref(false),sort=ref('desc'),photoFailed=ref(false)
 const storage=browserStorage()
 watch(()=>route.params.id,id=>{const saved=readListFilters(storage,'/artists/'+id);sort.value=['asc','name'].includes(saved.sort)?saved.sort:'desc'},{immediate:true})
@@ -68,13 +69,51 @@ async function playArtist(){
   }catch(e){l.fail(e)}finally{playingAll.value=false}
 }
 function playFavorite(i){p.playTrack(favorites.value,i)}
+const aliasOpen=ref(false),aliasDraft=ref([]),aliasInput=ref(''),aliasBusy=ref(false),aliasError=ref(''),aliasMerges=ref([])
+watch(()=>route.params.id,()=>{aliasOpen.value=false;aliasError.value='';aliasInput.value='';aliasDraft.value=[];aliasMerges.value=[]})
+function artistAction(key,select){
+  if(key!=='aliases')return select(key)
+  aliasDraft.value=[...(artist.value?.aliases||[])];aliasInput.value='';aliasError.value='';aliasMerges.value=[];aliasOpen.value=true
+}
+function addAlias(){
+  const value=aliasInput.value.trim()
+  if(!value||value===artist.value?.name||aliasDraft.value.includes(value))return
+  aliasDraft.value.push(value);aliasInput.value='';aliasError.value='';aliasMerges.value=[]
+}
+function removeAlias(i){aliasDraft.value.splice(i,1);aliasMerges.value=[];aliasError.value=''}
+async function saveAliases(){
+  if(aliasBusy.value||l.scan?.running||!artist.value)return
+  const id=artist.value.id
+  if(aliasInput.value.trim()){
+    const value=aliasInput.value.trim()
+    if(value===artist.value.name){aliasError.value='别名不能与艺术家名称相同';return}
+    addAlias()
+  }
+  aliasBusy.value=true;aliasError.value=''
+  try{
+    const data={aliases:[...aliasDraft.value]}
+    if(aliasMerges.value.length)data.confirmed_merges=[...aliasMerges.value]
+    const result=await api('/artists/'+encodeURIComponent(id)+'/aliases','PUT',data)
+    if(result.merge_required){
+      if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id)aliasMerges.value=result.merge_required
+      return
+    }
+    if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id){
+      artist.value.aliases=result.aliases;aliasOpen.value=false;aliasMerges.value=[]
+      if(!result.active)await router.replace(listLink.value)
+    }
+    l.notify('别名已保存')
+    try{await l.refresh()}catch(e){l.revision++;l.fail(e)}
+  }catch(e){if(!disposed&&artist.value?.id===id)aliasError.value=e.message}
+  finally{aliasBusy.value=false}
+}
 </script>
 <template>
 <section ref="view" id="artist" class="view runtime-view artist-detail">
   <div class="breadcrumb"><RouterLink :to="listLink">艺术家</RouterLink><ChevronRight class="ic"/><span>{{artist?.name||'艺术家详情'}}</span></div>
   <template v-if="detail">
     <ArtistActions :key="artist.id" :artist="artist" @changed="l.revision++" v-slot="{actions,select,busy}">
-      <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="actions" :busy="busy" @select="select" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
+      <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="[...actions,{key:'aliases',label:'管理别名',icon:Tags,disabled:aliasBusy||l.scan?.running}]" :busy="busy" @select="key=>artistAction(key,select)" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
       <header class="identity">
         <div class="identity-copy"><div class="eyebrow">ARTIST</div><h1>{{artist.name}}</h1><div class="summary"><span>{{primary.length}} 张主创专辑</span><i/><span>{{artist.count}} 首曲目</span><i/><span>{{detail.favorite_count}} 首收藏</span></div></div>
         <div class="identity-actions">
@@ -99,11 +138,25 @@ function playFavorite(i){p.playTrack(favorites.value,i)}
     </section>
     <div class="track-entry"><RouterLink class="btn" :to="trackLink"><ListMusic class="ic"/>查看全部曲目<ChevronRight class="ic"/></RouterLink></div>
   </template>
+  <UiDialog v-if="artist" v-model="aliasOpen" title="管理别名" :description="artist.name" :busy="aliasBusy">
+    <div class="alias-editor">
+      <div v-if="aliasDraft.length" class="alias-list">
+        <div v-for="(alias,i) in aliasDraft" :key="alias" class="alias-chip"><span>{{alias}}</span><button type="button" class="icon-btn" :aria-label="'移除 '+alias" :disabled="aliasBusy" @click="removeAlias(i)"><X class="ic"/></button></div>
+      </div>
+      <div class="alias-entry"><input v-model="aliasInput" data-autofocus class="field" aria-label="别名" placeholder="输入别名" :disabled="aliasBusy" @input="aliasMerges=[];aliasError=''" @keydown.enter.prevent="addAlias"><button type="button" class="btn" :disabled="aliasBusy||!aliasInput.trim()||aliasInput.trim()===artist.name||aliasDraft.includes(aliasInput.trim())" @click="addAlias"><Plus class="ic"/>添加</button></div>
+      <p class="alias-hint">这些名称用于艺术家归类及搜索，不修改原始音乐标签。</p>
+      <p v-if="aliasMerges.length" class="alias-hint alias-merge" role="status">{{aliasMerges.join('、')}} 已是独立艺术家。确认后将其归并到 {{artist.name}}，原音乐标签不变。</p>
+      <p v-if="aliasError" class="error-text" role="alert">{{aliasError}}</p>
+    </div>
+    <template #footer><button type="button" class="btn" :disabled="aliasBusy" @click="aliasOpen=false">取消</button><button type="button" class="btn primary" :disabled="aliasBusy||l.scan?.running" @click="saveAliases">{{aliasMerges.length?'确认归并':'保存'}}</button></template>
+  </UiDialog>
   <div v-if="error" class="notice error-text">{{error}} <button type="button" class="btn" @click="load">重试</button></div>
   <div v-else-if="loading&&!detail" class="empty-state">正在加载…</div>
 </section>
 </template>
 <style scoped>
+.alias-editor{display:grid;gap:12px;min-width:0}.alias-list{display:flex;flex-wrap:wrap;gap:8px;max-height:36dvh;overflow:auto}.alias-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface2);font-size:13px}.alias-chip span{min-width:0;overflow-wrap:anywhere}.alias-chip .icon-btn{width:26px;height:26px;flex:none}.alias-chip .ic{width:14px;height:14px}.alias-entry{display:flex;align-items:center;gap:8px}.alias-entry .field{flex:1;min-width:0;width:0}.alias-entry .btn{flex:none}.alias-hint{color:var(--muted);font-size:12px;line-height:1.5}.alias-merge{overflow-wrap:anywhere}
+
 .artist-detail{max-width:1040px;container-type:inline-size}
 .artist-detail .breadcrumb{margin-bottom:16px;min-width:0}.breadcrumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identity{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin:19px 0 30px;min-width:0}.identity-copy{min-width:0}.identity h1{font-size:clamp(35px,5vw,54px);font-weight:680;letter-spacing:-.045em;line-height:1.08;margin:4px 0 9px;overflow-wrap:anywhere}.identity .summary{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;flex-wrap:wrap}.summary i{width:3px;height:3px;border-radius:50%;background:var(--dim);display:inline-block}.identity-actions{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end;padding-bottom:3px;flex:none}.identity-actions .btn{white-space:nowrap}.identity-actions .btn[aria-pressed=true]{color:var(--accent)}

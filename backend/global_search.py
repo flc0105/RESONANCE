@@ -2,30 +2,10 @@
 
 
 class GlobalSearch:
-    NO_MATCH = 5
-
     def __init__(self, library, connection, keyword, normalize):
         self.library = library
         self.c = connection
-
-        def rank(value):
-            value = normalize(value or '')
-            if value == keyword: return 0
-            if value.startswith(keyword): return 1
-            if keyword in value: return 2
-            return self.NO_MATCH
-
-        # Resolve configured aliases to their canonical identity. Membership, not
-        # raw delimiter parsing, determines which works belong to that identity.
-        aliases = {}
-        for alias, canonical in library.artists.rules.aliases.items():
-            aliases[canonical] = min(aliases.get(canonical, self.NO_MATCH), rank(alias))
-
-        def artist_rank(name):
-            return min(rank(name), aliases.get(name, self.NO_MATCH))
-
-        connection.create_function('search_rank', 1, rank, deterministic=True)
-        connection.create_function('artist_search_rank', 1, artist_rank, deterministic=True)
+        library.artists.register_search(connection, keyword, normalize)
 
     def page(self, kind, limit, offset):
         return getattr(self, kind)(limit, offset)
@@ -45,14 +25,8 @@ class GlobalSearch:
         by_id = {row['id']:row for row in rows}
         return {'total':total, 'items':self.library.artist_artwork.decorate([by_id[i] for i in ids])}
 
-    @staticmethod
-    def member_match(table):
-        # Both membership table names are internal constants at the call sites.
-        return f'''EXISTS (SELECT 1 FROM {table} m JOIN artists a ON a.id=m.artist_id
-            WHERE m.track_id=tracks.id AND artist_search_rank(a.name)<5)'''
-
     def albums(self, limit, offset):
-        primary = self.member_match('primary_track_artists')
+        primary = self.library.artists.member_match('primary_track_artists')
         # Establish matching release IDs first. The existing album aggregator then
         # receives ALL available tracks of each selected release, including nonmatches.
         ranked = f'''WITH ranked AS (
@@ -70,8 +44,8 @@ class GlobalSearch:
         return {'total':total,'items':[by_id[i] for i in ids]}
 
     def tracks(self, limit, offset):
-        primary = self.member_match('primary_track_artists')
-        performer = self.member_match('track_artists')
+        primary = self.library.artists.member_match('primary_track_artists')
+        performer = self.library.artists.member_match('track_artists')
         ranked = f'''WITH ranked AS (SELECT id,min(search_rank(title),
             CASE WHEN min(search_rank(artist),search_rank(album),search_rank(albumartist))<5
                 OR {primary} OR {performer} THEN 3 ELSE 5 END,

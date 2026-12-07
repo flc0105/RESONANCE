@@ -46,6 +46,29 @@ class ArtistRules:
         self.protected = sorted(protected, key=len, reverse=True)
         self.aliases = resolved
 
+    NO_MATCH = 5
+
+    def search_rankers(self, keyword, normalize):
+        """One literal name/alias matcher for global and scoped library searches."""
+        def rank(value):
+            value = normalize(value or '')
+            if value == keyword: return 0
+            if value.startswith(keyword): return 1
+            if keyword in value: return 2
+            return self.NO_MATCH
+
+        aliases = {}
+        for alias, canonical in self.aliases.items():
+            aliases[canonical] = min(aliases.get(canonical, self.NO_MATCH), rank(alias))
+
+        def artist_rank(name):
+            return min(rank(name), aliases.get(name, self.NO_MATCH))
+
+        return rank, artist_rank
+
+    def aliases_for(self, name):
+        return [alias for alias, target in self.aliases.items() if target == name]
+
     def split_spans(self, value):
         # At each name boundary, try protected names before matching literal separators.
         result, start, pos = [], 0, 0
@@ -198,6 +221,17 @@ class ArtistIndex:
                 for tid, track in batch.items():
                     result.setdefault(tid, {})[field] = self.credit_parts(track, primary, members.get(tid, {}))
         return result
+
+    def register_search(self, c, keyword, normalize):
+        rank, artist_rank = self.rules.search_rankers(keyword, normalize)
+        c.create_function('search_rank', 1, rank, deterministic=True)
+        c.create_function('artist_search_rank', 1, artist_rank, deterministic=True)
+
+    @staticmethod
+    def member_match(table):
+        # Membership table names are internal constants at the call sites.
+        return f'''EXISTS (SELECT 1 FROM {table} m JOIN artists a ON a.id=m.artist_id
+            WHERE m.track_id=tracks.id AND artist_search_rank(a.name)<5)'''
 
     def replace_track(self, c, track):
         identities = {}

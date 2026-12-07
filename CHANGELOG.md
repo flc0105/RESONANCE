@@ -1,3 +1,11 @@
+## v0.1.150
+
+- Allow an existing standalone artist name to be merged from the alias dialog after explicit confirmation, reusing the existing artist-rule merge path. Preserve protection against aliases owned by other identities and refresh confirmation when the draft or candidate set changes.
+
+## v0.1.149
+
+- Share artist name and alias matching between global search and ordinary artist, album, track and favorites searches, including random selection with active filters. Add per-artist alias editing in the existing artist detail action menu, using the current artist rules and conflict protection. Show the complete available album track count and duration using the existing aggregate, independent of track filters and pagination.
+
 ## v0.1.148
 
 - Remove the redundant playlist batch toolbar divider and increase the leading checkbox inset, keeping the header and row controls aligned on narrow and wide layouts.
