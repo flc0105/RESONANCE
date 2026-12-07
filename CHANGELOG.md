@@ -1,3 +1,7 @@
+## v0.1.146
+
+- Add standard JSON and M3U8 import/export for playlists and favorites. Use the flat collection schema, independent exact library/path and three-field Metadata matching, absolute-path-only M3U8, explicit candidate selection and transactional collection writes with duplicate skipping. Reuse existing collection menus and dialogs; keep the database schema unchanged.
+
 ## v0.1.145
 
 - Display global-search artists as frameless horizontal rows on mobile (64px circular avatar, name and count to its right) in both All and Artists tabs. Keep desktop and album geometry and shared artist actions unchanged.

@@ -747,10 +747,13 @@ class Library:
             if not p: raise KeyError('Playlist not found')
             rows=c.execute('SELECT tracks.*,i.id AS item_id,(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) AS favorite_added, '+self.RELATED_COUNT+' FROM playlist_items i JOIN tracks ON tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
             return dict(p,items=self.public_tracks(c,rows))
-    def create_playlist(self,name):
+    @staticmethod
+    def _create_playlist(c,name):
         name=str(name).strip()
         if not name or len(name)>150: raise ValueError('Name must be 1–150 characters')
-        with self.db() as c: id=c.execute('INSERT INTO playlists(name) VALUES(?)',(name,)).lastrowid
+        return c.execute('INSERT INTO playlists(name) VALUES(?)',(name,)).lastrowid
+    def create_playlist(self,name):
+        with self.db() as c: id=self._create_playlist(c,name)
         return self.playlist(id)
     def rename_playlist(self,id,name):
         self.playlist(id); name=str(name).strip()
@@ -759,23 +762,58 @@ class Library:
     def delete_playlist(self,id):
         self.playlist(id)
         with self.db() as c: c.execute('DELETE FROM playlists WHERE id=?',(id,))
-    def add_items(self,id,ids):
+    @staticmethod
+    def _validate_track_ids(ids):
         if not isinstance(ids,list) or len(ids)>10000 or any(not isinstance(t,str) or not t for t in ids):
             raise ValueError('Invalid track list')
+    @staticmethod
+    def _add_items(c,id,ids,*,skip_duplicates=False):
+        if not c.execute('SELECT 1 FROM playlists WHERE id=?',(id,)).fetchone(): raise KeyError('Playlist not found')
+        existing={row[0] for row in c.execute('SELECT track_id FROM playlist_items WHERE playlist_id=?',(id,))}
+        requested=set(); insert=[]
+        for t in ids:
+            if t in requested or t in existing:
+                if skip_duplicates: continue
+                raise DuplicatePlaylistTrack('歌单中已有相同曲目或本次选择包含重复曲目，不允许重复添加。此次未添加任何曲目。')
+            requested.add(t)
+            if not c.execute('SELECT 1 FROM tracks WHERE id=?',(t,)).fetchone(): raise KeyError('Track not found')
+            insert.append(t)
+        pos=c.execute('SELECT coalesce(max(position),-1)+1 FROM playlist_items WHERE playlist_id=?',(id,)).fetchone()[0]
+        c.executemany('INSERT INTO playlist_items(playlist_id,track_id,position) VALUES(?,?,?)',
+                      [(id,t,pos+i) for i,t in enumerate(insert)])
+        return len(insert)
+    def add_items(self,id,ids):
+        self._validate_track_ids(ids)
         # Validate and insert under the same write transaction, including concurrent requests.
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            if not c.execute('SELECT 1 FROM playlists WHERE id=?',(id,)).fetchone(): raise KeyError('Playlist not found')
-            existing={row[0] for row in c.execute('SELECT track_id FROM playlist_items WHERE playlist_id=?',(id,))}
-            requested=set()
-            for t in ids:
-                if t in requested or t in existing:
-                    raise DuplicatePlaylistTrack('歌单中已有相同曲目或本次选择包含重复曲目，不允许重复添加。此次未添加任何曲目。')
-                requested.add(t)
-                if not c.execute('SELECT 1 FROM tracks WHERE id=?',(t,)).fetchone(): raise KeyError('Track not found')
-            pos=c.execute('SELECT coalesce(max(position),-1)+1 FROM playlist_items WHERE playlist_id=?',(id,)).fetchone()[0]
-            c.executemany('INSERT INTO playlist_items(playlist_id,track_id,position) VALUES(?,?,?)',
-                          [(id,t,pos+i) for i,t in enumerate(ids)])
+            self._add_items(c,id,ids)
+    def import_collection(self,target,ids,*,name=None,playlist_id=None):
+        """Commit the explicitly selected current track IDs, in preview order."""
+        self._validate_track_ids(ids)
+        if not ids: raise ValueError('没有可导入的曲目')
+        if target not in ('new','playlist','favorites'): raise ValueError('Invalid import target')
+        if target=='new' and not isinstance(name,str): raise ValueError('Invalid playlist name')
+        if target=='playlist' and (type(playlist_id) is not int or playlist_id<=0): raise ValueError('Invalid playlist ID')
+        if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
+        try:
+            roots={r['id']:r['path'] for r in self.roots() if r['online']}
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                for t in dict.fromkeys(ids):
+                    row=c.execute('SELECT root,rel FROM tracks WHERE id=? AND available=1',(t,)).fetchone()
+                    try:
+                        valid=row is not None and row['root'] in roots and safe_path(roots[row['root']],row['rel']).is_file()
+                    except (OSError,ValueError): valid=False
+                    if not valid: raise ValueError('曲目已不可用，请重新匹配后导入')
+                if target=='favorites':
+                    added=self.collections.insert_favorites(c,reversed(list(dict.fromkeys(ids))))
+                    playlist_id=None
+                else:
+                    if target=='new': playlist_id=self._create_playlist(c,name)
+                    added=self._add_items(c,playlist_id,ids,skip_duplicates=True)
+            return {'playlist_id':playlist_id,'added':added,'duplicates':len(ids)-added}
+        finally: self.lock.release()
     def remove_item(self,id,item):
         with self.db() as c: c.execute('DELETE FROM playlist_items WHERE playlist_id=? AND id=?',(id,item))
     def reorder(self,id,items):

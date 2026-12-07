@@ -18,6 +18,39 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_collection_exchange_routes(self):
+        import json
+        h={'Authorization':'Bearer '+self.token}
+        original=self.lib.create_playlist('Export test')
+        self.lib.add_items(original['id'],[self.track['id']])
+        url=f"/api/collection/export?target=playlist&playlist_id={original['id']}&format=json"
+        self.assertEqual(self.c.get(url).status_code,401)
+        exported=self.c.get(url,headers=h)
+        self.assertEqual(exported.status_code,200)
+        document=json.loads(exported.json['text'])
+        self.assertEqual(set(document),{'format','name','tracks'})
+        self.assertEqual(set(document['tracks'][0]),{'library_id','relative_path','title','artist','album'})
+        document['tracks'][0]['library_id']='old-disk'
+        document['tracks'][0]['relative_path']='old/path.flac'
+        payload=json.dumps(document).encode('utf-8')
+        def preview(mode):
+            return self.c.post('/api/collection/import/preview',headers=h,data={
+                'file':(io.BytesIO(payload),'export.json'),'format':'json','mode':mode})
+        self.assertEqual(preview('path').json['entries'][0]['candidates'],[])
+        self.assertEqual(preview('metadata').json['entries'][0]['candidates'],[self.track['id']])
+        self.assertEqual(len(self.lib.playlists()),1)
+        write=self.c.post('/api/collection/import',headers=h,json={'target':'new','name':'Restored','track_ids':[self.track['id']]})
+        self.assertEqual(write.status_code,200)
+        self.assertEqual(write.json['added'],1)
+        self.assertEqual(self.lib.playlist(write.json['playlist_id'])['items'][0]['id'],self.track['id'])
+        self.assertEqual(self.c.post('/api/collection/import',headers=h,json={'target':'favorites','track_ids':[self.track['id']]}).json['added'],1)
+        self.assertEqual(self.c.get('/api/collection',headers=h).json['favorites'],[self.track['id']])
+        m3u=self.c.get(url.replace('format=json','format=m3u8'),headers=h).json['text']
+        self.assertIn(str(self.file),m3u)
+        path_preview=self.c.post('/api/collection/import/preview',headers=h,data={
+            'file':(io.BytesIO(m3u.encode()),'export.m3u8'),'format':'m3u8','mode':'path'})
+        self.assertEqual(path_preview.json['entries'][0]['candidates'],[self.track['id']])
+
     def test_global_search_route(self):
         h={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.get('/api/search?q=Test').status_code,401)

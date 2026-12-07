@@ -70,12 +70,16 @@ class Collections:
             return {'favorites':[r[0] for r in c.execute('SELECT track_id FROM favorites ORDER BY added DESC, rowid DESC')],
                     'counts':{r[0]:r[1] for r in c.execute('SELECT track_id,count(*) FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id')}}
 
+    @staticmethod
+    def insert_favorites(c, ids):
+        return c.executemany('INSERT OR IGNORE INTO favorites(track_id) VALUES(?)', ((t,) for t in ids)).rowcount
+
     def favorite(self, track_id, enabled):
         if not isinstance(enabled, bool): raise ValueError('favorite must be a boolean')
         with self.library.db() as c:
             c.execute('BEGIN IMMEDIATE')
             if not c.execute('SELECT 1 FROM tracks WHERE id=?',(track_id,)).fetchone(): raise KeyError('Track not found')
-            if enabled: c.execute('INSERT OR IGNORE INTO favorites(track_id) VALUES(?)',(track_id,))
+            if enabled: self.insert_favorites(c,(track_id,))
             else: c.execute('DELETE FROM favorites WHERE track_id=?',(track_id,))
         return {'id':track_id,'favorite':enabled}
 

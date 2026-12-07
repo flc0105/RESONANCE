@@ -1,12 +1,13 @@
 <script setup>
 import ArtistCredit from '../components/ArtistCredit.vue'
-import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue';import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router';import {Play,ListStart,ListPlus,Plus,ChevronRight,Disc3,Database,Search,X,FileAudio,Download,Puzzle} from 'lucide-vue-next';import {api,query,quality,time} from '../api';import {usePlayer} from '../stores/player';import {useLibrary} from '../stores/library';import Cover from '../components/Cover.vue';import TrackTable from '../components/TrackTable.vue';import UiActionMenu from '../components/ui/UiActionMenu.vue';import TrackFilterMenu from '../components/ui/TrackFilterMenu.vue';import {libraryPositions,fetchLibraryPages} from '../library-position.js'
+import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue';import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router';import {Play,ListStart,ListPlus,Plus,ChevronRight,Disc3,Database,Search,X,FileAudio,Download,Puzzle,FileInput,FileOutput} from 'lucide-vue-next';import {api,query,quality,time} from '../api';import {usePlayer} from '../stores/player';import {useLibrary} from '../stores/library';import Cover from '../components/Cover.vue';import TrackTable from '../components/TrackTable.vue';import UiActionMenu from '../components/ui/UiActionMenu.vue';import TrackFilterMenu from '../components/ui/TrackFilterMenu.vue';import {libraryPositions,fetchLibraryPages} from '../library-position.js'
 import {trackSortOptions,favoriteSortOption} from '../track-sort.js'
 import {browserStorage,initialListFilters,canSaveListFilters,saveListFilters} from '../session-state.js'
 import PlayMenu from '../components/ui/PlayMenu.vue'
 import {getWorkspace} from '../workspace'
 import ArtistCard from '../components/ArtistCard.vue'
 import AlbumCard from '../components/AlbumCard.vue'
+import CollectionExchangeDialog from '../components/CollectionExchangeDialog.vue'
 import {useExtensions} from '../extensions/host.js'
 const extensions=useExtensions()
 const albumExtensionActions=computed(()=>extensions?.actions('album.actions')||[])
@@ -18,6 +19,10 @@ const mode=computed(()=>route.path.startsWith('/albums/')?'album':route.path.sli
  if(canSaveListFilters(route))saveListFilters(storage,route.path,preferences.value)
  load()
 }
+const exchange=ref('')
+const collectionActions=computed(()=>[{key:'import',label:'导入收藏…',icon:FileInput},{key:'export',label:'导出收藏…',icon:FileOutput}])
+watch(mode,()=>{exchange.value=''})
+async function imported(result){exchange.value='';try{const state=await api('/collection');l.favorites=state.favorites;l.collectionRevision++;l.notify(`已导入 ${result.added} 首曲目${result.duplicates?`，跳过 ${result.duplicates} 首重复曲目`:''}`)}catch(e){l.fail(e)}}
 function listKey(){return route.fullPath+'|'+JSON.stringify(['sort','favorite','scope','pinned'].map(key=>preferences.value[key]||''))}
 function scrollPane(){return view.value?.closest('.main')}
 function remember(path){const pane=scrollPane();if(pane&&readyPath===path)libraryPositions.remember(path,pane.scrollTop,items.value.length)}
@@ -86,7 +91,8 @@ async function action(kind){try{if(kind==='shuffle'){const key=listKey(),request
   </form>
   <TrackFilterMenu :show-favorite="mode==='tracks'" :favorite-only="favoriteOnly" :sort="sort" :sort-options="listingSortOptions" :artist="artistName" :source="String(route.query.source||'')" @change="setFilter"/>
   <PlayMenu class="track-play-results" :disabled="busy||!items.length" @play="action('play')" @shuffle="action('shuffle')"/>
-</div><div v-if="mode==='albums'" class="album-grid"><AlbumCard v-for="a in items" :key="a.id" :album="a"/></div><div v-else-if="mode==='artists'" class="artist-grid"><ArtistCard v-for="a in items" :key="a.id" :artist="a" :scope="preferences.scope" @changed="l.revision++"/></div><div v-else-if="mode==='sources'" class="source-grid"><RouterLink v-for="a in items" :key="a.name" class="source-card" :to="{path:'/tracks',query:{source:a.name}}"><Database class="ic"/><div><h2>{{a.name}}</h2><p>浏览此音源的曲目</p></div><strong>{{a.count}}<small>首曲目</small></strong><ChevronRight class="ic"/></RouterLink></div><template v-else><TrackTable :items="items"/></template></template><div v-if="l.scan.running" class="notice">正在扫描：{{l.scan.processed||0}} 个文件</div><div v-if="err" class="notice error-text">{{err}} <button class="btn" @click="load()">重试</button></div><div v-else-if="busy" class="empty-state">正在加载…</div><div v-else-if="!items.length&&!['tracks','favorites'].includes(mode)" class="panel empty-state"><Disc3 :size="34"/><h2>暂无音乐</h2><p>添加音乐目录并扫描，或调整搜索条件。</p><RouterLink class="btn primary" to="/settings">音乐库设置</RouterLink></div><button v-if="items.length<total&&!busy" class="btn load-more" @click="load(true)">加载更多 · {{items.length}} / {{total}}</button></section></template>
+  <UiActionMenu v-if="mode==='favorites'" outlined :items="collectionActions" label="收藏更多操作" @select="exchange=$event"/>
+</div><div v-if="mode==='albums'" class="album-grid"><AlbumCard v-for="a in items" :key="a.id" :album="a"/></div><div v-else-if="mode==='artists'" class="artist-grid"><ArtistCard v-for="a in items" :key="a.id" :artist="a" :scope="preferences.scope" @changed="l.revision++"/></div><div v-else-if="mode==='sources'" class="source-grid"><RouterLink v-for="a in items" :key="a.name" class="source-card" :to="{path:'/tracks',query:{source:a.name}}"><Database class="ic"/><div><h2>{{a.name}}</h2><p>浏览此音源的曲目</p></div><strong>{{a.count}}<small>首曲目</small></strong><ChevronRight class="ic"/></RouterLink></div><template v-else><TrackTable :items="items"/></template></template><div v-if="l.scan.running" class="notice">正在扫描：{{l.scan.processed||0}} 个文件</div><div v-if="err" class="notice error-text">{{err}} <button class="btn" @click="load()">重试</button></div><div v-else-if="busy" class="empty-state">正在加载…</div><div v-else-if="!items.length&&!['tracks','favorites'].includes(mode)" class="panel empty-state"><Disc3 :size="34"/><h2>暂无音乐</h2><p>添加音乐目录并扫描，或调整搜索条件。</p><RouterLink class="btn primary" to="/settings">音乐库设置</RouterLink></div><button v-if="items.length<total&&!busy" class="btn load-more" @click="load(true)">加载更多 · {{items.length}} / {{total}}</button><CollectionExchangeDialog v-if="mode==='favorites'&&exchange" :action="exchange" target="favorites" name="我的收藏" :count="l.favorites.length" @close="exchange=''" @done="imported"/></section></template>
 
 <style scoped>
 .discovery-toolbar .inline-form .field,.discovery-toolbar .inline-form .btn{height:36px}
