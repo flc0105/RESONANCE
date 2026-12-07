@@ -20,7 +20,7 @@ test('playlist and folder entry points preserve original actions and cache scope
  assert.match(playlist,/if\(!reorderable.value\)return/)
  assert.match(playlist,/:items="visible" editable :reorderable="reorderable"/)
  assert.match(folder,/searchTerm.value\?null:loader.peek/)
- assert.match(folder,/q:searchTerm.value/)
+ assert.match(folder,/folderSearch.request\(id,searchPath.value,searchTerm.value\)/)
  assert.match(folder,/class="track-search-form folder-search"/)
  assert.match(node,/!path\?HardDrive:expanded\?FolderOpen:Folder/)
 })

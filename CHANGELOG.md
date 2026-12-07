@@ -1,3 +1,11 @@
+## v0.1.141
+
+- Keep physical parent navigation and return-to-search as two independent actions in the existing parent row. Restore in-memory search results, scope, group collapse and scroll across directory navigation and history, resume unfinished groups and refresh stale snapshots on library revision changes.
+
+## v0.1.140
+
+- Add all-library, current-library and current-directory filename searches. Group all-library results by configured root with sticky, collapsible headers, independent loading/retry and bounded concurrency. Preserve directory browsing and row actions; navigate and operate on the actual result root and restore search through history.
+
 ## v0.1.139
 
 - Link existing artist credits to Artist Identity detail pages across album, track, favorite, playlist, home and playback views. Preserve visible credits and separators, add a thin hover underline, isolate link clicks from playback, and resolve restored queue/download credits against the current library revision. Offline-only credits remain plain text.

@@ -3,7 +3,7 @@ import {ref,watch,computed,inject,onBeforeUnmount} from 'vue'
 import {ChevronRight,ChevronDown,Folder,FolderOpen,RefreshCw,HardDrive} from 'lucide-vue-next'
 import {createFolderLoader} from '../folder-data.js'
 import {useLibrary} from '../stores/library'
-const props=defineProps({root:Object,name:String,path:{type:String,default:''},selectedRoot:String,selectedPath:String,level:{type:Number,default:0}})
+const props=defineProps({root:Object,name:String,path:{type:String,default:''},selectedRoot:String,selectedPath:String,hideSelection:Boolean,level:{type:Number,default:0}})
 const emit=defineEmits(['navigate','folder-menu'])
 const l=useLibrary(), loader=inject('folderLoader',null)||createFolderLoader()
 const retrySignal=inject('folderRetry',null)
@@ -11,7 +11,7 @@ const contextMenu=inject('folderContext',null)
 const contextTarget=computed(()=>contextMenu?.value?.origin==='tree'&&contextMenu.value.root===props.root.id&&contextMenu.value.path===props.path)
 const open=ref(false),loaded=ref(false),busy=ref(false),children=ref([]),error=ref('')
 let requested=-1,serial=0
-const selected=computed(()=>props.root.id===props.selectedRoot&&props.path===props.selectedPath)
+const selected=computed(()=>!props.hideSelection&&props.root.id===props.selectedRoot&&props.path===props.selectedPath)
 const leaf=computed(()=>loaded.value&&!children.value.length&&!error.value)
 const expanded=computed(()=>open.value&&children.value.length>0)
 async function load(){
@@ -44,7 +44,7 @@ onBeforeUnmount(()=>serial++)
       <button v-if="error&&open" type="button" class="icon-btn node-retry" @click.stop="retry" aria-label="加载失败 · 重试" :title="'加载失败 · 重试：'+error"><RefreshCw class="ic"/></button>
     </div>
     <div v-show="open&&!leaf" class="node-children">
-      <FolderNode v-for="f in children" :key="f.rel" :root="root" :name="f.name" :path="f.rel" :selected-root="selectedRoot" :selected-path="selectedPath" :level="level+1" @navigate="(id,path)=>emit('navigate',id,path)" @folder-menu="(...args)=>emit('folder-menu',...args)"/>
+      <FolderNode v-for="f in children" :key="f.rel" :root="root" :name="f.name" :path="f.rel" :selected-root="selectedRoot" :selected-path="selectedPath" :hide-selection="hideSelection" :level="level+1" @navigate="(id,path)=>emit('navigate',id,path)" @folder-menu="(...args)=>emit('folder-menu',...args)"/>
     </div>
   </div>
 </template>
