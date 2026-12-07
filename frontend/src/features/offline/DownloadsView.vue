@@ -1,4 +1,5 @@
 <script setup>
+import ArtistCredit from '../../components/ArtistCredit.vue'
 import {computed,ref,onMounted,watch} from 'vue'
 import {useRouter} from 'vue-router'
 import UiActionMenu from '../../components/ui/UiActionMenu.vue'
@@ -59,7 +60,7 @@ onMounted(refresh)
           <thead><tr><th class="download-select"><UiCheckbox aria-label="选择本页" title="选择本页" :model-value="!!visible.length&&visible.every(r=>localSelected.includes(r.id))" @update:model-value="v=>visible.forEach(r=>selectLocal(r.id,v))"/></th><th>曲目</th><th class="download-spec hide-mobile">规格</th><th class="download-size hide-mobile">大小</th><th class="download-time hide-mobile">时长</th><th class="download-actions">操作</th></tr></thead>
           <tbody><tr v-for="record in visible" :key="record.id" :class="{'playing-row':offline&&p.current?.id===record.id,'download-selected':localSelected.includes(record.id)}">
             <td class="download-select"><UiCheckbox :aria-label="'选择 '+record.track.title" :model-value="localSelected.includes(record.id)" @update:model-value="selectLocal(record.id,$event)"/></td>
-            <td><div class="track-title download-title"><Cover class="tiny" :cover="localTrack(record).cover" local/><div><strong :title="record.track.title">{{record.track.title}}</strong><small :title="record.track.artist+' · '+record.track.album">{{record.track.artist}} · {{record.track.album}}</small><small class="download-mobile-spec">{{streamLabel(record.stream)}} · {{fileSize(record.bytes)}} · {{time(record.track.duration)}}</small></div></div></td>
+            <td><div class="track-title download-title"><Cover class="tiny" :cover="localTrack(record).cover" local/><div><strong :title="record.track.title">{{record.track.title}}</strong><small :title="record.track.artist+' · '+record.track.album"><ArtistCredit :track="record.track" live/> · {{record.track.album}}</small><small class="download-mobile-spec">{{streamLabel(record.stream)}} · {{fileSize(record.bytes)}} · {{time(record.track.duration)}}</small></div></div></td>
             <td class="hide-mobile"><span class="pill">{{streamLabel(record.stream)}}</span></td><td class="hide-mobile">{{fileSize(record.bytes)}}</td><td class="hide-mobile">{{time(record.track.duration)}}</td>
             <td><div class="track-row-actions"><IconButton v-if="offline" :icon="p.current?.id===record.id&&p.playing?Pause:Play" :label="'播放 '+record.track.title" @click="play(record.id)"/><UiActionMenu :items="rowActions(record)" :label="record.track.title+' 更多操作'" @select="key=>rowAction(key,record)"/></div></td>
           </tr></tbody>

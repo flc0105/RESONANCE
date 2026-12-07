@@ -319,10 +319,23 @@ class Library:
         t=d.pop('tags',None)
         if raw: d['tags']=json.loads(t or '[]')
         return d
+    def public_tracks(self,c,rows,raw=False):
+        credits=self.artists.credits(c,rows)
+        return [dict(self.public(row,raw),**credits[row['id']]) for row in rows]
+    def artist_credits(self, ids):
+        if not isinstance(ids,list) or not 1<=len(ids)<=500 or any(not isinstance(t,str) or not t or len(t)>128 for t in ids):
+            raise ValueError('Invalid track IDs')
+        with self.db() as c:
+            c.execute('BEGIN')
+            rows=c.execute('SELECT id,artist,albumartist,tags FROM tracks WHERE id IN ('+','.join('?' for _ in ids)+')',ids).fetchall()
+            credits=self.artists.credits(c,rows)
+            return [dict(id=row['id'],**credits[row['id']]) for row in rows]
     def track(self,id,raw=False):
-        with self.db() as c: row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
-        if not row: raise KeyError('Track not found')
-        result=self.public(row,raw)
+        with self.db() as c:
+            c.execute('BEGIN')
+            row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
+            if not row: raise KeyError('Track not found')
+            result=self.public_tracks(c,[row],raw)[0]
         if raw and result['codec']=='FLAC' and result['available']:
             # Read only the stored FLAC metadata; no PCM decoding or source writes.
             try:
@@ -392,8 +405,9 @@ class Library:
             total=counts['total'] if personal=='all' else counts['personal'] if personal=='personal' else counts['total']-counts['personal']
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+', ('+present+') AS has_personal_data FROM tracks WHERE '+where+
                            ' ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+            items=self.public_tracks(c,rows)
         reasons=self._unavailable_reasons(rows)
-        return {'items':[dict(self.public(r),has_personal_data=bool(r['has_personal_data']),unavailable_reason=reasons[r['id']]) for r in rows],
+        return {'items':[dict(r,has_personal_data=bool(r['has_personal_data']),unavailable_reason=reasons[r['id']]) for r in items],
                 'total':total,'counts':{'all':counts['total'],'personal':counts['personal'],'empty':counts['total']-counts['personal']}}
 
     def _removal_plan(self,c,ids,safe_only):
@@ -546,7 +560,8 @@ class Library:
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             year=self.album_years(c,[album]).get(album,'') if album else ''
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
-        result={'items':[self.public(x) for x in rows],'total':total}
+            items=self.public_tracks(c,rows)
+        result={'items':items,'total':total}
         if album: result['year']=year
         if artist_id: result['artist_name']=artist_name
         return result
@@ -579,7 +594,8 @@ class Library:
             for history in (recent,recent[-20:],[]) if recent else ([],):
                 rows=c.execute(sql+(' AND id NOT IN ('+','.join('?' for _ in history)+')' if history else '')+order,args+history+[limit]).fetchall()
                 if rows: break
-        return {'items':[self.public(x) for x in rows],'total':total}
+            items=self.public_tracks(c,rows)
+        return {'items':items,'total':total}
 
     def album_years(self,c,ids):
         if not ids: return {}
@@ -595,12 +611,22 @@ class Library:
         rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,(SELECT a.added_at FROM albums a WHERE a.id=tracks.album_id) AS added_at,(SELECT a.first_added_at FROM albums a WHERE a.id=tracks.album_id) AS first_added_at,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY '+orders[sort]+(' LIMIT ? OFFSET ?' if limit is not None else ''),args+([limit,offset] if limit is not None else [])).fetchall()
         # Include all tracks of each displayed album, not just search matches.
         ids=[row['id'] for row in rows]; years={}
-        for i in range(0,len(ids),500): years.update(self.album_years(c,ids[i:i+500]))
-        return {'items':[dict(x,year=years.get(x['id'],'')) for x in rows],'total':total}
+        credits={}
+        for i in range(0,len(ids),400):
+            years.update(self.album_years(c,ids[i:i+400]))
+            batch=rows[i:i+400]
+            representatives=c.execute('''WITH selected(album_id,albumartist) AS (VALUES '''+','.join('(?,?)' for _ in batch)+''')
+                SELECT t.id,t.album_id,t.artist,t.albumartist,t.tags FROM selected s JOIN tracks t ON t.id=(
+                    SELECT min(id) FROM tracks WHERE available=1 AND album_id=s.album_id AND albumartist IS s.albumartist)''',[v for row in batch for v in (row['id'],row['albumartist'])]).fetchall()
+            resolved=self.artists.credits(c,representatives)
+            credits.update((row['album_id'],resolved[row['id']]['albumartist_links']) for row in representatives)
+        items=[dict(row,year=years.get(row['id'],''),albumartist_links=credits.get(row['id'],[])) for row in rows]
+        return {'items':items,'total':total}
     def albums(self,q='',limit=100,offset=0,sort=''):
         where='available=1'; args=[]
         if q: where+=" AND search LIKE ? ESCAPE '\\'"; args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
         with self.db() as c:
+            c.execute('BEGIN')
             return self.album_page(c,where,args,limit,offset,sort=sort)
     def artist_detail(self,identity):
         identity=parse_artist_id(identity)
@@ -622,7 +648,7 @@ class Library:
             where=track_where+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
             favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
             favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
-            return dict(artist=artist,primary=primary,appearances=appearances,favorites=[self.public(r) for r in favorites],favorite_count=favorite_count)
+            return dict(artist=artist,primary=primary,appearances=appearances,favorites=self.public_tracks(c,favorites),favorite_count=favorite_count)
     def facets(self,field,scope='primary',q='',pinned=False,sort=''):
         assert field in ('artist','source')
         with self.db() as c:
@@ -648,6 +674,7 @@ class Library:
         # No recursive disk walk or Mutagen parsing on folder expansion.
         totals={}
         with self.db() as c:
+            c.execute('BEGIN')
             rows=c.execute("SELECT rel,size FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?",(root,len(prefix),prefix))
             for row in rows:
                 suffix=row['rel'][len(prefix):]
@@ -656,7 +683,8 @@ class Library:
                 if sep:
                     count,size=totals.get(head,(0,0))
                     totals[head]=(count+1,size+(row['size'] or 0))
-            tracks={r['rel']:self.public(r) for r in c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1))}
+            rows=c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1)).fetchall()
+            tracks={r['rel']:r for r in self.public_tracks(c,rows)}
         for f in sorted((x for x in p.iterdir() if not hidden_media_path(x.name) and not x.is_symlink()),key=lambda x:(not x.is_dir(),norm(x.name))):
             path=(Path(rel)/f.name).as_posix(); entry={'name':f.name,'rel':path,'directory':f.is_dir()}
             if entry['directory']:
@@ -669,9 +697,10 @@ class Library:
         prefix=rel.rstrip('/')+'/' if rel else ''
         tracks={}; totals={}
         with self.db() as c:
-            for row in c.execute('SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?',(root,len(prefix),prefix)):
-                if hidden_media_path(row['rel']): continue
-                tracks[row['rel']]=self.public(row)
+            c.execute('BEGIN')
+            rows=[row for row in c.execute('SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?',(root,len(prefix),prefix)) if not hidden_media_path(row['rel'])]
+            for row in self.public_tracks(c,rows):
+                tracks[row['rel']]=row
                 for parent in PurePosixPath(row['rel']).parents:
                     key=str(parent)
                     if key=='.' or key==rel: break
@@ -694,10 +723,11 @@ class Library:
         with self.db() as c: return [dict(x) for x in c.execute('SELECT p.*,count(i.id) AS count FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.id')]
     def playlist(self,id):
         with self.db() as c:
+            c.execute('BEGIN')
             p=c.execute('SELECT * FROM playlists WHERE id=?',(id,)).fetchone()
             if not p: raise KeyError('Playlist not found')
             rows=c.execute('SELECT tracks.*,i.id AS item_id,(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) AS favorite_added, '+self.RELATED_COUNT+' FROM playlist_items i JOIN tracks ON tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(id,)).fetchall()
-        return dict(p,items=[self.public(x) for x in rows])
+            return dict(p,items=self.public_tracks(c,rows))
     def create_playlist(self,name):
         name=str(name).strip()
         if not name or len(name)>150: raise ValueError('Name must be 1–150 characters')

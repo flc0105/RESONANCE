@@ -49,7 +49,7 @@ class Home:
                     rows = c.execute(aggregate + '''SELECT t.*,s.played_at,s.seconds FROM listened s
                         JOIN tracks t ON t.id=s.track_id WHERE t.available=1
                         ORDER BY s.seconds DESC,t.id LIMIT ? OFFSET ?''', args + page).fetchall()
-                    items = [lib.public(r) for r in rows]
+                    items = lib.public_tracks(c, rows)
                 elif key == 'artists':
                     # Credit each Track Artist once per listened track, independently of the global total.
                     rows = c.execute(aggregate + '''SELECT a.id,a.name,a.pinned,a.artwork_key,max(t.cover) AS cover,sum(s.seconds) AS seconds

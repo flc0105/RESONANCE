@@ -1,5 +1,7 @@
 <script setup>
-import {ref,watch,computed,onMounted,onUnmounted,nextTick} from 'vue';import {useRoute,useRouter} from 'vue-router';import {AudioLines,Search,Sun,Moon,ChevronLeft,ChevronRight,ArrowUpRight,MicVocal,ListMusic,LocateFixed,Plus,LogOut,Disc3,PanelRightClose,PanelRightOpen,Wifi,WifiOff,RefreshCw} from 'lucide-vue-next';import {theme,toggleTheme} from './theme';import {navigationGroups,mobileNavigation} from './nav';import {playbackLink} from './playback-context';import {browserStorage,readPanel,savePanel,readHomePanel,saveHomePanel} from './session-state';import {usePlayer} from './stores/player';import {useLibrary} from './stores/library';import Cover from './components/Cover.vue';import IconButton from './components/IconButton.vue';import PlayerBar from './components/PlayerBar.vue';import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
+import {artistCreditLookupKey,createArtistCreditLookup} from './artist-credit.js'
+import ArtistCredit from './components/ArtistCredit.vue'
+import {ref,watch,computed,onMounted,onUnmounted,nextTick,provide} from 'vue';import {useRoute,useRouter} from 'vue-router';import {AudioLines,Search,Sun,Moon,ChevronLeft,ChevronRight,ArrowUpRight,MicVocal,ListMusic,LocateFixed,Plus,LogOut,Disc3,PanelRightClose,PanelRightOpen,Wifi,WifiOff,RefreshCw} from 'lucide-vue-next';import {theme,toggleTheme} from './theme';import {navigationGroups,mobileNavigation} from './nav';import {playbackLink} from './playback-context';import {browserStorage,readPanel,savePanel,readHomePanel,saveHomePanel} from './session-state';import {usePlayer} from './stores/player';import {useLibrary} from './stores/library';import Cover from './components/Cover.vue';import IconButton from './components/IconButton.vue';import PlayerBar from './components/PlayerBar.vue';import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
 import {getWorkspace} from './workspace'
 import UiToast from './components/ui/UiToast.vue'
 import {provideExtensions} from './extensions/host.js'
@@ -61,6 +63,10 @@ onMounted(()=>document.addEventListener('pointerdown',outsideSearch,true))
 onUnmounted(()=>document.removeEventListener('pointerdown',outsideSearch,true))
 const {ready,auth,mustChange,username,password,newPassword,confirmation,busy,error,login,changePassword,logout,switchMode}=workspace.useSession({p,l,storage,onKey:key})
 const extensions=provideExtensions(()=>!offline&&ready.value&&auth.value&&!mustChange.value,router)
+const artistCreditLookup=createArtistCreditLookup((ids,signal)=>api('/tracks/artist-credits','POST',{track_ids:ids},signal))
+provide(artistCreditLookupKey,artistCreditLookup)
+watch(auth,allowed=>{if(!allowed)artistCreditLookup.invalidate()})
+onUnmounted(()=>artistCreditLookup.invalidate())
 
 // An empty queue needs one lyric lookup to decide whether to show the signal card.
 // The clock is consumed only by the mounted lyrics view, never by the queue.
@@ -82,7 +88,7 @@ watch(()=>r.fullPath,()=>{main.value?.scrollTo(0,0);if(r.path==='/tracks')search
   <div class="right-title"><span>NOW PLAYING</span><RouterLink aria-label="展开" to="/now-playing"><ArrowUpRight class="ic"/></RouterLink></div>
   <div class="right-identity">
     <RouterLink class="right-cover" to="/now-playing"><Cover :cover="p.current?.cover"/></RouterLink>
-    <div class="right-song"><div><h2 :title="p.current?.title">{{p.current?.title||'未选择曲目'}}</h2><p :title="p.current?.artist">{{p.current?.artist||'选择音乐开始播放'}}</p></div></div>
+    <div class="right-song"><div><h2 :title="p.current?.title">{{p.current?.title||'未选择曲目'}}</h2><p :title="p.current?.artist"><ArtistCredit v-if="p.current?.artist" :track="p.current" live/><template v-else>选择音乐开始播放</template></p></div></div>
   </div>
   <div class="right-pane-splitter" role="separator" tabindex="0" aria-label="调整播放侧栏上下空间" aria-orientation="horizontal" @pointerdown="startPaneResize" @pointermove="movePaneResize" @pointerup="stopPaneResize" @pointercancel="stopPaneResize" @lostpointercapture="stopPaneResize" @keydown="keyPaneResize" @dblclick="paneHeight=null"></div>
   <div class="right-lower">
@@ -100,7 +106,7 @@ watch(()=>r.fullPath,()=>{main.value?.scrollTo(0,0);if(r.path==='/tracks')search
     </div>
     <SidebarLyrics v-if="sidebarView==='lyrics'" :target="sidebarTarget" :lines="sidebarLyricData.lines" :active="sidebarActive" v-model:follow="sidebarFollow" @seek="sidebarSeekLine"/>
     <div v-else class="right-queue-scroll" aria-label="播放队列">
-      <button v-for="(t,i) in p.upNext" :key="i" class="mini-track plain-button" @click="p.select(p.upNextIndices[i])"><Cover class="tiny" :cover="t.cover"/><div><strong>{{t.title}}</strong><small>{{t.artist}}</small></div></button>
+      <div v-for="(t,i) in p.upNext" :key="i" class="mini-track plain-button" @click="p.select(p.upNextIndices[i])"><Cover class="tiny" :cover="t.cover"/><div><button type="button" class="artist-credit-title" @click.stop="p.select(p.upNextIndices[i])"><strong>{{t.title}}</strong></button><small><ArtistCredit :track="t" live/></small></div></div>
       <QueueSummary :remaining="p.upNextIndices.length-p.upNext.length" :total="p.rollingSelection?p.rollingTotal:null"/>
       <div v-if="!p.upNext.length" class="right-empty-state muted small"><ListMusic class="ic" aria-hidden="true"/><p>播放队列为空</p></div>
     </div>

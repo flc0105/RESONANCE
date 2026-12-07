@@ -510,3 +510,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Node full suite (`node --test tests/*.mjs frontend/tests/*.test.js`): 239/239 passed. Presentation tests cover four direct reasons, measured FLAC/AAC conversion, partial specs, cache/Offline distinctions, status and error text, inspection isolation, output preference and stale/failed probes; actual store actions with controlled media events cover buffering, pause, quality change, finish and errors. Existing sidebar drag and compact lyric tests remain green.
 - Changed JS modules and Vue script blocks passed Node syntax checks. Source ZIP overlay and unchanged-file comparison passed. `npm run build` attempted; Vite is not installed. Vue template compilation, browser rendering, physical device playback and RCH client/script acceptance were not performed. Backend unchanged.
+
+## v0.1.139 — Artist credit navigation
+
+- Node full suite: 243/243 passed, including existing Signal Path, sidebar and lyric regressions and new artist credit validation, bounded lookup batching, invalidation, retry and component integration source checks.
+- Python unittest discovery: 233 tests, 203 passed, 30 skipped (Flask-dependent API/integration tests); no failures. New tests cover visible original tags, alias/protected identities, literal versus multi-value credits, album and collection projections, unavailable tracks and rebuilt identity lookup.
+- Changed Python and JS/Vue script blocks checked for syntax. No database schema changes. Vite build attempted but Vite is not installed; Vue template compilation, rendered hover/layout and browser acceptance were not performed. RCH application script unavailable; independent ZIP overlay verification used.

@@ -1,4 +1,5 @@
 <script setup>
+import ArtistCredit from '../components/ArtistCredit.vue'
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue'
 import {useRoute,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
 import {ChevronRight,Play,Pause,Star,StarOff,ListMusic} from 'lucide-vue-next'
@@ -90,7 +91,7 @@ function playFavorite(i){p.playTrack(favorites.value,i)}
     </section>
     <section class="artist-section" aria-labelledby="artist-favorites-heading">
       <div class="section-title"><h2 id="artist-favorites-heading">收藏曲目 <span class="count">{{detail.favorite_count}} 首</span></h2><RouterLink class="artist-link" :to="favoriteLink">查看全部收藏<ChevronRight class="ic"/></RouterLink></div>
-      <div v-if="favorites.length" class="favorite-grid"><article v-for="(track,i) in favorites" :key="track.id" class="favorite-card"><button type="button" class="mini-art" :aria-label="'播放 '+track.title" @click="playFavorite(i)"><Cover :cover="track.cover"/><span class="play-overlay" :class="{active:p.current?.id===track.id&&p.playing}"><component :is="p.current?.id===track.id&&p.playing?Pause:Play" class="ic"/></span></button><button type="button" class="favorite-copy plain-button" @click="playFavorite(i)"><strong :title="track.title">{{track.title}}</strong><small :title="track.artist+' · '+track.album">{{track.artist}} · {{track.album}}</small></button><span class="duration">{{time(track.duration)}}</span><TrackCollectionActions :track="track" compact/></article></div><p v-else class="artist-empty">暂无收藏曲目</p>
+      <div v-if="favorites.length" class="favorite-grid"><article v-for="(track,i) in favorites" :key="track.id" class="favorite-card"><button type="button" class="mini-art" :aria-label="'播放 '+track.title" @click="playFavorite(i)"><Cover :cover="track.cover"/><span class="play-overlay" :class="{active:p.current?.id===track.id&&p.playing}"><component :is="p.current?.id===track.id&&p.playing?Pause:Play" class="ic"/></span></button><div class="favorite-copy plain-button" @click="playFavorite(i)"><button type="button" class="artist-credit-title" @click.stop="playFavorite(i)"><strong :title="track.title">{{track.title}}</strong></button><small :title="track.artist+' · '+track.album"><ArtistCredit :track="track"/> · {{track.album}}</small></div><span class="duration">{{time(track.duration)}}</span><TrackCollectionActions :track="track" compact/></article></div><p v-else class="artist-empty">暂无收藏曲目</p>
     </section>
     <section class="artist-section" aria-labelledby="appearances-heading">
       <div class="section-title"><h2 id="appearances-heading">参与专辑 <span class="count">{{appearances.length}} 张</span></h2></div>
