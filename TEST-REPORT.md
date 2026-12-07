@@ -516,3 +516,15 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node full suite: 243/243 passed, including existing Signal Path, sidebar and lyric regressions and new artist credit validation, bounded lookup batching, invalidation, retry and component integration source checks.
 - Python unittest discovery: 233 tests, 203 passed, 30 skipped (Flask-dependent API/integration tests); no failures. New tests cover visible original tags, alias/protected identities, literal versus multi-value credits, album and collection projections, unavailable tracks and rebuilt identity lookup.
 - Changed Python and JS/Vue script blocks checked for syntax. No database schema changes. Vite build attempted but Vite is not installed; Vue template compilation, rendered hover/layout and browser acceptance were not performed. RCH application script unavailable; independent ZIP overlay verification used.
+
+## v0.1.140 — Directory search scopes and grouping
+
+- Node full suite (`node --test tests/*.mjs frontend/tests/*.test.js`): 249/249 passed. Six new tests cover the three scopes, persisted preference, browse anchor and history, independent group completion/failure/retry, configured order, collapses, bounded requests, stale results and cross-root row actions with identical relative paths. Existing directory retry, tree context menu, extension, artist navigation, Signal Path and playback regressions passed.
+- Changed JS and Vue script blocks passed Node syntax checks. Chromium with actual FoldersView, FolderNode and UiSelect setup/templates and Vue 3.5.13 runtime compiler, project CSS, fixture API/router/store and substitute icons: tested all three scopes, independent group retry, individual/all collapses, sticky group header, cross-root navigation/menu, simulated history return, clear and selection restore. Both themes at 320, 390, 530, 740 and 1200 px had no horizontal overflow.
+- Full Vite build attempted; Vite is not installed. Real server/router integration, Safari/device acceptance and RCH application script remain untested. Backend unchanged; Python suite not rerun.
+
+## v0.1.141 — Folder search return navigation
+
+- Node full regression: 253/253 passed; four added view-script tests cover independent physical navigation and search return, all three scopes with cached results and scroll restoration, incomplete/failed groups and revision invalidation/new search. Existing cross-root file action, grouping and artist navigation tests remain passing.
+- Modified Vue script `node --check` passed. Chromium test fixture using actual FoldersView, FolderNode, UiSelect templates, Vue runtime and project CSS with mocked router/API and substitute icons passed: two buttons in one 55px row, physical parent (list and path bar), search return, fold restoration, no repeated completed search requests, exact scroll restoration (1801px to 1801px). Dark/light at 320/390/530/740/1200px without overflow; previous grouped-search checks passed.
+- Production `npm run build` attempted: `vite: not found`. Real Vue Router/backend integration, Safari and RCH apply script not executed; backend unchanged, Python tests not rerun.

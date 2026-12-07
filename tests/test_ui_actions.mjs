@@ -113,7 +113,7 @@ test('page counts share the title row and English captions follow the page type'
  const {headingEnglish,headingUnit}=new Function('computed','mode',defs+'return {headingEnglish,headingUnit}')(computed,mode)
  for(const [key,label,unit] of [['albums','ALBUM','张'],['artists','ARTIST','位'],['sources','SOURCE','类'],['tracks','TRACK','首'],['favorites','FAVORITES','首']]){mode.value=key;assert.equal(headingEnglish.value,label);assert.equal(headingUnit.value,unit)}
  assert.match(library,/<h1>{{heading}}<\/h1><span v-if="!busy\|\|total" class="track-heading-count">{{total}} {{headingUnit}}/);assert.doesNotMatch(library,/YOUR MUSIC COLLECTION|{{total}} 项/)
- assert.match(folders,/<h1>文件目录<\/h1><span v-if="root&&!busy&&!err" class="track-heading-count">{{items.length}} 项/);assert.doesNotMatch(folders,/class="folder-count"/)
+ assert.match(folders,/<h1>文件目录<\/h1><span v-if="root&&\(allSearch\?\(!pendingCount\|\|count\):!busy&&!err\)" class="track-heading-count">{{count}} 项/);assert.doesNotMatch(folders,/class="folder-count"/)
  assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
  assert.match(playback,/<h1>播放队列<\/h1><span class="track-heading-count">{{p.queue.length}} 首/)
  assert.match(await src('views/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('views/MenuView.vue'),/class="eyebrow">MORE/)
@@ -243,7 +243,7 @@ test('artist rule settings preserve literal separators and use the shared save f
 })
 
 test('folder failure controls retry both panes through one shared request and preserve rows',async()=>{
- const {createFolderLoader}=await import('../frontend/src/folder-data.js')
+ const {createFolderLoader,createFolderSearch,folderSearchScope}=await import('../frontend/src/folder-data.js')
  const viewText=await src('views/FoldersView.vue'),nodeText=await src('components/FolderNode.vue')
  const provided=new Map(),requests=[],route={path:'/folders',query:{root:'r'}},root={id:'r',name:'Streaming',online:false},l={revision:1,stats:{roots:[root]}}
  let fail=true
@@ -251,7 +251,7 @@ test('folder failure controls retry both panes through one shared request and pr
  const loader=createFolderLoader(async(id,path)=>{requests.push([id,path]);if(fail)throw new Error('File or directory unavailable');return rows})
  const trackedRef=initial=>{let value=initial;const listeners=[];return {listeners,get value(){return value},set value(next){value=next;listeners.forEach(f=>f(next))}}}
  const watch=(source,fn,options)=>{if(source?.listeners)source.listeners.push(fn);if(options?.immediate)fn(Array.isArray(source)?source.map(s=>typeof s==='function'?s():s.value):typeof source==='function'?source():source.value)}
- const shared={ref:trackedRef,computed,watch,createFolderLoader:()=>loader,useLibrary:()=>l}
+ const shared={ref:trackedRef,computed,watch,createFolderLoader:()=>loader,createFolderSearch,folderSearchScope,useLibrary:()=>l}
  const view=instantiate(viewText,{...shared,useRoute:()=>route,useRouter:()=>({}),usePlayer:()=>({}),provide:(k,v)=>provided.set(k,v),onMounted:()=>{},onUnmounted:()=>{},getWorkspace:()=>({}),useExtensions:()=>null},'{items,err,busy,load,retry,retrySignal}')
  const node=instantiate(nodeText,{...shared,defineProps:()=>({root,path:'',selectedRoot:'r',selectedPath:''}),defineEmits:()=>()=>{},inject:(k,fallback)=>provided.get(k)??fallback,onBeforeUnmount:()=>{}},'{children,error,busy,load,retry}')
  const settle=()=>new Promise(resolve=>setImmediate(resolve))
@@ -265,7 +265,7 @@ test('folder failure controls retry both panes through one shared request and pr
  view.retrySignal.value={rootId:'other',path:''};await settle();assert.equal(requests.length,5)
  assert.match(nodeText,/v-if="error&&open"[\s\S]*class="icon-btn node-retry"[\s\S]*@click.stop="retry"/);assert.doesNotMatch(nodeText,/class="plain-button node-hint"/)
  assert.match(viewText,/class="file-list"[\s\S]*class="folder-error-state"[\s\S]*root.online===false\?'音乐库离线':'加载失败'[\s\S]*{{err}}[\s\S]*@click="retry"/)
- assert.match(viewText,/v-if="!busy&&!items.length&&!err" class="empty-state">\{\{searchTerm\?'没有匹配结果':'目录为空'\}\}/)
+ assert.match(viewText,/v-if="!allSearch&&!busy&&!items.length&&!err" class="empty-state">\{\{searchTerm\?'没有匹配结果':'目录为空'\}\}/)
 })
 
 
@@ -367,5 +367,5 @@ test('directory menu highlight distinguishes the originating pane from navigatio
  const code=node.slice(node.indexOf("const contextMenu=inject('folderContext'"),node.indexOf('const open=ref('))
  const {contextTarget}=new Function('inject','computed','props',code+'\nreturn {contextTarget}')(()=>menu,computed,props)
  assert.equal(Boolean(contextTarget.value),false);menu.value={origin:'tree',root:'r',path:'B'};assert.equal(contextTarget.value,true);menu.value={origin:'row',root:'r',path:'B'};assert.equal(contextTarget.value,false);menu.value={origin:'tree',root:'other',path:'B'};assert.equal(contextTarget.value,false);menu.value=null;assert.equal(Boolean(contextTarget.value),false)
- assert.match(view,/provide\('folderContext',menu\)/);assert.match(view,/function closeMenu\(\)\{menu.value=null\}/);assert.match(node,/:class="\{chosen:selected,'context-target':contextTarget\}"/);assert.match(view,/menu\?\.origin==='row'&&menu.root===root.id&&menu.path===f.rel/)
+ assert.match(view,/provide\('folderContext',menu\)/);assert.match(view,/function closeMenu\(\)\{menu.value=null\}/);assert.match(node,/:class="\{chosen:selected,'context-target':contextTarget\}"/);assert.match(view,/menu\?\.origin==='row'&&menu.root===group.rootId&&menu.path===f.rel/)
 })
