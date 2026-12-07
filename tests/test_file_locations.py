@@ -1,0 +1,156 @@
+import contextlib
+import errno
+import hashlib
+import io
+import shutil
+import subprocess
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from mutagen.flac import FLAC
+from backend.file_locations import manage_location
+from backend.library import Library, ident
+from backend.lyrics import save_lyric_offset, lyric_offset
+from listening_fixture import segment
+
+try:
+    from backend.app import create_app
+except ModuleNotFoundError:
+    create_app = None
+
+
+class FileLocationTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.a, self.b, self.outside = (base / name for name in ('a', 'b', 'outside'))
+        for path in (self.a, self.b, self.outside): path.mkdir()
+        self.lib = Library(base / 'data', base / 'config.json')
+        self.lib.set_config({'roots':[{'path':str(self.a)},{'path':str(self.b)}]})
+        self.r, self.t = [r['id'] for r in self.lib.roots()]
+
+    def op(self, action, path='', directory=True, root=None, **params):
+        return manage_location(self.lib, dict(action=action, root=root or self.r, path=path, directory=directory, **params))
+
+    def test_mkdir_rename_and_move_raw_file(self):
+        result = self.op('mkdir', name='New Album')
+        self.assertEqual(result,{'root':self.r,'path':'New Album','directory':True})
+        folder = self.a / 'New Album'; self.assertTrue(folder.is_dir())
+        self.assertEqual(self.lib.folder(self.r)[0]['name'],'New Album')
+        with self.assertRaisesRegex(ValueError,'已存在'): self.op('mkdir', name='New Album')
+        note = folder / 'notes.txt'; note.write_bytes(b'raw notes')
+        (folder/'other.txt').write_bytes(b'other')
+        self.assertEqual(self.op('rename','New Album/notes.txt',False,name='notes 2.txt')['path'],'New Album/notes 2.txt')
+        self.assertFalse(note.exists())
+        result=self.op('move','New Album/notes 2.txt',False,target_root=self.t,target_path='')
+        self.assertEqual(result['moved'],1);self.assertEqual(result['tracks'],0)
+        self.assertEqual((self.b/'notes 2.txt').read_bytes(),b'raw notes'); self.assertTrue((folder/'other.txt').exists())
+        self.assertFalse((folder/'notes 2.txt').exists())
+
+    def test_whole_tree_empty_hidden_and_cross_device_copy(self):
+        src = self.a/'Album'; src.mkdir(); (src/'Empty').mkdir(); (src/'.extra').mkdir()
+        (src/'.extra'/'data').write_bytes(b'hidden'); (src/'.DS_Store').write_bytes(b'finder'); (src/'cover.jpg').write_bytes(b'cover')
+        (self.b/'Music').mkdir()
+        with patch('backend.file_locations.os.link',side_effect=OSError(errno.EXDEV,'different device')):
+            result=self.op('move','Album',target_root=self.t,target_path='Music')
+        dest=self.b/'Music'/'Album';self.assertFalse(src.exists());self.assertEqual(result['moved'],3)
+        self.assertTrue((dest/'Empty').is_dir()); self.assertEqual((dest/'.extra'/'data').read_bytes(),b'hidden')
+        self.assertEqual((dest/'.DS_Store').read_bytes(),b'finder'); self.assertEqual((dest/'cover.jpg').read_bytes(),b'cover')
+        self.assertEqual([x['name'] for x in self.lib.folder(self.t,'Music/Album')],['Empty','cover.jpg'])
+        self.op('rename','Music/Album',root=self.t,name='Album Renamed');self.assertFalse(dest.exists());self.assertTrue((self.b/'Music'/'Album Renamed'/'Empty').is_dir())
+        self.op('move','Music/Album Renamed/Empty',root=self.t,target_root=self.r,target_path='')
+        self.assertTrue((self.a/'Empty').is_dir())
+
+    def test_reject_conflicts_invalid_paths_and_busy_library(self):
+        src=self.a/'Album';src.mkdir();(src/'Child').mkdir();(src/'song.txt').write_text('original')
+        (self.b/'Album').mkdir();(self.b/'Album'/'song.txt').write_text('existing')
+        with self.assertRaisesRegex(ValueError,'已存在'):self.op('move','Album',target_root=self.t,target_path='')
+        self.assertEqual((self.b/'Album'/'song.txt').read_text(),'existing')
+        for name in ('','..','x/y','x\\y','.hidden','x\x00y'):
+            with self.subTest(name=name),self.assertRaises(ValueError):self.op('mkdir',name=name)
+        for path in ('../outside',str(self.outside),'.hidden'):
+            with self.subTest(path=path),self.assertRaises(ValueError):self.op('mkdir',path,name='escape')
+        with self.assertRaises(ValueError):self.op('rename','',name='Root rename')
+        with self.assertRaisesRegex(ValueError,'自身或子目录'):self.op('move','Album',target_root=self.r,target_path='Album/Child')
+        with self.assertRaisesRegex(ValueError,'位置相同'):self.op('move','Album',target_root=self.r,target_path='')
+        with self.assertRaisesRegex(ValueError,'类型已变化'):self.op('rename','Album/song.txt',True,name='wrong')
+        (self.a/'Link').symlink_to(self.outside,target_is_directory=True)
+        with self.assertRaises(ValueError):self.op('mkdir','Link',name='escape')
+        with self.assertRaises(ValueError):self.op('move','Album/song.txt',False,target_root=self.r,target_path='Link')
+        (src/'Link').symlink_to(self.outside,target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,'符号链接'):self.op('rename','Album',name='Other')
+        self.assertFalse((self.a/'Other').exists());self.assertEqual(list(self.outside.iterdir()),[])
+        self.lib.lock.acquire()
+        try:
+            with self.assertRaisesRegex(ValueError,'正在更新'):self.op('mkdir',name='blocked')
+        finally:self.lib.lock.release()
+        self.assertFalse((self.a/'blocked').exists())
+        shutil.rmtree(self.b)
+        with self.assertRaisesRegex(ValueError,'离线'):self.op('move','Album/song.txt',False,target_root=self.t,target_path='')
+        self.assertEqual((src/'song.txt').read_text(),'original')
+
+    def test_rollback_when_file_added_during_directory_move(self):
+        src=self.a/'Album';src.mkdir();(src/'Empty').mkdir();(src/'note.txt').write_bytes(b'original')
+        original=Path.rmdir
+        def rmdir(path):
+            if path==src:
+                (src/'late.txt').write_bytes(b'new')
+            return original(path)
+        with patch.object(Path,'rmdir',rmdir):
+            with self.assertRaises(OSError):self.op('move','Album',target_root=self.t,target_path='')
+        self.assertEqual((src/'note.txt').read_bytes(),b'original');self.assertEqual((src/'late.txt').read_bytes(),b'new')
+        self.assertTrue((src/'Empty').is_dir());self.assertFalse((self.b/'Album').exists())
+
+    @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg required')
+    def test_index_and_personal_data_move_rollback(self):
+        album=self.a/'Album';album.mkdir();(album/'Disc').mkdir();file=album/'Disc'/'Song.flac'
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1:sample_rate=44100','-c:a','flac',str(file)],check=True)
+        tags=FLAC(file);tags['artist']='Artist';tags['album']='Album';tags['title']='Song';tags.save()
+        (file.with_suffix('.lrc')).write_text('[00:00.00]hello');(album/'Empty').mkdir()
+        self.lib.scan();old=ident(self.r,'Album/Disc/Song.flac'); self.lib.collections.favorite(old,True)
+        self.lib.collections.record(old,str(uuid.uuid4()),[segment(1)])
+        playlist=self.lib.create_playlist('Test')['id'];self.lib.add_items(playlist,[old]);item=self.lib.playlist(playlist)['items'][0]['item_id']
+        save_lyric_offset(self.lib,old,123)
+        with self.lib.db() as c:c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(old,))
+        digest=hashlib.sha256(file.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError,'扩展名'):self.op('rename','Album/Disc/Song.flac',False,name='Song.mp3')
+        # A database failure rolls back all staged destination files.
+        with self.lib.db() as c:c.execute("CREATE TRIGGER block_move BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test'); END")
+        with self.assertRaises(Exception):self.op('move','Album',target_root=self.t,target_path='')
+        self.assertTrue(file.exists());self.assertFalse((self.b/'Album').exists());self.assertEqual(self.lib.collections.state()['favorites'],[old])
+        with self.lib.db() as c:c.execute('DROP TRIGGER block_move')
+        result=self.op('move','Album',target_root=self.t,target_path='');new=ident(self.t,'Album/Disc/Song.flac')
+        self.assertEqual(result['tracks'],1);self.assertFalse(album.exists());dest=self.b/'Album'/'Disc'/'Song.flac'
+        self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertTrue(dest.with_suffix('.lrc').exists())
+        self.assertEqual(self.lib.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'favorites':[new],'counts':{new:1}})
+        self.assertEqual(self.lib.playlist(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new)
+        self.assertEqual(lyric_offset(self.lib,new),123)
+        with self.assertRaises(KeyError):self.lib.track(old)
+        self.assertEqual(self.lib.folder(self.t,'Album',q='Song')[0]['track']['id'],new)
+        # Single-file rename leaves LRC untouched and transfers the indexed track.
+        self.op('rename','Album/Disc/Song.flac',False,root=self.t,name='Renamed.flac');renamed=ident(self.t,'Album/Disc/Renamed.flac')
+        self.assertEqual(self.lib.collections.state()['favorites'],[renamed]);self.assertTrue(dest.with_suffix('.lrc').exists())
+        self.assertFalse(dest.exists());self.assertEqual(hashlib.sha256(dest.with_name('Renamed.flac').read_bytes()).hexdigest(),digest)
+
+    def test_unindexed_audio_keeps_unindexed_status(self):
+        (self.a/'bad.flac').write_bytes(b'not parsed yet')
+        result=self.op('move','bad.flac',False,target_root=self.t,target_path='')
+        self.assertEqual(result['tracks'],0);self.assertEqual((self.b/'bad.flac').read_bytes(),b'not parsed yet');self.assertEqual(self.lib.stats()['tracks'],0)
+
+
+@unittest.skipUnless(create_app,'Flask required')
+class FileLocationApiTests(unittest.TestCase):
+    def test_authenticated_write_and_conflict(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp);music=base/'music';music.mkdir()
+            with contextlib.redirect_stdout(io.StringIO()):app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'z'*64,'DATA_DIR':str(base/'data'),'CONFIG_FILE':str(base/'data/config.json')})
+            self.addCleanup(app.extensions['streaming'].close)
+            lib=app.extensions['library'];lib.set_config({'roots':[{'path':str(music)}]});root=lib.roots()[0]['id']
+            c=app.test_client();h={'Authorization':'Bearer '+'x'*32};url='/api/folders/operate';data={'action':'mkdir','root':root,'path':'','name':'New'}
+            self.assertEqual(c.post(url,json=data).status_code,401)
+            self.assertEqual(c.post(url,json=data,headers=h).json['path'],'New')
+            self.assertEqual(c.post(url,json=data,headers=h).status_code,400)
+            self.assertEqual(c.get('/api/folders/'+root,headers=h).json[0]['name'],'New')
