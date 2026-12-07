@@ -2,7 +2,7 @@ import {defineStore} from 'pinia'
 import {markRaw,watch} from 'vue'
 import {browserStorage,playbackPersistence} from '../session-state'
 import {defaultStreaming} from '../stream-quality'
-import {shuffledIndices,newShuffleOrder,nextShuffleOrder,validShuffleState,remapShuffle,sequentialNext} from '../queue-order.js'
+import {newShuffleOrder,nextShuffleOrder,validShuffleState,remapShuffle,sequentialNext} from '../queue-order.js'
 import {createPlaybackSource,networkQuality,savedQuality} from '../playback-source'
 import {createOutputDiagnostics} from '../audio-diagnostics'
 const outputDiagnostics=createOutputDiagnostics()
@@ -24,7 +24,7 @@ function newListening(track,id){source?.listening?.select(track,id)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const usePlayer=defineStore('player',{
- state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,browser:{ready:0,network:0,buffered:0, support:'',output:'System Default',deviceKnown:false}}),
+ state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,browser:{ready:0,network:0,buffered:0, support:'',output:'System Default',deviceKnown:false}}),
  getters:{current:s=>s.queue[s.index]||null,upNextIndices:s=>s.shuffle?s.shuffleOrder.slice(s.shuffleCursor+1):Array.from({length:Math.max(0,s.queue.length-s.index-1)},(_,i)=>s.index+i+1),upNext:s=>s.upNextIndices.slice(0,50).map(i=>s.queue[i]),
  queuePosition:s=>s.shuffle?s.shuffleCursor:s.index,
  queueView:s=>{
@@ -35,7 +35,7 @@ export const usePlayer=defineStore('player',{
  init(){
    if(this._initialized)return
    this._initialized=true
-   this.outputProbe=outputDiagnostics.result
+   this.syncOutputProbe()
    source=createPlaybackSource(audio,this)
    persistence=playbackPersistence(browserStorage(),source.persistenceSuffix||'')
    const store=this
@@ -89,7 +89,7 @@ export const usePlayer=defineStore('player',{
      store.updateBrowser()
    })
    for(const event of ['progress','loadeddata','playing','waiting','pause','emptied','error'])listen(audio,event,()=>store.updateBrowser())
-   listen(navigator.mediaDevices,'devicechange',()=>{store.outputProbe=outputDiagnostics.result;store.detectOutput()})
+   listen(navigator.mediaDevices,'devicechange',()=>{store.syncOutputProbe();store.detectOutput()})
    source.start?.()
    try{this.volume=Number(localStorage.getItem('resonance.volume')??1);audio.volume=Math.min(1,Math.max(0,this.volume))}catch{}
    if('mediaSession' in navigator){
@@ -192,8 +192,9 @@ export const usePlayer=defineStore('player',{
  },
  async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing||probingOutput()?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
  updateBrowser(){let end=0;try{for(let i=0;i<audio.buffered.length;i++)if(audio.buffered.start(i)<=audio.currentTime&&audio.buffered.end(i)>=audio.currentTime)end=audio.buffered.end(i)}catch{};this.browser={...this.browser,ready:audio.readyState,network:audio.networkState,buffered:end,support:this.resource?.stream?.mime?audio.canPlayType(this.resource.stream.mime):''}},
- // Refresh invalidates the preference; only the next playback start may probe.
- refreshOutput(){outputDiagnostics.invalidate();this.outputProbe=null;this.detectOutput()},
+ // Keep the last reading visible while a new probe waits for safe playback startup.
+ syncOutputProbe(){this.outputProbe=outputDiagnostics.result;this.outputProbePending=outputDiagnostics.refreshPending},
+ refreshOutput(){outputDiagnostics.invalidate();this.syncOutputProbe();this.detectOutput()},
  async detectOutput(){let label='System Default',known=false;try{const devices=await navigator.mediaDevices?.enumerateDevices?.();const outputs=devices?.filter(d=>d.kind==='audiooutput')||[];const id=audio.sinkId||'default';const selected=outputs.find(d=>d.deviceId===id);if(selected?.label){label=selected.label;known=true}}catch{}this.browser={...this.browser,output:label,deviceKnown:known}},
  async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||probingOutput()||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false){
@@ -251,9 +252,9 @@ export const usePlayer=defineStore('player',{
        const start={generation:n,attachment:attached};outputStart=start
        try{await pending}finally{if(outputStart===start)outputStart=null}
        if(n!==generation||attached!==attachment)return
-       this.outputProbe=outputDiagnostics.result
+       this.syncOutputProbe()
        if(!wantPlay||!audio.paused){if(!wantPlay)this.loading=false;return}
-     }else this.outputProbe=outputDiagnostics.result
+     }else this.syncOutputProbe()
    }
    try{await audio.play()}catch(e){if(n===generation&&attached===attachment&&e.name!=='AbortError'){this.loading=false;this.error='播放未开始，请再次点击播放或检查文件。'}}
  },
@@ -266,9 +267,13 @@ export const usePlayer=defineStore('player',{
    this.clearRandomSource();this.shuffle=!this.shuffle;this.resetShuffle(this.index);this.schedulePrefetch();saveQueue(this)
  },
  setVolume(v){this.volume=Math.max(0,Math.min(1,Number(v)));try{audio.volume=this.volume;localStorage.setItem('resonance.volume',String(this.volume))}catch{}},
- add(items){
-   const oldLength=this.queue.length;this.queue.push(...items.filter(t=>t.available!==0))
-   if(this.shuffle){const additions=Array.from({length:this.queue.length-oldLength},(_,i)=>oldLength+i);const pending=this.shuffleOrder.slice(this.shuffleCursor+1);this.shuffleOrder=[...this.shuffleOrder.slice(0,this.shuffleCursor+1),...(this.rollingSelection?[...pending,...additions]:shuffledIndices([...pending,...additions]))]}
+ add(items,next=false){
+   const list=items.filter(t=>t.available!==0);if(!list.length)return
+   if(this.shuffle){
+     const oldLength=this.queue.length;this.queue.push(...list)
+     const additions=list.map((_,i)=>oldLength+i)
+     this.shuffleOrder.splice(next?this.shuffleCursor+1:this.shuffleOrder.length,0,...additions)
+   }else this.queue.splice(next?this.index+1:this.queue.length,0,...list)
    this.shuffleNext=[];this.schedulePrefetch();saveQueue(this)
  },
  next(ended=false){

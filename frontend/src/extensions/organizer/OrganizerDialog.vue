@@ -27,7 +27,7 @@ function changeDestination(value){destination.value=value;invalidate()}
 function update(g,key,value){edits.value[g.id][key]=value;if(key!=='folder')edits.value[g.id].folder='';invalidate()}
 function poll(){clearTimeout(timer);if(!valid()||!running.value)return;timer=setTimeout(async()=>{try{const data=await call('report');if(!valid())return;job.value=data;error.value=''}catch(e){if(valid())error.value=e.message}finally{poll()}},900)}
 async function execute(){if(!plan.value?.ready||running.value)return;await run(async()=>{const data=await call('execute',{planId:plan.value.id});if(!valid())return;job.value=data;plan.value=null;poll()})}
-async function initial(){try{const data=await call('report');if(!valid())return;if(data&&(data.state==='running'||(data.scope?.rootId===props.context.rootId&&data.scope?.path===props.context.path))){job.value=data;poll();return}}catch(e){if(valid())error.value=e.message}await load()}
+async function initial(){try{const data=await call('report');if(!valid())return;if(data?.state==='running'){job.value=data;poll();return}}catch(e){if(valid())error.value=e.message}await load()}
 async function openSettings(){await run(async()=>{const data=await call('settings.get');if(!valid())return;rules.value=data.rules;settingsError.value='';settingsOpen.value=true})}
 function addRule(){rules.value.push({tag:'',op:'equals',value:'',source:''})}
 function moveRule(index,delta){const other=index+delta;if(other<0||other>=rules.value.length)return;[rules.value[index],rules.value[other]]=[rules.value[other],rules.value[index]]}

@@ -24,10 +24,10 @@ test('download actions preserve offline-only playback, confirmation, selection a
   const listRows=[{id:'a',track:{title:'One',artist:'Artist'},bytes:20},{id:'b',track:{title:'Two'},bytes:30}]
   for(const offline of [false,true]){
     let busy=false,rows=listRows.slice();const calls=[]
-    const p={queue:[{id:'a'},{id:'b'}],remove:i=>{calls.push(['queue remove',i]);p.queue.splice(i,1)},playList:(...a)=>calls.push(['play',...a]),add:items=>calls.push(['add',items])}
-    const state=instantiate(text,{ref,computed,watch:()=>{},onMounted:()=>{},useRouter:()=>({push:v=>calls.push(['route',v])}),usePlayer:()=>p,useLibrary:()=>({notify(){}}),useDownloads:()=>({busy:()=>busy,state:{jobs:[]},removed:ids=>calls.push(['removed',ids])}),isOffline:()=>offline,list:async()=>rows,remove:async ids=>{calls.push(['delete',ids]);rows=rows.filter(r=>!ids.includes(r.id))},localTrack:r=>({id:r.id}),Info:'Info',Trash2:'Trash2',ListPlus:'ListPlus'},'{bulkActions,bulkAction,refresh,visible,localSelected,selectLocal,play,enqueue,rowActions,rowAction,deleteIds,confirmDelete,requestDelete,filter,filteredBytes}')
+    const p={queue:[{id:'a'},{id:'b'}],remove:i=>{calls.push(['queue remove',i]);p.queue.splice(i,1)},playList:(...a)=>calls.push(['play',...a]),add:(items,next)=>calls.push(['add',items,next])}
+    const state=instantiate(text,{ref,computed,watch:()=>{},onMounted:()=>{},useRouter:()=>({push:v=>calls.push(['route',v])}),usePlayer:()=>p,useLibrary:()=>({notify(){}}),useDownloads:()=>({busy:()=>busy,state:{jobs:[]},removed:ids=>calls.push(['removed',ids])}),isOffline:()=>offline,list:async()=>rows,remove:async ids=>{calls.push(['delete',ids]);rows=rows.filter(r=>!ids.includes(r.id))},localTrack:r=>({id:r.id}),Info:'Info',Trash2:'Trash2',ListStart:'ListStart',ListPlus:'ListPlus'},'{bulkActions,bulkAction,refresh,visible,localSelected,selectLocal,play,enqueue,rowActions,rowAction,deleteIds,confirmDelete,requestDelete,filter,filteredBytes}')
     await state.refresh();assert.equal(state.filteredBytes.value,50);state.filter.value='one';assert.equal(state.filteredBytes.value,20);state.filter.value='';state.visible.value.forEach(r=>state.selectLocal(r.id,true));assert.deepEqual(state.localSelected.value,['a','b'])
-    assert.deepEqual(state.bulkActions.value.map(x=>x.key),offline?['queue','delete']:['delete']);state.play('a');state.bulkAction('queue');assert.equal(calls.some(c=>c[0]==='play'),offline);assert.equal(calls.some(c=>c[0]==='add'),offline)
+    assert.deepEqual(state.bulkActions.value.map(x=>x.key),offline?['next','queue','delete']:['delete']);state.play('a');state.bulkAction('queue');assert.equal(calls.some(c=>c[0]==='play'),offline);assert.equal(calls.some(c=>c[0]==='add'),offline);state.bulkAction('next');if(offline)assert.deepEqual(calls.filter(c=>c[0]==='add').map(c=>c[2]),[false,true])
     assert.deepEqual(state.rowActions(listRows[0]).map(r=>r.key),offline?['info','delete']:['delete'])
     busy=true;state.bulkAction('delete');assert.deepEqual(state.deleteIds.value,[]);state.rowAction('delete',listRows[0]);assert.deepEqual(state.deleteIds.value,[]);busy=false
     state.rowAction('delete',listRows[0]);assert.deepEqual(state.deleteIds.value,['a']);assert.ok(!calls.some(c=>c[0]==='delete'));await state.confirmDelete();assert.deepEqual(state.localSelected.value,['b']);assert.equal(p.queue.some(x=>x.id==='a'),!offline)
@@ -64,7 +64,7 @@ test('track info and lyric menus use current track and respect offline and avail
  const text=await src('views/PlaybackView.vue'),handlers=text.slice(text.indexOf('const collectionActions='),text.indexOf('watch([target,mode,explicit]'))
  for(const offline of [true,false]){
   const t=ref({id:'a',codec:'FLAC',available:1}),translation=ref(true),calls=[],l={favorites:['a'],favoriteBusy:{},toggleFavorite:id=>calls.push(['favorite',id]),choose:items=>calls.push(['choose',items])},router={push:v=>calls.push(['route',v])}
-  const args={computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
+  const args={computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
   const state=new Function(...Object.keys(args),handlers+'\nreturn {lyricActions,lyricAction,infoActions,infoAction}')(...Object.values(args))
   assert.deepEqual(state.lyricActions.value.map(x=>x.key),offline?['translation']:['translation','favorite','playlist']);state.lyricAction('translation');assert.equal(translation.value,false)
   assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['favorite','playlist','flac']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac');assert.equal(calls.length,offline?0:3)
@@ -140,8 +140,8 @@ test('album menu retains all original actions and uses the current album route',
  const text=await src('views/LibraryView.vue'),section=text.slice(text.indexOf("const albumActions="),text.indexOf('async function action(kind)'))
  const route={params:{id:'a'}},busy=ref(false),items=ref([{id:'1'}]),calls=[],router={push:value=>calls.push(['route',value])},action=key=>calls.push(['action',key])
  for(const downloads of [null,{}]){
-  const {albumActions,albumAction}=new Function('computed','busy','items','route','router','action','downloads','ListPlus','Plus','Download','FileAudio','albumExtensionActions','extensions','album','Puzzle',section+'return {albumActions,albumAction}')(computed,busy,items,route,router,action,downloads,'ListPlus','Plus','Download','FileAudio',ref([]),null,ref(null),'Puzzle')
-  assert.deepEqual(albumActions.value.map(x=>x.key),downloads?['queue','playlist','download','flac']:['queue','playlist','flac'])
+  const {albumActions,albumAction}=new Function('computed','busy','items','route','router','action','downloads','ListStart','ListPlus','Plus','Download','FileAudio','albumExtensionActions','extensions','album','Puzzle',section+'return {albumActions,albumAction}')(computed,busy,items,route,router,action,downloads,'ListStart','ListPlus','Plus','Download','FileAudio',ref([]),null,ref(null),'Puzzle')
+  assert.deepEqual(albumActions.value.map(x=>x.key),downloads?['next','queue','playlist','download','flac']:['next','queue','playlist','flac'])
   if(downloads){assert.equal(albumActions.value.find(x=>x.key==='download').disabled,false);busy.value=true;assert.equal(albumActions.value.find(x=>x.key==='download').disabled,true);busy.value=false;items.value=[];assert.equal(albumActions.value.find(x=>x.key==='download').disabled,true);items.value=[{id:'1'}]}
   calls.length=0;albumAction('queue');albumAction('playlist');if(downloads)albumAction('download');route.params.id='b';albumAction('flac');assert.deepEqual(calls,[['action','queue'],['action','playlist'],...(downloads?[['action','download']]:[]),['route',{path:'/flac-manager',query:{scope:'album',album:'b'}}]])
  }
@@ -360,4 +360,12 @@ test('split play owns a real menu wrapper instead of passing styling classes to 
  assert.doesNotMatch(split,/<UiActionMenu\b[^>]*\bclass=/)
  assert.match(split,/\.play-split-menu :deep\(\.action-menu-anchor\)\{[^}]*height:100%/)
  assert.match(split,/\.play-split-menu :deep\(\.icon-btn:not\(:disabled\):hover\)/)
+})
+
+test('directory menu highlight distinguishes the originating pane from navigation selection',async()=>{
+ const view=await src('views/FoldersView.vue'),node=await src('components/FolderNode.vue'),menu=ref(null),props={root:{id:'r'},path:'B',selectedRoot:'r',selectedPath:'A'}
+ const code=node.slice(node.indexOf("const contextMenu=inject('folderContext'"),node.indexOf('const open=ref('))
+ const {contextTarget}=new Function('inject','computed','props',code+'\nreturn {contextTarget}')(()=>menu,computed,props)
+ assert.equal(Boolean(contextTarget.value),false);menu.value={origin:'tree',root:'r',path:'B'};assert.equal(contextTarget.value,true);menu.value={origin:'row',root:'r',path:'B'};assert.equal(contextTarget.value,false);menu.value={origin:'tree',root:'other',path:'B'};assert.equal(contextTarget.value,false);menu.value=null;assert.equal(Boolean(contextTarget.value),false)
+ assert.match(view,/provide\('folderContext',menu\)/);assert.match(view,/function closeMenu\(\)\{menu.value=null\}/);assert.match(node,/:class="\{chosen:selected,'context-target':contextTarget\}"/);assert.match(view,/menu\?\.origin==='row'&&menu.root===root.id&&menu.path===f.rel/)
 })

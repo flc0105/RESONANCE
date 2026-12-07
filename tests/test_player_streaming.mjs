@@ -80,10 +80,10 @@ test('playback startup closes the context before play; cache survives tracks, pa
  assert.deepEqual(outputEvents,[]);p.refreshOutput();assert.deepEqual(outputEvents,[])
  p.playList([a,b]);await tick();assert.deepEqual(outputEvents.map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbe.sampleRate,48000)
  p.pause();await tick();assert.equal(outputEvents.length,3);await p.resume();p.next();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
- devices.dispatchEvent(new Event('devicechange'));assert.equal(p.outputProbe,null);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ devices.dispatchEvent(new Event('devicechange'));assert.equal(p.outputProbe.sampleRate,48000);assert.equal(p.outputProbePending,true);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
  await p.resume();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1) // active media
  p.pause();await p.resume();assert.deepEqual(outputEvents.slice(-3).map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbe.sampleRate,48000)
- p.refreshOutput();assert.equal(p.outputProbe,null);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);p.pause();await p.resume();assert.deepEqual(outputEvents.slice(-3).map(e=>e[0]),['construct','close','play']);p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3);assert.equal(next.outputProbe.sampleRate,48000);next.disposeMode()
+ p.refreshOutput();assert.equal(p.outputProbe.sampleRate,48000);assert.equal(p.outputProbePending,true);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);p.pause();await p.resume();assert.deepEqual(outputEvents.slice(-3).map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbePending,false);p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3);assert.equal(next.outputProbe.sampleRate,48000);next.disposeMode()
 })
 test('pending context prevents audio start; pause, toggle, stale selection and reset cannot leak playback',async()=>{
  let release;const gate=new Promise(r=>release=r)
@@ -190,4 +190,26 @@ test('normal transitions and pagehide never rewrite the structural queue, quota 
  for(let i=0;i<10;i++){p.next();await tick()}p.cycleRepeat();ctx.listeners.pagehide();assert.equal(writes,1);const before=new Map(storage)
  fail=true;p.playList([a,b],0,false);await tick();assert.equal(writes,2);p.next();await tick();ctx.listeners.pagehide();assert.equal(writes,2);assert.equal(storage.get('resonance.playback.v1'),before.get('resonance.playback.v1'));assert.equal(storage.get('resonance.playback.position.v1'),before.get('resonance.playback.position.v1'));p.disposeMode()
  const restored=setup({stored:storage});restored.p.restoreSession();assert.equal(restored.p.current.id,'r-10');assert.equal(restored.p.repeat,'all');restored.p.disposeMode()
+})
+
+test('play next and append preserve existing sequential and shuffled order including multi-track additions and duplicates',async()=>{
+ const extra=[{...a,id:'manual-1'},{...a,id:'manual-2'}],tail={...a,id:'tail'},missing={...a,id:'missing',available:0}
+ for(const shuffle of [false,true]){
+  const storage=new Map(),ctx=setup({stored:storage}),p=ctx.p;p.restoreSession();p.playList(shuffleRows,1,shuffle);await tick()
+  const current=p.current.id,before=p.upNext.map(t=>t.id)
+  p.add(extra,true);p.add([tail,missing]);assert.equal(p.current.id,current);assert.deepEqual(p.upNext.map(t=>t.id),[...extra.map(t=>t.id),...before,tail.id]);assert.deepEqual(p.queueView.filter(x=>x.position>p.queuePosition).map(x=>x.song.id),p.upNext.map(t=>t.id))
+  const order=p.upNext.map(t=>t.id);p.add([extra[0]],true);assert.deepEqual(p.upNext.map(t=>t.id),[extra[0].id,...order]);p.add([missing],true);assert.deepEqual(p.upNext.map(t=>t.id),[extra[0].id,...order])
+  ctx.listeners.pagehide();p.disposeMode();const restored=setup({stored:storage});restored.p.restoreSession();assert.equal(restored.p.current.id,current);assert.deepEqual(restored.p.upNext.map(t=>t.id),[extra[0].id,...order]);restored.p.next();await tick();assert.equal(restored.p.current.id,extra[0].id);restored.p.disposeMode()
+ }
+ const {p}=setup();p.add([a,b]);p.add(extra,true);assert.equal(p.index,-1);assert.deepEqual(p.upNext.map(t=>t.id),[...extra.map(t=>t.id),a.id,b.id]);p.next();await tick();assert.equal(p.current.id,extra[0].id);p.disposeMode()
+})
+
+test('rolling shuffle manual next and tail survive a pending refill and are not reshuffled',async()=>{
+ let calls=0,finish;const storage=new Map(),ctx=setup({stored:storage,randomTracks:body=>++calls===1?Promise.resolve(randomSample(body)):new Promise(r=>finish=()=>r(randomSample(body)))}),p=ctx.p;p.restoreSession();await p.startRandom({favorite:true});await tick()
+ for(let i=0;i<79;i++){p.next();await tick()}
+ assert.equal(calls,2);assert.equal(p.upNextIndices.length,20)
+ const before=p.upNext.map(t=>t.id),head={...a,id:'manual-head'},tail={...a,id:'manual-tail'}
+ p.add([head],true);p.add([tail]);assert.deepEqual(p.upNext.map(t=>t.id),[head.id,...before,tail.id]);finish();await tick();assert.equal(p.upNextIndices.length,100)
+ assert.deepEqual(p.upNext.slice(0,22).map(t=>t.id),[head.id,...before,tail.id]);assert.equal(new Set(p.upNextIndices.map(i=>p.queue[i].id)).size,100)
+ p.next();await tick();assert.equal(p.current.id,head.id);ctx.listeners.pagehide();p.disposeMode();const restored=setup({stored:storage,randomTracks:async body=>randomSample(body)});restored.p.restoreSession();assert.equal(restored.p.current.id,head.id);assert.deepEqual(restored.p.upNext.slice(0,21).map(t=>t.id),[...before,tail.id]);restored.p.disposeMode()
 })

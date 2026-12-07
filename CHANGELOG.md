@@ -1,3 +1,25 @@
+## v0.1.137
+
+- Increase sidebar lyric translation spacing by 15% and inter-group spacing by 20%; dim inactive lyric groups to 65% opacity. The standalone lyrics page is unchanged.
+
+## v0.1.136
+
+- Preserve continuous sidebar divider tracking while allowing the compact horizontal Now Playing layout during dragging as well as at short viewport heights. Keep the divider available for reverse dragging and the existing handle-free feedback.
+
+## v0.1.135
+
+- Restore continuous Now Playing divider dragging from the rendered cover size; only actual sidebar height triggers the compact layout. Retain the handle-free divider and other v0.1.134 changes.
+
+## v0.1.134
+
+- Share the queue footer between Up Next and the full queue, use the same responsive identity layout for vertical drag and window resize, and replace the grip with the folder-tree divider feedback.
+- Distinguish Play Next from Append to Queue across existing queue actions; preserve the actual playback order in sequential, fixed-shuffle and rolling-shuffle modes.
+- Reopen Album Organizer with a fresh scan unless an organization job is still running.
+
+## v0.1.133
+
+- Resize the Now Playing cover area with a session-local horizontal divider, retain compact layout, and refine the Up Next count summary. Highlight the originating folder context menu target without changing navigation. Preserve the last output reading during deferred refresh and update before playback startup.
+
 ## v0.1.132
 
 - Move output preference probing to the common media playback startup path. Wait for the temporary AudioContext to close, reuse the browser-session cache, invalidate on device changes or manual refresh, and make Signal Path read-only with respect to audio probing. Guard pending starts against pause, resource replacement and mode changes.

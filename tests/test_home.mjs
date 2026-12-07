@@ -121,7 +121,7 @@ test('expanded activity results are not horizontally reset when paginated or ref
 test('Home reuses the desktop Now Playing panel but has its own persistent toggle',async()=>{
  const {readPanel,savePanel,readHomePanel,saveHomePanel}=await import('../frontend/src/session-state.js')
  const app=await readFile(new URL('../frontend/src/App.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/runtime.css',import.meta.url),'utf8')
- const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const sidebarView=')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf(';const mode=computed'))
+ const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const rightPane=')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf(';const mode=computed'))
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)},r={path:'/home',query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
  const init=()=>new Function('browserStorage','readPanel','savePanel','readHomePanel','saveHomePanel','ref','computed','r',prefs+wide+'\nreturn {wide,rightVisible,toggleRight,isHome}')(()=>storage,readPanel,savePanel,readHomePanel,saveHomePanel,ref,computed,r)
  const view=init();assert.equal(view.wide.value,true);assert.equal(view.rightVisible.value,false);view.toggleRight();assert.equal(view.wide.value,false);assert.equal(view.rightVisible.value,true)

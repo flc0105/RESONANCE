@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X} from 'lucide-vue-next'
+import {Folder,FileAudio,File,ChevronRight,ArrowUp,Play,ListStart,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X} from 'lucide-vue-next'
 import {api,query,quality,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
@@ -16,7 +16,7 @@ const folderExtensionActions=computed(()=>extensions?.actions('folder.actions')|
 const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
-const loader=createFolderLoader();provide('folderLoader',loader)
+const loader=createFolderLoader();provide('folderLoader',loader);provide('folderContext',menu)
 // Retry the same directory in both panes through the shared loader.
 const retrySignal=ref(null);provide('folderRetry',retrySignal)
 let seq=0,drag=null,initialWidth=224,visibleKey='' 
@@ -49,15 +49,15 @@ watch([()=>root.value?.id,()=>r.query.root],([id,requested])=>{if(r.path==='/fol
 watch([()=>root.value?.id,path,searchTerm,()=>l.revision],load,{immediate:true})
 function retry(){if(root.value)retrySignal.value={rootId:root.value.id,path:path.value}}
 watch(retrySignal,target=>{if(target.rootId===root.value?.id&&target.path===path.value)load()})
-watch([()=>root.value?.id,path,searchTerm],()=>{if(fileList.value)fileList.value.scrollTop=0})
+watch([()=>root.value?.id,path,searchTerm],()=>{closeMenu();if(fileList.value)fileList.value.scrollTop=0})
 function click(f){if(f.directory)go(root.value.id,f.rel);else if(f.track)p.playTrack(tracks.value,tracks.value.findIndex(t=>t.id===f.track.id))}
-async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')selection.track?p.playTrack(a):p.playList(a);else if(kind==='queue'){p.add(a);l.notify('已加入队列')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
+async function action(kind){const selection=menu.value;closeMenu();if(!selection)return;try{let a=[];if(selection.track){a=[selection.track]}else{let offset=0;while(true){const result=await api('/tracks?'+query({root:selection.root,folder:selection.path,limit:1000,offset}));a.push(...result.items);offset+=result.items.length;if(offset>=result.total||!result.items.length)break}}if(!a.length){l.notify('目录下暂无已索引音乐');return}if(kind==='play')selection.track?p.playTrack(a):p.playList(a);else if(kind==='next'||kind==='queue'){p.add(a,kind==='next');l.notify(kind==='next'?'已添加为下一首':'已添加到队列末尾')}else if(kind==='download')await downloads.request(a);else l.choose(a)}catch(e){l.fail(e)}}
 async function scanFolder(){const selection=menu.value;closeMenu();if(!selection||selection.track||l.scan.running)return;try{await l.start(false,{root:selection.root,...(selection.path?{folder:selection.path}:{})})}catch(e){l.fail(e)}}
 function closeMenu(){menu.value=null}
 function extensionAction(action){const selection=menu.value;closeMenu();if(selection&&!selection.track)extensions.open(action,{rootId:selection.root,path:selection.path,name:selection.name})}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
-function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name})}
-function rowMenu(e,f){if(f.directory||f.track)openMenu(e,{root:root.value.id,path:f.rel,name:f.name,track:f.track})}
+function folderMenu(e,id,rel,name){openMenu(e,{root:id,path:rel,name,origin:e.currentTarget.classList.contains('node-line')?'tree':'path'})}
+function rowMenu(e,f){if(f.directory||f.track)openMenu(e,{root:root.value.id,path:f.rel,name:f.name,track:f.track,origin:'row'})}
 function outside(e){if(menu.value&&!menuBox.value?.contains(e.target))closeMenu()}
 function key(e){if(e.key==='Escape')closeMenu()}
 function setWidth(n){const max=Math.max(160,Math.min(520,(layout.value?.clientWidth||800)-280));treeWidth.value=Math.round(Math.max(160,Math.min(max,n)))}
@@ -75,7 +75,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
   <div class="section-head folder-heading"><div><div class="eyebrow">FILE DIRECTORY</div><div class="track-heading-line"><h1>文件目录</h1><span v-if="root&&!busy&&!err" class="track-heading-count">{{items.length}} 项</span></div><p>按文件夹浏览你的音乐</p></div><form v-if="root" class="track-search-form folder-search" @submit.prevent="search"><button type="submit" aria-label="搜索" title="搜索"><Search class="ic"/></button><input v-model="searchInput" type="search" class="track-search-input" placeholder="搜索目录" aria-label="递归搜索当前目录"><button v-if="searchInput||searchTerm" type="button" aria-label="清除搜索" @click="searchInput='';search()"><X class="ic"/></button></form></div>
   <div v-if="!root" class="panel empty-state"><RouterLink class="btn primary" to="/settings">添加音乐目录</RouterLink></div>
   <template v-else>
-    <div class="pathbar compact-path" data-context-hold @contextmenu.prevent="folderMenu($event,root.id,path,segments.at(-1)||root.name)">
+    <div class="pathbar compact-path" :class="{'context-target':menu?.origin==='path'}" data-context-hold @contextmenu.prevent="folderMenu($event,root.id,path,segments.at(-1)||root.name)">
       <button class="icon-btn path-up" @click="go(root.id,parentPath)" :disabled="!path" aria-label="上一级"><ArrowUp class="ic"/></button>
       <button class="icon-btn tree-toggle" :class="{active:showTree}" :aria-pressed="showTree" :aria-label="showTree?'隐藏目录树':'显示目录树'" :title="showTree?'隐藏目录树':'显示目录树'" @click="toggleTree"><component :is="showTree?PanelLeftClose:PanelLeftOpen" class="ic"/></button>
       <div class="path-crumbs"><UiSelect v-if="l.stats.roots.length>1" compact class="folder-root-picker" aria-label="切换音乐库" :model-value="root.id" :options="l.stats.roots.map(x=>({value:x.id,label:x.name}))" @update:model-value="go($event)"/><button v-else class="plain-button" @click="go(root.id)"><HardDrive class="ic"/>{{root.name}}</button><button v-if="l.stats.roots.length>1&&path" class="icon-btn root-home" title="返回音乐库根目录" aria-label="返回音乐库根目录" @click="go(root.id)"><HardDrive class="ic"/></button><template v-for="c in crumbs" :key="c.path"><ChevronRight class="ic"/><button class="plain-button" @click="go(root.id,c.path)" :title="c.name">{{c.name}}</button></template></div>
@@ -93,7 +93,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
             <div class="folder-error-copy"><strong>{{root.online===false?'音乐库离线':'加载失败'}}</strong><p>{{err}}</p></div>
             <button type="button" class="btn folder-error-retry" @click="retry"><RefreshCw class="ic"/>重试</button>
           </div>
-          <div v-for="f in items" :key="f.rel" class="folder-file-row" data-context-hold @contextmenu.prevent="rowMenu($event,f)">
+          <div v-for="f in items" :key="f.rel" class="folder-file-row" :class="{'context-target':menu?.origin==='row'&&menu.root===root.id&&menu.path===f.rel}" data-context-hold @contextmenu.prevent="rowMenu($event,f)">
             <button class="file-row plain-button" :disabled="!f.directory&&!f.track" @click="click(f)"><component :is="f.directory?Folder:f.track?FileAudio:File" class="ic" :class="{'folder-icon':f.directory}"/><div><strong :title="f.name">{{f.name}}</strong><small v-if="searchTerm" :title="f.rel">{{f.rel}}</small><small v-if="f.track">{{quality(f.track)}} · {{time(f.track.duration)}} · {{folderSize(f.track.size)}}</small><small v-else-if="f.directory" :title="'包含子目录的已索引音乐总量'">{{folderSummary(f)}}</small><small v-else>未索引 / 附属文件</small></div><ChevronRight v-if="f.directory||f.track" class="ic"/></button>
             <button v-if="f.directory||f.track" class="icon-btn folder-menu-trigger" :aria-label="f.name+' 更多操作'" @click="rowMenu($event,f)"><Ellipsis class="ic"/></button>
           </div>
@@ -106,7 +106,7 @@ onUnmounted(()=>{seq++;stopDismiss?.();window.removeEventListener('resize',close
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>
     <button v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"><RefreshCw class="ic"/>{{menu.path?'扫描该目录':'扫描该音乐库'}}</button>
-    <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('queue')"><ListPlus class="ic"/>加入队列</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
+    <button @click="action('play')"><Play class="ic"/>{{menu.track?'播放曲目':'播放目录'}}</button><button @click="action('next')"><ListStart class="ic"/>添加为下一首</button><button @click="action('queue')"><ListPlus class="ic"/>添加到队列末尾</button><button @click="action('playlist')"><Plus class="ic"/>加入歌单</button>
     <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>缓存到浏览器</button>
     <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>下载</a>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>

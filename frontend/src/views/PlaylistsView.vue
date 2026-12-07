@@ -1,5 +1,5 @@
 <script setup>
-import {ref,watch,computed} from 'vue';import {useRoute,useRouter} from 'vue-router';import {Plus,ListPlus,Trash2,Music,Heart,Pencil,Download} from 'lucide-vue-next';import {api} from '../api';import {useLibrary} from '../stores/library';import {usePlayer} from '../stores/player';import TrackTable from '../components/TrackTable.vue';import PlaylistNameDialog from '../components/PlaylistNameDialog.vue';import UiDialog from '../components/ui/UiDialog.vue'
+import {ref,watch,computed} from 'vue';import {useRoute,useRouter} from 'vue-router';import {Plus,ListStart,ListPlus,Trash2,Music,Heart,Pencil,Download} from 'lucide-vue-next';import {api} from '../api';import {useLibrary} from '../stores/library';import {usePlayer} from '../stores/player';import TrackTable from '../components/TrackTable.vue';import PlaylistNameDialog from '../components/PlaylistNameDialog.vue';import UiDialog from '../components/ui/UiDialog.vue'
 import {getWorkspace} from '../workspace'
 import UiActionMenu from '../components/ui/UiActionMenu.vue'
 import PlayMenu from '../components/ui/PlayMenu.vue'
@@ -15,13 +15,14 @@ watch(id,value=>{const saved=value?readListFilters(storage,'/playlists/'+value):
 function setFilter(key,value){if(key==='sort')sort.value=value;else if(key==='favorite')favoriteOnly.value=value==='1';else return;if(id.value)saveListFilters(storage,'/playlists/'+id.value,{sort:sort.value,favorite:favoriteOnly.value?'1':''})}
 const canPlay=computed(()=>visible.value.some(t=>t.available!==0))
 const actions=computed(()=>[
-  {key:'queue',label:'加入队列',icon:ListPlus,disabled:!visible.value.length},
+  {key:'next',label:'添加为下一首',icon:ListStart,disabled:!canPlay.value},
+  {key:'queue',label:'添加到队列末尾',icon:ListPlus,disabled:!canPlay.value},
   ...(downloads?[{key:'cache',label:'缓存到浏览器',icon:Download,disabled:!canPlay.value}]:[]),
   {key:'edit',label:'编辑歌单',icon:Pencil,disabled:busy.value},
   {key:'delete',label:'删除歌单',icon:Trash2,danger:true,disabled:busy.value}
 ])
 async function shufflePlaylist(){const selected=String(id.value),favorite=favoriteOnly.value;try{await p.startRandom({playlist:selected,favorite},()=>String(id.value)===selected&&favoriteOnly.value===favorite,visible.value)}catch(e){l.fail(e)}}
-function chooseAction(key){if(!pl.value)return;if(key==='queue'){p.add(visible.value);l.notify('已加入队列')}else if(key==='cache')requestDownload();else if(key==='edit')openEdit();else if(key==='delete'){dialogError.value='';deleteOpen.value=true}}
+function chooseAction(key){if(!pl.value)return;if(key==='next'||key==='queue'){p.add(visible.value,key==='next');l.notify(key==='next'?'已添加为下一首':'已添加到队列末尾')}else if(key==='cache')requestDownload();else if(key==='edit')openEdit();else if(key==='delete'){dialogError.value='';deleteOpen.value=true}}
 async function requestDownload(){try{await downloads.request(visible.value)}catch(e){l.fail(e)}}
 function openEdit(){dialogError.value='';editOpen.value=true}
 async function save(name){if(busy.value)return;busy.value=true;dialogError.value='';try{if(id.value){pl.value=await api('/playlists/'+id.value,'PATCH',{name});await l.refreshPlaylists();editOpen.value=false}else{const a=await l.create(name);editOpen.value=false;await router.push('/playlists/'+a.id)}}catch(e){dialogError.value=e.message}finally{busy.value=false}}

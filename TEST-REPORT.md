@@ -476,3 +476,32 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node full regression: 224/224 passed. Actual player store actions with controlled media and Web Audio verify constructor/close/play ordering, cache reuse, deferred device/manual invalidation, unsupported Web Audio, pause/toggle, stale selection/reset, quality switching, temporary resource replacement and mode remount. Vue view source guards verify no page-owned probe.
 - Changed JavaScript and Vue setup syntax checks and Vue 3.5.13 PlaybackView template compilation passed. A separate headless Chromium smoke test with actual AudioContext, HTMLAudioElement and a synthetic silent WAV observed construct → closed → play → playing, then reused the cache on a second start. The smoke test exercises the real diagnostics module, not the complete Vite application.
 - No backend changes; Python suite not rerun. Production Vite build and physical macOS/Safari output interruption or device switching acceptance not performed.
+
+## v0.1.133 — Sidebar resizing, context target, deferred output refresh
+
+- Node full suite: 226/226. New tests cover bounded pointer/keyboard resizing without browser storage, separate context target versus navigation selection, cached device reading while invalidated, pending status, no active-media AudioContext construction and safe next-start refresh.
+- Chromium with Vue 3.5.13 runtime compilation of actual App/FolderNode templates and relevant handlers, mock data/icons/cover/lyrics: both themes passed 125px drag and equivalent lower-pane growth, square cover, Home/End/arrow keys, 50-row queue and count, lyrics switching, short-height compact layout; actual folder node right-click, independent chosen state, row target and dismissal passed. Full Vite, full browser/backend integration and macOS hardware playback were not executed. Python not rerun (no backend changes).
+
+## v0.1.134 — Queue actions, responsive sidebar and Organizer reopening
+
+- Node full suite: 229/229 passed. Store tests cover next/tail insertion in sequential, fixed and rolling shuffle, multiple and duplicate tracks, unavailable tracks, empty queue, next selection, pending refill and reload. Organizer fixture verifies completed/failed reports start fresh and running reports reconnect. Existing album/folder/offline actions and home preferences remain covered.
+- Headless Chromium, Vue 3.5.13 runtime compilation of nine actual changed templates, actual sidebar resize functions, ResizeObserver, shared queue summary and queue template fragments with mock tracks/icons/cover/lyrics. Both themes passed hover divider without a grip, drag into compact mode, reverse drag, Home/End, actual container height transitions to 64px/42px horizontal layout, lyrics switching, 50/101 row limits and both footer variants. Inspected screenshots.
+- No backend changes; Python suite not rerun. Full Vite build and live macOS Safari/Chrome application acceptance not performed.
+
+## v0.1.135 — Continuous sidebar divider
+
+- Node: 229/229 passed. The drag test checks each integer pixel over the full 290–70 px range in both directions, pointer identity, clamps and keyboard reset.
+- Actual Vue templates and project CSS in Chromium, simulated track and substitute icons/artwork: both themes, 330 px wide sidebar with 820 px initial height. Measured cover width and divider position at incremental drag offsets across the previous 440 px breakpoint (including one-pixel steps); maximum tracking error 0 px in both themes. Reverse drag, another one-pixel gesture, keyboard, actual container-height compact/tiny layouts, queue/lyrics switching, and both queue footers passed.
+- Full Vite build and macOS/Safari application acceptance not performed. Backend unchanged.
+
+## v0.1.136 — Continuous compact sidebar transition
+
+- Node full suite: 229/229 passed. The drag regression test checks height-based forward/reverse movement, the compact threshold, a fresh pointer gesture, pointer identity, keyboard controls and reset.
+- Chromium with actual Vue App sidebar template, resize logic and project CSS (fixture tracks and substitute icons/covers), at 1440×900, in both themes: sampled continuous drags and individual 1px steps around the compact transition and reverse transition. Maximum divider position error 0.5px; cover stays square; compact cover 64px; reverse and fresh gesture, keyboard reset, actual 440/230px container breakpoints, lyrics switch, both shared queue summaries and row limits passed.
+- Full Vite build and Safari device acceptance not performed; backend unchanged.
+
+## v0.1.137 — Sidebar lyric spacing
+
+- Node full suite: 230/230 passed, including compact-only style guards and existing sidebar drag regressions.
+- Chromium with actual SyncedLyricLines Vue template/setup and project CSS, equivalent scoped selectors and fixture lyrics: dark/light, 1440/390px, baseline comparison. Measured original/translation gap 2 → 2.296875px; inter-group text-box gap 18 → 21.59375px (CSS targets 2.3 and 21.6). Active opacity 1; past/future .65. Standalone component typography, gaps, alignment and opacity unchanged. First/middle/last-line centering within 1.5px, seek event and manual scroll pause passed.
+- App.vue, runtime.css, SidebarLyrics.vue, PlaybackView.vue and shared lyric clock unchanged byte-for-byte. No Vite build or Safari acceptance run; backend unchanged.

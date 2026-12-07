@@ -49,6 +49,8 @@
 .live-app .folder-content{min-width:0}
 .folder-file-row{display:flex;align-items:center;min-width:0;border-bottom:1px solid var(--line);padding-right:6px;gap:2px}
 .folder-file-row:hover{background:var(--surface2)}
+.live-app :is(.node-line,.folder-file-row,.pathbar).context-target{background:var(--surface2);box-shadow:inset 0 0 0 1px var(--accent)}
+.live-app .node-line.context-target .node-name,.live-app .folder-file-row.context-target .file-row strong{color:var(--accent)}
 .live-app .folder-file-row .file-row{border:0;flex:1;width:auto;min-width:0;padding:10px 11px}
 .folder-menu-trigger{flex-shrink:0;min-width:28px;min-height:28px}
 .folder-file-row .folder-menu-trigger{opacity:.7}.folder-file-row:hover .folder-menu-trigger,.folder-file-row .folder-menu-trigger:focus-visible{opacity:1}
@@ -233,7 +235,10 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .live-app .right-identity .right-song > div{min-width:0;width:100%}
 .live-app .right-identity .right-song h2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;line-height:1.25}
 .live-app .right-identity .right-song p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.live-app .right-lower{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;border-top:1px solid var(--line)}
+.live-app .right-lower{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;border-top:0}
+.live-app .right-pane-splitter{position:relative;flex:0 0 14px;margin:-8px 0;cursor:row-resize;touch-action:none;user-select:none;outline-offset:1px}
+.live-app .right-pane-splitter::before{content:"";position:absolute;left:0;right:0;top:6px;height:1px;background:var(--line)}
+.live-app .right-pane-splitter:is(:hover,:active,:focus-visible)::before{height:2px;border-radius:2px;background:var(--accent)}
 .live-app .right-view-head{flex:none;gap:4px;min-height:32px;margin:3px 0 4px}
 .live-app .right-view-head > span{min-width:0;letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .live-app .right-view-actions,.live-app .right-view-switch{display:flex;align-items:center;gap:3px;flex:none}
@@ -253,7 +258,19 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .live-app .rightbar.both-empty .right-quality{flex:none;margin:0 0 7px}
 .live-app .rightbar.both-empty .right-quality strong,.live-app .rightbar.both-empty .right-quality small{overflow:hidden;text-overflow:ellipsis}
 
+/* Keep the dragged region at the requested height when switching to the same compact layout. */
+@container (height > 440px){
+ .live-app .rightbar.resized-identity .right-identity{height:min(var(--right-identity-height),calc(min(100cqw,max(70px,calc(100cqh - 225px))) + var(--right-identity-overhead)))}
+ .live-app .rightbar.resized-identity:not(.compact-identity) .right-identity{display:grid;grid-template-rows:minmax(0,1fr) auto}
+ .live-app .rightbar.resized-identity:not(.compact-identity) .right-cover{width:auto;height:100%;max-width:100%;max-height:min(100%,100cqw,max(70px,calc(100cqh - 225px)));min-height:0;justify-self:center}
+ .live-app .rightbar.compact-identity .right-identity{flex-direction:row;align-items:center;gap:10px}
+ .live-app .rightbar.compact-identity .right-cover{width:64px}
+ .live-app .rightbar.compact-identity .right-song{flex:1}
+ .live-app .rightbar.compact-identity .right-song h2{font-size:15px}
+}
 @container (max-height:440px){
+ .live-app .right-pane-splitter{display:none}
+ .live-app .right-lower{border-top:1px solid var(--line)}
  .live-app .right-identity{flex-direction:row;align-items:center;gap:10px}
  .live-app .right-identity .right-cover{width:64px}
  .live-app .right-identity .right-song{flex:1}
@@ -274,3 +291,5 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
  .live-app .playback-panel.is-info .kv>div{gap:10px;min-width:0}
  .live-app .playback-panel.is-info .kv dt,.live-app .playback-panel.is-info .kv dd{min-width:0;overflow-wrap:anywhere}
 }
+
+.live-app .queue-large .queue-row:has(+ .queue-summary){border-bottom:0}
