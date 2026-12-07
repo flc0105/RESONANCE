@@ -22,7 +22,8 @@ from mutagen.flac import FLAC, Padding
 from backend.library import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.qobuz.client import Client, Cancelled, ProviderError, album_id, bundle_url, parse_app_id, parse_secrets, proxy_url
-from backend.extensions.qobuz.service import QobuzDownloader, DEFAULTS, settings
+from backend.extensions.qobuz.service import QobuzDownloader
+from backend.extensions.qobuz.settings import DEFAULTS, settings
 from backend.extensions.qobuz.tagging import TAG_ORDER, inspect_audio
 from backend.flac_manager.reader import read
 
@@ -153,20 +154,20 @@ class ProxyTests(unittest.TestCase):
             service=QobuzDownloader(lib)
             try:
                 first='http://127.0.0.1:7890';second='socks5h://127.0.0.1:7891'
-                service.save_settings({'proxy':first,'app_id':'798273057','token':'token'})
-                self.assertEqual(service.get_settings({})['proxy'],first)
-                with patch('backend.extensions.qobuz.service.Client') as factory:
+                service.connection.save_settings({'proxy':first,'app_id':'798273057','token':'token'})
+                self.assertEqual(service.connection.get_settings({})['proxy'],first)
+                with patch('backend.extensions.qobuz.settings.Client') as factory:
                     client=factory.return_value.__enter__.return_value
                     client.web_bundle.return_value='production:{api:{appId:"798273057"}}'
                     client.catalog.return_value=({'title':'Album'},b'',{'x_language_code':'ja'})
-                    service.discover({'field':'app_id','proxy':second});self.assertEqual(factory.call_args.args[0]['proxy'],second)
-                    service.test_connection({'proxy':second});self.assertEqual(factory.call_args.args[0]['proxy'],second)
-                self.assertEqual(service.get_settings({})['proxy'],first)
+                    service.connection.discover({'field':'app_id','proxy':second});self.assertEqual(factory.call_args.args[0]['proxy'],second)
+                    service.connection.test_connection({'proxy':second});self.assertEqual(factory.call_args.args[0]['proxy'],second)
+                self.assertEqual(service.connection.get_settings({})['proxy'],first)
             finally:service.close()
             restored=QobuzDownloader(lib)
             try:
-                self.assertEqual(restored.get_settings({})['proxy'],first)
-                restored.save_settings({'proxy':''});self.assertEqual(restored.get_settings({})['proxy'],'')
+                self.assertEqual(restored.connection.get_settings({})['proxy'],first)
+                restored.connection.save_settings({'proxy':''});self.assertEqual(restored.connection.get_settings({})['proxy'],'')
             finally:restored.close()
 
 
@@ -212,7 +213,7 @@ class WorkflowTests(unittest.TestCase):
         f=FLAC(self.source);f.tags.vendor='reference libFLAC 1.3.1 20141125';f['TITLE']='Original';f.save()
         self.original=self.source.read_bytes();self.album=fixture_album();self.raw=json.dumps(self.album,ensure_ascii=False).encode()
         self.service=QobuzDownloader(self.lib);self.addCleanup(self.service.close)
-        self.service.save_settings(dict(app_id='798273057',app_secret='test-secret',token='test-token',max_retries=0,retry_delay=0))
+        self.service.connection.save_settings(dict(app_id='798273057',app_secret='test-secret',token='test-token',max_retries=0,retry_delay=0))
         outer=self
         class FakeClient:
             def __init__(self,cfg=None,stop=None,log=None):self.stop=stop;self.cfg=cfg
@@ -225,6 +226,7 @@ class WorkflowTests(unittest.TestCase):
                 path.write_bytes(outer.original);progress(len(outer.original),len(outer.original),1000);return inspect(path)
         self.FakeClient=FakeClient
         self.mock=patch('backend.extensions.qobuz.service.Client',FakeClient);self.mock.start();self.addCleanup(self.mock.stop)
+        shared_mock=patch('backend.extensions.qobuz.settings.Client',FakeClient);shared_mock.start();self.addCleanup(shared_mock.stop)
 
     def wait(self,job_id,state):
         for _ in range(300):
@@ -302,13 +304,13 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.service.start(dict(previewId=preview['previewId'],trackIds=['102'],formatId=6))
 
     def test_masked_credentials_and_discovery_matching(self):
-        public=self.service.get_settings({});self.assertTrue(public['has_secret'] and public['has_token']);self.assertNotIn('app_secret',public);self.assertNotIn('token',public)
-        self.assertEqual(self.service.config_path.stat().st_mode & 0o777,0o600)
-        self.service.save_settings({'app_id':'111111111'});self.assertFalse(self.service.get_settings({})['has_secret'])
+        public=self.service.connection.get_settings({});self.assertTrue(public['has_secret'] and public['has_token']);self.assertNotIn('app_secret',public);self.assertNotIn('token',public)
+        self.assertEqual(self.service.connection.path.stat().st_mode & 0o777,0o600)
+        self.service.connection.save_settings({'app_id':'111111111'});self.assertFalse(self.service.connection.get_settings({})['has_secret'])
         with patch.object(self.FakeClient,'web_bundle',create=True,return_value='production:{api:{appId:"798273057"}}'):
-            self.assertEqual(self.service.discover({'field':'app_id'}),{'app_id':'798273057'})
-            with self.assertRaises(ValueError):self.service.discover({'field':'app_secret','app_id':'111111111'})
-        self.assertEqual(self.service.test_connection({'app_id':'798273057','album':'album123'})['language'],'ja')
+            self.assertEqual(self.service.connection.discover({'field':'app_id'}),{'app_id':'798273057'})
+            with self.assertRaises(ValueError):self.service.connection.discover({'field':'app_secret','app_id':'111111111'})
+        self.assertEqual(self.service.connection.test_connection({'app_id':'798273057','album':'album123'})['language'],'ja')
 
 
 if __name__=='__main__': unittest.main()

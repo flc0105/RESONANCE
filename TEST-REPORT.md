@@ -585,3 +585,35 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node full regression 272/272 passed; artist detail test now covers merge preview, draft edit, renewed confirmation, cancel state and successful refresh. Python targeted regression 77/77 passed, including two new service cases for the empty alias list with standalone sana, explicit confirmation, candidate changes, source alias inheritance, third-party alias conflict, target identity/pin preservation, original track rows, favorites and all search scopes.
 - Chromium runtime fixture using actual artist detail and public dialog/menu templates with mock API/router/store and placeholder icons: empty alias list, add sana and 锁那, preview, cancel without saving, edit draft, re-preview, confirm and reopen; light/dark at 320/390/530/740/1200px fit. Existing album header count/duration also verified.
 - Python and Vue script syntax passed. Flask unavailable (31 HTTP tests skipped, including updated alias route test); production Vite build attempted, vite not installed. No full Python regression or real deployment/Safari test. No database schema or persisted rule format change.
+
+
+## v0.1.151
+
+- Node full regression: 275/275 passed. Includes new tests for editor field isolation, complete response reuse after cancellation, and stale extension result protection.
+- Python targeted regression: 101 tests run, 100 passed and 1 skipped (Flask absent); includes album metadata storage, invalid dates, complete/partial album migration, conflicts, provider mapping/cache refresh, Organizer, library, global search, artist index, collection exchange and dates. Python compileall passed.
+- Chromium fixture using actual AlbumMetaDialog, AlbumMetaSummary, MetadataPanel, ExtensionHost, UiDialog, host implementation and project CSS: simulated API/dispatch/registry, light/dark at 320/390/530/740/1200 px. Verified field isolation, one fetch for two fields, save, full description expansion, no dialog horizontal overflow. Fixture parent is not the production LibraryView or full Vue Router application.
+- Vite build attempted; vite not installed. No actual HTTP service, live Apple/mora query, Safari device, Apple persistent cache terms verification, or RCH apply script validation. Full Python regression not rerun.
+
+
+## v0.1.152
+
+- Python targeted regression: 91 tests, 90 passed and one skipped (Flask dependency); includes all 11 existing Qobuz tests and five new shared metadata tests. Covers authenticated search and detail parameters, exact ID matching, independent extension state, shared configuration and credential masking, raw-byte cache, cached empty descriptions, refresh, damaged cache, connection scope, historical evidence and explicit save. The complete Python discovery run was interrupted during streaming tests; no full-suite pass claimed.
+- Node: 277/277 passed (project and frontend tests). Python compileall passed. Eight user-supplied Qobuz responses parsed after undoing Markdown escaping; 64 tracks, four non-empty descriptions with attribution and eight valid release dates.
+- Chromium actual Vue component templates/scripts and mocked API: light/dark at 320, 390, 530, 740 and 1200 px, including nested metadata-only settings, cached field selection, save, expanded description and no dialog overflow. Production Vite build attempted; Vite missing. Live API integration, Flask HTTP integration and macOS/iOS Safari remain unverified. User separately verified Qobuz authentication and response fields in their terminal.
+
+## v0.1.153
+
+- Node: 278/278 passed, including album aggregate display/formatting and the Organizer settings registration and host lifecycle.
+- Python targeted: 50/50 passed (`test_album_meta`, `test_organizer`, `test_qobuz`, `test_qobuz_metadata`, `test_extension_state`), including 17 Qobuz tests and the missing-credentials management hint. Backend compileall passed.
+- Chromium: actual changed Vue component scripts/templates and album hero markup with mock data/API and placeholder cover/icons; light/dark at 320, 390, 530, 740 and 1200 px. Verified inline expansion within two lines, resize and description change, full dialog content, no separate attribution row, aggregate metadata, management settings without Downloader, no nested settings dialog, only three query providers, and disabled Organizer hiding its settings entry. No horizontal overflow in the checked hero or dialogs.
+- Production Vite build unavailable (Vite not installed). Live deployment/API and macOS/iOS Safari not tested.
+
+## v0.1.154
+
+- Node: 278/278 passed across project and frontend tests. Related Python suite: 69 passed, 1 skipped (optional dependency); Qobuz 17/17 and album metadata 6/6 passed. Python compileall passed. Coverage includes three copyright mappings, storage/validation, cache and session reuse, independent plugin lifecycle and complete album aggregates.
+- Chromium: real album hero/footer markup, metadata editor, introduction and plugin components with mocked API and track rows, light/dark at 320/390/530/740/1200 px; copyright wraps, absent copyright is omitted, year fallback and online copyright fill verified. Vite build blocked (Vite not installed); live API and Safari not tested.
+
+## v0.1.155
+
+- Node: 280/280 passed across project and frontend tests. Targeted Python: 77 passed, 1 skipped (Flask required), including album metadata, Qobuz cache, Organizer, album year, artist identity, extension lifecycle and file relocation. Backend compileall passed. Tests cover multi-value storage, invalid types, case-insensitive Unicode deduplication, clearing genre, independent field defaults, English attribute cache isolation and Japanese fallback, Qobuz cached leaf classification, and selected-only return.
+- Chromium: actual component scripts/templates with mocked API, placeholder icons and album art, light/dark at 320/390/530/740/1200 px; verified genre preview, default source, checkboxes, manual editing, save payload, hero rendering, existing copyright/footer, introduction truncation and plugin settings. Production Vite build and real online localization not verified.

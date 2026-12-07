@@ -160,8 +160,9 @@ class OrganizerTests(unittest.TestCase):
         for context in (scope,album):
             with patch.object(self.svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
                 self.assertEqual(self.svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
-            with patch('backend.extensions.organizer.mora.candidate',return_value={'date':'2020'}) as candidate:
-                self.assertEqual(self.svc.fetch_metadata(dict(context,provider='mora',url='link')),{'date':'2020'});candidate.assert_called_once_with('link',['CAT'],['T1'])
+            with patch('backend.extensions.organizer.mora.candidate',return_value={'date':'2020','raw':'moraCallback({});'}) as candidate:
+                url='https://mora.jp/package/123/CAT/'
+                self.assertEqual(self.svc.fetch_metadata(dict(context,provider='mora',url=url)),{'date':'2020','raw':'moraCallback({});'});candidate.assert_called_once_with(url,['CAT'],['T1'])
         with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
         with self.assertRaises(KeyError):self.svc.metadata_context({'albumId':'missing'})
         self.assertNotIn('mora.search',self.svc.actions)

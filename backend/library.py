@@ -13,6 +13,7 @@ from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
 from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
+from .album_meta import get_meta
 from .library_schema import TRACK_SCHEMA, TRACK_INDEXES, LIBRARY_SCHEMA, ALBUM_TRIGGERS
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
@@ -631,12 +632,14 @@ class Library:
             order=self.track_order(sort,folder=folder is not None)
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             summary=self.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
+            album_metadata=get_meta(c,album) if album else None
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
             items=self.public_tracks(c,rows)
         result={'items':items,'total':total}
         if album:
             result['year']=summary[0]['year'] if summary else ''
             result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
+            result['album_meta']=album_metadata
         if artist_id: result['artist_name']=artist_name
         return result
     def random_tracks(self, selection, exclude, recent, limit):

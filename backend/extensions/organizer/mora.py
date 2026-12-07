@@ -6,6 +6,8 @@ from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
+from .meta_fields import mapped_meta
+
 PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})
 CDN_HOST = 'cf.mora.jp'
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -129,13 +131,17 @@ def search(keyword):
     return list(found.values())[:100]
 
 
-def candidate(value, catalogs, track_ids):
-    data, raw = metadata(value)
+def candidate(value, catalogs, track_ids, *, raw=None):
+    if raw is None:
+        data, raw = metadata(value)
+    else:
+        data = parse_metadata(raw)
     remote_catalogs = {str(data[k]) for k in ('distPartNo','cdPartNo','packageId','materialNo') if data.get(k)}
     tracks = [t for t in (data.get('trackList') or []) if isinstance(t, dict)]
     remote_tracks = {str(t['musicId']) for t in tracks if t.get('musicId') is not None}
     return dict(url=product_url(value), raw=raw, filename='packageMeta.jsonp', format='jsonp', title=data.get('title'), artist=data.get('artistName'),
                 date=data.get('dispStartDate') or data.get('startDate') or '',
+                meta=mapped_meta(data.get('packageComment'), data.get('startDate') or data.get('dispStartDate'), data.get('metaDescription'), copyright=data.get('master')),
                 bits=data.get('bitPerSample'), rate=data.get('samplingFreq'), tracks=len(tracks),
                 catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(catalogs)&remote_catalogs),
                 matchedTracks=len(set(track_ids)&remote_tracks), localTracks=len(set(track_ids)),

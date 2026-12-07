@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fetchLibraryPages,createLibraryPositions} from '../frontend/src/library-position.js'
-import {query} from '../frontend/src/api.js'
+import {query,albumDuration,time} from '../frontend/src/api.js'
 import {trackSortOptions,favoriteSortOption} from '../frontend/src/track-sort.js'
 import {readListFilters,saveListFilters,initialListFilters,canSaveListFilters} from '../frontend/src/session-state.js'
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
@@ -95,9 +95,9 @@ test('artist detail edits only its aliases, preserves draft on conflict and refr
  vm.artistAction('aliases');vm.aliasDraft.value=[];active=false;await vm.saveAliases();assert.deepEqual(routes,[{path:'/artists',query:{}}]);assert.equal(l.revision,3)
 })
 
-test('album header uses full duration and count from unfiltered aggregation',async()=>{
+test('album footer uses full duration and count from unfiltered aggregation',async()=>{
  const text=await src('views/LibraryView.vue'),route={path:'/albums/one',params:{id:'one'},query:{},fullPath:'/albums/one'},calls=[]
  const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>({}),usePlayer:()=>({}),useLibrary:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),browserStorage:()=>null,initialListFilters,canSaveListFilters,saveListFilters,libraryPositions:createLibraryPositions(),fetchLibraryPages,query,trackSortOptions,favoriteSortOption,api:async path=>{calls.push(path);return {items:[{id:'a',album_id:'one',duration:120}],total:1,year:'2025',album_summary:{count:11,duration:2129}}}},'{load,album,total,setFilter}')
  await vm.load();assert.deepEqual(vm.album.value.summary,{count:11,duration:2129});assert.equal(vm.total.value,1);assert.match(calls[0],/album=one&limit=1/)
- assert.match(text,/album.summary\?\.count\?\?total/);assert.match(text,/time\(album.summary.duration\)/)
+ assert.match(text,/<p class="hero-meta">{{album.source}}<template v-if="album.album_meta\?\.meta\?\.genre\?\.length">.*?album.album_meta.meta.genre.join/ );assert.match(text,/<footer[^>]*class="album-detail-footer muted">[\s\S]*?albumHeader.summary.count[\s\S]*?albumDuration\(albumHeader.summary.duration\)[\s\S]*?albumHeader.album_meta.meta.copyright/);assert.ok(text.indexOf('<footer v-if=')>text.indexOf('class="btn load-more"'));assert.doesNotMatch(text,/<span class="track-heading-count">{{album.summary/);assert.equal(albumDuration(7545),'2小时5分钟');assert.equal(albumDuration(5040),'1小时24分钟');assert.equal(albumDuration(2129),'35分钟');assert.equal(albumDuration(59),'59秒');assert.equal(albumDuration(3600),'1小时0分钟');assert.equal(albumDuration(0),'0秒');assert.equal(time(7545),'125:45')
 })
