@@ -1,3 +1,7 @@
+## v0.1.145
+
+- Display global-search artists as frameless horizontal rows on mobile (64px circular avatar, name and count to its right) in both All and Artists tabs. Keep desktop and album geometry and shared artist actions unchanged.
+
 ## v0.1.144
 
 - Align global search card geometry with the standard album grid in every category. Present search artist avatars without outer card borders or backgrounds; preserve existing card actions and ordinary library pages.

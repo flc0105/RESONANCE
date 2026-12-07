@@ -67,6 +67,19 @@ test('search cards use the library album grid in every category and frameless ar
  assert.match(viewText,/class="album-grid search-artist-grid"><ArtistCard/)
  const styles=viewText.match(/<style scoped>([\s\S]*?)<\/style>/)[1]
  assert.doesNotMatch(viewText,/search-overview/)
- assert.doesNotMatch(styles,/grid-template-columns|\.album-grid\s*\{|\.album-meta|\.artist-avatar\s*\{/)
+ assert.doesNotMatch(styles,/\.album-grid\s*\{|\.album-meta/)
+ assert.doesNotMatch(styles.split('@media(max-width:740px)')[0],/grid-template-columns|\.artist-avatar\s*\{/)
  assert.match(styles,/\.search-artist-grid :deep\(\.artist-card\)\{border:0;background:transparent;padding:0;border-radius:0\}/)
+})
+
+// Mobile artists are rows in both tabs; album geometry and shared ArtistCard stay intact.
+test('mobile search artist layout places the circular avatar beside its text',()=>{
+ const mobile=viewText.split('@media(max-width:740px)')[1]
+ assert.ok(mobile)
+ assert.match(mobile,/\.search-artist-grid\{grid-template-columns:minmax\(0,1fr\);gap:12px\}/)
+ assert.match(mobile,/\.search-artist-grid :deep\(\.artist-card\)\{display:grid;grid-template-columns:64px minmax\(0,1fr\)/)
+ assert.match(mobile,/\.search-artist-grid :deep\(\.artist-avatar\)\{grid-column:1;grid-row:1\/3;width:64px/)
+ assert.match(mobile,/\.search-artist-grid :deep\(\.artist-card h2\)\{grid-column:2;grid-row:1/)
+ assert.match(mobile,/\.search-artist-grid :deep\(\.artist-card p\)\{grid-column:2;grid-row:2/)
+ assert.doesNotMatch(mobile,/\.album-grid|category|search-overview/)
 })

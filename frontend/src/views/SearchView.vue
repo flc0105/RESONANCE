@@ -124,10 +124,18 @@ async function playAll(){
 .search-group-title h2{display:flex;align-items:baseline;gap:8px;min-width:0}
 .search-more-link{display:inline-flex;align-items:center;gap:4px;background:none;border:0;padding:5px 0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .search-more-link:hover{color:var(--text)}.search-more-link .ic{width:14px;height:14px}
-/* Use the ordinary album grid for both search card groups, independent of category. */
+/* Desktop uses the ordinary album grid; mobile artists use compact rows in every category. */
 .search-artist-grid :deep(.artist-card){border:0;background:transparent;padding:0;border-radius:0}
 .search-skeleton{aspect-ratio:1;background:var(--surface2,var(--surface));border-radius:5px;min-width:0}
 .avatar-skeleton{border-radius:50%;max-width:145px;width:100%;justify-self:center}
 .search-loading{display:grid;gap:10px;margin-top:12px}.search-empty{margin-top:22px}
-@media(max-width:740px){.search-result-group{margin-top:18px;padding-top:16px}.search-categories{gap:3px}.search-categories .filter{padding:6px 8px}.avatar-skeleton{max-width:110px}}
+@media(max-width:740px){
+ .search-result-group{margin-top:18px;padding-top:16px}.search-categories{gap:3px}.search-categories .filter{padding:6px 8px}
+ .search-artist-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+ .search-artist-grid :deep(.artist-card){display:grid;grid-template-columns:64px minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:12px;row-gap:3px;min-width:0;text-align:left}
+ .search-artist-grid :deep(.artist-avatar){grid-column:1;grid-row:1/3;width:64px;max-width:64px;margin:0;align-self:center}
+ .search-artist-grid :deep(.artist-card h2){grid-column:2;grid-row:1;align-self:end;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .search-artist-grid :deep(.artist-card p){grid-column:2;grid-row:2;align-self:start;margin:0;min-width:0}
+ .search-artist-grid .avatar-skeleton{width:64px;max-width:64px;justify-self:start}
+}
 </style>
