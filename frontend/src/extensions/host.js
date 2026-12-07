@@ -39,7 +39,7 @@ export function provideExtensions(enabled,router){
   }
   function actions(mount){return registeredActions(available.value,mount)}
   function pages(){return registeredPages(available.value)}
-  async function open(action,context){
+  async function open(action,context,onResult){
     const registered=enabled()&&actions(action.mount).find(item=>item.key===action.key)
     if(!registered)return
     if(registered.page){
@@ -49,7 +49,10 @@ export function provideExtensions(enabled,router){
       close()
       return router.push({path:page.path,query})
     }
-    const request={action:registered,context,component:null,error:''}
+    const token=Symbol('extension-dialog')
+    const request={action:registered,context,component:null,error:'',token,onResult,
+      dismiss:()=>{if(active.value?.token===token)close()},
+      acceptResult:data=>{if(active.value?.token!==token)return;close();onResult?.(data)}}
     active.value=request
     try{
       const module=await registered.component()

@@ -42,7 +42,7 @@ Online 从服务根地址默认进入主页，独立专辑等深链接保持可�
 
 文件目录的目录及音乐库根目录三点菜单提供「整理目录」。递归读取实际 FLAC 的 Vorbis Comment 与 STREAMINFO，跳过隐藏文件及符号链接；按专辑目录、Album Artist、Album 分组，保留 CD 子目录和文件名；同一专辑统一确认来源和年份，来源不一致（含未识别曲目）时要求手动确认。不同发行目录分别整理。默认目标为所选目录的上级（选择音乐库根目录时为根目录本身），可通过公共音乐库目录选择器切换。默认命名 `AlbumArtist - Album (Year) [Source] [FLAC Bits-Rate]`，44.1 kHz 简写为 44，多规格使用 `16-44+24-48` 等组合。音源识别使用按顺序匹配的可编辑标签规则，采用第一条命中的来源标记。初始规则包含 mora UUID、OTOTOY COMMENT 前缀、Qobuz DESCRIPTION 前缀及 COMMENT 的精确 URL 主机名 `music.amazon.co.jp`、`play.qobuz.com`，分别使用 `[mora]`、`[OTOTOY]`、`[Qobuz]`、`[Amazon Music]`。规则支持 Equals、Starts with、Contains、URL Host，可添加、编辑、删除、排序；无法匹配时由用户填写。首次启用时从插件目录的 `settings.json` 创建 `DATA_DIR/extensions/organizer/settings.json`，后续仅使用该服务端配置，空规则列表有效。规则只影响 Organizer。 重新打开整理目录时继续显示仍在运行的任务；上次任务已结束则重新扫描当前目录。
 
-OTOTOY 使用 YEAR，Qobuz、Amazon Music 优先 ALBUMRELEASEDATE 后 DATE。整理预览的年份旁提供在线元数据图标，专辑详情三点菜单提供「获取在线元数据」，共用同一查询界面，可切换 mora 与 Apple Music JP。搜索以艺术家与专辑名称为关键词，也可输入商品链接（Apple Music JP 支持数字专辑 ID）。mora 使用商品页声明的 CDN Metadata，显示配信日期、规格、Catalog 及匹配曲目 ID 数量；Apple Music 使用 JP Catalog，显示专辑发行日期、专辑 ID 和完整曲目列表。查询结果在顶部展示，浮动 Toast 提示状态，可展开原始元数据并下载 mora JSONP 或 Apple Music 完整 JSON（分页曲目合并）。整理预览由用户确认后采用年份，专辑详情查询只读；失败可手填。网络查询在服务端执行，使用 HTTPS 与限定域名；Apple Music 复用 catalog token 客户端，支持环境变量 AM_DEVELOPER_TOKEN。关闭 Album Organizer 后两个入口均隐藏。
+OTOTOY 使用 YEAR，Qobuz、Amazon Music 优先 ALBUMRELEASEDATE 后 DATE。整理预览的年份旁提供在线元数据图标，专辑详情三点菜单提供「获取在线元数据」，共用同一查询界面，可切换 mora、Apple Music JP 与 Qobuz。搜索以艺术家与专辑名称为关键词，也可输入商品链接（Apple Music JP 与 Qobuz 支持专辑 ID）。mora 使用商品页声明的 CDN Metadata，显示配信日期、规格、Catalog 及匹配曲目 ID 数量；Apple Music 使用 JP Catalog，显示专辑发行日期、专辑 ID 和完整曲目列表。Qobuz 使用目录查询接口，显示原始发行日期、专辑 ID 与完整曲目列表；同一专辑曲目中的 Qobuz 商品链接一致时可直接定位商品。查询结果在顶部展示，浮动 Toast 提示状态，可展开原始元数据并下载 mora JSONP、Apple Music 完整 JSON（分页曲目合并）或 Qobuz 原始 JSON。整理预览由用户确认后采用年份，专辑详情查询只读；失败可手填。网络查询在服务端执行，使用 HTTPS 与限定域名；Apple Music 复用 catalog token 客户端，支持环境变量 AM_DEVELOPER_TOKEN。Qobuz 查询与 Downloader 共用服务端连接配置（App ID、Token、代理及重试参数），可在设置 → 插件管理 → Album Organizer 的设置按钮独立配置和测试，不需要 App Secret 或启用 Downloader。关闭 Album Organizer 后两个入口均隐藏。
 
 整理前逐专辑预览完整源文件与目标文件路径，可修改来源、年份和目标目录名。修改后必须重新预览。确认后按专辑执行；已经位于同一实际目录项的文件在预览中标记为无需移动，包括文件系统解析为同一目录项的 Unicode 或大小写路径形式。不同文件或不同硬链接目录项的重名仍阻止执行。源文件变化、目标目录变化、已有目标索引及不同发行的目录冲突会阻止执行。无覆盖移动，跨设备复制后进行 SHA-256 校验；同名 LRC 随曲目移动，归属明确的外置封面复制到目标，保留原封面；其他文件和原目录不删除。曲库通用位置更新与扫描共用索引写入及曲库锁，复用个人数据迁移，保留入库时间、收藏时间、歌单位置、播放历史和歌词偏移；Offline 下载独立保留。整理中关闭窗口不取消已确认任务，停用插件等待当前任务结束。服务端 `DATA_DIR/extensions/organizer/last-plan.json` 和 `last-job.json` 保存最近确认计划与执行进度，普通失败回滚当前专辑，已成功的专辑保留；进程异常退出后报告中断，按计划核对源及目标，不自动恢复或覆盖文件。
 
@@ -180,3 +180,12 @@ Downloads 在浏览器 IndexedDB 内保存用户选择音质的完整音频、�
 普通 HTTP 生产构建生成自包含的离线应用入口，根路径使用浏览器原生长期 HTTP 缓存。公开应用入口不刷新 Session Cookie，也不按 Cookie 区分缓存；登录认证和会话续期由原有 API 处理。从生产服务根地址启动的应用使用 hash 路由进行在线导航，Offline 使用内存路由；两种模式在当前文档内切换。设置 → 播放缓存可联网更新并重载应用入口。首次安装或更新主屏幕应用前，联网打开生产服务根地址，登录、下载并进入 Offline；从该根地址添加主屏幕图标。普通深链接仍可在线打开，设置中更新离线入口可回到根地址。浏览器可能回收页面缓存或 IndexedDB；重新联网刷新入口或重新下载即可恢复。Vite 开发模式可管理本地下载，但冷启动需使用生产构建及 Flask 静态入口。
 
 设置中的播放缓存默认 Range 206；选择完整音频缓存后，当前播放资源额外下载到 IndexedDB，完成后可在播放故障时从本地副本继续。切歌取消旧缓存任务。主动下载独立于临时缓存，按实际字节数统计用量；浏览器存储不足时会提示错误。
+
+
+### 专辑扩展元数据（v0.1.151）
+
+专辑详情的更多菜单提供「编辑专辑元数据」，支持手动编辑专辑介绍及专辑级发行日期（YYYY 或 YYYY-MM-DD）。已启用 Album Organizer 时，两个字段旁可调用现有在线元数据面板；选择商品并确认后仅回填当前字段。mora 使用 packageComment（缺失时 metaDescription）和配信日期，Apple 使用 editorialNotes.standard/short 和 releaseDate，Qobuz 使用 description 和 release_date_original，并保留介绍中的版权署名。缺失字段不覆盖草稿。同一编辑会话复用完整响应，支持主动刷新。
+
+完整在线响应统一写入 `DATA_DIR/metadata_cache/`（mora、apple/jp、qobuz）。Qobuz 缓存按连接范围及专辑 ID 隔离，保留原始 JSON、响应语言、取得时间和 SHA-256；Downloader 获取专辑预览时也写入公共缓存。编辑器优先使用会话和公共缓存，按准确商品 ID 查询时可校验并复用历史下载任务证据，首次命中历史证据后复制到公共缓存的 history 子目录。主动刷新直接查询在线目录。Downloader 的预览仍在线确认可用性，已创建任务保留独立的 `.evidence` 快照，恢复和发布读取该快照。缓存不影响已保存的专辑元数据或原始音频。
+
+保存到独立 album_meta 表的 meta、sources JSON，不写入音频标签；空值不保存。已保存日期替换专辑详情原年份显示，未设置则保持原显示；音源、日期、曲目总数及中文总时长在同一信息行展示，使用完整专辑聚合结果；窄屏自然换行。介绍最多两行，实际溢出时在文字末尾提供「查看全部」，专辑页不额外展示介绍来源，全文及编辑器仍可查看来源。内部文件迁移中明确的整张专辑一对一身份迁移保留元数据，部分迁移不复制，目标冲突拒绝。外部路径整理及任意标签修改导致身份变化的自动恢复未实现。本版没有本地标签映射、Genre 或 Track Metadata。

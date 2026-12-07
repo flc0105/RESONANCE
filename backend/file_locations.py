@@ -6,6 +6,7 @@ import shutil
 import stat
 from pathlib import Path
 from dataclasses import dataclass
+from .album_meta import relocate_meta
 from .library import EXT, ident, norm, safe_path
 from .media_paths import hidden_media_path
 
@@ -181,6 +182,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     _stage(source, dest, copy_only=bool(entry.get('copy')))
                     staged.append((source, dest))
                     staged_stamps[dest] = file_stamp(dest)[:4]
+                album_moves = {}
                 # Artwork and sidecars must be in place before audio indexing.
                 for entry, source, dest, target in plan:
                     if source.suffix.lower() not in EXT or hidden_media_path(entry['rel']):
@@ -188,17 +190,21 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     if entry.get('copy'):
                         raise ValueError('音频必须移动而非复制')
                     old = ident(entry['root'], entry['rel'])
-                    original = c.execute('SELECT added_at FROM tracks WHERE id=?', (old,)).fetchone()
+                    original = c.execute('SELECT added_at,album_id FROM tracks WHERE id=?', (old,)).fetchone()
                     if existing_only and original is None:
                         continue
                     track = library.read_track(dest, target, entry['target'], dest.stat())
                     new = track['id']
-                    if original is not None: track['added_at'] = original['added_at']
+                    if original is not None:
+                        track['added_at'] = original['added_at']
+                        if original['album_id'] and track['album_id']:
+                            album_moves.setdefault(original['album_id'],set()).add(track['album_id'])
                     library.index_track(c, track)
                     offset = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (old,)).fetchone()
                     library.collections.transfer_track_data(c, old, new, offset[0] if offset else None)
                     c.execute('DELETE FROM tracks WHERE id=?', (old,))
                     moved_audio += 1
+                relocate_meta(c, album_moves)
                 if tree is not None:
                     # Preserve directory metadata before source removal changes its mtime.
                     for source, dest, stamp in reversed(tree.directories):

@@ -97,7 +97,7 @@ test('album and folder menus forward the selected scope to the common host',asyn
   const albumText=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
   const section=albumText.slice(albumText.indexOf('const albumActions='),albumText.indexOf('async function action(kind)'))
   const action=registeredActions(['integrity'],'album.actions')[0],opened=[]
-  const deps={computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
+  const deps={computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',Pencil:'Pencil',editingAlbum:ref(''),albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
   const albumState=new Function(...Object.keys(deps),section+'return {albumActions,albumAction}')(...Object.values(deps))
   assert.equal(albumState.albumActions.value.at(-1).key,action.key);albumState.albumAction(action.key)
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])
@@ -323,9 +323,9 @@ test('manager handles immediate enable, errors, session invalidation and empty r
   assert.equal(host.management.value,null);assert.equal(host.pages().length,2);assert.equal(host.managing.value,false)
   const empty=host.manage();calls[7].resolve([]);await empty;assert.deepEqual(host.management.value,[]);assert.deepEqual(host.pages(),[])
 })
-test('management labels describe the actual lifecycle states, and settings remains outside the registry',async()=>{
+test('management labels describe the actual lifecycle states, and management remains available outside the plugin registry',async()=>{
   const source=(await src('ExtensionSettings.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-  const deps={onMounted:()=>{},useExtensions:()=>({}),extensionName}
+  const deps={computed:fn=>({get value(){return fn()}}),onMounted:()=>{},useExtensions:()=>({actions:()=>[]}),extensionName}
   const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
   assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
   assert.equal(extensionName('mora'),'mora 标准标签检查');assert.equal(extensionName('other'),'other')
@@ -422,4 +422,32 @@ test('extension page exposes an empty-safe title action target without a separat
   assert.match(source,/provide\('extensionPageActions',headerActions\)/)
   assert.match(source,/<div class="section-head">[\s\S]*?<h1>[\s\S]*?<\/h1><\/div><div ref="headerActions" class="extension-page-actions"\/><\/div>/)
   assert.match(source,/\.extension-page-actions:empty\{display:none\}/)
+})
+
+test('dialog result is returned exactly once and old sessions cannot return or close the new one',async()=>{
+  const {host,calls,loads,access}=await hostFixture();const results=[]
+  access(true);calls[0].resolve(['organizer']);await flush()
+  const [action]=host.actions('album.meta.description')
+  const first=host.open(action,{albumId:'A'},data=>results.push(data));loads[0].resolve({default:'panel'});await first
+  const old=host.active.value
+  const second=host.open(action,{albumId:'B'},data=>results.push(data));loads[1].resolve({default:'panel'});await second
+  old.acceptResult('stale');old.dismiss();assert.equal(host.active.value.context.albumId,'B');assert.deepEqual(results,[])
+  const current=host.active.value;current.acceptResult('new');current.acceptResult('duplicate');assert.equal(host.active.value,null);assert.deepEqual(results,['new'])
+  const third=host.open(action,{albumId:'C'},data=>results.push(data));loads[2].reject(new Error('failed'));await third
+  const failed=host.active.value;const retry=host.open(failed.action,failed.context,failed.onResult);loads[3].resolve({default:'panel'});await retry
+  host.active.value.acceptResult('retry');assert.deepEqual(results,['new','retry'])
+  const fourth=host.open(action,{albumId:'D'},data=>results.push(data));loads[4].resolve({default:'panel'});await fourth
+  const logout=host.active.value;access(false);logout.acceptResult('after logout');assert.deepEqual(results,['new','retry'])
+})
+
+
+test('Organizer contributes settings only at plugin management, independent of Downloader',async()=>{
+  assert.deepEqual(registeredActions(['qobuz'],'extension.settings'),[])
+  const [action]=registeredActions(['organizer'],'extension.settings')
+  assert.equal(action.label,'Qobuz 设置');assert.equal(action.extensionId,'organizer');assert.equal(action.ownsDialog,true)
+  const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('organizer/MetadataPanel.vue'),wrapper=await src('organizer/QobuzMetadataSettings.vue')
+  assert.match(management,/actions\('extension.settings'\)/);assert.match(management,/a.extensionId===item.id&&item.state==='enabled'/);assert.match(management,/@click="open\(action,\{\}\)"/)
+  assert.match(host,/<component v-if="active\?\.action.ownsDialog&&active.component"/);assert.match(host,/<UiDialog v-else/)
+  assert.match(wrapper,/<QobuzSettings metadata-only/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
+  const f=await hostFixture();f.access(true);f.calls[0].resolve(['organizer']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
 })

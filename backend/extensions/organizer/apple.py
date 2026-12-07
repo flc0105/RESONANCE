@@ -3,6 +3,7 @@ import json
 import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
+from .meta_fields import mapped_meta
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
 
 
@@ -47,8 +48,10 @@ class AppleMetadata:
                 continue
         return hits
 
-    def candidate(self, value):
+    def candidate(self, value, *, raw=None):
         aid = album_id(value)
+        if raw is not None:
+            return self.summarize(aid, json.loads(raw), raw)
         deadline = time.monotonic()+90
         path = f'albums/{aid}'
         data = self.client.catalog('jp', path+'?include=tracks&l=ja', deadline)
@@ -76,11 +79,25 @@ class AppleMetadata:
             rel.pop('next', None)
             if page.get('next'):
                 rel['next'] = page['next']
-        if not tracks or len(tracks) != a.get('trackCount') or any(t.get('type') != 'songs' for t in tracks):
-            raise ValueError('Apple Music 曲目数据不完整')
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
+        return self.summarize(aid, data, raw)
+
+    @staticmethod
+    def summarize(aid, data, raw):
+        albums = data.get('data', [])
+        if len(albums) != 1 or str(albums[0].get('id')) != aid:
+            raise ValueError('Apple Music 专辑身份不匹配')
+        album = albums[0]
+        url = album_url(album)
+        a = album['attributes']
+        rel = album['relationships']['tracks']
+        tracks = rel['data']
+        if rel.get('next') or not tracks or len(tracks) != a.get('trackCount') or any(t.get('type') != 'songs' for t in tracks):
+            raise ValueError('Apple Music 曲目数据不完整')
         if len(raw.encode('utf-8')) > META_LIMIT:
             raise ValueError('Apple Music 元数据超过 16 MiB')
-        return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
+        notes = a.get('editorialNotes') or {}
+        if not isinstance(notes, dict): notes = {}
+        return dict(meta=mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short')), url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
                     catalogs=[aid], trackTitles=[t.get('attributes', {}).get('name') or '' for t in tracks],
                     raw=raw, filename=aid+'.json', format='json')

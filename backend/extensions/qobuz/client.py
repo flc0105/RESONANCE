@@ -44,6 +44,18 @@ def album_id(value):
     return value
 
 
+def validate_catalog(aid, data):
+    if not isinstance(data, dict) or str(data.get('id')) != aid:
+        raise ValueError('专辑 ID 不一致')
+    relationship = data.get('tracks')
+    items = relationship.get('items') if isinstance(relationship, dict) else None
+    if (not isinstance(items, list) or not items or any(not isinstance(t, dict) for t in items)
+            or len(items) != data.get('tracks_count', len(items))
+            or len(items) != relationship.get('total', len(items))
+            or relationship.get('offset', 0) != 0):
+        raise ValueError('专辑曲目列表不完整')
+
+
 def bundle_url(html):
     # The user's historical Web Player test located the current bundle, not a fixed version.
     matches = re.findall(r'''src\s*=\s*["']([^"']+/bundle\.js(?:\?[^"']*)?)["']''', html)
@@ -235,13 +247,16 @@ class Client:
             raise ValueError('Qobuz API 返回错误')
         return data, raw, language
 
+    def search(self, keyword):
+        data, _, _ = self.api('album/search', query=keyword, limit=25)
+        albums = data.get('albums')
+        if not isinstance(albums, dict) or not isinstance(albums.get('items'), list):
+            raise ValueError('Qobuz 返回无效搜索结果')
+        return albums['items']
+
     def catalog(self, aid):
         data, raw, language = self.api('album/get', album_id=aid, offset=0, limit=500)
-        if str(data.get('id')) != aid:
-            raise ValueError('专辑 ID 不一致')
-        items = (data.get('tracks') or {}).get('items') or []
-        if not items or len(items) != data.get('tracks_count', len(items)):
-            raise ValueError('专辑曲目列表不完整')
+        validate_catalog(aid, data)
         context = dict(album_id=aid, app_id=self.config['app_id'], x_language_code=language,
                        http_status=200, retrieved_at_utc=datetime.now(timezone.utc).isoformat(),
                        catalog_sha256=hashlib.sha256(raw).hexdigest())

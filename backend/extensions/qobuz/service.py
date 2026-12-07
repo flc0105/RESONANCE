@@ -1,6 +1,7 @@
 """Qobuz tasks persist independently of Page lifetime; publishing requires confirmation."""
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -16,14 +17,13 @@ from urllib.parse import urlsplit
 from mutagen.flac import FLAC
 
 from ...library import atomic_json, safe_path
-from .client import Client, Cancelled, ProviderError, album_id, parse_app_id, parse_secrets, proxy_url
+from .client import Client, Cancelled, ProviderError, album_id
+from .settings import ConnectionSettings, require_credentials
+from .catalog_cache import CatalogCache
 from .tagging import (TAG_ORDER, default_folder, display_title, inspect_audio, name, number,
                       PADDING, vendor_for, pairs, picture, relative_path, safe_title, track_pos, tracks, values, write_tags)
 
-DEFAULTS = dict(app_id='', app_secret='', token='', proxy='', max_retries=5, retry_delay=2)
 FORMATS = (6, 7, 27)
-# This is the catalog resource used in the owner's previous ja/en comparison.
-TEST_ALBUM = 'grl7uuwyhm7eb'
 
 
 def leaf(value):
@@ -35,37 +35,6 @@ def leaf(value):
 
 
 def normalize(value): return unicodedata.normalize('NFC',value).casefold()
-
-
-def settings(current, params):
-    out = dict(current)
-    for key in ('app_id','app_secret','token'):
-        if key not in params: continue
-        value = params[key]
-        if not isinstance(value,str) or len(value)>4096 or any(ord(c)<32 for c in value):
-            raise ValueError(f'Invalid {key}')
-        out[key] = value.strip()
-    if out['app_id'] != current['app_id'] and 'app_secret' not in params:
-        out['app_secret'] = ''
-    if out['app_id'] and not re.fullmatch(r'\d{9}',out['app_id']):
-        raise ValueError('App ID 必须为9位数字')
-    if 'proxy' in params: out['proxy'] = proxy_url(params['proxy'])
-    for key,maximum in (('max_retries',10),('retry_delay',60)):
-        if key in params:
-            value=params[key]
-            if type(value) is not int or not 0 <= value <= maximum: raise ValueError(f'Invalid {key}')
-            out[key]=value
-    return out
-
-
-def public_settings(cfg):
-    return dict(app_id=cfg['app_id'], has_secret=bool(cfg['app_secret']), has_token=bool(cfg['token']),
-                max_retries=cfg['max_retries'], retry_delay=cfg['retry_delay'], proxy=cfg['proxy'])
-
-
-def require_credentials(cfg, secret=False):
-    for key in ('app_id','token',*(['app_secret'] if secret else [])):
-        if not cfg[key]: raise ValueError(f'请填写 {key}')
 
 
 def album_view(data, context):
@@ -100,18 +69,12 @@ class QobuzDownloader:
         self.base=library.data/'extensions'/'qobuz'
         self.base.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.base.chmod(0o700)
-        self.config_path=self.base/'settings.json'; self.tasks_dir=self.base/'tasks'
+        self.connection=ConnectionSettings(library.data)
+        self.cache=CatalogCache(library.data)
+        self.tasks_dir=self.base/'tasks'
         self.tasks_dir.mkdir(exist_ok=True)
         self.lock=RLock(); self.closed=False; self.worker=None; self.active=None; self.stop=None
-        self.previews=OrderedDict(); self.bundle=None; self.jobs={}
-        self.config_error=''
-        try:
-            stored=json.loads(self.config_path.read_text(encoding='utf-8'))
-            if not isinstance(stored,dict): raise ValueError('Invalid settings')
-            self.config=settings(DEFAULTS,stored)
-        except FileNotFoundError: self.config=dict(DEFAULTS)
-        except (OSError,ValueError,TypeError):
-            self.config=dict(DEFAULTS); self.config_error='Qobuz 配置无法读取，请重新填写并保存'
+        self.previews=OrderedDict(); self.jobs={}
 
         for path in sorted(self.tasks_dir.glob('*/task.json')):
             try:
@@ -131,54 +94,25 @@ class QobuzDownloader:
                 # Unreadable task manifests are preserved, never deleted or reused.
                 continue
         self.actions={
-            'settings.get': self.get_settings, 'settings.save':self.save_settings,
-            'settings.discover':self.discover, 'settings.test':self.test_connection,
+            'settings.get': self.connection.get_settings, 'settings.save':self.connection.save_settings,
+            'settings.discover':self.connection.discover, 'settings.test':self.connection.test_connection,
             'album.preview':self.preview,
             'task.start':self.start, 'task.list':self.list_tasks, 'task.detail':self.detail,
             'task.pause':self.pause, 'task.resume':self.resume, 'task.publish':self.publish,
             'track.metadata':self.track_metadata,
         }
 
-    def get_settings(self, _):
-        with self.lock: return dict(public_settings(self.config),error=self.config_error)
-
-    def save_settings(self, params):
-        with self.lock:
-            cfg=settings(self.config,params)
-            atomic_json(self.config_path,cfg); self.config_path.chmod(0o600)
-            self.config=cfg; self.config_error=''
-            return public_settings(cfg)
-
-    def discover(self, params):
-        field=params.get('field')
-        if field not in ('app_id','app_secret'): raise ValueError('无效获取项')
-        with self.lock:
-            bundle=self.bundle
-            cfg=settings(self.config,{'proxy':params['proxy']} if 'proxy' in params else {})
-        if not bundle or time.monotonic()-bundle[0]>300 or params.get('refresh') is True:
-            with Client(cfg) as client: text=client.web_bundle()
-            bundle=(time.monotonic(),text)
-            with self.lock: self.bundle=bundle
-        app_id=parse_app_id(bundle[1])
-        if field=='app_id': return {'app_id':app_id}
-        if params.get('app_id')!=app_id:
-            raise ValueError('当前 App ID 与 Web Player 不一致，请手动填写配套 Secret')
-        return {'app_id':app_id,'candidates':parse_secrets(bundle[1])}
-
-    def test_connection(self, params):
-        with self.lock: cfg=settings(self.config,params)
-        require_credentials(cfg)
-        cfg['max_retries']=0
-        aid=album_id(params.get('album') or TEST_ALBUM)
-        with Client(cfg) as client: data,_,context=client.catalog(aid)
-        return dict(language=context['x_language_code'],album=display_title(data),app_id=cfg['app_id'])
-
     def preview(self, params):
         aid=album_id(params.get('target'))
-        with self.lock: cfg=dict(self.config)
+        cfg=self.connection.snapshot()
         require_credentials(cfg)
         with Client(cfg) as client: data,raw,context=client.catalog(aid)
         album=album_view(data,context); rows=track_views(data)
+        try:
+            self.cache.save(cfg, aid, raw, context)
+        except OSError as exc:
+            # Download task snapshots do not depend on the disposable shared cache.
+            logging.getLogger(__name__).warning("Qobuz metadata cache write failed: %s", type(exc).__name__)
         key=uuid.uuid4().hex
         with self.lock:
             self.previews[key]=(time.monotonic(),cfg,data,raw,context,album,rows)
@@ -233,11 +167,12 @@ class QobuzDownloader:
             raise ValueError('请选择曲目')
         if type(fmt) is not int or fmt not in FORMATS: raise ValueError('无效 Format ID')
         with self.lock:
-            require_credentials(self.config,True)
+            current=self.connection.snapshot()
+            require_credentials(current,True)
             preview_id=params.get('previewId')
             if not isinstance(preview_id,str) or preview_id not in self.previews: raise ValueError('请重新获取专辑')
             created,cfg,data,raw,context,album,rows=self.previews[preview_id]
-            if time.monotonic()-created>1800 or cfg['app_id']!=self.config['app_id'] or cfg['token']!=self.config['token']:
+            if time.monotonic()-created>1800 or cfg['app_id']!=current['app_id'] or cfg['token']!=current['token']:
                 raise ValueError('专辑预览已过期，请重新获取')
             selected=[copy.deepcopy(t) for t in rows if t['id'] in ids]
             if len(selected)!=len(ids) or not album['streamable'] or any(not t['streamable'] for t in selected):
@@ -277,8 +212,9 @@ class QobuzDownloader:
         with self.lock:
             job=self.get(params)
             if job['state'] not in ('paused','download_failed'): raise ValueError('任务当前不能继续下载')
-            require_credentials(self.config,True)
-            if job['app_id']!=self.config['app_id']: raise ValueError('请恢复该任务使用的 App ID')
+            current=self.connection.snapshot()
+            require_credentials(current,True)
+            if job['app_id']!=current['app_id']: raise ValueError('请恢复该任务使用的 App ID')
             self.transition(job,state='queued',error=''); self.kick()
             return {'id':job['id']}
 
@@ -319,7 +255,7 @@ class QobuzDownloader:
                 if self.closed or job is None:
                     self.worker=None; return
                 publishing=job['state']=='publish_queued'; stop=self.stop=Event(); self.active=job['id']
-                cfg=dict(self.config)
+                cfg=self.connection.snapshot()
                 job.update(state='publishing' if publishing else 'downloading',error='',progress=None)
             try:
                 with self.lock: self.save(job)
@@ -457,4 +393,4 @@ class QobuzDownloader:
                     try: self.save(job)
                     except OSError: pass
         if worker is not None: worker.join()
-        with self.lock: self.previews.clear(); self.bundle=None
+        with self.lock: self.previews.clear()

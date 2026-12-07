@@ -16,6 +16,8 @@ from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
 from .metadata import OnlineMetadata
+from .qobuz import QobuzMetadata
+from ..qobuz.client import album_id as qobuz_album_id
 from .rules import source_for, source_label, validate_rules, year_for, year_of
 
 
@@ -45,6 +47,16 @@ def fields_of(audio):
     return fields
 
 
+def qobuz_tag_id(fields):
+    comments=set()
+    for value in fields.get('comment', []):
+        if isinstance(value,str) and value.startswith('https://'):
+            try: comments.add(qobuz_album_id(value))
+            except ValueError: pass
+    albumids=set(fields.get('albumid', [])) - {''}
+    return next(iter(comments)) if len(comments)==1 and (not albumids or comments==albumids) else None
+
+
 class AlbumOrganizer:
     def __init__(self,library):
         self.library=library
@@ -53,7 +65,8 @@ class AlbumOrganizer:
         if not self.settings_path.exists():
             config=json.loads(Path(__file__).with_name('settings.json').read_text(encoding='utf-8'))
             atomic_json(self.settings_path,{'rules':validate_rules(config['rules'])})
-        self.metadata=OnlineMetadata()
+        qobuz=QobuzMetadata(library.data)
+        self.metadata=OnlineMetadata(library.data/'metadata_cache', qobuz)
         self.plan_path=directory/'last-plan.json'
         self.job_path=directory/'last-job.json'
         self.lock=threading.RLock()
@@ -68,7 +81,9 @@ class AlbumOrganizer:
         self.closed=False
         self.actions={'settings.get':self.get_settings,'settings.save':self.save_settings,
                       'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
-                      'metadata.context':self.metadata_context,'metadata.search':self.search_metadata,'metadata.fetch':self.fetch_metadata}
+                      'metadata.context':self.metadata_context,'metadata.search':self.search_metadata,'metadata.fetch':self.fetch_metadata,
+                      'qobuz.settings.get':qobuz.connection.get_settings,'qobuz.settings.save':qobuz.connection.save_settings,
+                      'qobuz.settings.discover':qobuz.connection.discover,'qobuz.settings.test':qobuz.connection.test_connection}
 
     def close(self):
         with self.lock:
@@ -130,7 +145,7 @@ class AlbumOrganizer:
                         key=(groupbase,artist,album)
                         if key not in grouped:
                             grouped[key]=dict(id=uuid.uuid4().hex,artist=artist,album=album,base=groupbase,
-                                              sources=set(),years=set(),specs=set(),catalogs=set(),trackIds=set(),files=[],warnings=[])
+                                              sources=set(),years=set(),specs=set(),catalogs=set(),trackIds=set(),qobuzIds=set(),files=[],warnings=[])
                         g=grouped[key]; owners[path.parent].add(g['id'])
                         g['sources'].add(source)
                         year=year_for(fields,source)
@@ -140,6 +155,7 @@ class AlbumOrganizer:
                         g['specs'].add((info.bits_per_sample,info.sample_rate))
                         if first(fields,PRODUCT):g['catalogs'].add(first(fields,PRODUCT))
                         if first(fields,TRACK):g['trackIds'].add(first(fields,TRACK))
+                        g['qobuzIds'].add(qobuz_tag_id(fields))
                         g['files'].append(dict(rel=rel,stamp=stamp,subpath=path.relative_to(groupbase).as_posix(),audio=True,copy=False))
                     except Exception as exc: errors.append(f'{path.relative_to(base)}：{exc}')
             # Companion files are explicitly represented in the preview. Copy shared cover art;
@@ -178,6 +194,8 @@ class AlbumOrganizer:
                 g['spec']=spec_label(g['specs'])
                 g['count']=sum(f['audio'] for f in g['files'])
                 g['catalogs']=sorted(g['catalogs']);g['trackIds']=sorted(g['trackIds'])
+                if len(g['qobuzIds'])==1 and None not in g['qobuzIds']:g['qobuzId']=next(iter(g['qobuzIds']))
+                del g['qobuzIds']
                 g['warnings']=list(dict.fromkeys(g['warnings']))
                 g['base']=g['base'].relative_to(base).as_posix()
                 del g['sources'],g['years'],g['specs']
@@ -204,7 +222,7 @@ class AlbumOrganizer:
     def metadata_context(self,params):
         if 'albumId' not in params:
             g=self._group(params)
-            return {k:g[k] for k in ('artist','album','catalogs','trackIds')}
+            return {k:g[k] for k in ('artist','album','catalogs','trackIds','qobuzId') if k in g}
         album_id=params['albumId']
         if not isinstance(album_id,str) or not album_id:
             raise ValueError('请选择专辑')
@@ -212,11 +230,17 @@ class AlbumOrganizer:
             rows=c.execute('SELECT albumartist,album,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
         if not rows: raise KeyError('专辑不存在')
         catalogs,ids=set(),set()
+        qobuz_ids=[]
         for row in rows:
+            fields=defaultdict(list)
             for key,value in json.loads(row['tags'] or '[]'):
+                fields[norm(key)].append(value)
                 if norm(key)==PRODUCT and value: catalogs.add(value)
                 if norm(key)==TRACK and value: ids.add(value)
-        return dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids))
+            qobuz_ids.append(qobuz_tag_id(fields))
+        result=dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids))
+        if qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
+        return result
 
     def search_metadata(self,params):
         self.metadata_context(params)

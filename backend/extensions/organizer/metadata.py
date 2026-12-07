@@ -1,15 +1,20 @@
 """Online album metadata lookup; shared by Organizer and album actions."""
+from urllib.parse import urlsplit
 from . import mora
-from .apple import AppleMetadata
+from .apple import AppleMetadata, album_id
+from ...library import ident
+from ...metadata_cache import read_raw, save_raw
 
 
 class OnlineMetadata:
-    def __init__(self):
+    def __init__(self, cache_dir=None, qobuz=None):
         self.apple = AppleMetadata()
+        self.cache_dir = cache_dir
+        self.qobuz = qobuz
 
     def provider(self, params):
         provider = params.get('provider')
-        if provider not in ('mora', 'apple'):
+        if provider not in ('mora', 'apple') and not (provider == 'qobuz' and self.qobuz):
             raise ValueError('请选择元数据来源')
         return provider
 
@@ -19,15 +24,43 @@ class OnlineMetadata:
         if not isinstance(keyword, str) or not keyword.strip() or len(keyword) > 512:
             raise ValueError('请输入搜索关键词')
         try:
-            return (mora.search if provider == 'mora' else self.apple.search)(keyword.strip())
+            return {'mora':mora.search, 'apple':self.apple.search, **({'qobuz':self.qobuz.search} if self.qobuz else {})}[provider](keyword.strip())
         except OSError as exc:
             raise ValueError(f'在线搜索失败：{exc}') from None
 
+    def cache_path(self, provider, url):
+        if provider == 'apple':
+            return self.cache_dir / 'apple' / 'jp' / (album_id(url)+'.json')
+        # The validated product path, not query parameters or the local Album ID,
+        # identifies a mora response. No arbitrary URL segment becomes a path.
+        path = urlsplit(mora.product_url(url)).path.rstrip('/')
+        return self.cache_dir / 'mora' / (ident(path)+'.jsonp')
+
     def candidate(self, params, local):
         provider = self.provider(params)
-        try:
+        url = params.get('url')
+        if provider == 'qobuz':
+            try:
+                return self.qobuz.candidate(url, params.get('refresh') is True)
+            except (OSError, KeyError, TypeError, AttributeError, IndexError) as exc:
+                raise ValueError(f'在线元数据请求失败：{exc}') from None
+        def fetch(**kwargs):
             if provider == 'mora':
-                return mora.candidate(params.get('url'), local['catalogs'], local['trackIds'])
-            return self.apple.candidate(params.get('url'))
+                return mora.candidate(url, local['catalogs'], local['trackIds'], **kwargs)
+            return self.apple.candidate(url, **kwargs)
+        try:
+            # The edit action opts into caching. Existing read-only lookups and
+            # Organizer year selection retain their original request semantics.
+            if not self.cache_dir:
+                return fetch()
+            path = self.cache_path(provider, url)
+            if params.get('field') in ('description', 'release_date') and not params.get('refresh'):
+                try:
+                    return fetch(raw=read_raw(path, mora.MAX_RESPONSE_BYTES).decode('utf-8'))
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                    pass  # Missing or damaged cache: obtain a fresh response.
+            result = fetch()
+            save_raw(path, result['raw'])
+            return result
         except (OSError, KeyError, TypeError, AttributeError, IndexError) as exc:
             raise ValueError(f'在线元数据请求失败：{exc}') from None

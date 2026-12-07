@@ -3,6 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
+from .album_meta import save_meta
 from .collection_exchange import export_collection, preview_import, MAX_FILE_BYTES
 from .file_locations import manage_location, RelocationRecoveryError
 from .home import Home
@@ -149,6 +150,9 @@ def create_app(test_config=None):
     def global_search(): return jsonify(lib.global_search(request.args.get('q',''),request.args.get('type','all'),**paging()))
     @app.get('/api/albums')
     def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),**paging()))
+    @app.put('/api/albums/<album_id>/meta')
+    def album_metadata(album_id):
+        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources')))
     @app.get('/api/tracks')
     def tracks():
         return jsonify(lib.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist_id=request.args.get('artist_id',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))

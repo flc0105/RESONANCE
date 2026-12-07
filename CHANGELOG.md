@@ -1,3 +1,15 @@
+## v0.1.153
+
+- Move Qobuz metadata connection settings to Album Organizer in plugin management, using the existing extension host and shared settings dialog; keep the three source choices and Downloader settings unchanged. Combine album source, date, full track count and localized total duration in one information row. Keep album introductions to two lines with an inline expansion action; show attribution in the full introduction and editor rather than a separate summary row.
+
+## v0.1.152
+
+- Add Qobuz album metadata lookup, authenticated keyword search and exact album ID lookup to Album Organizer; reuse the existing field result callbacks and retain description attribution. Share Qobuz connection settings and the settings dialog without coupling extension lifecycles. Use a common metadata cache for mora, Apple Music and Qobuz, populate it during Downloader previews, and reuse validated historical task evidence for metadata-only lookups. Preserve immutable download task snapshots and existing download authorization. No database or file-tag schema changes.
+
+## v0.1.151
+
+- Add album metadata editing and display for description and album release date only, with independent JSON-backed album_meta storage. Reuse the existing extension host and Album Organizer metadata panel through optional result callbacks and two field mounts. Cache full successful online responses within the editing session and on disk, and support explicit refresh. Preserve local file tags and album identity rules; migrate saved metadata for whole-album one-to-one internal moves and reject conflicts. No local tag mapping or track metadata.
+
 ## v0.1.150
 
 - Allow an existing standalone artist name to be merged from the alias dialog after explicit confirmation, reusing the existing artist-rule merge path. Preserve protection against aliases owned by other identities and refresh confirmation when the draft or candidate set changes.
