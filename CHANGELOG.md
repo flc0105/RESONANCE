@@ -1,3 +1,7 @@
+## v0.1.138
+
+- Simplify Signal Path around the actual source, conversion, transport, stream, media engine/state and preferred output rate. Retain HTMLAudioElement and HTTP Range; distinguish direct, converted, local and cached resources, omit duplicate/unknown fields, and remove the persistent Bit-perfect notice. Keep playback and output probe behavior unchanged.
+
 ## v0.1.137
 
 - Increase sidebar lyric translation spacing by 15% and inter-group spacing by 20%; dim inactive lyric groups to 65% opacity. The standalone lyrics page is unchanged.
