@@ -14,6 +14,7 @@ from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
 from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
 from .album_meta import get_meta
+from . import track_meta
 from .library_schema import TRACK_SCHEMA, TRACK_INDEXES, LIBRARY_SCHEMA, ALBUM_TRIGGERS
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
@@ -380,8 +381,10 @@ class Library:
         if raw: d['tags']=json.loads(t or '[]')
         return d
     def public_tracks(self,c,rows,raw=False):
+        rows=list(rows)
         credits=self.artists.credits(c,rows)
-        return [dict(self.public(row,raw),**credits[row['id']]) for row in rows]
+        metadata=track_meta.for_rows(c,rows,self.artists.rules.protected)
+        return [dict(self.public(row,raw),track_meta=metadata[row['id']],**credits[row['id']]) for row in rows]
     def artist_credits(self, ids):
         if not isinstance(ids,list) or not 1<=len(ids)<=500 or any(not isinstance(t,str) or not t or len(t)>128 for t in ids):
             raise ValueError('Invalid track IDs')
@@ -507,6 +510,8 @@ class Library:
         row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
         if row is None: raise KeyError('Track not found')
         t=self.public(row)
+        t['saved_track_meta']=track_meta.saved(c,id)
+        t['track_meta']=track_meta.effective(row,t['saved_track_meta'],self.artists.rules.protected)
         t['favorite']=bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(id,)).fetchone())
         t['plays']=c.execute('SELECT count(*) FROM play_events WHERE track_id=? AND counted_at IS NOT NULL',(id,)).fetchone()[0]
         t['playlists']=[dict(r) for r in c.execute('SELECT DISTINCT p.id,p.name FROM playlists p JOIN playlist_items i ON i.playlist_id=p.id WHERE i.track_id=? ORDER BY p.id',(id,))]
@@ -565,10 +570,12 @@ class Library:
             new=self._merge_summary(c,target) if target else None
             aliases=self._merge_files(c,old,new)
             result={'source':old,'target':new}
+            if new is not None:
+                result['composer_conflict']=track_meta.composer_conflict(old['saved_track_meta'],new['saved_track_meta'])
             if aliases: result['same_file_targets']=aliases
             return result
 
-    def merge_tracks(self, id, target, offsets, offset_choice=None):
+    def merge_tracks(self, id, target, offsets, offset_choice=None, composer_choice=None, composer_preview=None):
         if not isinstance(target,str) or not target or target==id: raise ValueError('Invalid target track')
         if not isinstance(offsets,list) or len(offsets)!=2 or any(v is not None and type(v) is not int for v in offsets): raise ValueError('Invalid preview offsets')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
@@ -583,6 +590,10 @@ class Library:
                     if offset_choice not in ('source','target'): raise ValueError('请选择保留的歌词偏移')
                     offset=a if offset_choice=='source' else b
                 else: offset=a if a is not None else b
+                overlays=[old['saved_track_meta'],new['saved_track_meta']]
+                if (composer_preview is not None or any(v['meta'] for v in overlays)) and composer_preview!=overlays:
+                    raise ValueError('Composer 已变化，请重新预览')
+                track_meta.transfer(c,id,target,composer_choice if composer_preview is not None else None)
                 self.collections.transfer_track_data(c,id,target,offset)
                 c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(old['added_at'],target))
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))

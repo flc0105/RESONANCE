@@ -67,3 +67,27 @@ test('Genre selection reuses Japanese response with one localized lookup, defaul
  await vm.switchProvider('mora');vm.setMetadata({meta:{copyright:'© Label'}});assert.equal(vm.candidateField.value,'')
  await vm.switchProvider('apple');assert.deepEqual(vm.candidateField.value,['J-Pop']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);dispose()
 })
+
+test('Composer editor loads complete album independently, fills only empty rows, restores tags and saves dirty rows atomically',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[]
+ const extensions={actions:mount=>registeredActions(['organizer'],mount),open:(...args)=>opened.push(args),active:ref(null),close(){}}
+ const rows=[{id:'a',title:'A',track_meta:{meta:{composer:['Local']},sources:{composer:'tag'}},tag_composer:['Local']},{id:'b',title:'B',track_meta:{meta:{},sources:{}},tag_composer:[]},{id:'c',title:'C',track_meta:{meta:{composer:[]},sources:{composer:'manual'}},tag_composer:['Original']}]
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',source:'Qobuz',album_meta:{meta:{genre:['Rock']},sources:{genre:'apple'}}}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]}},'trackRows,loadTracks,trackActions,fetchComposers,replaceExisting,trackChanges,restoreTag,editComposer,save,switchTab')
+ await vm.loadTracks();await vm.loadTracks();assert.equal(calls.length,1);assert.equal(vm.trackRows.value.length,3)
+ vm.fetchComposers(vm.trackActions.value[0]);assert.equal(opened[0][1].selectedProvider,'apple')
+ const result={source:'apple',trackCredits:rows.map(r=>({id:r.id,matched:true,composer:['Online','Other']}))}
+ opened[0][2](result);assert.deepEqual(vm.trackChanges.value,[{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}}]);assert.equal(vm.trackRows.value[0].text,'Local');assert.equal(vm.trackRows.value[2].text,'')
+ vm.replaceExisting.value=true;vm.fetchComposers(vm.trackActions.value[0]);opened[1][2](result);assert.equal(vm.trackChanges.value.length,3)
+ vm.restoreTag(vm.trackRows.value[0]);vm.editComposer(vm.trackRows.value[2],'Manual\nSecond');await vm.save()
+ assert.deepEqual(calls[1][2],{meta:{genre:['Rock']},sources:{genre:'apple'},track_changes:[{id:'a',meta:{},sources:{}},{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}},{id:'c',meta:{composer:['Manual','Second']},sources:{composer:'manual'}}]})
+ assert.equal(events[0][0],'saved')
+ assert.match(text,/width:min\(720px,calc\(100vw - 32px\)\)/)
+})
+
+test('Composer panel defaults to Apple, reuses full cache, selects matched nonempty Composer fields only',async()=>{
+ const text=await read('extensions/organizer/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
+ const data={url:'123',raw:'raw',meta:{genre:['Rock']},trackCredits:[{id:'a',matched:true,composer:['A']},{id:'b',matched:false,composer:[]},{id:'c',matched:true,composer:['澤野弘之']},{id:'d',matched:true,composer:[]},{id:'e',matched:false,composer:['Not matched']}]}
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'composer',source:'Qobuz',cachedCandidates:{apple:{url:'123',raw:'raw',meta:{genre:['Rock']}}}}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album'}:data}},'provider,selectedTracks,acceptField,candidateField')
+ await mount();assert.equal(vm.provider.value,'apple');assert.deepEqual(vm.selectedTracks.value,['a','c']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1)
+ vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits,[data.trackCredits[0],data.trackCredits[2]]);dispose()
+})

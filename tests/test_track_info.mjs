@@ -39,3 +39,9 @@ test('info view preserves original tag rows and removes read-only decoration',()
  assert.match(view,/trackInfoFields\(t.value,l.counts\[t.value\?\.id\]\|\|0\)/)
  assert.doesNotMatch(view,/只读索引|基础元数据 · 只读|localOutputReader/)
 })
+
+test('Composer is shared extended metadata and leaves original tag rows untouched',()=>{
+ const track={tags:[['COMPOSER','Old']],track_meta:{meta:{composer:['A','B']},sources:{composer:'apple'}}}
+ assert.equal(trackInfoFields(track).Composer,'A、B');assert.deepEqual(track.tags,[['COMPOSER','Old']])
+ assert.ok(!('Composer' in trackInfoFields({...track,track_meta:{meta:{composer:[]}}})))
+})

@@ -1,3 +1,15 @@
+## v0.1.158
+
+- Fix mora Composer matching for single-disc releases with omitted disc numbers, and validate the supplied track duration in seconds. Preserve trusted ID matching and reject ambiguous multi-disc positions.
+
+## v0.1.157
+
+- Read Qobuz track Composer exclusively from composer.name, matching the Downloader tag source. Remove role parsing and role-conflict preview from the Organizer; missing composer fields remain empty.
+
+## v0.1.156
+
+- Add shared per-track Composer metadata with multi-value names, original tag fallback and explicit overrides. Expand the album metadata dialog to 720px with album and track tabs, complete-album editing, Apple Music JP default, mora/Qobuz alternatives, matched-track preview, selective fill, and transactional save. Reuse full-response caches and preserve original audio, existing Genre, copyright, and album layout. Transfer saved track metadata during internal relocation and confirmed unavailable-track merges, and remove it with permanently deleted index records.
+
 ## v0.1.155
 
 - Add optional multi-value album Genre editing, Apple Music JP as the default lookup source with separately cached English album attributes, Qobuz leaf genre lookup, candidate selection and Unicode case-insensitive deduplication preserving the chosen spelling. Show saved genre names beside the album source. Retain full Japanese metadata, the shared cache, existing plugin settings and album footer. No schema or audio-tag changes.

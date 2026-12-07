@@ -617,3 +617,19 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Node: 280/280 passed across project and frontend tests. Targeted Python: 77 passed, 1 skipped (Flask required), including album metadata, Qobuz cache, Organizer, album year, artist identity, extension lifecycle and file relocation. Backend compileall passed. Tests cover multi-value storage, invalid types, case-insensitive Unicode deduplication, clearing genre, independent field defaults, English attribute cache isolation and Japanese fallback, Qobuz cached leaf classification, and selected-only return.
 - Chromium: actual component scripts/templates with mocked API, placeholder icons and album art, light/dark at 320/390/530/740/1200 px; verified genre preview, default source, checkboxes, manual editing, save payload, hero rendering, existing copyright/footer, introduction truncation and plugin settings. Production Vite build and real online localization not verified.
+
+## v0.1.156
+
+- Node: 283/283 passed across project and frontend tests. Python: 285 executed, 250 passed, 35 skipped (dependency/platform conditions). Six new Composer tests passed, covering tag aliases, separators/protected names, Unicode deduplication, overlays and reset, atomic album-scoped updates, cache reuse, safe matching, mora IDs, Qobuz roles, relocation/merge storage and permanent removal. Existing real-file relocation regression also verifies Composer transfer. Python compileall and all five changed Vue script syntax checks passed. Existing Genre, copyright, album footer, collection and Organizer tests retained.
+- Production Vite build and Vue template/browser checks not performed: frontend dependencies absent and npm offline install failed with ENOTCACHED. Flask API integration and live provider queries not verified. Original eleven-album API attachments were not available; provider parsing tests use synthetic fixtures.
+
+## v0.1.157
+
+- Python: 287 tests, 252 passed, 35 skipped (dependency/platform conditions). Eight Composer tests pass, including Qobuz Composer-only extraction, direct comparison with Downloader COMPOSER, multi-value names, missing/empty/malformed composer fields with populated role strings, ignored local PERFORMERS tags, and Organizer cache/history response paths using mock data. The raw response remains unchanged.
+- Node: 283/283 passed across project and frontend tests; Composer preview selects matched nonempty composer fields only. Python compileall and the changed Vue script syntax check passed.
+- Full frontend build, Vue template/browser interaction, Flask HTTP integration and live provider queries not verified (dependencies unavailable; provider tests use fixtures).
+
+## v0.1.158
+
+- Python: 289 tests, 254 passed, 35 skipped (dependency/platform conditions); Composer tests 10/10. Added the first four complete tracks from the user's mora `Hush a by little girl` response (relevant fields only). Before the fix all four were unmatched; after the fix all four matched with the exact Composer values. Tests exercise Organizer fetch and raw cache reuse with a mocked provider response, multi-value Composer, 3-second duration tolerance and conflict rejection, explicit discs, duplicate candidates, ambiguous multi-disc releases, trusted ID matching and empty Composer without role fallback.
+- Node: 283/283 passed. Python compileall passed. No frontend changes; Qobuz Downloader unchanged. Live provider requests, Flask HTTP integration, browser interaction and production Vite build not verified.

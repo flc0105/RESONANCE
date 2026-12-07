@@ -288,11 +288,11 @@ test('manual merge is isolated from the existing related menu and requires expli
  const text=await src('components/TrackMergeDialog.vue'),table=await src('components/TrackTable.vue'),settings=await src('views/SettingsView.vue')
  assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openMerge"/);assert.match(table,/function openAvailableVersions\(\)\{const m=menu.value,button=trigger;if\(m&&button\)openMenu/)
  assert.match(settings,/TrackMergeDialog v-if="invalidOpen&&getWorkspace\(\).online"/)
- const calls=[],a={id:'old',album:'A',disc:1,track:1,offset_ms:12},b={id:'new',album:'A',disc:1,track:1,offset_ms:24};let closed=false
+ const calls=[],a={id:'old',album:'A',disc:1,track:1,offset_ms:12,saved_track_meta:{meta:{},sources:{}}},b={id:'new',album:'A',disc:1,track:1,offset_ms:24,saved_track_meta:{meta:{},sources:{}}};let closed=false
  const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>closed=true,useLibrary:()=>({refresh:async()=>calls.push('refresh'),notify:()=>{},fail:()=>{}}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{calls.push([path,method,data]);if(method==='POST')return b;if(path.endsWith('/related'))return [{id:'other'},b];return {source:a,target:path.includes('target=')?b:null}}},'{openSource,select,merge,rows,target,choice,conflict,error}')
  await state.openSource('old');assert.equal(state.rows.value[0].id,'new');assert.equal(state.target.value,null);await state.merge();assert.ok(!calls.some(c=>c[1]==='POST'))
  await state.select('new');assert.equal(state.conflict.value,true);await state.merge();assert.ok(!calls.some(c=>c[1]==='POST'))
- state.choice.value='target';await state.merge();assert.deepEqual(calls.find(c=>c[1]==='POST')[2],{target:'new',offsets:[12,24],offset_choice:'target'});assert.equal(closed,true)
+ state.choice.value='target';await state.merge();assert.deepEqual(calls.find(c=>c[1]==='POST')[2],{target:'new',offsets:[12,24],offset_choice:'target',composer_preview:[a.saved_track_meta,b.saved_track_meta],composer_choice:null});assert.equal(closed,true)
 })
 
 test('unavailable management keeps page selection, filters and explicit confirmed removal',async()=>{
@@ -313,7 +313,7 @@ test('dialog checkbox retains shared horizontal layout and removal copy is conci
  assert.match(css,/\.ui-checkbox\{display:inline-flex;align-items:center/)
  assert.match(css,/\.ui-dialog-content label:where\(:not\(\.ui-checkbox\)\)\{display:grid/)
  assert.doesNotMatch(remove,/清理全部符合条件的失效记录，不限当前筛选或页码。|只移除索引及关联数据，音乐文件和 Offline 下载不变。/)
- assert.match(remove,/相关收藏、歌单引用、播放记录、歌词偏移等将一并删除/)
+ assert.match(remove,/相关收藏、歌单引用、播放记录、歌词偏移、曲目元数据等将一并删除/)
 })
 
 test('same-file alias is offered without automatically selecting or merging it',async()=>{

@@ -11,7 +11,7 @@ def play_threshold(duration):
 
 class Collections:
     # All user-owned track references share the same cleanup and presence rules.
-    TRACK_DATA_TABLES = ('favorites', 'playlist_items', 'play_events', 'lyric_offsets')
+    TRACK_DATA_TABLES = ('favorites', 'playlist_items', 'play_events', 'lyric_offsets', 'track_meta')
 
     @classmethod
     def personal_track_ids_sql(cls):

@@ -7,6 +7,7 @@ import stat
 from pathlib import Path
 from dataclasses import dataclass
 from .album_meta import relocate_meta
+from .track_meta import transfer as transfer_track_meta
 from .library import EXT, ident, norm, safe_path
 from .media_paths import hidden_media_path
 
@@ -201,6 +202,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                             album_moves.setdefault(original['album_id'],set()).add(track['album_id'])
                     library.index_track(c, track)
                     offset = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (old,)).fetchone()
+                    transfer_track_meta(c, old, new)
                     library.collections.transfer_track_data(c, old, new, offset[0] if offset else None)
                     c.execute('DELETE FROM tracks WHERE id=?', (old,))
                     moved_audio += 1
