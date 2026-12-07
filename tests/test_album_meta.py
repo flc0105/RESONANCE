@@ -36,6 +36,18 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(save_meta(self.lib,'album',{'description':'','release_date':' '},{}),{'meta':{},'sources':{}})
         with self.lib.db() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
 
+    def test_copyright_storage_and_missing_values(self):
+        from backend.extensions.organizer.meta_fields import mapped_meta
+        for invalid in (None, '', '  ', 123, []):
+            self.assertEqual(mapped_meta(None,None,copyright=invalid),{})
+        value='© 2025 Label ℗ 2025 Recording'
+        saved=save_meta(self.lib,'album',{'description':'Intro','copyright':value},{'description':'mora','copyright':'qobuz'})
+        self.assertEqual(saved['meta'],{'description':'Intro','copyright':value})
+        self.assertEqual(self.lib.tracks(album='album')['album_meta']['sources']['copyright'],'qobuz')
+        with self.assertRaises(ValueError):save_meta(self.lib,'album',{'copyright':123},{})
+        self.assertEqual(self.lib.tracks(album='album')['album_meta'],saved)
+        self.assertEqual(save_meta(self.lib,'album',{'description':'Intro','copyright':' '},{'copyright':'qobuz'})['meta'],{'description':'Intro'})
+
     def test_validation_and_atomicity(self):
         save_meta(self.lib,'album',{'release_date':'2025'}, {})
         for invalid in ['2025-02-29','0000','2025-13-01','2025-11','2025/11-21',123]:
@@ -72,15 +84,15 @@ class AlbumMetaTests(unittest.TestCase):
         service=OnlineMetadata(self.base/'cache'); url='https://mora.jp/package/123/ABC/'
         source={'title':'Album','artistName':'Artist','packageComment':'紹介','metaDescription':'fallback',
                 'startDate':'2025/11/21 00:00:00','dispStartDate':'2025/11/22 00:00:00',
-                'packageId':'CAT','trackList':[{'musicId':'ID','title':'Song'}]}
+                'master':'(P) 2025 sanapri','packageId':'CAT','trackList':[{'musicId':'ID','title':'Song'}]}
         raw='moraCallback('+json.dumps(source,ensure_ascii=False)+');'
         params={'provider':'mora','url':url,'field':'description'}
         with patch.object(mora,'metadata',return_value=(source,raw)) as fetch:
             result=service.candidate(params,{'catalogs':['CAT'],'trackIds':['ID']})
-            self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-21'})
+            self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-21','copyright':'(P) 2025 sanapri'})
             self.assertEqual(result['catalogMatches'],['CAT'])
             # Reopen a new service and a new local album: cache hit, local matches recomputed.
-            again=OnlineMetadata(self.base/'cache').candidate(dict(params,field='release_date'),{'catalogs':[],'trackIds':[]})
+            again=OnlineMetadata(self.base/'cache').candidate(dict(params,field='copyright'),{'catalogs':[],'trackIds':[]})
             self.assertEqual(again['raw'],raw);self.assertEqual(again['matchedTracks'],0);self.assertEqual(again['catalogMatches'],[])
             fetch.assert_called_once()
             service.candidate(dict(params,refresh=True),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,2)
@@ -91,14 +103,14 @@ class AlbumMetaTests(unittest.TestCase):
 
     def test_apple_mapping_and_cache_without_notes(self):
         service=OnlineMetadata(self.base/'cache')
-        attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','trackCount':1}
+        attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','copyright':'℗ 2025 sanapri','trackCount':1}
         def payload():return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
         # Explicitly construct fixtures so each request owns its response.
         params={'provider':'apple','url':'1','field':'description'}; local={'catalogs':[],'trackIds':[]}
         with patch.object(service.apple.client,'catalog',side_effect=lambda *a:payload()) as fetch:
             result=service.candidate(params,local)
-            self.assertEqual(result['meta'],{'release_date':'2025-11-21'})
-            self.assertEqual(service.candidate(dict(params,field='release_date'),local)['raw'],result['raw']);fetch.assert_called_once()
+            self.assertEqual(result['meta'],{'release_date':'2025-11-21','copyright':'℗ 2025 sanapri'})
+            self.assertEqual(service.candidate(dict(params,field='copyright'),local)['raw'],result['raw']);fetch.assert_called_once()
             attributes['editorialNotes']={'standard':'<p>Long &amp; full</p><p>Second</p>','short':'Short'}
             refreshed=service.candidate(dict(params,refresh=True),local)
             self.assertIn('Long & full',refreshed['meta']['description']);self.assertIn('Second',refreshed['meta']['description'])

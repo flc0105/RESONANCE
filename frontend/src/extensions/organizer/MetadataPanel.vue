@@ -6,7 +6,8 @@ import {dispatch} from '../dispatch.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
-const fieldMode=field==='description'||field==='release_date'
+const fieldLabels={description:'专辑介绍',release_date:'专辑发行日期',copyright:'版权'}
+const fieldMode=Object.hasOwn(fieldLabels,field)
 // Only the ephemeral response cache is shared with the editing session; cancel never edits a field.
 const sessionCandidates=fieldMode?(props.context.cachedCandidates||{}):{}
 const {cachedCandidates,...requestContext}=props.context
@@ -70,7 +71,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
       <template v-if="provider==='mora'"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}} · 匹配：{{metadata.catalogMatches.join(' / ')||'—'}}</small><small class="muted">曲目 ID 匹配 {{metadata.matchedTracks}} / {{metadata.localTracks}} · {{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
       <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
       <small v-if="provider==='qobuz'&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
-      <template v-if="fieldMode"><div v-if="candidateField" class="org-meta-preview"><small class="muted">{{field==='description'?'专辑介绍':'专辑发行日期'}}</small><p>{{candidateField}}</p></div><p v-else class="muted">该商品未提供此字段</p></template><button v-if="fieldMode||provider==='qobuz'" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
+      <template v-if="fieldMode"><div v-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else class="muted">该商品未提供此字段</p></template><button v-if="fieldMode||provider==='qobuz'" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
       <details><summary>曲目列表</summary><ol><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol></details>
       <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
     </div>
@@ -78,7 +79,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
     <label>{{provider==='mora'?'商品链接':'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="provider==='mora'?'https://mora.jp/package/.../.../':provider==='qobuz'?'https://play.qobuz.com/album/…':'https://music.apple.com/jp/album/…'"/><button class="btn" :disabled="busy||!local||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text">{{error}}</p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{provider==='mora'?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <div class="org-actions"><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">使用{{field==='description'?'专辑介绍':'发行日期'}}</button></div>
+    <div class="org-actions"><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">使用{{field==='release_date'?'发行日期':fieldLabels[field]}}</button></div>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>

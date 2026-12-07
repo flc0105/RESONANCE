@@ -607,3 +607,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python targeted: 50/50 passed (`test_album_meta`, `test_organizer`, `test_qobuz`, `test_qobuz_metadata`, `test_extension_state`), including 17 Qobuz tests and the missing-credentials management hint. Backend compileall passed.
 - Chromium: actual changed Vue component scripts/templates and album hero markup with mock data/API and placeholder cover/icons; light/dark at 320, 390, 530, 740 and 1200 px. Verified inline expansion within two lines, resize and description change, full dialog content, no separate attribution row, aggregate metadata, management settings without Downloader, no nested settings dialog, only three query providers, and disabled Organizer hiding its settings entry. No horizontal overflow in the checked hero or dialogs.
 - Production Vite build unavailable (Vite not installed). Live deployment/API and macOS/iOS Safari not tested.
+
+## v0.1.154
+
+- Node: 278/278 passed across project and frontend tests. Related Python suite: 69 passed, 1 skipped (optional dependency); Qobuz 17/17 and album metadata 6/6 passed. Python compileall passed. Coverage includes three copyright mappings, storage/validation, cache and session reuse, independent plugin lifecycle and complete album aggregates.
+- Chromium: real album hero/footer markup, metadata editor, introduction and plugin components with mocked API and track rows, light/dark at 320/390/530/740/1200 px; copyright wraps, absent copyright is omitted, year fallback and online copyright fill verified. Vite build blocked (Vite not installed); live API and Safari not tested.

@@ -1,3 +1,7 @@
+## v0.1.154
+
+- Move album release date, full track count and localized duration below the track list and pagination. Add optional album copyright editing and online lookup for mora, Apple Music and Qobuz, using existing field mounts, full-response caches and JSON storage. Display saved copyright below the album totals; preserve source and audio quality in the hero.
+
 ## v0.1.153
 
 - Move Qobuz metadata connection settings to Album Organizer in plugin management, using the existing extension host and shared settings dialog; keep the three source choices and Downloader settings unchanged. Combine album source, date, full track count and localized total duration in one information row. Keep album introductions to two lines with an inline expansion action; show attribution in the full introduction and editor rather than a separate summary row.

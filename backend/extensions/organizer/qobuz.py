@@ -53,6 +53,6 @@ class QobuzMetadata:
         return dict(url='https://play.qobuz.com/album/'+aid, title=display_title(data), artist=name(data,'artist'),
                     date=data.get('release_date_original'), tracks=len(tracks(data)), catalogs=[aid],
                     trackTitles=[display_title(t) for t in tracks(data)],
-                    meta=mapped_meta(data.get('description'), data.get('release_date_original')),
+                    meta=mapped_meta(data.get('description'), data.get('release_date_original'), copyright=data.get('copyright')),
                     descriptionLanguage=data.get('description_language'), cacheOrigin=origin,
                     raw=raw.decode('utf-8'), filename=aid+'.json', format='json')

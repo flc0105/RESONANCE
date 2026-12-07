@@ -7,7 +7,7 @@ import {api} from '../api.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
-const fields=[{key:'description',label:'专辑介绍'},{key:'release_date',label:'专辑发行日期'}]
+const fields=[{key:'description',label:'专辑介绍'},{key:'release_date',label:'专辑发行日期'},{key:'copyright',label:'版权'}]
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
 const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
@@ -41,7 +41,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
       <label :for="'album-meta-'+f.key" class="album-meta-label"><span>{{f.label}}</span><small v-if="draft[f.key]" class="muted">{{sourceLabel(sources[f.key])}}</small></label>
       <div class="album-meta-input">
         <textarea v-if="f.key==='description'" :id="'album-meta-'+f.key" class="field" rows="5" :value="draft[f.key]||''" :disabled="busy" placeholder="输入专辑介绍" @input="edit(f.key,$event.target.value)"/>
-        <input v-else :id="'album-meta-'+f.key" class="field" :value="draft[f.key]||''" :disabled="busy" placeholder="YYYY-MM-DD / YYYY" @input="edit(f.key,$event.target.value)"/>
+        <input v-else :id="'album-meta-'+f.key" class="field" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD / YYYY':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
         <div v-if="actions[f.key].length" class="album-meta-plugins"><button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><Puzzle class="ic"/>获取</button></div>
       </div>
     </div>

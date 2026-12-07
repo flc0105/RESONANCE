@@ -22,7 +22,7 @@ CFG={'app_id':'123456789','token':'test-token','proxy':'http://127.0.0.1:7890'}
 def response(desc=DESC, aid=AID, app_id=CFG['app_id']):
     data={'id':aid,'artist':{'name':'TK'},'title':'egomaniac feedback','release_date_original':'2021-10-13',
           'tracks_count':1,'tracks':{'items':[{'id':12,'title':'unravel','track_number':1,'media_number':1,'streamable':True}], 'total':1},
-          'streamable':True,'description':desc,'description_language':'ja'}
+          'streamable':True,'copyright':'(P) 2021 Sony Music Labels Inc.','description':desc,'description_language':'ja'}
     raw=json.dumps(data,ensure_ascii=False).encode('utf-8')
     return data,raw,{'album_id':aid,'app_id':app_id,'http_status':200,'x_language_code':'ja','catalog_sha256':hashlib.sha256(raw).hexdigest(),'retrieved_at_utc':'2026-12-07T00:00:00+00:00'}
 
@@ -51,15 +51,16 @@ class MetadataTests(unittest.TestCase):
             results=self.call('metadata.search',dict(self.params,keyword=' TK egomaniac feedback '))
             self.assertEqual(len(results),1);self.assertEqual(results[0]['url'],URL);client.search.assert_called_once_with('TK egomaniac feedback')
             result=self.call('metadata.fetch',self.params)
-            self.assertEqual(result['meta'],{'description':DESC.replace('<br /><br />','\n\n'),'release_date':'2021-10-13'})
+            self.assertEqual(result['meta'],{'description':DESC.replace('<br /><br />','\n\n'),'release_date':'2021-10-13','copyright':'(P) 2021 Sony Music Labels Inc.'})
             self.assertEqual(result['raw'].encode(),raw);self.assertEqual(result['descriptionLanguage'],'ja')
             self.assertEqual(self.call('metadata.fetch',dict(self.params,field='release_date'))['cacheOrigin'],'cache')
+            self.assertEqual(self.call('metadata.fetch',dict(self.params,field='copyright'))['meta']['copyright'],'(P) 2021 Sony Music Labels Inc.')
             client.catalog.assert_called_once_with(AID)
             self.assertEqual(self.lib.tracks(album='local')['album_meta']['meta'],{})
-            save_meta(self.lib,'local',result['meta'],{'description':'qobuz','release_date':'qobuz'})
+            save_meta(self.lib,'local',result['meta'],{'description':'qobuz','release_date':'qobuz','copyright':'qobuz'})
             client.catalog.return_value=response('')
             refreshed=self.call('metadata.fetch',dict(self.params,refresh=True))
-            self.assertEqual(refreshed['meta'],{'release_date':'2021-10-13'})
+            self.assertEqual(refreshed['meta'],{'release_date':'2021-10-13','copyright':'(P) 2021 Sony Music Labels Inc.'})
             self.assertEqual(self.call('metadata.fetch',self.params)['meta'],refreshed['meta']);self.assertEqual(client.catalog.call_count,2)
         self.call('qobuz.settings.save',{'token':'new-token'})
         self.state.set_enabled('qobuz',True)

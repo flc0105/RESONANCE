@@ -98,6 +98,6 @@ class AppleMetadata:
             raise ValueError('Apple Music 元数据超过 16 MiB')
         notes = a.get('editorialNotes') or {}
         if not isinstance(notes, dict): notes = {}
-        return dict(meta=mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short')), url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
+        return dict(meta=mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short'), copyright=a.get('copyright')), url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
                     catalogs=[aid], trackTitles=[t.get('attributes', {}).get('name') or '' for t in tracks],
                     raw=raw, filename=aid+'.json', format='json')

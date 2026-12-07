@@ -3,7 +3,7 @@ import json
 import re
 from datetime import date
 
-FIELDS = frozenset(('description', 'release_date'))
+FIELDS = frozenset(('description', 'release_date', 'copyright'))
 
 
 def release_date(value):

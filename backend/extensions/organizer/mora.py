@@ -141,7 +141,7 @@ def candidate(value, catalogs, track_ids, *, raw=None):
     remote_tracks = {str(t['musicId']) for t in tracks if t.get('musicId') is not None}
     return dict(url=product_url(value), raw=raw, filename='packageMeta.jsonp', format='jsonp', title=data.get('title'), artist=data.get('artistName'),
                 date=data.get('dispStartDate') or data.get('startDate') or '',
-                meta=mapped_meta(data.get('packageComment'), data.get('startDate') or data.get('dispStartDate'), data.get('metaDescription')),
+                meta=mapped_meta(data.get('packageComment'), data.get('startDate') or data.get('dispStartDate'), data.get('metaDescription'), copyright=data.get('master')),
                 bits=data.get('bitPerSample'), rate=data.get('samplingFreq'), tracks=len(tracks),
                 catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(catalogs)&remote_catalogs),
                 matchedTracks=len(set(track_ids)&remote_tracks), localTracks=len(set(track_ids)),

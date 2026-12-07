@@ -20,7 +20,7 @@ class PlainText(HTMLParser):
             self.parts.append('\n')
 
 
-def mapped_meta(description, date, fallback=None):
+def mapped_meta(description, date, fallback=None, *, copyright=None):
     meta = {}
     for value in (description, fallback):
         if not isinstance(value, str) or not value.strip():
@@ -36,4 +36,6 @@ def mapped_meta(description, date, fallback=None):
         meta['release_date'] = release_date(date)
     except ValueError:
         pass
+    if isinstance(copyright, str) and copyright.strip():
+        meta['copyright'] = copyright.strip()
     return meta

@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 from . import mora
 from .apple import AppleMetadata, album_id
 from ...library import ident
+from ...album_meta import FIELDS
 from ...metadata_cache import read_raw, save_raw
 
 
@@ -54,7 +55,7 @@ class OnlineMetadata:
             if not self.cache_dir:
                 return fetch()
             path = self.cache_path(provider, url)
-            if params.get('field') in ('description', 'release_date') and not params.get('refresh'):
+            if isinstance(params.get('field'), str) and params['field'] in FIELDS and not params.get('refresh'):
                 try:
                     return fetch(raw=read_raw(path, mora.MAX_RESPONSE_BYTES).decode('utf-8'))
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
