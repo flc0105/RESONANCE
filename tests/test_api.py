@@ -51,6 +51,19 @@ class ApiTests(unittest.TestCase):
             'file':(io.BytesIO(m3u.encode()),'export.m3u8'),'format':'m3u8','mode':'path'})
         self.assertEqual(path_preview.json['entries'][0]['candidates'],[self.track['id']])
 
+    def test_playlist_batch_remove_route(self):
+        h={'Authorization':'Bearer '+self.token}
+        pid=self.lib.create_playlist('Batch')['id']; other=self.lib.create_playlist('Other')['id']
+        for pl in (pid,other): self.lib.add_items(pl,[self.track['id']])
+        item=self.lib.playlist(pid)['items'][0]['item_id']; foreign=self.lib.playlist(other)['items'][0]['item_id']
+        url=f'/api/playlists/{pid}/items'
+        self.assertEqual(self.c.delete(url,json={'item_ids':[item]}).status_code,401)
+        self.assertEqual(self.c.delete(url,headers=h,json={'item_ids':[item,foreign]}).status_code,400)
+        self.assertEqual(len(self.lib.playlist(pid)['items']),1)
+        result=self.c.delete(url,headers=h,json={'item_ids':[item]})
+        self.assertEqual(result.status_code,200);self.assertEqual(result.json['items'],[])
+        self.assertEqual(len(self.lib.playlist(other)['items']),1);self.assertTrue(self.file.exists())
+
     def test_global_search_route(self):
         h={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.get('/api/search?q=Test').status_code,401)

@@ -133,3 +133,5 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
  [data-context-hold] img{-webkit-user-drag:none}
  [data-context-hold] :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])),[data-context-hold] [contenteditable]:not([contenteditable="false"]) *{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
 }
+
+.ui-checkbox input:indeterminate+.ui-checkbox-mark{background:var(--accent);border-color:var(--accent);color:var(--bg)}.ui-checkbox-mixed{font-size:15px;line-height:1;font-weight:600}

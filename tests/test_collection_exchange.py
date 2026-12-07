@@ -53,7 +53,7 @@ class CollectionExchangeTests(unittest.TestCase):
         self.lib.collections.favorite('b',True);self.lib.collections.favorite('d',True)
         fav=json.loads(export_collection(self.lib,'favorites',None,'json')['text'])
         self.assertEqual(fav['format'],'resonance.favorites')
-        self.assertEqual([r['title'] for r in fav['tracks']],['夜','Brave Shine'])
+        self.assertEqual([r['title'] for r in fav['tracks']],['Brave Shine','夜'])
         self.assertEqual(set(fav['tracks'][0]),set(self.entry()))
 
     def test_modes_are_independent_and_metadata_uses_all_three_fields(self):
@@ -120,3 +120,40 @@ class CollectionExchangeTests(unittest.TestCase):
         self.assertEqual(json.loads(export_collection(self.lib,'favorites',None,'json')['text'])['tracks'][0]['library_id'],self.roots[1])
         with self.assertRaises(ValueError): export_collection(self.lib,'favorites',None,'m3u8')
         self.assertEqual(self.match([self.entry(library_id=self.roots[1],relative_path='01.flac')],'path')['entries'][0]['candidates'],[])
+
+    def test_favorite_export_order_matches_listing_and_roundtrips(self):
+        # Deliberately make favorite time differ from album order, including timestamp ties.
+        for t in ('b','d','a','e','c'):
+            self.lib.collections.favorite(t,True)
+        with self.lib.db() as db:
+            db.execute("UPDATE favorites SET added='2026-01-01' WHERE track_id IN ('a','c')")
+            db.execute("UPDATE favorites SET added='2026-02-01' WHERE track_id IN ('b','d','e')")
+            db.execute("UPDATE tracks SET added_at=123 WHERE id='b'")
+        for sort in ('','artist','title','plays','recent','favorite_added'):
+            expected=[r['id'] for r in self.lib.tracks(favorite=True,sort=sort)['items']]
+            for fmt in ('json','m3u8'):
+                with self.subTest(sort=sort,fmt=fmt):
+                    text=export_collection(self.lib,'favorites',None,fmt,sort)['text']
+                    ids=[row['candidates'][0] for row in preview_import(self.lib,text,fmt,'path')['entries']]
+                    self.assertEqual(ids,expected)
+                    pid=self.lib.import_collection('new',ids,name='roundtrip')['playlist_id']
+                    self.assertEqual([r['id'] for r in self.lib.playlist(pid)['items']],expected)
+        self.assertNotEqual([r['id'] for r in self.lib.tracks(favorite=True)['items']],
+                            [r['id'] for r in self.lib.tracks(favorite=True,sort='favorite_added')['items']])
+
+    def test_batch_remove_is_scoped_and_atomic(self):
+        pid=self.lib.create_playlist('source')['id']; other=self.lib.create_playlist('other')['id']
+        self.lib.add_items(pid,['c','b','a','d']); self.lib.add_items(other,['b','d'])
+        self.lib.collections.favorite('b',True)
+        items=self.lib.playlist(pid)['items']; foreign=self.lib.playlist(other)['items'][0]['item_id']
+        for invalid in ([items[0]['item_id'],foreign],[items[0]['item_id'],99999],[],[True],['1']):
+            with self.assertRaises(ValueError): self.lib.remove_items(pid,invalid)
+            self.assertEqual([t['id'] for t in self.lib.playlist(pid)['items']],['c','b','a','d'])
+        self.lib.remove_items(pid,[items[1]['item_id'],items[3]['item_id']])
+        self.assertEqual([t['id'] for t in self.lib.playlist(pid)['items']],['c','a'])
+        self.assertEqual([t['id'] for t in self.lib.playlist(other)['items']],['b','d'])
+        self.assertIn('b',self.lib.collections.state()['favorites'])
+        self.assertTrue((self.dirs[0]/'new/02.flac').exists())
+        self.lib.add_items(pid,['e'])
+        self.assertEqual([t['id'] for t in self.lib.playlist(pid)['items']],['c','a','e'])
+        self.lib.remove_item(pid,items[1]['item_id'])  # Existing single removal remains idempotent.

@@ -12,7 +12,7 @@ MAX_TRACKS = 10000  # Same batch size as playlist insertion.
 MAX_FILE_BYTES = 16 * 1024 * 1024
 
 
-def export_collection(library, target, playlist_id, file_format):
+def export_collection(library, target, playlist_id, file_format, sort=''):
     if file_format not in ('json', 'm3u8'):
         raise ValueError('Invalid export format')
     with library.db() as c:
@@ -26,8 +26,7 @@ def export_collection(library, target, playlist_id, file_format):
                 WHERE i.playlist_id=? ORDER BY i.position,i.id''', (playlist_id,)).fetchall()
         elif target == 'favorites':
             name, kind = '我的收藏', FAVORITES
-            rows = c.execute('''SELECT t.* FROM favorites f JOIN tracks t ON t.id=f.track_id
-                ORDER BY f.added DESC,f.rowid DESC''').fetchall()
+            rows = c.execute('SELECT tracks.* FROM tracks WHERE EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id) ORDER BY '+library.track_order(sort)).fetchall()
         else:
             raise ValueError('Invalid collection')
     if file_format == 'json':
