@@ -3,6 +3,7 @@ import json
 import re
 import unicodedata
 from datetime import date
+from .metadata_links import save_links, relocate_links
 
 FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre'))
 
@@ -46,7 +47,7 @@ def get_meta(c, album_id):
     return {key: json.loads(row[key]) if row else {} for key in ('meta', 'sources')}
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None):
+def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
     if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) - FIELDS:
         raise ValueError('无效专辑元数据')
     cleaned, provenance = {}, {}
@@ -68,6 +69,8 @@ def save_meta(library, album_id, meta, sources, track_changes=None):
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
+        if links is not None:
+            save_links(c, album_id, links)
         if track_changes is not None:
             from .track_meta import save_changes
             save_changes(c, album_id, track_changes)
@@ -85,6 +88,7 @@ def relocate_meta(c, moves):
         if len(destinations) != 1 or old in destinations or c.execute('SELECT 1 FROM tracks WHERE album_id=? LIMIT 1', (old,)).fetchone():
             continue
         target = next(iter(destinations))
+        relocate_links(c, old, target)
         original = get_meta(c, old)
         if not original['meta']:
             continue

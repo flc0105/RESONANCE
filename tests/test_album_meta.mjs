@@ -38,7 +38,7 @@ test('Qobuz exact local ID loads once, returns selected field and reuses whole r
  const data={url:'https://play.qobuz.com/album/n41jgqoxa3swa',meta:{description:'紹介\n\n©Copyright CD Journal',release_date:'2021-10-13',copyright:'(P) 2021 Sony Music Labels Inc.'},raw:'{}',format:'json',cacheOrigin:'history'}
  function panel(field){let mount,dispose;const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',source:'Qobuz',field,cachedCandidates:cache}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',qobuzId:'n41jgqoxa3swa'}:data}},'provider,candidateField,acceptField,fetchMetadata,metadata');return {vm,mount,dispose}}
  const a=panel('description');await a.mount();assert.equal(a.vm.provider.value,'qobuz');assert.equal(a.vm.candidateField.value,data.meta.description);a.vm.acceptField();assert.equal(events.at(-1)[1].source,'qobuz');a.dispose()
- const b=panel('release_date');await b.mount();assert.equal(b.vm.candidateField.value,'2021-10-13');b.vm.acceptField();assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>x.ext==='organizer'));await b.vm.fetchMetadata(data.url,true);assert.equal(calls.at(-1).params.refresh,true);b.dispose();const c=panel('copyright');await c.mount();assert.equal(c.vm.candidateField.value,data.meta.copyright);c.vm.acceptField();assert.equal(events.at(-1)[1].meta.copyright,data.meta.copyright);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,2);c.dispose()
+ const b=panel('release_date');await b.mount();assert.equal(b.vm.candidateField.value,'2021-10-13');b.vm.acceptField();assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>x.ext==='organizer'));await b.vm.fetchMetadata(data.url,true);assert.equal(calls.at(-1).params.refresh,true);b.dispose();const c=panel('copyright');await c.mount();assert.equal(c.vm.provider.value,'apple');assert.equal(c.vm.candidateField.value,'');await c.vm.fetchMetadata('123');assert.equal(c.vm.candidateField.value,data.meta.copyright);c.vm.acceptField();assert.equal(events.at(-1)[1].meta.copyright,data.meta.copyright);assert.equal(events.at(-1)[1].source,'apple');assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,3);c.dispose()
 })
 
 
@@ -76,10 +76,10 @@ test('Composer editor loads complete album independently, fills only empty rows,
  await vm.loadTracks();await vm.loadTracks();assert.equal(calls.length,1);assert.equal(vm.trackRows.value.length,3)
  vm.fetchComposers(vm.trackActions.value[0]);assert.equal(opened[0][1].selectedProvider,'apple')
  const result={source:'apple',trackCredits:rows.map(r=>({id:r.id,matched:true,composer:['Online','Other']}))}
- opened[0][2](result);assert.deepEqual(vm.trackChanges.value,[{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}}]);assert.equal(vm.trackRows.value[0].text,'Local');assert.equal(vm.trackRows.value[2].text,'')
+ opened[0][2](result);assert.deepEqual(vm.trackChanges.value,[{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}}]);assert.deepEqual(vm.trackRows.value[0].composer,['Local']);assert.deepEqual(vm.trackRows.value[2].composer,[])
  vm.replaceExisting.value=true;vm.fetchComposers(vm.trackActions.value[0]);opened[1][2](result);assert.equal(vm.trackChanges.value.length,3)
- vm.restoreTag(vm.trackRows.value[0]);vm.editComposer(vm.trackRows.value[2],'Manual\nSecond');await vm.save()
- assert.deepEqual(calls[1][2],{meta:{genre:['Rock']},sources:{genre:'apple'},track_changes:[{id:'a',meta:{},sources:{}},{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}},{id:'c',meta:{composer:['Manual','Second']},sources:{composer:'manual'}}]})
+ vm.restoreTag(vm.trackRows.value[0]);vm.editComposer(vm.trackRows.value[2],['Manual; Second','A & B']);await vm.save()
+ assert.deepEqual(calls[1][2],{meta:{genre:['Rock']},sources:{genre:'apple'},track_changes:[{id:'a',meta:{},sources:{}},{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}},{id:'c',meta:{composer:['Manual; Second','A & B']},sources:{composer:'manual'}}]})
  assert.equal(events[0][0],'saved')
  assert.match(text,/width:min\(720px,calc\(100vw - 32px\)\)/)
 })
@@ -90,4 +90,33 @@ test('Composer panel defaults to Apple, reuses full cache, selects matched nonem
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'composer',source:'Qobuz',cachedCandidates:{apple:{url:'123',raw:'raw',meta:{genre:['Rock']}}}}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album'}:data}},'provider,selectedTracks,acceptField,candidateField')
  await mount();assert.equal(vm.provider.value,'apple');assert.deepEqual(vm.selectedTracks.value,['a','c']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1)
  vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits,[data.trackCredits[0],data.trackCredits[2]]);dispose()
+})
+
+test('linked catalog identities reload automatically in a new dialog, no search and Apple copyright default',async()=>{
+ const text=await read('extensions/organizer/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
+ const links={apple:'123',mora:'https://mora.jp/package/label/id/',qobuz:'n41jgqoxa3swa'}
+ const data={url:'https://music.apple.com/jp/album/a/123',meta:{copyright:'℗ Label'},cacheOrigin:'cache'}
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'copyright',source:'Qobuz',selectedProvider:'qobuz'}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',links}:data}},'provider,candidateField,acceptField,switchProvider')
+ await mount();assert.equal(vm.provider.value,'apple');assert.equal(calls.at(-1).params.url,'123');assert.equal(vm.candidateField.value,'℗ Label');vm.acceptField();assert.equal(events.at(-1)[1].productRef,data.url)
+ await vm.switchProvider('mora');assert.equal(calls.at(-1).params.url,links.mora);assert.ok(calls.every(c=>c.action!=='metadata.search'));dispose()
+})
+
+test('confirmed product link is saved in same request; pending Token input is committed before save',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),calls=[],opened=[]
+ const extensions={actions:mount=>registeredActions(['organizer'],mount),open:(...a)=>opened.push(a)}
+ const rows=[{id:'a',title:'Song',track_meta:{meta:{composer:['A; B']},sources:{composer:'tag'}}}]
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'actions,fetchField,loadTracks,trackRows,setTokenEditor,editComposer,save')
+ await vm.loadTracks();vm.fetchField('copyright',vm.actions.value.copyright[0]);opened[0][2]({source:'apple',productRef:'123',meta:{copyright:'℗ Label'}})
+ vm.setTokenEditor('a',{commit:()=>vm.editComposer(vm.trackRows.value[0],['A; B','C & D'])});await vm.save()
+ assert.deepEqual(calls.at(-1)[2].links,{apple:'123'});assert.deepEqual(calls.at(-1)[2].track_changes[0].meta.composer,['A; B','C & D'])
+ assert.match(text,/<UiTokenInput/);assert.doesNotMatch(text,/rows="2"/);assert.match(text,/align-items:center/)
+})
+
+test('Token input preserves punctuation, commits on Enter, ignores IME confirmation, edits and removes independently',async()=>{
+ const text=await read('components/ui/UiTokenInput.vue'),props={modelValue:['A; B'],label:'Composer'},events=[]
+ const vm=make(text,{ref,nextTick:async()=>{},defineProps:()=>props,defineEmits:()=> (name,value)=>{events.push(value);props.modelValue=value},defineExpose:()=>{}},'draft,commit,edit,remove,onKey')
+ vm.draft.value='C & D';vm.onKey({key:'Enter',isComposing:true});assert.equal(events.length,0)
+ vm.onKey({key:'Enter',preventDefault(){}});assert.deepEqual(props.modelValue,['A; B','C & D'])
+ await vm.edit(0);vm.draft.value='X, Y; Z';vm.commit();assert.deepEqual(props.modelValue,['X, Y; Z','C & D'])
+ vm.remove(1);assert.deepEqual(props.modelValue,['X, Y; Z']);vm.draft.value='another';vm.commit();assert.deepEqual(props.modelValue,['X, Y; Z','another'])
 })

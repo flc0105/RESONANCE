@@ -13,7 +13,7 @@ const fieldMode=Object.hasOwn(fieldLabels,field)
 const sessionCandidates=fieldMode?(props.context.cachedCandidates||{}):{}
 const {cachedCandidates,...requestContext}=props.context
 const providerLabels={mora:'mora',apple:'Apple Music JP',qobuz:'Qobuz'}
-const provider=ref(field==='composer'?(props.context.selectedProvider||'apple'):field==='genre'?(props.context.selectedProvider==='qobuz'?'qobuz':'apple'):fieldMode&&props.context.selectedProvider?props.context.selectedProvider:String(props.context.source||'').toLowerCase()==='qobuz'?'qobuz':props.context.source&&props.context.source!=='mora'?'apple':'mora')
+const provider=ref(field==='copyright'?'apple':field==='composer'?(props.context.selectedProvider||'apple'):field==='genre'?(props.context.selectedProvider==='qobuz'?'qobuz':'apple'):fieldMode&&props.context.selectedProvider?props.context.selectedProvider:String(props.context.source||'').toLowerCase()==='qobuz'?'qobuz':props.context.source&&props.context.source!=='mora'?'apple':'mora')
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
 const selectedGenres=ref([]),selectedTracks=ref([])
 const top=ref(null),notice=ref(''),noticeError=ref(false)
@@ -52,8 +52,9 @@ async function useCached(value){
   if(field==='genre'&&value==='apple'&&!data.genreLocaleAttempted){await fetchMetadata(data.url);return true}
   setMetadata(data);return true
 }
-async function initial(){const data=await request('metadata.context',{});if(valid()&&data){local.value=data;keyword.value=`${data.artist} ${data.album}`;if(!await useCached(provider.value)&&provider.value==='qobuz'&&data.qobuzId){url.value=data.qobuzId;await fetchMetadata(url.value)}}}
-async function switchProvider(value){if(busy.value||provider.value===value)return;provider.value=value;setMetadata(null);url.value=value==='qobuz'?local.value?.qobuzId||'':'';candidates.value=[];error.value='';dismissNotice();if(!await useCached(value)&&value==='qobuz'&&url.value)fetchMetadata(url.value)}
+function linkedProduct(value){return fieldMode?local.value?.links?.[value]||(value==='qobuz'?local.value?.qobuzId||'':''):value==='qobuz'?local.value?.qobuzId||'':''}
+async function initial(){const data=await request('metadata.context',{});if(valid()&&data){local.value=data;keyword.value=`${data.artist} ${data.album}`;if(!await useCached(provider.value)){const ref=linkedProduct(provider.value);if(ref)await fetchMetadata(ref)}}}
+async function switchProvider(value){if(busy.value||provider.value===value)return;provider.value=value;setMetadata(null);url.value=linkedProduct(value);candidates.value=[];error.value='';dismissNotice();if(!await useCached(value)&&url.value)await fetchMetadata(url.value)}
 async function search(){
   if(busy.value||!local.value||!keyword.value.trim())return
   candidates.value=[];setMetadata(null)
@@ -67,7 +68,7 @@ async function fetchMetadata(value,refresh=false){
   if(busy.value||!local.value||!value.trim())return
   setMetadata(null);url.value=value
   const data=await request('metadata.fetch',{provider:provider.value,url:value,...(refresh?{refresh:true}:{})})
-  if(valid()&&data){setMetadata(data);if(fieldMode)sessionCandidates[provider.value]=data;await showNotice(`已获取 ${providerName.value} 元数据`)}
+  if(valid()&&data){setMetadata(data);if(fieldMode)sessionCandidates[provider.value]=data;await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`)}
 }
 function downloadMetadata(){
   if(!metadata.value?.raw)return
@@ -79,7 +80,7 @@ function moraSpec(item){return [Number(item.bits)>0?`${item.bits} bit`:'位深�
 const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
 function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
 const candidateField=computed(()=>field==='composer'?selectedTracks.value.length:field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
-function acceptField(){if(!busy.value&&candidateField.value)emit('result',{source:provider.value,trackCredits:field==='composer'?metadata.value.trackCredits.filter(t=>selectedTracks.value.includes(t.id)):undefined,meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
+function acceptField(){if(!busy.value&&candidateField.value)emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:field==='composer'?metadata.value.trackCredits.filter(t=>selectedTracks.value.includes(t.id)):undefined,meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
 onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </script>
 <template>
@@ -92,7 +93,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
       <span>{{provider==='mora'?'配信日期':'发行日期'}}：{{metadata.date||'—'}}</span>
       <template v-if="provider==='mora'"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}} · 匹配：{{metadata.catalogMatches.join(' / ')||'—'}}</small><small class="muted">曲目 ID 匹配 {{metadata.matchedTracks}} / {{metadata.localTracks}} · {{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
       <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
-      <small v-if="provider==='qobuz'&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
+      <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
       <template v-if="fieldMode"><div v-if="field==='composer'" class="org-meta-preview"><small class="muted">Composer · {{selectedTracks.length}} / {{metadata.trackCredits?.length||0}} 首</small><div v-for="t in metadata.trackCredits||[]" :key="t.id" class="org-composer-row"><UiCheckbox :model-value="selectedTracks.includes(t.id)" :disabled="busy||!t.matched||!t.composer.length" @update:model-value="v=>{selectedTracks=v?[...selectedTracks,t.id]:selectedTracks.filter(id=>id!==t.id)}">{{t.disc||1}}-{{t.track||'—'}} {{t.title}}</UiCheckbox><small class="muted">{{!t.matched?'未匹配':t.composer.join('、')||'无 Composer'}}</small></div></div><div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div><div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else class="muted">该商品未提供此字段</p></template><button v-if="fieldMode||provider==='qobuz'" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
       <details><summary>曲目列表</summary><ol><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol></details>
       <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>

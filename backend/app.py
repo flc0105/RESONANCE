@@ -153,7 +153,7 @@ def create_app(test_config=None):
     def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),**paging()))
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
-        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes')))
+        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),v.get('links')))
     @app.get('/api/albums/<album_id>/track-meta')
     def album_track_metadata(album_id): return jsonify(album_tracks(lib,album_id))
     @app.get('/api/tracks')

@@ -1,3 +1,8 @@
+## v0.1.159
+
+- Store complete shared Apple, mora and Qobuz metadata responses in SQLite, with atomic raw/context writes, account and locale isolation, and persistent confirmed per-album product links. Reuse linked cache on reopening; keep downloader task evidence and download/tagging behavior unchanged. Provide an explicit offline migration command for old file caches and schema, without a runtime legacy cache path.
+- Default Copyright to Apple Music JP. Replace Composer textareas with single-line token inputs, preserve literal punctuation in manual names, align compact track rows and source labels, and retain visible dialog header/footer on long lists.
+
 ## v0.1.158
 
 - Fix mora Composer matching for single-disc releases with omitted disc numbers, and validate the supplied track duration in seconds. Preserve trusted ID matching and reject ambiguous multi-disc positions.

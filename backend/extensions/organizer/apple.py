@@ -4,7 +4,6 @@ import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
 from .meta_fields import mapped_meta, mapped_genres
-from ...metadata_cache import read_raw, save_raw
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
 
 
@@ -83,7 +82,7 @@ class AppleMetadata:
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
         return self.summarize(aid, data, raw)
 
-    def localized_genres(self, value, cache_path=None, refresh=False):
+    def localized_genres(self, value, cache=None, refresh=False):
         """English attributes for the same JP catalog album, separate from full Japanese data."""
         aid = album_id(value)
 
@@ -93,15 +92,15 @@ class AppleMetadata:
                 raise ValueError('Apple Music 专辑身份不匹配')
             return mapped_genres(albums[0]['attributes'].get('genreNames'))
 
-        if cache_path is not None and not refresh:
+        if cache is not None and not refresh:
             try:
-                return extract(json.loads(read_raw(cache_path, META_LIMIT)))
+                return extract(json.loads(cache.load('apple', aid, 'jp', 'en-US', META_LIMIT)[0]))
             except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
                 pass
         data = self.client.catalog('jp', f'albums/{aid}?l=en-US', time.monotonic()+45)
         genres = extract(data)
-        if genres and cache_path is not None:
-            save_raw(cache_path, json.dumps(data, ensure_ascii=False))
+        if genres and cache is not None:
+            cache.save('apple', aid, 'jp', 'en-US', json.dumps(data, ensure_ascii=False))
         return genres
 
     @staticmethod

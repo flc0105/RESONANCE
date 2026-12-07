@@ -8,6 +8,7 @@ from backend.album_meta import save_meta, get_meta, relocate_meta, release_date
 from backend.extensions.organizer import mora
 from backend.extensions.organizer.apple import AppleMetadata
 from backend.extensions.organizer.metadata import OnlineMetadata
+from backend.metadata_links import cache_key, links_for
 
 
 class AlbumMetaTests(unittest.TestCase):
@@ -81,7 +82,7 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertEqual(get_meta(c,'other'),original)
 
     def test_mora_mapping_and_raw_cache(self):
-        service=OnlineMetadata(self.base/'cache'); url='https://mora.jp/package/123/ABC/'
+        service=OnlineMetadata(self.lib.data); url='https://mora.jp/package/123/ABC/'
         source={'title':'Album','artistName':'Artist','packageComment':'紹介','metaDescription':'fallback',
                 'startDate':'2025/11/21 00:00:00','dispStartDate':'2025/11/22 00:00:00',
                 'master':'(P) 2025 sanapri','packageId':'CAT','trackList':[{'musicId':'ID','title':'Song'}]}
@@ -92,17 +93,17 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-21','copyright':'(P) 2025 sanapri'})
             self.assertEqual(result['catalogMatches'],['CAT'])
             # Reopen a new service and a new local album: cache hit, local matches recomputed.
-            again=OnlineMetadata(self.base/'cache').candidate(dict(params,field='copyright'),{'catalogs':[],'trackIds':[]})
+            again=OnlineMetadata(self.lib.data).candidate(dict(params,field='copyright'),{'catalogs':[],'trackIds':[]})
             self.assertEqual(again['raw'],raw);self.assertEqual(again['matchedTracks'],0);self.assertEqual(again['catalogMatches'],[])
             fetch.assert_called_once()
             service.candidate(dict(params,refresh=True),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,2)
             # A different remote product may never reuse the first product's cache.
             service.candidate(dict(params,url='https://mora.jp/package/123/XYZ/'),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,3)
-        self.assertEqual(service.cache_path('mora',url).read_text(),raw)
-        with self.assertRaises(ValueError):service.cache_path('mora','https://evil.test/package/123/ABC/')
+        self.assertEqual(service.cache.load(*cache_key('mora',url))[0].decode(),raw)
+        with self.assertRaises(ValueError):cache_key('mora','https://evil.test/package/123/ABC/')
 
     def test_apple_mapping_and_cache_without_notes(self):
-        service=OnlineMetadata(self.base/'cache')
+        service=OnlineMetadata(self.lib.data)
         attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','copyright':'℗ 2025 sanapri','trackCount':1}
         def payload():return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
         # Explicitly construct fixtures so each request owns its response.
@@ -127,7 +128,7 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(save_meta(self.lib,'album',{'genre':[], 'copyright':'℗ Label'},{'genre':'manual'}), {'meta':{'copyright':'℗ Label'},'sources':{'copyright':'manual'}})
 
     def test_apple_genre_localization_is_separate_and_cached(self):
-        service=OnlineMetadata(self.base/'cache')
+        service=OnlineMetadata(self.lib.data)
         attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','trackCount':1,'genreNames':['J-Pop','ミュージック','アニメ'],'editorialNotes':{'standard':'日本語'}}
         def payload(country,path,deadline):
             if path.endswith('l=en-US'):
@@ -146,12 +147,12 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertEqual(fetch.call_args.args[1],'albums/1?l=en-US')
             self.assertEqual(service.candidate(dict(params,field='genre'),local),localized)
             self.assertEqual(fetch.call_count,2)
-            self.assertEqual(service.candidate(params,local),original)
+            self.assertEqual(service.candidate(params,local),dict(original,cacheOrigin='cache'))
             service.candidate(dict(params,field='genre',refresh=True),local)
             self.assertEqual(fetch.call_count,4)
-        self.assertEqual(service.cache_path('apple','1').read_text(),original['raw'])
+        self.assertEqual(service.cache.load(*cache_key('apple','1'))[0].decode(),original['raw'])
         with patch.object(service.apple.client,'catalog',side_effect=ValueError('offline')):
-            (self.base/'cache/apple/jp/en-US/1.json').write_text('{"data":[]}')
+            service.cache.save('apple','1','jp','en-US','{"data":[]}')
             fallback=service.candidate(dict(params,field='genre'),local)
             self.assertEqual(fallback['meta']['genre'],original['meta']['genre'])
             self.assertEqual(fallback['raw'],original['raw'])
