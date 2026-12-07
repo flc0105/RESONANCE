@@ -1,3 +1,15 @@
+## v0.1.145
+
+- Display global-search artists as frameless horizontal rows on mobile (64px circular avatar, name and count to its right) in both All and Artists tabs. Keep desktop and album geometry and shared artist actions unchanged.
+
+## v0.1.144
+
+- Align global search card geometry with the standard album grid in every category. Present search artist avatars without outer card borders or backgrounds; preserve existing card actions and ordinary library pages.
+
+## v0.1.143
+
+- Replace the Banner search destination with unified metadata search across artists, albums and tracks. Add grouped previews, counted categories, paginated results, literal Unicode/alias matching and stable relevance ranking while retaining distinct album and track versions. Reuse existing library cards, track actions and artist credits; preserve search snapshots and scroll across detail navigation with revision invalidation and independent retries. Keep local page and directory searches unchanged; no schema or dependency changes.
+
 ## v0.1.142
 
 - Add create-directory, rename and move actions to file-directory context menus, including unindexed files and cross-library search results. Reuse MusicLibraryPicker and the shared relocation transaction; preserve directory contents and indexed personal data, reject conflicts and unsafe paths, refresh search snapshots and follow relocated browse paths.

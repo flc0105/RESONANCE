@@ -18,6 +18,18 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_global_search_route(self):
+        h={'Authorization':'Bearer '+self.token}
+        self.assertEqual(self.c.get('/api/search?q=Test').status_code,401)
+        overview=self.c.get('/api/search?q=Artist',headers=h)
+        self.assertEqual(overview.status_code,200)
+        self.assertEqual({k:v['total'] for k,v in overview.json.items()},{'artists':1,'albums':1,'tracks':1})
+        page=self.c.get('/api/search?q=Test&type=tracks&limit=1',headers=h)
+        self.assertEqual(page.json['items'][0]['id'],self.track['id'])
+        self.assertEqual(self.c.get('/api/search?q=Test&type=albums',headers=h).json['total'],0)
+        self.assertEqual(self.c.get('/api/search?q=&type=tracks',headers=h).json,{'items':[],'total':0})
+        self.assertEqual(self.c.get('/api/search?q=Test&type=invalid',headers=h).status_code,400)
+
     def test_manual_merge_routes(self):
         h={'Authorization':'Bearer '+self.token};old=self.track['id']
         renamed=self.file.with_name('renamed.flac');self.file.rename(renamed);self.lib.scan()

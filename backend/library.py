@@ -628,6 +628,25 @@ class Library:
         with self.db() as c:
             c.execute('BEGIN')
             return self.album_page(c,where,args,limit,offset,sort=sort)
+    def global_search(self, q, category='all', limit=100, offset=0):
+        """Search indexed, available metadata without inheriting list filters."""
+        categories=('artists','albums','tracks')
+        if category not in ('all',*categories): raise ValueError('Invalid search category')
+        if not isinstance(q,str) or len(q)>512: raise ValueError('Invalid search query')
+        if type(limit) is not int or not 1<=limit<=500 or type(offset) is not int or not 0<=offset<=2**31-1:
+            raise ValueError('Invalid search pagination')
+        keyword=norm(q.strip())
+        wanted=categories if category=='all' else (category,)
+        if not keyword:
+            result={kind:{'items':[],'total':0} for kind in wanted}
+        else:
+            from .global_search import GlobalSearch
+            with self.db() as c:
+                c.execute('BEGIN')
+                search=GlobalSearch(self,c,keyword,norm)
+                result={kind:search.page(kind,{'artists':6,'albums':6,'tracks':10}[kind] if category=='all' else limit,
+                                         0 if category=='all' else offset) for kind in wanted}
+        return result if category=='all' else result[category]
     def artist_detail(self,identity):
         identity=parse_artist_id(identity)
         with self.db() as c:
