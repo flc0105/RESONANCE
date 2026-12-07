@@ -3,6 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
+from .collection_exchange import export_collection, preview_import, MAX_FILE_BYTES
 from .file_locations import manage_location, RelocationRecoveryError
 from .home import Home
 from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
@@ -265,6 +266,23 @@ def create_app(test_config=None):
     @app.post('/api/play-events')
     def play_event():
         v=body(); return jsonify(lib.collections.record(v.get('track_id'),v.get('session_id'),v.get('segments')))
+    @app.get('/api/collection/export')
+    def collection_export():
+        return jsonify(export_collection(lib,request.args.get('target'),request.args.get('playlist_id',type=int),request.args.get('format')))
+    @app.post('/api/collection/import/preview')
+    def collection_import_preview():
+        request.max_content_length=MAX_FILE_BYTES+65536
+        file=request.files.get('file')
+        if file is None: raise ValueError('请选择导入文件')
+        raw=file.read(MAX_FILE_BYTES+1)
+        if len(raw)>MAX_FILE_BYTES: raise ValueError('导入文件不能超过 16 MiB')
+        try: text=raw.decode('utf-8-sig')
+        except UnicodeDecodeError: raise ValueError('导入文件必须使用 UTF-8 编码') from None
+        return jsonify(preview_import(lib,text,request.form.get('format'),request.form.get('mode')))
+    @app.post('/api/collection/import')
+    def collection_import():
+        v=body()
+        return jsonify(lib.import_collection(v.get('target'),v.get('track_ids'),name=v.get('name'),playlist_id=v.get('playlist_id')))
     @app.get('/api/playlists')
     def playlists(): return jsonify(lib.playlists())
     @app.post('/api/playlists')
