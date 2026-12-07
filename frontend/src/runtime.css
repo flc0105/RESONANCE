@@ -293,3 +293,9 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 }
 
 .live-app .queue-large .queue-row:has(+ .queue-summary){border-bottom:0}
+
+/* Separate play/title controls from artist anchors without changing row geometry. */
+.artist-credit-title{color:inherit;background:transparent;border:0;padding:0;text-align:inherit;font-family:inherit;min-width:0;max-width:100%;cursor:pointer}
+.track-title .artist-credit-title,.mini-track .artist-credit-title,.favorite-copy .artist-credit-title{display:block;width:100%}
+.live-app .track-title.credit-unavailable{opacity:.45;cursor:default}.live-app .credit-unavailable .artist-credit-title:disabled{opacity:1}
+.player-cover-link{flex:none}.player-track{cursor:pointer}

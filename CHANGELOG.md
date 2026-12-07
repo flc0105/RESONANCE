@@ -1,3 +1,7 @@
+## v0.1.139
+
+- Link existing artist credits to Artist Identity detail pages across album, track, favorite, playlist, home and playback views. Preserve visible credits and separators, add a thin hover underline, isolate link clicks from playback, and resolve restored queue/download credits against the current library revision. Offline-only credits remain plain text.
+
 ## v0.1.138
 
 - Simplify Signal Path around the actual source, conversion, transport, stream, media engine/state and preferred output rate. Retain HTMLAudioElement and HTTP Range; distinguish direct, converted, local and cached resources, omit duplicate/unknown fields, and remove the persistent Bit-perfect notice. Keep playback and output probe behavior unchanged.

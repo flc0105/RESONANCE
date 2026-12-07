@@ -46,7 +46,7 @@ class ArtistRules:
         self.protected = sorted(protected, key=len, reverse=True)
         self.aliases = resolved
 
-    def split(self, value):
+    def split_spans(self, value):
         # At each name boundary, try protected names before matching literal separators.
         result, start, pos = [], 0, 0
         while pos < len(value):
@@ -63,16 +63,21 @@ class ArtistRules:
             sep = next((s for s in self.separators if value.startswith(s, pos)), None)
             if sep is not None:
                 if name := value[start:pos].strip():
-                    result.append(name)
+                    left = start + len(value[start:pos]) - len(value[start:pos].lstrip())
+                    result.append((left, left + len(name)))
                 pos += len(sep)
                 start = pos
             else:
                 pos += 1
         if name := value[start:].strip():
-            result.append(name)
+            left = start + len(value[start:]) - len(value[start:].lstrip())
+            result.append((left, left + len(name)))
         return result
 
-    def resolve(self, track, primary=False):
+    def split(self, value):
+        return [value[start:end] for start, end in self.split_spans(value)]
+
+    def values(self, track, primary=False):
         # The index already stores each original tag value separately, including MP4/ID3.
         tags = json.loads(track['tags'] or '[]')
         if primary:
@@ -88,7 +93,10 @@ class ArtistRules:
             values = [v for k, v in tags if k.casefold() in ('artist', '©art', 'tpe1')]
             if not values:
                 values = [track['artist'] or 'Unknown Artist']
-        names = [self.aliases.get(name, name) for value in values for name in self.split(value)]
+        return values
+
+    def resolve(self, track, primary=False):
+        names = [self.aliases.get(name, name) for value in self.values(track, primary) for name in self.split(value)]
         return list(dict.fromkeys(names or ['Unknown Artist']))
 
 
@@ -134,6 +142,62 @@ class ArtistIndex:
             if name not in identities:
                 identities[name] = self.ensure(c, name)
             yield identities[name], track['id']
+
+    def credit_parts(self, track, primary, identities):
+        # Display the original credit, including every literal separator. Album Artist
+        # is usually only the first stored tag; never add hidden names to the display.
+        field = 'albumartist' if primary else 'artist'
+        text = track[field] or ''
+        values = self.rules.values(track, primary)
+        if text == ' / '.join(values):
+            displayed = values
+        elif text in values:
+            displayed = [text]
+        else:
+            return []
+        parts, offset, cursor = [], 0, 0
+        for value in displayed:
+            for start, end in self.rules.split_spans(value):
+                name = value[start:end]
+                identity = identities.get(self.rules.aliases.get(name, name))
+                if identity is None:
+                    continue
+                start, end = start + offset, end + offset
+                if cursor < start:
+                    parts.append({'text': text[cursor:start]})
+                parts.append({'text': text[start:end], 'id': identity})
+                cursor = end
+            offset += len(value) + len(' / ')
+        if not parts:
+            return []
+        if cursor < len(text):
+            parts.append({'text': text[cursor:]})
+        return parts
+
+    def credits(self, c, tracks):
+        # Use indexed membership, not a name search or a query per rendered track.
+        # An unavailable track can link only to an identity with a live detail page.
+        result = {}
+        for i in range(0, len(tracks), 500):
+            batch = {t['id']: t for t in tracks[i:i+500]}
+            if not batch:
+                continue
+            for table, primary, field in (('track_artists', False, 'artist_links'),
+                                          ('primary_track_artists', True, 'albumartist_links')):
+                members = {}
+                placeholders = ','.join('?' for _ in batch)
+                for row in c.execute(f"""SELECT m.track_id,a.name,a.id FROM {table} m
+                    JOIN artists a ON a.id=m.artist_id JOIN tracks t ON t.id=m.track_id
+                    WHERE m.track_id IN ({placeholders}) AND (t.available=1 OR EXISTS (
+                      SELECT 1 FROM track_artists x JOIN tracks live ON live.id=x.track_id
+                      WHERE x.artist_id=a.id AND live.available=1
+                      UNION ALL
+                      SELECT 1 FROM primary_track_artists x JOIN tracks live ON live.id=x.track_id
+                      WHERE x.artist_id=a.id AND live.available=1))""", list(batch)):
+                    members.setdefault(row['track_id'], {})[row['name']] = row['id']
+                for tid, track in batch.items():
+                    result.setdefault(tid, {})[field] = self.credit_parts(track, primary, members.get(tid, {}))
+        return result
 
     def replace_track(self, c, track):
         identities = {}
