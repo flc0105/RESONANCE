@@ -73,7 +73,7 @@ function playFavorite(i){p.playTrack(favorites.value,i)}
 <section ref="view" id="artist" class="view runtime-view artist-detail">
   <div class="breadcrumb"><RouterLink :to="listLink">艺术家</RouterLink><ChevronRight class="ic"/><span>{{artist?.name||'艺术家详情'}}</span></div>
   <template v-if="detail">
-    <ArtistActions :key="artist.id" :artist="artist" @changed="load" v-slot="{actions,select,busy}">
+    <ArtistActions :key="artist.id" :artist="artist" @changed="l.revision++" v-slot="{actions,select,busy}">
       <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="actions" :busy="busy" @select="select" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
       <header class="identity">
         <div class="identity-copy"><div class="eyebrow">ARTIST</div><h1>{{artist.name}}</h1><div class="summary"><span>{{primary.length}} 张主创专辑</span><i/><span>{{artist.count}} 首曲目</span><i/><span>{{detail.favorite_count}} 首收藏</span></div></div>
