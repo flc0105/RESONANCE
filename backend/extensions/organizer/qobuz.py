@@ -3,7 +3,8 @@ from ..qobuz.client import Client, album_id
 from ..qobuz.settings import ConnectionSettings, require_credentials
 from ..qobuz.catalog_cache import CatalogCache
 from ..qobuz.tagging import display_title, name, tracks
-from .meta_fields import mapped_meta
+from .meta_fields import mapped_meta, mapped_genres
+from ...album_meta import genre_key
 
 
 def require_metadata_credentials(cfg):
@@ -11,6 +12,23 @@ def require_metadata_credentials(cfg):
         require_credentials(cfg)
     except ValueError as exc:
         raise ValueError(f'{exc}，请前往设置 → 插件管理 → Album Organizer → Qobuz 设置') from exc
+
+
+def catalog_genres(data):
+    genre = data.get('genre')
+    if not isinstance(genre, dict):
+        return []
+    name, slug = genre.get('name'), genre.get('slug')
+    # Prefer the supplied leaf spelling when it corresponds to the same slug.
+    paths = data.get('genres_list')
+    if isinstance(paths, list) and isinstance(slug, str) and slug.strip():
+        for path in reversed(paths):
+            if not isinstance(path, str):
+                continue
+            leaf = path.rsplit('→', 1)[-1].strip()
+            if leaf.isascii() and genre_key(leaf).replace(' ', '-') == genre_key(slug):
+                return mapped_genres([leaf])
+    return mapped_genres([name])
 
 
 class QobuzMetadata:
@@ -50,9 +68,13 @@ class QobuzMetadata:
                 data, raw, context = client.catalog(aid)
             self.cache.save(cfg, aid, raw, context)
             origin = 'online'
+        meta = mapped_meta(data.get('description'), data.get('release_date_original'), copyright=data.get('copyright'))
+        genres = catalog_genres(data)
+        if genres:
+            meta['genre'] = genres
         return dict(url='https://play.qobuz.com/album/'+aid, title=display_title(data), artist=name(data,'artist'),
                     date=data.get('release_date_original'), tracks=len(tracks(data)), catalogs=[aid],
                     trackTitles=[display_title(t) for t in tracks(data)],
-                    meta=mapped_meta(data.get('description'), data.get('release_date_original'), copyright=data.get('copyright')),
+                    meta=meta,
                     descriptionLanguage=data.get('description_language'), cacheOrigin=origin,
                     raw=raw.decode('utf-8'), filename=aid+'.json', format='json')

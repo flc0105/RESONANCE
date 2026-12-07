@@ -130,3 +130,20 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(client.catalog(AID)[1],raw);api.assert_called_once_with('album/get',album_id=AID,offset=0,limit=500)
         data['tracks']['total']=2
         with self.assertRaises(ValueError):validate_catalog(AID,data)
+
+    def test_genre_from_shared_cache_without_downloader(self):
+        data,_,ctx=response()
+        data['genre']={'name':'ロック','slug':'rock'}
+        data['genres_list']=['Pop/Rock','Pop/Rock→Rock']
+        raw=json.dumps(data,ensure_ascii=False).encode('utf-8')
+        ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest()
+        with patch('backend.extensions.qobuz.service.Client') as factory:
+            factory.return_value.__enter__.return_value.catalog.return_value=(data,raw,ctx)
+            self.state.dispatch('qobuz','album.preview',{'target':AID})
+        self.state.set_enabled('qobuz',False)
+        with patch('backend.extensions.organizer.qobuz.Client') as factory:
+            result=self.call('metadata.fetch',dict(self.params,field='genre'))
+            self.assertEqual(result['meta']['genre'],['Rock'])
+            self.assertEqual(result['cacheOrigin'],'cache')
+            self.assertEqual(result['raw'].encode(),raw)
+            factory.assert_not_called()

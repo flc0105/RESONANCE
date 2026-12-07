@@ -1,3 +1,7 @@
+## v0.1.155
+
+- Add optional multi-value album Genre editing, Apple Music JP as the default lookup source with separately cached English album attributes, Qobuz leaf genre lookup, candidate selection and Unicode case-insensitive deduplication preserving the chosen spelling. Show saved genre names beside the album source. Retain full Japanese metadata, the shared cache, existing plugin settings and album footer. No schema or audio-tag changes.
+
 ## v0.1.154
 
 - Move album release date, full track count and localized duration below the track list and pagination. Add optional album copyright editing and online lookup for mora, Apple Music and Qobuz, using existing field mounts, full-response caches and JSON storage. Display saved copyright below the album totals; preserve source and audio quality in the hero.

@@ -40,3 +40,30 @@ test('Qobuz exact local ID loads once, returns selected field and reuses whole r
  const a=panel('description');await a.mount();assert.equal(a.vm.provider.value,'qobuz');assert.equal(a.vm.candidateField.value,data.meta.description);a.vm.acceptField();assert.equal(events.at(-1)[1].source,'qobuz');a.dispose()
  const b=panel('release_date');await b.mount();assert.equal(b.vm.candidateField.value,'2021-10-13');b.vm.acceptField();assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>x.ext==='organizer'));await b.vm.fetchMetadata(data.url,true);assert.equal(calls.at(-1).params.refresh,true);b.dispose();const c=panel('copyright');await c.mount();assert.equal(c.vm.candidateField.value,data.meta.copyright);c.vm.acceptField();assert.equal(events.at(-1)[1].meta.copyright,data.meta.copyright);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,2);c.dispose()
 })
+
+
+test('Genre editor defaults to Apple independently, receives arrays and preserves manual spelling',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[]
+ const extensions={actions:mount=>registeredActions(['organizer'],mount),open:(...args)=>opened.push(args)}
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',source:'Qobuz',album_meta:{meta:{copyright:'© Label'},sources:{copyright:'qobuz'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,edit,fetchField,save')
+ assert.equal(vm.actions.value.genre.length,1)
+ vm.fetchField('genre',vm.actions.value.genre[0]);assert.equal(opened[0][1].selectedProvider,'apple')
+ opened[0][2]({source:'qobuz',meta:{genre:['Rock'],copyright:'other'}})
+ assert.deepEqual(vm.draft.value,{genre:['Rock'],copyright:'© Label'});assert.equal(vm.sources.value.genre,'qobuz')
+ vm.fetchField('genre',vm.actions.value.genre[0]);assert.equal(opened[1][1].selectedProvider,'qobuz')
+ opened[1][2]({source:'apple',meta:{genre:[]}});assert.deepEqual(vm.draft.value.genre,['Rock'])
+ vm.edit('genre','J-Pop\nEDM');assert.equal(vm.sources.value.genre,'manual');await vm.save();assert.deepEqual(calls[0][2].meta.genre,['J-Pop','EDM'])
+ assert.deepEqual(registeredActions([],'album.meta.genre'),[])
+})
+
+test('Genre selection reuses Japanese response with one localized lookup, defaults to first meaningful category and only returns selected names',async()=>{
+ const text=await read('extensions/organizer/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
+ const raw={url:'https://music.apple.com/jp/album/a/1',meta:{description:'日本語',genre:['J-Pop','ミュージック','アニメ']},raw:'raw'},cache={apple:raw}
+ const localized={...raw,genreLocaleAttempted:true,meta:{...raw.meta,genre:['Music','J-Pop','Anime']}}
+ const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'genre',source:'Qobuz',cachedCandidates:cache}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album'}:localized}},'provider,candidateField,acceptField,toggleGenre,switchProvider,setMetadata')
+ await mount();assert.equal(vm.provider.value,'apple');assert.deepEqual(vm.candidateField.value,['J-Pop']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1)
+ vm.toggleGenre('Anime',true);vm.acceptField();assert.deepEqual(events.at(-1)[1].meta.genre,['J-Pop','Anime']);assert.deepEqual(cache.apple.meta.genre,['Music','J-Pop','Anime'])
+ vm.toggleGenre('Anime',false);vm.toggleGenre('J-Pop',false);assert.equal(vm.candidateField.value,'');const count=events.length;vm.acceptField();assert.equal(events.length,count)
+ await vm.switchProvider('mora');vm.setMetadata({meta:{copyright:'© Label'}});assert.equal(vm.candidateField.value,'')
+ await vm.switchProvider('apple');assert.deepEqual(vm.candidateField.value,['J-Pop']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);dispose()
+})

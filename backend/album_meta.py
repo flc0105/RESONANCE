@@ -1,9 +1,10 @@
 """User-saved album metadata, independent of the derived album index."""
 import json
 import re
+import unicodedata
 from datetime import date
 
-FIELDS = frozenset(('description', 'release_date', 'copyright'))
+FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre'))
 
 
 def release_date(value):
@@ -22,6 +23,24 @@ def release_date(value):
     raise ValueError('发行日期必须为有效的 YYYY 或 YYYY-MM-DD')
 
 
+def genre_key(value):
+    return unicodedata.normalize('NFC', value.strip()).casefold()
+
+
+def genre_values(value):
+    """Deduplicate names without changing their spelling or translating genres."""
+    if not isinstance(value, list) or len(value) > 128 or any(not isinstance(v, str) or len(v) > 256 for v in value):
+        raise ValueError('无效 Genre 列表')
+    seen, result = set(), []
+    for item in value:
+        item = item.strip()
+        key = genre_key(item)
+        if key and key not in seen:
+            result.append(item)
+            seen.add(key)
+    return result
+
+
 def get_meta(c, album_id):
     row = c.execute('SELECT meta,sources FROM album_meta WHERE album_id=?', (album_id,)).fetchone()
     return {key: json.loads(row[key]) if row else {} for key in ('meta', 'sources')}
@@ -32,9 +51,12 @@ def save_meta(library, album_id, meta, sources):
         raise ValueError('无效专辑元数据')
     cleaned, provenance = {}, {}
     for key, value in meta.items():
-        if not isinstance(value, str) or len(value) > 65536:
-            raise ValueError('无效专辑元数据内容')
-        value = value.strip()
+        if key == 'genre':
+            value = genre_values(value)
+        else:
+            if not isinstance(value, str) or len(value) > 65536:
+                raise ValueError('无效专辑元数据内容')
+            value = value.strip()
         if not value:
             continue
         source = sources.get(key, 'manual')

@@ -3,7 +3,8 @@ import json
 import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
-from .meta_fields import mapped_meta
+from .meta_fields import mapped_meta, mapped_genres
+from ...metadata_cache import read_raw, save_raw
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
 
 
@@ -82,6 +83,27 @@ class AppleMetadata:
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
         return self.summarize(aid, data, raw)
 
+    def localized_genres(self, value, cache_path=None, refresh=False):
+        """English attributes for the same JP catalog album, separate from full Japanese data."""
+        aid = album_id(value)
+
+        def extract(data):
+            albums = data['data']
+            if len(albums) != 1 or str(albums[0]['id']) != aid or albums[0]['type'] != 'albums':
+                raise ValueError('Apple Music 专辑身份不匹配')
+            return mapped_genres(albums[0]['attributes'].get('genreNames'))
+
+        if cache_path is not None and not refresh:
+            try:
+                return extract(json.loads(read_raw(cache_path, META_LIMIT)))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                pass
+        data = self.client.catalog('jp', f'albums/{aid}?l=en-US', time.monotonic()+45)
+        genres = extract(data)
+        if genres and cache_path is not None:
+            save_raw(cache_path, json.dumps(data, ensure_ascii=False))
+        return genres
+
     @staticmethod
     def summarize(aid, data, raw):
         albums = data.get('data', [])
@@ -98,6 +120,10 @@ class AppleMetadata:
             raise ValueError('Apple Music 元数据超过 16 MiB')
         notes = a.get('editorialNotes') or {}
         if not isinstance(notes, dict): notes = {}
-        return dict(meta=mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short'), copyright=a.get('copyright')), url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
+        meta = mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short'), copyright=a.get('copyright'))
+        genres = mapped_genres(a.get('genreNames'))
+        if genres:
+            meta['genre'] = genres
+        return dict(meta=meta, url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
                     catalogs=[aid], trackTitles=[t.get('attributes', {}).get('name') or '' for t in tracks],
                     raw=raw, filename=aid+'.json', format='json')

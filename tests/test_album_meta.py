@@ -116,3 +116,50 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertIn('Long & full',refreshed['meta']['description']);self.assertIn('Second',refreshed['meta']['description'])
             attributes['editorialNotes']={'standard':'   ','short':'Short'}
             self.assertEqual(service.candidate(dict(params,refresh=True),local)['meta']['description'],'Short')
+
+    def test_genre_storage_normalization_and_clear(self):
+        saved = save_meta(self.lib, 'album', {'genre':[' J-Pop ', 'j-pop','J-POP','ロック','Rock','EDM','Cafe\u0301','Café',''], 'copyright':'℗ Label'}, {'genre':'apple'})
+        self.assertEqual(saved['meta']['genre'], ['J-Pop','ロック','Rock','EDM','Cafe\u0301'])
+        self.assertEqual(self.lib.tracks(album='album')['album_meta'], saved)
+        for invalid in (None, 'Rock', [1], ['x'*257], ['x']*129):
+            with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':invalid},{})
+            self.assertEqual(self.lib.tracks(album='album')['album_meta'], saved)
+        self.assertEqual(save_meta(self.lib,'album',{'genre':[], 'copyright':'℗ Label'},{'genre':'manual'}), {'meta':{'copyright':'℗ Label'},'sources':{'copyright':'manual'}})
+
+    def test_apple_genre_localization_is_separate_and_cached(self):
+        service=OnlineMetadata(self.base/'cache')
+        attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','trackCount':1,'genreNames':['J-Pop','ミュージック','アニメ'],'editorialNotes':{'standard':'日本語'}}
+        def payload(country,path,deadline):
+            if path.endswith('l=en-US'):
+                return {'data':[{'id':'1','type':'albums','attributes':{'genreNames':['J-Pop','Music','Anime','j-pop']}}]}
+            return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
+        params={'provider':'apple','url':'1','field':'description'};local={'catalogs':[],'trackIds':[]}
+        with patch.object(service.apple.client,'catalog',side_effect=payload) as fetch:
+            original=service.candidate(params,local)
+            self.assertEqual(original['meta']['genre'],['J-Pop','ミュージック','アニメ'])
+            localized=service.candidate(dict(params,field='genre'),local)
+            self.assertEqual(localized['meta']['genre'],['J-Pop','Music','Anime'])
+            self.assertEqual(localized['meta']['description'],'日本語')
+            self.assertEqual(localized['raw'],original['raw'])
+            self.assertTrue(localized['genreLocaleAttempted'])
+            self.assertEqual(fetch.call_count,2)
+            self.assertEqual(fetch.call_args.args[1],'albums/1?l=en-US')
+            self.assertEqual(service.candidate(dict(params,field='genre'),local),localized)
+            self.assertEqual(fetch.call_count,2)
+            self.assertEqual(service.candidate(params,local),original)
+            service.candidate(dict(params,field='genre',refresh=True),local)
+            self.assertEqual(fetch.call_count,4)
+        self.assertEqual(service.cache_path('apple','1').read_text(),original['raw'])
+        with patch.object(service.apple.client,'catalog',side_effect=ValueError('offline')):
+            (self.base/'cache/apple/jp/en-US/1.json').write_text('{"data":[]}')
+            fallback=service.candidate(dict(params,field='genre'),local)
+            self.assertEqual(fallback['meta']['genre'],original['meta']['genre'])
+            self.assertEqual(fallback['raw'],original['raw'])
+
+    def test_qobuz_genre_leaf_not_parent_or_slug_guess(self):
+        from backend.extensions.organizer.qobuz import catalog_genres
+        self.assertEqual(catalog_genres({'genre':{'name':'ロック','slug':'rock'},'genres_list':['Pop/Rock','Pop/Rock→Rock']}),['Rock'])
+        self.assertEqual(catalog_genres({'genre':{'name':'J-POP','slug':'j-pop'},'genres_list':['World','World→Asia→Japan→J-pop']}),['J-pop'])
+        self.assertEqual(catalog_genres({'genre':{'name':'ワールド','slug':'world'},'genres_list':['Musiques du monde']}),['ワールド'])
+        self.assertEqual(catalog_genres({'genre':{'name':'アニメ','slug':'anime'}}),['アニメ'])
+        self.assertEqual(catalog_genres({'genres_list':['Rock']}),[])

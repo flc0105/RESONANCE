@@ -37,6 +37,20 @@ class OnlineMetadata:
         path = urlsplit(mora.product_url(url)).path.rstrip('/')
         return self.cache_dir / 'mora' / (ident(path)+'.jsonp')
 
+    def with_genres(self, result, params):
+        if params.get('provider') != 'apple' or params.get('field') != 'genre':
+            return result
+        aid = album_id(result['url'])
+        path = self.cache_dir / 'apple' / 'jp' / 'en-US' / (aid+'.json') if self.cache_dir else None
+        try:
+            genres = self.apple.localized_genres(aid, path, params.get('refresh') is True)
+            if genres:
+                result['meta']['genre'] = genres
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            pass  # Japanese catalog names remain usable when localization fails.
+        result['genreLocaleAttempted'] = True
+        return result
+
     def candidate(self, params, local):
         provider = self.provider(params)
         url = params.get('url')
@@ -53,15 +67,15 @@ class OnlineMetadata:
             # The edit action opts into caching. Existing read-only lookups and
             # Organizer year selection retain their original request semantics.
             if not self.cache_dir:
-                return fetch()
+                return self.with_genres(fetch(), params)
             path = self.cache_path(provider, url)
             if isinstance(params.get('field'), str) and params['field'] in FIELDS and not params.get('refresh'):
                 try:
-                    return fetch(raw=read_raw(path, mora.MAX_RESPONSE_BYTES).decode('utf-8'))
+                    return self.with_genres(fetch(raw=read_raw(path, mora.MAX_RESPONSE_BYTES).decode('utf-8')), params)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
                     pass  # Missing or damaged cache: obtain a fresh response.
             result = fetch()
             save_raw(path, result['raw'])
-            return result
+            return self.with_genres(result, params)
         except (OSError, KeyError, TypeError, AttributeError, IndexError) as exc:
             raise ValueError(f'在线元数据请求失败：{exc}') from None

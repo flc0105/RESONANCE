@@ -1,6 +1,6 @@
 """Normalize the fields currently consumed by the album metadata editor."""
 from html.parser import HTMLParser
-from ...album_meta import release_date
+from ...album_meta import release_date, genre_values
 
 
 class PlainText(HTMLParser):
@@ -39,3 +39,10 @@ def mapped_meta(description, date, fallback=None, *, copyright=None):
     if isinstance(copyright, str) and copyright.strip():
         meta['copyright'] = copyright.strip()
     return meta
+
+
+def mapped_genres(value):
+    try:
+        return genre_values(value)
+    except ValueError:
+        return []

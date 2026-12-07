@@ -612,3 +612,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Node: 278/278 passed across project and frontend tests. Related Python suite: 69 passed, 1 skipped (optional dependency); Qobuz 17/17 and album metadata 6/6 passed. Python compileall passed. Coverage includes three copyright mappings, storage/validation, cache and session reuse, independent plugin lifecycle and complete album aggregates.
 - Chromium: real album hero/footer markup, metadata editor, introduction and plugin components with mocked API and track rows, light/dark at 320/390/530/740/1200 px; copyright wraps, absent copyright is omitted, year fallback and online copyright fill verified. Vite build blocked (Vite not installed); live API and Safari not tested.
+
+## v0.1.155
+
+- Node: 280/280 passed across project and frontend tests. Targeted Python: 77 passed, 1 skipped (Flask required), including album metadata, Qobuz cache, Organizer, album year, artist identity, extension lifecycle and file relocation. Backend compileall passed. Tests cover multi-value storage, invalid types, case-insensitive Unicode deduplication, clearing genre, independent field defaults, English attribute cache isolation and Japanese fallback, Qobuz cached leaf classification, and selected-only return.
+- Chromium: actual component scripts/templates with mocked API, placeholder icons and album art, light/dark at 320/390/530/740/1200 px; verified genre preview, default source, checkboxes, manual editing, save payload, hero rendering, existing copyright/footer, introduction truncation and plugin settings. Production Vite build and real online localization not verified.

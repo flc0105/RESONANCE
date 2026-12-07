@@ -184,8 +184,8 @@ Downloads 在浏览器 IndexedDB 内保存用户选择音质的完整音频、�
 
 ### 专辑扩展元数据（v0.1.151）
 
-专辑详情的更多菜单提供「编辑专辑元数据」，支持手动编辑专辑介绍、专辑级发行日期（YYYY 或 YYYY-MM-DD）及版权。已启用 Album Organizer 时，各字段旁可调用现有在线元数据面板；选择商品并确认后仅回填当前字段。mora 使用 packageComment（缺失时 metaDescription）、配信日期和 master，Apple 使用 editorialNotes.standard/short、releaseDate 和 copyright，Qobuz 使用 description、release_date_original 和 copyright，并保留介绍中的版权署名。缺失字段不覆盖草稿。同一编辑会话复用完整响应，支持主动刷新。
+专辑详情的更多菜单提供「编辑专辑元数据」，支持手动编辑专辑介绍、专辑级发行日期（YYYY 或 YYYY-MM-DD）、版权及多值 Genre（每行一个分类）。已启用 Album Organizer 时，各字段旁可调用现有在线元数据面板；选择商品并确认后仅回填当前字段。mora 使用 packageComment（缺失时 metaDescription）、配信日期和 master，Apple 使用 editorialNotes.standard/short、releaseDate 和 copyright，Qobuz 使用 description、release_date_original 和 copyright，并保留介绍中的版权署名。缺失字段不覆盖草稿。同一编辑会话复用完整响应，支持主动刷新。Genre 获取默认选择 Apple Music JP，已有在线来源时保留该来源；Apple 按需读取同一 JP 专辑的英文属性，失败时保留日文原始分类，独立缓存英文响应。候选默认勾选首个非 Music 根类别，可自由增删。Qobuz 优先采用与 genre.slug 对应的英文末级分类，缺失时使用 genre.name；mora 暂无可用 Genre 字段。保存时去除首尾空白，按 Unicode 规范化及不区分大小写去重，保留选定名称拼写，不翻译或合并不同分类体系。
 
 完整在线响应统一写入 `DATA_DIR/metadata_cache/`（mora、apple/jp、qobuz）。Qobuz 缓存按连接范围及专辑 ID 隔离，保留原始 JSON、响应语言、取得时间和 SHA-256；Downloader 获取专辑预览时也写入公共缓存。编辑器优先使用会话和公共缓存，按准确商品 ID 查询时可校验并复用历史下载任务证据，首次命中历史证据后复制到公共缓存的 history 子目录。主动刷新直接查询在线目录。Downloader 的预览仍在线确认可用性，已创建任务保留独立的 `.evidence` 快照，恢复和发布读取该快照。缓存不影响已保存的专辑元数据或原始音频。
 
-保存到独立 album_meta 表的 meta、sources JSON，不写入音频标签；空值不保存。专辑顶部显示音源及音质，曲目列表及分页操作之后显示已保存发行日期（未设置则使用原年份）、完整专辑曲目总数与中文总时长，以及非空版权信息；窄屏自然换行。介绍最多两行，实际溢出时在文字末尾提供「查看全部」，专辑页不额外展示介绍来源，全文及编辑器仍可查看来源。内部文件迁移中明确的整张专辑一对一身份迁移保留元数据，部分迁移不复制，目标冲突拒绝。外部路径整理及任意标签修改导致身份变化的自动恢复未实现。本版没有本地标签映射、Genre 或 Track Metadata。
+保存到独立 album_meta 表的 meta、sources JSON，不写入音频标签；空值不保存。专辑顶部显示音源、已保存的 Genre 及音质，曲目列表及分页操作之后显示已保存发行日期（未设置则使用原年份）、完整专辑曲目总数与中文总时长，以及非空版权信息；窄屏自然换行。介绍最多两行，实际溢出时在文字末尾提供「查看全部」，专辑页不额外展示介绍来源，全文及编辑器仍可查看来源。内部文件迁移中明确的整张专辑一对一身份迁移保留元数据，部分迁移不复制，目标冲突拒绝。外部路径整理及任意标签修改导致身份变化的自动恢复未实现。本地标签映射、Genre 分类筛选及 Track Metadata 尚未实现。
