@@ -95,6 +95,124 @@ class GlobalSearchTests(unittest.TestCase):
         self.assertEqual(self.page('music','tracks')['total'],15)
         self.assertEqual(self.lib.tracks(favorite=True)['total'],1)
 
+    def test_scoped_alias_search_preserves_filters_and_existing_metadata(self):
+        self.add('a','Song','周杰伦','One',aid='one')
+        self.add('b','Other','Jay Chou','One',aid='one')
+        self.add('c','Guest song','Guest','Two',primary='周杰伦',aid='two')
+        self.add('d','Unrelated','Other','Three',aid='three',root=1)
+        self.add('gone','Gone','周杰伦','Gone',available=0)
+        self.lib.collections.favorite('a',True)
+        self.lib.collections.favorite('gone',True)
+        for q in ['jay chou','JAY CHOU','周杰倫',' jay CHOU ']:
+            self.assertEqual([r['name'] for r in self.lib.facets('artist',q=q)],['周杰伦'])
+            self.assertEqual({r['id'] for r in self.lib.albums(q=q)['items']},{'one','two'})
+            self.assertEqual({r['id'] for r in self.lib.tracks(q=q)['items']},{'a','b','c'})
+            self.assertEqual({r['id'] for r in self.lib.tracks(q=q,favorite=True)['items']},{'a','gone'})
+            self.assertEqual(self.lib.tracks(q=q,root=self.roots[1])['total'],0)
+            self.assertEqual(self.lib.tracks(q=q,limit=1,offset=1)['total'],3)
+            self.assertEqual({r['id'] for r in self.lib.random_tracks({'q':q},[],[],10)['items']},{'a','b','c'})
+        identity=self.lib.facets('artist',q='Jay Chou')[0]['id']
+        self.assertEqual(self.lib.facets('artist',q='Jay Chou',pinned=True),[])
+        self.lib.artists.set_pin(identity,True)
+        self.assertEqual(self.lib.facets('artist',q='Jay Chou',pinned=True)[0]['id'],identity)
+        self.assertEqual(self.lib.tracks(q='Guest song')['items'][0]['id'],'c')
+        self.assertEqual(self.lib.albums(q='Guest song')['items'][0]['id'],'two')
+        self.assertEqual(self.lib.tracks(q='2020')['total'],4)
+        self.assertEqual(self.lib.tracks(q='%')['total'],0)
+        self.assertEqual(self.lib.tracks(q='_')['total'],0)
+
+    def test_alias_editor_persists_and_rejects_conflicts_without_rewriting_tracks(self):
+        self.add('a','Song','周杰伦','One')
+        self.add('b','Other','Other artist','Two')
+        cfg=self.lib.config();cfg['artist_rules']['aliases']['OtherAlias']='Other artist'
+        cfg['artist_rules']['aliases']['Future Alias']='Dormant Name'
+        self.lib.set_config(cfg)
+        identity=self.lib.facets('artist',q='周杰伦')[0]['id']
+        self.assertEqual(set(self.lib.artist_detail(identity)['artist']['aliases']),{'Jay Chou','周杰倫'})
+        with self.lib.db() as c: before=[tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')]
+        for bad in [['OtherAlias'],['otheralias'],['other artist'],['Dormant Name'],['周杰伦'],[''],[12],None]:
+            with self.subTest(bad=bad),self.assertRaises(ValueError): self.lib.set_artist_aliases(identity,bad)
+        self.assertEqual(self.lib.config(),cfg)
+        result=self.lib.set_artist_aliases(identity,['Jay Chou','J Chou',' J Chou '])
+        self.assertEqual(result,{'aliases':['Jay Chou','J Chou'],'active':True})
+        self.assertEqual(self.lib.tracks(q='j chou')['total'],1)
+        self.assertEqual(self.lib.albums(q='j chou')['total'],1)
+        self.assertEqual(self.lib.global_search('j chou','artists')['total'],1)
+        self.assertEqual(self.lib.tracks(q='周杰倫')['total'],0)
+        self.assertEqual(self.lib.config()['artist_rules']['aliases'],{'Jay Chou':'周杰伦','J Chou':'周杰伦','OtherAlias':'Other artist','Future Alias':'Dormant Name'})
+        self.assertEqual(self.lib.config()['artist_rules']['protected_names'],cfg['artist_rules']['protected_names'])
+        self.assertEqual(self.lib.config()['roots'],cfg['roots'])
+        with self.lib.db() as c: self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')],before)
+        self.lib.lock.acquire()
+        try:
+            with self.assertRaises(ValueError): self.lib.set_artist_aliases(identity,[])
+        finally: self.lib.lock.release()
+        reopened=Library(self.lib.data,self.lib.config_file)
+        self.assertEqual(reopened.artist_detail(identity)['artist']['aliases'],['Jay Chou','J Chou'])
+        reopened.set_artist_aliases(identity,[])
+        self.assertEqual(reopened.global_search('j chou','tracks')['total'],0)
+
+    def test_alias_editor_confirms_existing_artist_merge(self):
+        self.add('a','Song','鎖那','One')
+        self.add('b','Other','sana','Two')
+        self.add('c','Guest','Third','Three')
+        identity=self.lib.facets('artist',q='鎖那')[0]['id']
+        source=self.lib.facets('artist',q='sana')[0]['id']
+        self.lib.artists.set_pin(source,True)
+        self.lib.collections.favorite('b',True)
+        cfg=self.lib.config()
+        with self.lib.db() as c: before=[tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')]
+        self.assertEqual(self.lib.artist_detail(identity)['artist']['aliases'],[])
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那']),{'merge_required':['sana']})
+        self.assertEqual(self.lib.config(),cfg)
+        self.assertEqual(self.lib.facets('artist',q='sana')[0]['id'],source)
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那','Third'],['sana']),{'merge_required':['sana','Third']})
+        self.assertEqual(self.lib.config(),cfg)
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那'],['sana']),{'aliases':['sana','锁那'],'active':True})
+        for q in ('sana','SANA','锁那','鎖那'):
+            self.assertEqual(self.lib.facets('artist',q=q)[0]['id'],identity)
+            self.assertEqual(self.lib.global_search(q,'artists')['total'],1)
+            self.assertEqual(self.lib.albums(q=q)['total'],2)
+            self.assertEqual(self.lib.tracks(q=q)['total'],2)
+            self.assertEqual(self.lib.tracks(q=q,favorite=True)['total'],1)
+        self.assertTrue(self.lib.artist_detail(identity)['artist']['pinned'])
+        with self.lib.db() as c: self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')],before)
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那']),{'aliases':['sana','锁那'],'active':True})
+        self.lib.set_artist_aliases(identity,['锁那'])
+        self.assertEqual(self.lib.facets('artist',q='sana')[0]['id'],source)
+
+    def test_alias_merge_preserves_source_aliases_and_rejects_reassignment(self):
+        self.add('a','Song','鎖那','One')
+        self.add('b','Other','sana','Two')
+        cfg=self.lib.config();cfg['artist_rules']['aliases']['サナ']='sana';self.lib.set_config(cfg)
+        identity=self.lib.facets('artist',q='鎖那')[0]['id']
+        with self.assertRaises(ValueError): self.lib.set_artist_aliases(identity,['サナ'],['サナ'])
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana']),{'merge_required':['sana']})
+        result=self.lib.set_artist_aliases(identity,['sana'],['sana'])
+        self.assertEqual(set(result['aliases']),{'sana','サナ'})
+        self.assertEqual(self.lib.tracks(q='サナ')['total'],2)
+        self.assertEqual(self.lib.config()['artist_rules']['aliases']['サナ'],'鎖那')
+
+    def test_remove_alias_that_supplies_entire_identity(self):
+        self.add('a','Song','Jay Chou','One')
+        identity=self.lib.facets('artist',q='周杰伦')[0]['id']
+        self.assertEqual(self.lib.set_artist_aliases(identity,[]),{'aliases':[],'active':False})
+        self.assertEqual(self.lib.facets('artist',q='周杰伦'),[])
+        self.assertEqual(self.lib.facets('artist',q='Jay Chou')[0]['name'],'Jay Chou')
+
+    def test_album_summary_uses_all_available_tracks_even_when_filtered(self):
+        self.add('a','Song','A','One',aid='one')
+        self.add('b','Other','A','One',aid='one')
+        self.add('gone','Gone','A','One',aid='one',available=0)
+        self.add('other','Other','A','One',aid='other',root=1)
+        self.lib.collections.favorite('a',True)
+        for filters in [{},{'favorite':True},{'q':'Song'},{'limit':1,'offset':1}]:
+            data=self.lib.tracks(album='one',**filters)
+            self.assertEqual(data['album_summary'],{'count':2,'duration':240})
+            self.assertEqual(data['year'],'2020')
+        self.assertIsNone(self.lib.tracks(album='missing')['album_summary'])
+        self.assertNotIn('album_summary',self.lib.tracks())
+
     def test_empty_and_validation(self):
         self.add('a','A','A','A')
         self.assertTrue(all(v=={'items':[],'total':0} for v in self.lib.global_search('  ').values()))

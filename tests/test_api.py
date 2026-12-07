@@ -76,6 +76,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api/search?q=&type=tracks',headers=h).json,{'items':[],'total':0})
         self.assertEqual(self.c.get('/api/search?q=Test&type=invalid',headers=h).status_code,400)
 
+    def test_artist_alias_edit_and_album_summary_routes(self):
+        h={'Authorization':'Bearer '+self.token}
+        artist=self.lib.facets('artist')[0];path=f"/api/artists/{artist['id']}/aliases"
+        self.assertEqual(self.c.put(path,json={'aliases':['Example Alias']}).status_code,401)
+        self.assertEqual(self.c.put(path,headers=h,json={'aliases':['Artist']}).status_code,400)
+        self.assertEqual(self.c.put(path,headers=h,json={'aliases':['Example Alias']}).json,{'aliases':['Example Alias'],'active':True})
+        self.assertEqual(self.c.get(f"/api/artists/{artist['id']}",headers=h).json['artist']['aliases'],['Example Alias'])
+        self.lib.collections.favorite(self.track['id'],True)
+        for target in ('artists','albums','tracks','tracks?favorite=1'):
+            url='/api/'+target+('&' if '?' in target else '?')+'q=Example+Alias'
+            result=self.c.get(url,headers=h);self.assertEqual(result.status_code,200)
+            self.assertEqual(len(result.json) if target=='artists' else result.json['total'],1)
+        data=self.c.get('/api/tracks',query_string={'album':self.track['album_id'],'limit':1},headers=h).json
+        self.assertEqual(data['album_summary']['count'],1)
+        self.assertAlmostEqual(data['album_summary']['duration'],2,places=1)
+        other=self.file.with_name('other.flac');shutil.copyfile(self.file,other)
+        audio=FLAC(other);audio['artist']='sana';audio.save();self.lib.scan()
+        cfg=self.lib.config()
+        preview=self.c.put(path,headers=h,json={'aliases':['Example Alias','sana']})
+        self.assertEqual(preview.status_code,200);self.assertEqual(preview.json,{'merge_required':['sana']})
+        self.assertEqual(self.lib.config(),cfg)
+        saved=self.c.put(path,headers=h,json={'aliases':['Example Alias','sana'],'confirmed_merges':['sana']})
+        self.assertEqual(saved.json,{'aliases':['Example Alias','sana'],'active':True})
+        self.assertEqual(self.c.get('/api/search?q=sana',headers=h).json['tracks']['total'],2)
+
     def test_manual_merge_routes(self):
         h={'Authorization':'Bearer '+self.token};old=self.track['id']
         renamed=self.file.with_name('renamed.flac');self.file.rename(renamed);self.lib.scan()

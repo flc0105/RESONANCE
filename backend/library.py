@@ -138,6 +138,65 @@ class Library:
                 atomic_json(self.config_file,out)
             self.artists.rules=rules
         return out
+    def set_artist_aliases(self, identity, aliases, confirmed_merges=None):
+        if not isinstance(aliases,list) or any(not isinstance(v,str) or not v.strip() for v in aliases):
+            raise ValueError('Invalid artist aliases')
+        aliases=list(dict.fromkeys(v.strip() for v in aliases))
+        if confirmed_merges is not None and (not isinstance(confirmed_merges,list) or any(not isinstance(v,str) for v in confirmed_merges)):
+            raise ValueError('Invalid artist merge confirmation')
+        if not self.lock.acquire(blocking=False): raise ValueError('Wait for current library operation')
+        try:
+            config=self.config()
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                artist=self.artists.require(c,identity)
+                name=artist['name']
+                existing=self.artists.rules.aliases
+                if name in existing or not self.artists.facets(c,'all',identity):
+                    raise KeyError('Artist not found')
+                other={alias:target for alias,target in existing.items() if target!=name}
+                # An alias owned by a different identity must not be reassigned.
+                conflicts={norm(alias):target for alias,target in other.items()}
+                canonical_names={}
+                for target in other.values():
+                    canonical_names.setdefault(norm(target),set()).add(target)
+                existing_names=set()
+                for row in c.execute('''SELECT a.name FROM artists a WHERE a.id!=? AND (
+                    EXISTS (SELECT 1 FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=a.id)
+                    OR EXISTS (SELECT 1 FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=a.id)
+                    OR a.pinned=1 OR a.artwork_key IS NOT NULL)''',(identity,)):
+                    other_name=row['name']
+                    if existing.get(other_name)==name: continue
+                    existing_names.add(other_name)
+                    canonical_names.setdefault(norm(other_name),set()).add(other_name)
+                merges=[]
+                for alias in aliases:
+                    if alias==name: raise ValueError('别名不能与艺术家名称相同')
+                    if existing.get(alias)==name: continue
+                    key=norm(alias)
+                    if key in conflicts:
+                        raise ValueError(f'别名 {alias} 已归属于 {conflicts[key]}')
+                    candidates=canonical_names.get(key,set())
+                    if candidates:
+                        if candidates=={alias} and alias in existing_names:
+                            merges.append(alias)
+                        else:
+                            raise ValueError(f'名称 {alias} 与已有艺术家冲突：'+ '、'.join(sorted(candidates)))
+                # Preview first; confirm exactly the identities observed under the same lock.
+                if set(merges)!=set(confirmed_merges or []):
+                    if merges: return {'merge_required':merges}
+                    raise ValueError('艺术家归并状态已变化，请重新保存')
+                rules=ArtistRules(dict(config['artist_rules'],aliases={**other,**dict.fromkeys(aliases,name)}))
+                if rules.config!=self.artists.rules.config:
+                    self.artists.apply_rules(c,rules)
+                    config['artist_rules']=rules.config
+                    atomic_json(self.config_file,config)
+                active=bool(self.artists.facets(c,'all',identity))
+            self.artists.rules=rules
+            return {'aliases':rules.aliases_for(name),'active':active}
+        finally:
+            self.lock.release()
+
     def get_root(self, root):
         r=next((r for r in self.roots() if r['id']==root),None)
         if not r: raise KeyError('Unknown root')
@@ -531,10 +590,18 @@ class Library:
             return result
         finally: self.lock.release()
 
-    def track_filters(self,q='',album='',artist_id='',source='',root='',folder=None,favorite=False):
+    def metadata_search_filter(self,c,q):
+        self.artists.register_search(c,norm(q.strip() or q),norm)
+        primary=self.artists.member_match('primary_track_artists')
+        performer=self.artists.member_match('track_artists')
+        return f"(search LIKE ? ESCAPE '\\' OR {primary} OR {performer})", '%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+
+    def track_filters(self,c,q='',album='',artist_id='',source='',root='',folder=None,favorite=False):
         clauses=[] if favorite else ['available=1']; args=[]
         if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
-        if q: clauses.append("search LIKE ? ESCAPE '\\'"); args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
+        if q:
+            clause,pattern=self.metadata_search_filter(c,q)
+            clauses.append(clause); args.append(pattern)
         if artist_id:
             clauses.append('id IN (SELECT track_id FROM track_artists WHERE artist_id=?)'); args.append(parse_artist_id(artist_id))
         for col,val in [('album_id',album),('source',source),('root',root)]:
@@ -556,18 +623,20 @@ class Library:
         return order+',id'
 
     def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
-        clauses,args=self.track_filters(q,album,artist_id,source,root,folder,favorite)
-        where=' AND '.join(clauses)
         with self.db() as c:
             c.execute('BEGIN')
+            clauses,args=self.track_filters(c,q,album,artist_id,source,root,folder,favorite)
+            where=' AND '.join(clauses)
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order=self.track_order(sort,folder=folder is not None)
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
-            year=self.album_years(c,[album]).get(album,'') if album else ''
+            summary=self.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
             items=self.public_tracks(c,rows)
         result={'items':items,'total':total}
-        if album: result['year']=year
+        if album:
+            result['year']=summary[0]['year'] if summary else ''
+            result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
         if artist_id: result['artist_name']=artist_name
         return result
     def random_tracks(self, selection, exclude, recent, limit):
@@ -581,13 +650,13 @@ class Library:
         for ids in (exclude,recent):
             if not isinstance(ids,list) or len(ids)>201 or any(not isinstance(i,str) or not i for i in ids):
                 raise ValueError('Invalid random exclusions')
-        clauses,args=self.track_filters(q=selection.get('q',''),artist_id=selection.get('artist_id',''),source=selection.get('source',''),favorite=selection.get('favorite',False))
-        if selection.get('favorite'): clauses.append('available=1')
         playlist=selection.get('playlist')
-        if playlist: clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)'); args.append(playlist)
-        where=' AND '.join(clauses)
         with self.db() as c:
             c.execute('BEGIN')
+            clauses,args=self.track_filters(c,q=selection.get('q',''),artist_id=selection.get('artist_id',''),source=selection.get('source',''),favorite=selection.get('favorite',False))
+            if selection.get('favorite'): clauses.append('available=1')
+            if playlist: clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)'); args.append(playlist)
+            where=' AND '.join(clauses)
             if playlist and not c.execute('SELECT 1 FROM playlists WHERE id=?',(playlist,)).fetchone():
                 raise KeyError('Playlist not found')
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
@@ -628,10 +697,12 @@ class Library:
         items=[dict(row,year=years.get(row['id'],''),albumartist_links=credits.get(row['id'],[])) for row in rows]
         return {'items':items,'total':total}
     def albums(self,q='',limit=100,offset=0,sort=''):
-        where='available=1'; args=[]
-        if q: where+=" AND search LIKE ? ESCAPE '\\'"; args.append('%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
         with self.db() as c:
             c.execute('BEGIN')
+            where='available=1'; args=[]
+            if q:
+                clause,pattern=self.metadata_search_filter(c,q)
+                where+=' AND '+clause; args.append(pattern)
             return self.album_page(c,where,args,limit,offset,sort=sort)
     def global_search(self, q, category='all', limit=100, offset=0):
         """Search indexed, available metadata without inheriting list filters."""
@@ -662,6 +733,7 @@ class Library:
             presentation=self.artist_artwork.presentation(c,identity,rows[0]['artwork_key'])
             artist=self.artist_artwork.decorate(rows,hero=True)[0]
             artist['presentation']=presentation
+            artist['aliases']=self.artists.rules.aliases_for(artist['name'])
             main='SELECT t.album_id FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             guest='SELECT t.album_id FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             primary=self.album_page(c,'available=1 AND album_id IN ('+main+')',[identity])['items']
@@ -678,7 +750,9 @@ class Library:
         with self.db() as c:
             if field == 'artist':
                 rows=self.artists.facets(c,scope,pinned=pinned,sort=sort)
-                if q: rows=[row for row in rows if norm(q) in norm(row['name'])]
+                if q:
+                    _,rank=self.artists.rules.search_rankers(norm(q.strip() or q),norm)
+                    rows=[row for row in rows if rank(row['name'])<ArtistRules.NO_MATCH]
                 return self.artist_artwork.decorate(rows)
             return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
     def stats(self):

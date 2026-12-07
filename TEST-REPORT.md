@@ -572,3 +572,16 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Node full suite: 270/270 passed. Chromium fixture using actual PlaylistsView, TrackTable, shared UI templates and project CSS with mock API/router/store and substitute icons/artwork: dark/light at 320/390/530/740/1200px. Toolbar bottom border 0px, checkbox header/row x positions identical, left inset 12.5px at 320–530px and 17.5px at 740–1200px. No horizontal overflow. Selection, partial state, add to playlist, cancel/confirm removal, select-all, clear and exit passed.
 - Only component styles changed; original templates, scripts, collection schema and backend are unchanged. Python not rerun. Production Vite build and actual Safari/deployment not tested.
+
+## v0.1.149
+
+- Node full regression: 272/272 passed, including two additional artist-detail and album-header tests.
+- Python targeted regression: 75 passed across global search, artist identity/credits/artwork, album year, collections, collection exchange, related tracks, library dates and library tests. Four new service tests cover scoped alias matching, persistence and conflicts, removal of an alias-only identity, and full album aggregates. The 31 HTTP API tests (including the new aliases/album summary route test) were skipped because Flask is not installed. Full Python regression was not run.
+- Chromium runtime fixture: actual ArtistDetailView, ArtistHero, ArtistActions, UiDialog, UiActionMenu and LibraryView templates with mocked API/router/store and placeholder secondary components. Add/remove aliases, conflict feedback, cancellation and save payload verified; full album duration remains unchanged on favorite filtering. Light/dark at 320, 390, 530, 740 and 1200px: dialog and album header have no horizontal overflow. Narrow album headings wrap the count/duration group where needed.
+- Vite build attempted; unavailable (`vite: not found`). Real deployment, HTTP integration and Safari remain unverified. No schema change.
+
+## v0.1.150 — Existing artist alias merge
+
+- Node full regression 272/272 passed; artist detail test now covers merge preview, draft edit, renewed confirmation, cancel state and successful refresh. Python targeted regression 77/77 passed, including two new service cases for the empty alias list with standalone sana, explicit confirmation, candidate changes, source alias inheritance, third-party alias conflict, target identity/pin preservation, original track rows, favorites and all search scopes.
+- Chromium runtime fixture using actual artist detail and public dialog/menu templates with mock API/router/store and placeholder icons: empty alias list, add sana and 锁那, preview, cancel without saving, edit draft, re-preview, confirm and reopen; light/dark at 320/390/530/740/1200px fit. Existing album header count/duration also verified.
+- Python and Vue script syntax passed. Flask unavailable (31 HTTP tests skipped, including updated alias route test); production Vite build attempted, vite not installed. No full Python regression or real deployment/Safari test. No database schema or persisted rule format change.

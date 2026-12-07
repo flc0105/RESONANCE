@@ -180,6 +180,10 @@ def create_app(test_config=None):
     def artists(): return jsonify(lib.facets('artist',request.args.get('scope','primary'),q=request.args.get('q',''),pinned=request.args.get('pinned')=='1',sort=request.args.get('sort','')))
     @app.get('/api/artists/<int:artist_id>')
     def artist_detail(artist_id): return jsonify(lib.artist_detail(artist_id))
+    @app.put('/api/artists/<int:artist_id>/aliases')
+    def artist_aliases(artist_id):
+        if lib.scan_status()['running']: abort(409,description='Wait for current scan')
+        v=body(); return jsonify(lib.set_artist_aliases(artist_id,v.get('aliases'),v.get('confirmed_merges')))
     @app.put('/api/artists/<int:artist_id>/presentation')
     def artist_presentation(artist_id):
         return jsonify(lib.artist_artwork.set_presentation(artist_id,body()))
