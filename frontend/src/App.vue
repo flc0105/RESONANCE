@@ -9,9 +9,11 @@ import QueueSummary from './components/QueueSummary.vue'
 import {api} from './api'
 import {useSyncedLyrics} from './synced-lyrics'
 import {streamLabel} from './stream-quality'
+import {describeSignalToast} from './audio-diagnostics'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
 const DownloadDialog=workspace.downloads?.Dialog
 const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();p.init()
+const playbackToast=computed(()=>r.path==='/signal'?describeSignalToast(p,offline):p.error)
 const search=ref(''),main=ref(null),searchInput=ref(null),searchOpen=ref(false),searchArea=ref(null)
 const pageTitle=computed(()=>{
   if(r.path.startsWith('/playlists/'))return l.playlists.find(pl=>String(pl.id)===String(r.params.id))?.name||'我的歌单'
@@ -103,7 +105,7 @@ watch(()=>r.fullPath,()=>{main.value?.scrollTo(0,0);if(r.path==='/tracks')search
       <div v-if="!p.upNext.length" class="right-empty-state muted small"><ListMusic class="ic" aria-hidden="true"/><p>播放队列为空</p></div>
     </div>
   </div>
-</aside><PlayerBar/><nav class="mobile-nav"><RouterLink v-for="n in mobile" :key="n[0]" :to="playbackLink(r,n[0])" class="nav-item"><component :is="n[2]" class="ic"/><span>{{n[1]}}</span></RouterLink></nav><UiToast :message="l.error||p.error||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.error='';l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>
+</aside><PlayerBar/><nav class="mobile-nav"><RouterLink v-for="n in mobile" :key="n[0]" :to="playbackLink(r,n[0])" class="nav-item"><component :is="n[2]" class="ic"/><span>{{n[1]}}</span></RouterLink></nav><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.error='';l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>
 
 <style scoped>
 /* Desktop search replaces its icon in the header row; mobile keeps the popover. */

@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import * as quality from '../frontend/src/stream-quality.js'
-import {createOutputDiagnostics} from '../frontend/src/audio-diagnostics.js'
+import {createOutputDiagnostics,describeSignalPath} from '../frontend/src/audio-diagnostics.js'
 import {ListeningSession} from '../frontend/src/listening.js'
 import {playbackPersistence} from '../frontend/src/session-state.js'
 import {webcrypto} from 'node:crypto'
@@ -212,4 +212,22 @@ test('rolling shuffle manual next and tail survive a pending refill and are not 
  p.add([head],true);p.add([tail]);assert.deepEqual(p.upNext.map(t=>t.id),[head.id,...before,tail.id]);finish();await tick();assert.equal(p.upNextIndices.length,100)
  assert.deepEqual(p.upNext.slice(0,22).map(t=>t.id),[head.id,...before,tail.id]);assert.equal(new Set(p.upNextIndices.map(i=>p.queue[i].id)).size,100)
  p.next();await tick();assert.equal(p.current.id,head.id);ctx.listeners.pagehide();p.disposeMode();const restored=setup({stored:storage,randomTracks:async body=>randomSample(body)});restored.p.restoreSession();assert.equal(restored.p.current.id,head.id);assert.deepEqual(restored.p.upNext.slice(0,21).map(t=>t.id),[...before,tail.id]);restored.p.disposeMode()
+})
+
+// Real store events feed the Signal Path without changing playback actions.
+test('Signal Path follows actual media events, output probing and resource failures',async()=>{
+ const {p,audio,gates}=setup({outputContext:()=>class{sampleRate=44100;async close(){}}})
+ const nodes=()=>describeSignalPath({track:p.current,resource:p.resource,player:p,isCurrent:true,offline:false})
+ assert.equal(p.outputProbeAttempted,false)
+ p.playList([a]);await tick();assert.equal(nodes()[3].detail,'Playing');assert.equal(p.outputProbeAttempted,true)
+ assert.equal(nodes()[4].detail,'首选 44.1 kHz')
+ audio.readyState=2;audio.dispatchEvent(new Event('waiting'));assert.equal(nodes()[3].detail,'Buffering')
+ audio.readyState=4;audio.dispatchEvent(new Event('canplay'));assert.equal(nodes()[3].detail,'Buffering')
+ audio.dispatchEvent(new Event('playing'));assert.equal(nodes()[3].detail,'Playing')
+ p.pause();assert.equal(nodes()[3].detail,'Paused');await p.setQuality('aac256');assert.equal(nodes()[3].detail,'Paused')
+ await p.resume();audio.ended=true;audio.paused=true;audio.dispatchEvent(new Event('ended'));assert.equal(nodes()[3].detail,'Finished')
+ audio.ended=false;audio.dispatchEvent(new Event('error'));assert.equal(nodes()[3].detail,'Playback Error');assert.equal(nodes()[3].tone,'error')
+ let reject;gates.set('a:aac128',new Promise((_,r)=>reject=r));const change=p.setQuality('aac128');reject(new Error('请安装 FFmpeg 和 FFprobe 后再使用转码音质'));await change
+ assert.equal(nodes()[1].title,'转码不可用，可使用 Original');assert.equal(nodes()[1].tone,'error');assert.equal(nodes()[3].title,'Idle')
+ p.reset();assert.equal(p.resourceError,null);p.disposeMode()
 })

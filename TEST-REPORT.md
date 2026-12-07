@@ -505,3 +505,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node full suite: 230/230 passed, including compact-only style guards and existing sidebar drag regressions.
 - Chromium with actual SyncedLyricLines Vue template/setup and project CSS, equivalent scoped selectors and fixture lyrics: dark/light, 1440/390px, baseline comparison. Measured original/translation gap 2 → 2.296875px; inter-group text-box gap 18 → 21.59375px (CSS targets 2.3 and 21.6). Active opacity 1; past/future .65. Standalone component typography, gaps, alignment and opacity unchanged. First/middle/last-line centering within 1.5px, seek event and manual scroll pause passed.
 - App.vue, runtime.css, SidebarLyrics.vue, PlaybackView.vue and shared lyric clock unchanged byte-for-byte. No Vite build or Safari acceptance run; backend unchanged.
+
+## v0.1.138 — Signal Path presentation
+
+- Node full suite (`node --test tests/*.mjs frontend/tests/*.test.js`): 239/239 passed. Presentation tests cover four direct reasons, measured FLAC/AAC conversion, partial specs, cache/Offline distinctions, status and error text, inspection isolation, output preference and stale/failed probes; actual store actions with controlled media events cover buffering, pause, quality change, finish and errors. Existing sidebar drag and compact lyric tests remain green.
+- Changed JS modules and Vue script blocks passed Node syntax checks. Source ZIP overlay and unchanged-file comparison passed. `npm run build` attempted; Vite is not installed. Vue template compilation, browser rendering, physical device playback and RCH client/script acceptance were not performed. Backend unchanged.

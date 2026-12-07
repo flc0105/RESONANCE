@@ -24,7 +24,7 @@ function newListening(track,id){source?.listening?.select(track,id)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const usePlayer=defineStore('player',{
- state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,browser:{ready:0,network:0,buffered:0, support:'',output:'System Default',deviceKnown:false}}),
+ state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,outputProbeAttempted:outputDiagnostics.attempted,browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:'',output:'System Default',deviceKnown:false}}),
  getters:{current:s=>s.queue[s.index]||null,upNextIndices:s=>s.shuffle?s.shuffleOrder.slice(s.shuffleCursor+1):Array.from({length:Math.max(0,s.queue.length-s.index-1)},(_,i)=>s.index+i+1),upNext:s=>s.upNextIndices.slice(0,50).map(i=>s.queue[i]),
  queuePosition:s=>s.shuffle?s.shuffleCursor:s.index,
  queueView:s=>{
@@ -59,13 +59,13 @@ export const usePlayer=defineStore('player',{
      if(preparing)return
      const newSession=source?.listening&&!source.listening.snapshot()
      source?.listening?.start(store.current)
-     store.playing=true;store.loading=false;store.error='';store.media();if(newSession)checkpoint(store)
+     store.browser.started=true;store.browser.waiting=false;store.browser.playError=false;store.playing=true;store.loading=false;store.error='';store.media();if(newSession)checkpoint(store)
    })
    listen(audio,'pause',()=>{
      if(preparing||!audio.paused)return
-     stopListening();store.playing=false;store.media();checkpoint(store)
+     stopListening();store.browser.waiting=false;store.playing=false;store.media();checkpoint(store)
    })
-   listen(audio,'waiting',()=>{if(!preparing){stopListening();store.loading=true}})
+   listen(audio,'waiting',()=>{if(!preparing){stopListening();store.browser.waiting=true;store.loading=true}})
    listen(audio,'canplay',()=>{if(!preparing)store.loading=false})
    listen(audio,'ended',()=>{
      if(preparing||!audio.ended)return
@@ -76,7 +76,7 @@ export const usePlayer=defineStore('player',{
    listen(audio,'error',()=>{
      if(preparing||!store.current||!audio.getAttribute('src'))return
      source?.listening?.stop();store.loading=false;store.playing=false
-     store.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
+     store.browser.playError=true;store.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
    })
    listen(audio,'seeking',()=>source?.listening?.stop())
    listen(audio,'seeked',()=>{
@@ -88,7 +88,7 @@ export const usePlayer=defineStore('player',{
      if(pendingSeek!==null){try{audio.currentTime=Math.min(audio.duration||store.duration,pendingSeek)}catch{}pendingSeek=null}
      store.updateBrowser()
    })
-   for(const event of ['progress','loadeddata','playing','waiting','pause','emptied','error'])listen(audio,event,()=>store.updateBrowser())
+   for(const event of ['progress','loadeddata','canplay','play','playing','waiting','pause','ended','seeking','seeked','emptied','error'])listen(audio,event,()=>store.updateBrowser())
    listen(navigator.mediaDevices,'devicechange',()=>{store.syncOutputProbe();store.detectOutput()})
    source.start?.()
    try{this.volume=Number(localStorage.getItem('resonance.volume')??1);audio.volume=Math.min(1,Math.max(0,this.volume))}catch{}
@@ -191,9 +191,9 @@ export const usePlayer=defineStore('player',{
    return this.shuffleNext[0]
  },
  async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing||probingOutput()?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
- updateBrowser(){let end=0;try{for(let i=0;i<audio.buffered.length;i++)if(audio.buffered.start(i)<=audio.currentTime&&audio.buffered.end(i)>=audio.currentTime)end=audio.buffered.end(i)}catch{};this.browser={...this.browser,ready:audio.readyState,network:audio.networkState,buffered:end,support:this.resource?.stream?.mime?audio.canPlayType(this.resource.stream.mime):''}},
+ updateBrowser(){let end=0;try{for(let i=0;i<audio.buffered.length;i++)if(audio.buffered.start(i)<=audio.currentTime&&audio.buffered.end(i)>=audio.currentTime)end=audio.buffered.end(i)}catch{};this.browser={...this.browser,ready:audio.readyState,network:audio.networkState,buffered:end,paused:audio.paused,ended:audio.ended,support:this.resource?.stream?.mime?audio.canPlayType(this.resource.stream.mime):''}},
  // Keep the last reading visible while a new probe waits for safe playback startup.
- syncOutputProbe(){this.outputProbe=outputDiagnostics.result;this.outputProbePending=outputDiagnostics.refreshPending},
+ syncOutputProbe(){this.outputProbe=outputDiagnostics.result;this.outputProbePending=outputDiagnostics.refreshPending;this.outputProbeAttempted=outputDiagnostics.attempted},
  refreshOutput(){outputDiagnostics.invalidate();this.syncOutputProbe();this.detectOutput()},
  async detectOutput(){let label='System Default',known=false;try{const devices=await navigator.mediaDevices?.enumerateDevices?.();const outputs=devices?.filter(d=>d.kind==='audiooutput')||[];const id=audio.sinkId||'default';const selected=outputs.find(d=>d.deviceId===id);if(selected?.label){label=selected.label;known=true}}catch{}this.browser={...this.browser,output:label,deviceKnown:known}},
  async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||probingOutput()||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
@@ -209,7 +209,7 @@ export const usePlayer=defineStore('player',{
  async loadResource(at,play){
    const provider=source,n=++generation,active=()=>n===generation&&source===provider
    provider.cancelPrefetch?.();stopListening();audio.pause();preparing=true;wantPlay=play;pendingSeek=null
-   this.playing=false;this.position=at;this.loading=true;this.error='';releaseResource(this.resource);this.resource=null
+   this.playing=false;this.position=at;this.loading=true;this.error='';this.resourceError=null;this.browser.started=Boolean(!play&&this.resource?.track_id===this.current?.id&&this.browser.started);this.browser.waiting=false;this.browser.playError=false;releaseResource(this.resource);this.resource=null
    const t=this.current,q=this.qualityId
    if(!t){preparing=false;return}
    audio.removeAttribute('src');audio.load();this.preparation=provider.preparation(q)
@@ -222,10 +222,10 @@ export const usePlayer=defineStore('player',{
      await attached;if(!active())return
      this.schedulePrefetch()
      provider.describe?.(t,q,description=>{if(active()){this.resource=description;this.updateBrowser()}})
-   }catch(e){if(!active())return;preparing=false;pendingSeek=null;this.loading=false;this.playing=false;this.preparation='';this.error=e.message||'音频准备失败'}
+   }catch(e){if(!active())return;preparing=false;pendingSeek=null;this.loading=false;this.playing=false;this.preparation='';this.error=e.message||'音频准备失败';this.resourceError={message:this.error}}
  },
  // All audio resources use the same attachment and playback lifecycle.
- async attachResource(data,at,play){attachment++;stopListening();preparing=true;audio.pause();this.resource=data;this.position=at;pendingSeek=at>0?at:null;wantPlay=play;this.playing=false;this.error='';this.loading=true;this.preparation='';preparing=false;audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay)await this.resume();else this.loading=false},
+ async attachResource(data,at,play){attachment++;stopListening();preparing=true;audio.pause();this.resource=data;this.position=at;pendingSeek=at>0?at:null;wantPlay=play;this.playing=false;this.error='';this.resourceError=null;this.browser.waiting=false;this.browser.playError=false;this.loading=true;this.preparation='';preparing=false;audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay)await this.resume();else this.loading=false},
  // The same audio engine can be mounted again without retaining old mode callbacks.
  disposeMode(){
    if(!this._initialized)return;this.leaveMode()
@@ -235,7 +235,7 @@ export const usePlayer=defineStore('player',{
    if('mediaSession' in navigator){for(const action of ['play','pause','nexttrack','previoustrack','seekto','seekbackward','seekforward']){try{navigator.mediaSession.setActionHandler(action,null)}catch{}}try{navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';navigator.mediaSession.setPositionState()}catch{}}
  },
  // Save the active mode's queue, stop the media resource and invalidate pending reads before navigation.
- leaveMode(){invalidateRandom();this.pause();checkpoint(this);generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
+ leaveMode(){invalidateRandom();this.pause();checkpoint(this);generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
  async resume(){
    const n=generation,attached=attachment
    if(!this.current)return
@@ -256,7 +256,7 @@ export const usePlayer=defineStore('player',{
        if(!wantPlay||!audio.paused){if(!wantPlay)this.loading=false;return}
      }else this.syncOutputProbe()
    }
-   try{await audio.play()}catch(e){if(n===generation&&attached===attachment&&e.name!=='AbortError'){this.loading=false;this.error='播放未开始，请再次点击播放或检查文件。'}}
+   try{await audio.play()}catch(e){if(n===generation&&attached===attachment&&e.name!=='AbortError'){this.loading=false;this.browser.playError=true;this.error='播放未开始，请再次点击播放或检查文件。'}}
  },
  pause(){wantPlay=false;audio.pause()},
  toggle(){if(!this.current)return;if(preparing||probingOutput()){wantPlay=!wantPlay;return}audio.paused?this.resume():this.pause()},
@@ -296,7 +296,7 @@ export const usePlayer=defineStore('player',{
    if(i<0||i>=this.queue.length)return
    this.rememberRandom(this.queue[i].id)
    if(this.shuffle){const map=Array.from({length:this.queue.length},(_,j)=>j===i?-1:j>i?j-1:j);const {order,cursor}=remapShuffle(this.shuffleOrder,this.shuffleCursor,map);this.shuffleOrder=order;this.shuffleCursor=cursor}
-   if(i===this.index){this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}
+   if(i===this.index){this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}
    if(!this.queue.length)this.clearRandomSource()
    this.shuffleNext=[];saveQueue(this);this.schedulePrefetch();this.refillRandom()
  },
@@ -312,7 +312,7 @@ export const usePlayer=defineStore('player',{
    }
    this.shuffleNext=[];this.schedulePrefetch();saveQueue(this)
  },
- reset(){this.clearRandomSource();wantPlay=false;this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
+ reset(){this.clearRandomSource();wantPlay=false;this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
  media(){if(!('mediaSession'in navigator))return;try{const t=this.current;navigator.mediaSession.metadata=t?new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:source?.artwork(t,this.resource)||[]}):null;navigator.mediaSession.playbackState=t?(this.playing?'playing':'paused'):'none';if(t&&this.duration>0)navigator.mediaSession.setPositionState({duration:this.duration,position:Math.min(this.duration,this.position),playbackRate:1})}catch{}}
  }
 })
