@@ -592,3 +592,77 @@ class TrackMetaTests(unittest.TestCase):
         for bad in (dict(row,track=4),dict(row,disc=2),dict(row,duration=366),dict(row,duration=0)):
             self.assertFalse(resolve([bad])[0]['matched'])
         self.assertTrue(all(not r['matched'] for r in resolve([row,dict(row,id='dup')])))
+
+    def test_rye_global_and_disc_local_track_numbers(self):
+        # Apple product 1862907111: names, song IDs, positions, durations
+        # and ISRCs transcribed from the supplied response. Local durations
+        # are simulated from those values; local numbering is the reported 1–14.
+        fixture = [
+            ('1862907449','「Q」&「A」',256285,'JPTE01809830'),
+            ('1862907455','春に落ちて',298993,'JPTE01803660'),
+            ('1862907462','さよなら、アダムとイヴ',261188,'JPTE01809840'),
+            ('1862907749','なんで',219655,'JPTE01809850'),
+            ('1862908016','loop loop loop',260729,'JPTE01809860'),
+            ('1862908023','HOPE',268201,'JPTE01808960'),
+            ('1862908030','Paddling Blue',249909,'JPTE01809870'),
+            ('1862908042','ハロ/ハワユ',298048,'JPTE01809880'),
+            ('1862908231','想像フォレスト',272541,'JPTE01809890'),
+            ('1862908244','六兆年と一夜物語',222250,'JPTE01809900'),
+            ('1862908345','小夜子',253595,'JPTE01809910'),
+            ('1862908349','メリーメリー',262974,'JPTE01809920'),
+            ('1862908353','クライヤ',254795,'JPTE01809930'),
+            ('1862908358','ピエロ',254459,'JPTE01809940'),
+        ]
+        rows=[]; songs=[]
+        for n,(sid,title,ms,isrc) in enumerate(fixture,1):
+            disc=1 if n<=7 else 2
+            row=local(f'rye-{n}',title,n,disc=disc,duration=ms/1000,album='rye')
+            rows.append(dict(row,source='Qobuz'))
+            song=apple_song(sid,title,(n-1)%7+1,isrc=isrc,genreNames=['J-Pop','ミュージック'])
+            song['attributes'].update(discNumber=disc,durationInMillis=ms)
+            songs.append(song)
+        ja=apple_response(songs)
+        ja['data'][0].update(id='1862907111')
+        ja['data'][0]['attributes'].update(name='rye',artistName='鹿乃',url='https://music.apple.com/jp/album/rye/1862907111')
+        genres={sid:['J-Pop','Music'] for sid,*_ in fixture}
+        def resolve(local_rows, remote_songs=songs):
+            result={'raw':json.dumps(apple_response(remote_songs)), 'catalogs':['1862907111']}
+            return match('apple',result,local_rows,field='genre',localized_genres=genres)
+        self.assertEqual(sum(r['matched'] for r in resolve(rows)),14)
+        # Order and title spelling are irrelevant; preserve the original local coordinates.
+        shuffled=resolve(list(reversed(rows)),list(reversed(songs)))
+        self.assertEqual([(r['disc'],r['track'],r['genre']) for r in shuffled],
+                         [(r['disc'],r['track'],['J-Pop','Music']) for r in reversed(rows)])
+        self.assertTrue(all(r['matched'] for r in resolve([dict(r,title='Local '+r['title']) for r in rows])))
+        # Opposite numbering direction also works, without a provider-specific branch.
+        local_reset=[dict(r,track=(r['track']-1)%7+1) for r in rows]
+        remote_global=[dict(s,attributes=dict(s['attributes'],trackNumber=n)) for n,s in enumerate(songs,1)]
+        self.assertTrue(all(r['matched'] for r in resolve(local_reset,remote_global)))
+        wrong=[dict(r,duration=r['duration']+4) if r['track']==8 else r for r in rows]
+        self.assertFalse(resolve(wrong)[7]['matched'])
+        dup=[*songs,dict(songs[7],id='duplicate')]
+        self.assertFalse(resolve(rows,dup)[7]['matched'])
+        # Missing positions cannot establish a continuous-number conversion.
+        self.assertFalse(resolve([dict(rows[7],title='Different')])[0]['matched'])
+        # mora with no discNumber and global numbering works for both local schemes.
+        mora_tracks=[dict(musicId=s['id'],title=r['title'],trackNo=n,duration=round(r['duration']),composer='C',lyrics='L') for n,(r,s) in enumerate(zip(rows,songs),1)]
+        mora_result={'raw':'moraCallback('+json.dumps({'trackList':mora_tracks})+');','catalogs':['CAT']}
+        for local_rows in (rows,local_reset):
+            for field in ('composer','lyricist'):
+                self.assertTrue(all(r['matched'] for r in match('mora',mora_result,local_rows,field=field)))
+        # Actual single-field and batch service paths use the same normalized positions.
+        with self.lib.db() as c:
+            for row in rows:self.lib.index_track(c,dict(row,album='rye',artist='鹿乃',albumartist='鹿乃'))
+        save_meta(self.lib,'rye',{}, {},links={'apple':'1862907111'})
+        en=json.loads(json.dumps(ja))
+        for song in en['data'][0]['relationships']['tracks']['data']:
+            song['attributes']['genreNames']=['J-Pop','Music']
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        with patch.object(svc.metadata.apple.client,'catalog',side_effect=lambda region,path,deadline: en if 'l=en-US' in path else ja) as fetch:
+            single=svc.fetch_metadata({'albumId':'rye','provider':'apple','url':'1862907111','field':'track_genre'})
+            batch=svc.batch_metadata({'albumId':'rye','scope':'track'})
+            self.assertEqual(sum(r['matched'] for r in single['trackCredits']),14)
+            self.assertEqual([r['genre'] for r in batch['results']['track_genre']['trackCredits']],[['J-Pop','Music']]*14)
+            self.assertEqual(fetch.call_count,2)
+        with self.lib.db() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)

@@ -1,3 +1,7 @@
+## v0.1.183
+
+- Normalize complete disc-local and release-wide track numbering on both sides of catalog matching; retain duration validation and one-to-one assignments.
+
 ## v0.1.182
 
 - Add independent album favorites with a heart beside album playback and a favorite filter in the existing album list. Preserve favorites during complete indexed album moves.
