@@ -172,6 +172,24 @@ class OrganizerTests(unittest.TestCase):
         self.assertNotIn('qobuz.settings.get',self.svc.actions)
         self.assertNotIn('scan',manager.actions)
 
+    def test_organizer_reuses_confirmed_mora_product_and_cache(self):
+        from backend.album_meta import save_meta
+        album_id=self.lib.track(self.old)['album_id']
+        url='https://mora.jp/package/43000188/AICL04124B00Z/'
+        save_meta(self.lib,album_id,{}, {},links={'mora':url})
+        scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
+        self.assertEqual(self.svc.metadata_context(scope)['links'],{'mora':url})
+        data={'title':'Album','artistName':'Artist','trackList':[{'title':'Song'}]}
+        raw='moraCallback('+json.dumps(data)+');'
+        with patch.object(mora,'metadata',return_value=(data,raw)) as network:
+            params=dict(scope,provider='mora',url=url)
+            first=self.svc.fetch_metadata(params);second=self.svc.fetch_metadata(params)
+            self.assertEqual(first['cacheOrigin'],'online');self.assertEqual(second['cacheOrigin'],'cache');network.assert_called_once()
+            self.svc.fetch_metadata(dict(params,refresh=True));self.assertEqual(network.call_count,2)
+        # A different or unindexed group cannot inherit this album's link.
+        with self.lib.db() as c:c.execute("UPDATE tracks SET available=0 WHERE id=?",(self.old,))
+        self.assertNotIn('links',self.svc.metadata_context(scope))
+
     def test_metadata_and_organizer_disable_independently(self):
         state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'metadata-manager':MetadataManager},self.lib)
         album={'albumId':self.lib.track(self.old)['album_id'],'field':'description'}

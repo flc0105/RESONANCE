@@ -4,7 +4,7 @@ from collections import defaultdict
 from threading import RLock
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
-from ...album_meta import links_for
+from ...album_meta import links_for, save_identifiers
 from ...track_meta import album_rows
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
@@ -40,7 +40,7 @@ class MetadataManager:
         qobuz = QobuzMetadata(library.data)
         self.metadata = OnlineMetadata(library.data, qobuz)
         self.actions = {'settings.get': self.get_settings, 'settings.save': self.save_settings,
-                        'metadata.context': self.metadata_context, 'metadata.search': self.search_metadata, 'metadata.fetch': self.fetch_metadata, 'metadata.batch': self.batch_metadata,
+                        'metadata.context': self.metadata_context, 'metadata.associate': self.associate_metadata, 'metadata.search': self.search_metadata, 'metadata.fetch': self.fetch_metadata, 'metadata.batch': self.batch_metadata,
                         'qobuz.settings.get': qobuz.connection.get_settings, 'qobuz.settings.save': qobuz.connection.save_settings,
                         'qobuz.settings.discover': qobuz.connection.discover, 'qobuz.settings.test': qobuz.connection.test_connection}
 
@@ -98,6 +98,16 @@ class MetadataManager:
         if qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
         return result
 
+    def associate_metadata(self, params):
+        provider = params.get('provider')
+        if provider not in self.providers({'field': 'identifiers'}) or 'url' not in params:
+            raise ValueError('无效平台商品关联')
+        album_id = params.get('albumId')
+        if not isinstance(album_id, str) or not album_id:
+            raise ValueError('请选择专辑')
+        links = save_identifiers(self.library, album_id, {provider: params['url']})
+        return {'source': provider, 'productRef': links.get(provider), 'association': True}
+
     def search_metadata(self,params):
         self.check_provider(params)
         self.metadata_context(params)
@@ -134,15 +144,21 @@ class MetadataManager:
 
     def batch_metadata(self, params):
         """Read confirmed products only; return candidates without saving overlays."""
+        scope = params.get('scope', 'all')
+        if scope not in ('all', 'track'):
+            raise ValueError('无效元数据获取范围')
         local = self.metadata_context(dict(params, field='identifiers'))
         profile = self.get_settings({})['profile']
+        fields = [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()]
+        if scope == 'all':
+            fields += list(profile['album'].items())
         pending = params.get('pendingLinks', {})
         if not isinstance(pending, dict) or set(pending) - {'apple', 'mora', 'qobuz'}:
             raise ValueError('无效平台商品关联')
         refs = dict(local['links'])
         for provider, value in pending.items():
             refs[provider] = product_ref(provider, value) if value is not None else None
-        needed = dict.fromkeys(p for fields in profile.values() for providers in fields.values() for p in providers)
+        needed = dict.fromkeys(p for _, providers in fields for p in providers)
         unlinked = [p for p in needed if not refs.get(p)]
         if unlinked and params.get('linkedOnly') is not True:
             return dict(results={}, missing={}, missingProviders=unlinked)
@@ -165,8 +181,6 @@ class MetadataManager:
                 raise
 
         results, missing = {}, {}
-        fields = [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()]
-        fields += [(key, providers) for key, providers in profile['album'].items()]
         for field, providers in fields:
             for provider in providers:
                 if not refs.get(provider):

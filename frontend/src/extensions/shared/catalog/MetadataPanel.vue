@@ -14,7 +14,7 @@ const fieldMode=associationMode||Object.hasOwn(fieldLabels,field)
 const trackKey=({composer:'composer',lyricist:'lyricist',track_genre:'genre'})[field]
 // Only the ephemeral response cache is shared with the editing session; cancel never edits a field.
 const sessionCandidates=fieldMode?(props.context.cachedCandidates||{}):{}
-const {cachedCandidates,pendingLinks,...requestContext}=props.context
+const {cachedCandidates,pendingLinks,preflightMissing,...requestContext}=props.context
 const providerLabels={mora:'mora',apple:'Apple Music JP',qobuz:'Qobuz'}
 const providers=ref(fieldMode?[]:Object.keys(providerLabels))
 const provider=ref(fieldMode?'':String(props.context.source||'').toLowerCase()==='qobuz'?'qobuz':props.context.source&&props.context.source!=='mora'?'apple':'mora')
@@ -68,27 +68,38 @@ function batchGenreState(value){
 function toggleBatchGenre(value,checked){
   for(const t of matchedGenreTracks.value)if(trackValues(t).includes(value))toggleTrackGenre(t,value,checked)
 }
-async function useCached(value){
+async function useCached(value,ref){
   const data=fieldMode&&!associationMode?sessionCandidates[value]:null
-  if(!data)return false
+  if(!data||(ref&&data.url!==ref&&data.requestedRef!==ref)||(pendingLinks&&Object.hasOwn(pendingLinks,value)&&!ref))return false
   url.value=data.url
   if(trackKey&&(data.trackField!==field||!Array.isArray(data.trackCredits))){await fetchMetadata(data.url);return true}
   if(field==='genre'&&value==='apple'&&!data.genreLocaleAttempted){await fetchMetadata(data.url);return true}
   setMetadata(data);return true
 }
 function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]}
-function linkedProduct(value){if(fieldMode&&pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return fieldMode?savedLink(value)||(value==='qobuz'&&!associationMode?local.value?.qobuzId||'':''):value==='qobuz'?local.value?.qobuzId||'':''}
+function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||(value==='qobuz'&&!associationMode?local.value?.qobuzId||'':'')}
 async function initial(){
   const data=await request('metadata.context',{})
   if(!valid()||!data)return
   local.value=data;keyword.value=`${data.artist} ${data.album}`
-  if(fieldMode){providers.value=data.providers;provider.value=associationMode&&providers.value.includes(props.context.initialProvider)?props.context.initialProvider:providers.value[0]}
+  if(fieldMode){
+    providers.value=data.providers
+    const preferred=String(props.context.source||'').toLowerCase()
+    const native=preferred==='mora'?'mora':preferred==='qobuz'?'qobuz':preferred.startsWith('apple music')?'apple':''
+    provider.value=associationMode
+      ?providers.value.includes(props.context.initialProvider)?props.context.initialProvider
+        :providers.value.includes(native)&&savedLink(native)?native
+        :providers.value.find(p=>savedLink(p))||providers.value[0]
+      :providers.value[0]
+  }
   await loadProvider()
+  if(associationMode&&preflightMissing?.length&&valid())await showNotice('请先关联：'+preflightMissing.map(p=>providerLabels[p]).join('、'),true)
 }
 async function loadProvider(){
   const current=provider.value
-  if(await useCached(current)){if(provider.value===current)await fallbackIfMissing();return}
-  const ref=linkedProduct(provider.value);if(ref)await fetchMetadata(ref)
+  const ref=linkedProduct(current);url.value=ref
+  if(await useCached(current,ref)){if(provider.value===current)await fallbackIfMissing();return}
+  if(ref)await fetchMetadata(ref)
 }
 async function switchProvider(value){
   if(busy.value||provider.value===value||!providers.value.includes(value))return
@@ -119,7 +130,7 @@ async function fetchMetadata(value,refresh=false){
   if(busy.value||!local.value||!provider.value||!value.trim())return
   setMetadata(null);url.value=value
   const data=await request('metadata.fetch',{provider:provider.value,url:value,...(refresh?{refresh:true}:{})})
-  if(valid()&&data){setMetadata(data);if(fieldMode)sessionCandidates[provider.value]=data;await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`);await fallbackIfMissing()}
+  if(valid()&&data){setMetadata(data);if(fieldMode)sessionCandidates[provider.value]={...data,requestedRef:value};await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`);await fallbackIfMissing()}
 }
 function downloadMetadata(){
   if(!metadata.value?.raw)return
@@ -132,14 +143,18 @@ const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');r
 function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
 const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
 const candidateField=computed(()=>associationMode?!!metadata.value:trackKey?selectedCredits.value.length:field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
-function unlink(){if(!busy.value&&savedLink(provider.value))emit('result',{source:provider.value,productRef:null,association:true})}
-function acceptField(){if(!busy.value&&candidateField.value)emit('result',{source:provider.value,productRef:metadata.value.url,association:associationMode,trackCredits:trackKey?selectedCredits.value:undefined,meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
+async function commitAssociation(value){
+  const data=await request('metadata.associate',{provider:provider.value,url:value})
+  if(valid()&&data)emit('result',data)
+}
+function unlink(){if(!busy.value&&savedLink(provider.value))return commitAssociation(null)}
+function acceptField(){if(busy.value||!candidateField.value)return;if(associationMode)return commitAssociation(metadata.value.url);emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
 onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
     <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]}}</small></div>
-    <div v-if="providers.length>1" class="org-inline"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]}}</button></div>
+    <div v-if="providers.length>1" class="org-inline"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]}}<small v-if="associationMode&&savedLink(p)" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" @dismiss="dismissNotice"/></div>
     <div v-if="metadata" class="org-card">
       <div class="org-status"><strong>{{metadata.artist}} — {{metadata.title}}</strong><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button></div>
@@ -174,7 +189,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
     <label>{{provider==='mora'?'商品链接':'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="provider==='mora'?'https://mora.jp/package/.../.../':provider==='qobuz'?'https://play.qobuz.com/album/…':'https://music.apple.com/jp/album/…'"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text">{{error}}</p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{provider==='mora'?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="busy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">使用{{associationMode?'商品关联':field==='release_date'?'发行日期':fieldLabels[field]}}</button></div>
+    <div class="org-actions"><button v-if="associationMode&&preflightMissing?.length" class="btn" :disabled="busy" @click="emit('result',{linkedOnly:true})">仅获取已关联平台</button><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="busy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>

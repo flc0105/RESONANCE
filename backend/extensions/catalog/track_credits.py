@@ -1,5 +1,6 @@
 """Extract per-song metadata candidates and match the selected release conservatively."""
 import json
+import re
 from collections import Counter
 from ...track_meta import split_credit_names, name_key
 
@@ -79,9 +80,20 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
     if provider == 'mora' and {l['disc'] for l in local} == {1} and all(r['disc'] in (0, 1) for r in remote):
         for r in remote:
             r['disc'] = r['disc'] or 1
+    def same_position(l, r):
+        return bool(l['track'] and l['track'] == r['track'] and l['disc'] == r['disc'])
+
     def compatible(l, r):
-        if not text(l['title']) or text(l['title']) != text(r['title']):
+        lt, rt = text(l['title']), text(r['title'])
+        if not lt:
             return False
+        if lt != rt:
+            # Apple may append a featured artist to the catalog title. Only
+            # accept this specific suffix at the same disc/track and duration.
+            feature = re.fullmatch(r'(.+) \(with [^()]+\)', rt) if provider == 'apple' else None
+            if not (feature and lt == feature.group(1) and same_position(l, r)
+                    and l['duration'] and r['duration']):
+                return False
         if l['isrc'] and r['isrc'] and l['isrc'] != r['isrc']:
             return False
         if l['duration'] and r['duration'] and abs(l['duration']-r['duration']) > 3:
@@ -93,6 +105,18 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
     # A position-independent match must have unique exact title and duration
     # on both sides; never infer a match from list order or a fuzzy title.
     multi_disc = len({l['disc'] for l in local}) > 1
+    # mora can number all discs consecutively (trackNo 1..N). Translate
+    # local disc/track positions only when both numbering schemes are complete.
+    # The remote list order is not evidence of a match.
+    global_positions = {}
+    if (provider == 'mora' and multi_disc and len(remote) >= len(local) and all(not r['disc'] for r in remote)
+            and sorted(r['track'] for r in remote) == list(range(1, len(remote)+1))):
+        ordered = sorted(local, key=lambda l: (l['disc'], l['track'] or 0))
+        discs = sorted({l['disc'] for l in local})
+        if (discs == list(range(1, len(discs)+1)) and all(
+                [l['track'] for l in ordered if l['disc'] == d] == list(range(1, sum(l['disc'] == d for l in local)+1))
+                for d in discs)):
+            global_positions = {l['id']: i for i, l in enumerate(ordered, 1)}
     def exact_audio(l, r):
         return bool(l['duration'] and r['duration'] and compatible(l, r))
 
@@ -106,7 +130,9 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
         if not candidates:
             candidates = [i for i,r in enumerate(remote) if l['isrc'] and l['isrc']==r['isrc']]
         if not candidates:
-            candidates = [i for i,r in enumerate(remote) if l['track'] and l['track']==r['track'] and l['disc']==r['disc'] and compatible(l,r)]
+            candidates = [i for i,r in enumerate(remote) if same_position(l,r) and compatible(l,r)]
+        if not candidates and global_positions:
+            candidates = [i for i,r in enumerate(remote) if r['track']==global_positions.get(l['id']) and compatible(l,r)]
         if not candidates:
             candidates = [i for i,r in enumerate(remote)
                           if ((provider == 'mora' and multi_disc and not r['disc'])

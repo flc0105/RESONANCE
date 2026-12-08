@@ -187,11 +187,23 @@ test('ordered profile falls back only on a missing field, never on connection fa
  }
 })
 
-test('association-only confirmation and unlink stay drafts until album save',async()=>{
+test('explicit association confirmation is saved by the panel and clears older draft overrides',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[]
- const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save')
- vm.editAssociation(vm.associationActions.value[0]);opened[0][2]({association:true,source:'apple',productRef:'123'});assert.equal(calls.length,0)
- vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[1][1].pendingLinks.apple,'123');opened[1][2]({association:true,source:'apple',productRef:null});await vm.save();assert.deepEqual(calls[0][2],{meta:{},sources:{},links:{apple:null}})
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,links')
+ vm.links.mora='https://mora.jp/package/old/id/'
+ vm.editAssociation(vm.associationActions.value[0]);opened[0][2]({association:true,source:'mora',productRef:'https://mora.jp/package/new/id/'});assert.equal(calls.length,0);assert.deepEqual(vm.links,{})
+ vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[1][1].pendingLinks.mora,undefined);opened[1][2]({association:true,source:'mora',productRef:null});await vm.save();assert.deepEqual(calls[0][2],{meta:{},sources:{}})
+})
+
+test('association panel commits only explicit confirmation and unlink; failed commit keeps panel open',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose,fail=false
+ const links={apple:'123',qobuz:'q1'},mora='https://mora.jp/package/label/id/'
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',preflightMissing:['mora']}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:['apple','mora','qobuz'],links};if(action==='metadata.fetch')return {url:params.url,meta:{}};if(fail)throw new Error('offline');if(params.url===null)delete links[params.provider];else links[params.provider]=params.url;return {source:params.provider,productRef:params.url,association:true}}},'fetchMetadata,acceptField,unlink,notice,error,savedLink')
+ await mount();assert.match(vm.notice.value,/请先关联：mora/);assert.equal(calls.length,1)
+ await vm.fetchMetadata(mora);assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0)
+ fail=true;await vm.acceptField();assert.equal(vm.error.value,'offline');assert.equal(events.filter(e=>e[0]==='result').length,0)
+ fail=false;await vm.acceptField();assert.equal(calls.at(-1).action,'metadata.associate');assert.equal(links.mora,mora);assert.equal(events.at(-1)[1].productRef,mora)
+ await vm.unlink();assert.equal(calls.at(-1).params.url,null);assert.equal(links.mora,undefined);assert.deepEqual(links,{apple:'123',qobuz:'q1'});dispose()
 })
 
 test('profile settings edit ordered sources and save the server contract',async()=>{
@@ -241,21 +253,50 @@ test('one-click acquisition applies album and track drafts with partial failures
 })
 
 
-test('one-click preflight opens the existing association dialog at the missing provider before fetching or saving',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[]
+test('one-click preflight opens association dialog only on click, with no persistent editor prompt',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[];let associated=false
  const rows=[{id:'a',title:'A'},{id:'b',title:'B'}]
- const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return args[2].linkedOnly?{results:{},missing:{composer:'mora：未关联平台商品'}}:args[2].pendingLinks.mora?{results:{},missing:{}}:{results:{},missing:{},missingProviders:['mora']}}},'fetchAll,missingProviders,allMissing,allNotice,fetchingAll')
- await vm.fetchAll();assert.equal(calls.length,0);assert.equal(opened.length,1);assert.equal(opened[0][1].initialProvider,'mora');assert.deepEqual(vm.missingProviders.value,['mora']);assert.equal(vm.fetchingAll.value,false)
- // User confirms the link in the existing dialog. No save or fetch is triggered.
- opened[0][2]({association:true,source:'mora',productRef:'https://mora.jp/package/123/a/'})
- assert.deepEqual(vm.missingProviders.value,[]);assert.equal(requests.length,1);assert.equal(calls.length,0)
- await vm.fetchAll();assert.equal(requests[1][2].pendingLinks.mora,'https://mora.jp/package/123/a/');assert.equal(calls.length,1);assert.equal(calls[0][1],'GET')
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return args[2].linkedOnly||associated?{results:{},missing:{}}:{results:{},missing:{},missingProviders:['mora','qobuz']}}},'fetchAll,allMissing,allNotice,fetchingAll,associationActions,editAssociation')
+ assert.equal(requests.length,0);assert.equal(opened.length,0);assert.doesNotMatch(text, /请先关联|仅获取已关联平台|v-if="missingProviders/)
+ vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[0][1].preflightMissing,undefined)
+ await vm.fetchAll();assert.equal(calls.length,0);assert.equal(opened.length,2);assert.equal(opened[1][1].initialProvider,'mora');assert.deepEqual(opened[1][1].preflightMissing,['mora','qobuz']);assert.equal(vm.fetchingAll.value,false)
+ associated=true;opened[1][2]({association:true,source:'mora',productRef:'https://mora.jp/package/123/a/'})
+ assert.equal(requests.length,1);assert.equal(calls.length,0)
+ await vm.fetchAll();assert.deepEqual(requests[1][2].pendingLinks,{});assert.equal(calls.length,1);assert.equal(calls[0][1],'GET')
  assert.equal(vm.allMissing.value.length,10);assert.match(vm.allNotice.value,/0\/6 项曲目信息/)
- await vm.fetchAll(true);assert.equal(requests[2][2].linkedOnly,true);assert.equal(calls.length,1)
+ associated=false;await vm.fetchAll();opened.at(-1)[2]({linkedOnly:true});await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.at(-1)[2].linkedOnly,true);assert.equal(calls.length,1)
 })
 
 test('association dialog starts on the requested provider, not an unrelated cached candidate',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose;const calls=[]
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',cachedCandidates:{mora:{url:'stale'}}}}),defineEmits:()=>()=>{},dispatch:async(...args)=>{calls.push(args);return {artist:'Artist',album:'Album',providers:['apple','mora','qobuz'],links:{}}}},'provider,metadata')
  await mount();assert.equal(vm.provider.value,'mora');assert.equal(vm.metadata.value,null);assert.equal(calls.length,1);dispose()
+})
+
+
+test('saved mora association opens directly, persists across switches, and wins over an unconfirmed cached product',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[]
+ const mora='https://mora.jp/package/43000188/AICL04124B00Z/',other='https://mora.jp/package/43000188/OTHER/'
+ const cache={mora:{url:other,trackField:'composer',trackCredits:[{id:'a',matched:true,composer:['Wrong']}]}}
+ function panel(field,context={}){let mount,dispose;const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field,source:'mora',cachedCandidates:cache,...context}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',providers:field==='identifiers'?['apple','mora','qobuz']:['mora'],links:{apple:'1588285495',mora}}:{url:params.url,meta:{},trackField:field,trackCredits:[{id:'a',matched:true,composer:['TK']}]}}},'provider,metadata,url,switchProvider,savedLink');return {vm,mount,dispose}}
+ const a=panel('identifiers');await a.mount();assert.equal(a.vm.provider.value,'mora');assert.equal(a.vm.url.value,mora);assert.equal(a.vm.metadata.value.url,mora);assert.equal(a.vm.savedLink('mora'),mora)
+ await a.vm.switchProvider('apple');await a.vm.switchProvider('mora');assert.equal(calls.at(-1).params.url,mora);a.dispose()
+ cache.mora={url:other,trackField:'composer',trackCredits:[{id:'a',matched:true,composer:['Wrong']}]}
+ const b=panel('composer');await b.mount();assert.equal(b.vm.metadata.value.url,mora);assert.deepEqual(b.vm.metadata.value.trackCredits[0].composer,['TK']);b.dispose()
+ const c=panel('identifiers',{initialProvider:'mora',pendingLinks:{mora:other}});await c.mount();assert.equal(c.vm.metadata.value.url,other);c.dispose()
+ const d=panel('composer',{pendingLinks:{mora:null}});await d.mount();assert.equal(d.vm.metadata.value,null);assert.equal(d.vm.url.value,'');d.dispose()
+ assert.ok(calls.every(x=>x.action!=='metadata.search'))
+})
+
+
+test('track-tab one-click only fills track fields and preserves scope when continuing linked-only',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[];let missing=true
+ const rows=[{id:'a',title:'A'}]
+ const result={results:{description:{source:'qobuz',meta:{description:'Unexpected'}},composer:{source:'mora',trackCredits:[{id:'a',matched:true,composer:['TK']}]},lyricist:{source:'mora',trackCredits:[{id:'a',matched:true,lyricist:['TK']}]},track_genre:{source:'apple',trackCredits:[{id:'a',matched:true,genre:['Rock','Music']}]}}}
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{description:'Keep'},sources:{description:'custom'}}}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return missing&&!args[2].linkedOnly?{missingProviders:['mora']}:result}},'fetchAll,switchTab,draft,sources,trackRows,allNotice,allMissing,fetchingAll')
+ vm.switchTab('tracks');await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,0)
+ await vm.fetchAll();assert.equal(requests[0][2].scope,'track');assert.deepEqual(opened[0][1].preflightMissing,['mora'])
+ opened[0][2]({linkedOnly:true});await new Promise(resolve=>setImmediate(resolve));assert.equal(requests[1][2].scope,'track');assert.equal(requests[1][2].linkedOnly,true)
+ assert.deepEqual(vm.draft.value,{description:'Keep'});assert.deepEqual(vm.sources.value,{description:'custom'});assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],genre:['Rock']});assert.equal(vm.allNotice.value,'已填充 3/3 项曲目信息，未保存');assert.deepEqual(vm.allMissing.value,[]);assert.ok(calls.every(c=>c[1]==='GET'))
+ missing=false;vm.switchTab('album');await vm.fetchAll();assert.equal(requests[2][2].scope,'all')
 })

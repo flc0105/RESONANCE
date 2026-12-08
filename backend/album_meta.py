@@ -81,6 +81,18 @@ def put(c, album_id, meta, sources, identifiers):
         c.execute('DELETE FROM album_meta WHERE album_id=?', (album_id,))
 
 
+def save_identifiers(library, album_id, changes):
+    """Commit an explicit association without modifying saved metadata values."""
+    with library.lock, library.db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
+            raise KeyError('专辑不存在')
+        identifiers = updated_identifiers(c, album_id, changes)
+        current = get_meta(c, album_id)
+        put(c, album_id, current['meta'], current['sources'], identifiers)
+        return links_for(c, album_id)
+
+
 def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
     if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) - FIELDS:
         raise ValueError('无效专辑元数据')

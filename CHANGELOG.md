@@ -1,3 +1,17 @@
+## v0.1.171
+
+- Scope track-tab one-click metadata acquisition and association preflight to track fields (mora and Apple Music); retain full acquisition on the album tab.
+
+## v0.1.170
+
+- Persist explicit platform association and unlink independently of unsaved album metadata; reuse saved Apple, mora and Qobuz identifiers across editor sessions.
+- Show missing association prompts only after one-click acquisition is requested, inside the existing association dialog via Toast; remove the persistent editor notice row.
+
+## v0.1.169
+
+- Prefer confirmed catalog links over unconfirmed session candidates, indicate linked providers and reopen the linked product directly. Organizer year lookup reuses links and cache for a uniquely identified indexed album.
+- Match mora continuous multidisc track numbers and Apple featured-artist title suffixes with position and identity checks, using the supplied egomaniac feedback responses for regression.
+
 ## v0.1.168
 
 - Require confirmed platform associations before one-click metadata acquisition; open the missing provider in the existing association dialog, with an explicit linked-only option.
