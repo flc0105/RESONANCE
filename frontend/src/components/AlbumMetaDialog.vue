@@ -11,7 +11,7 @@ import {defaultGenres} from '../extensions/shared/catalog/genre.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
-const fields=[{key:'description',label:'专辑介绍'},{key:'release_date',label:'专辑发行日期'},{key:'copyright',label:'版权'},{key:'genre',label:'Genre'}]
+const fields=[{key:'description',label:'专辑介绍'},{key:'release_date',label:'专辑发行日期'},{key:'copyright',label:'版权'},{key:'genre',label:'Genre'},{key:'record_label',label:'Record Label'},{key:'release_type',label:'Release Type'}]
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
 const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
@@ -19,7 +19,7 @@ const fetchingAll=ref(false),allNotice=ref(''),allMissing=ref([])
 const associationActions=computed(()=>extensions?.actions('album.meta.identifiers')||[])
 const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
-const trackFields=[{key:'composer',label:'Composer',action:'composer'},{key:'lyricist',label:'Lyricist',action:'lyricist'},{key:'genre',label:'Genre',action:'track_genre'}]
+const trackFields=[{key:'composer',label:'Composer',action:'composer'},{key:'lyricist',label:'Lyricist',action:'lyricist'},{key:'genre',label:'Genre',action:'track_genre'},{key:'copyright',label:'Copyright',action:'track_copyright'},{key:'isrc',label:'ISRC',action:'isrc'}]
 const trackField=ref('composer')
 const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
 const trackActions=computed(()=>extensions?.actions('album.meta.'+currentField.value.action)||[])
@@ -30,8 +30,7 @@ async function loadTracks(){
   try{
     const rows=await api('/albums/'+encodeURIComponent(albumId)+'/track-meta','GET',undefined,controller.signal)
     if(alive){trackRows.value=rows.map(t=>{
-      const sources={...t.track_meta?.sources},meta={...t.track_meta?.meta}
-      for(const key of Object.keys(sources))if(sources[key]==='tag'){delete sources[key];delete meta[key]}
+      const sources={...t.saved_track_meta?.sources},meta={...t.saved_track_meta?.meta}
       return {...t,meta,sources,dirty:false}
     });trackLoaded.value=true}
   }catch(e){if(alive)trackError.value=e.message}finally{if(alive)trackLoading.value=false}
@@ -42,9 +41,10 @@ function commitTokens(){for(const editor of tokenEditors.values())editor.commit(
 function switchTab(value){commitTokens();tab.value=value;allNotice.value='';allMissing.value=[];if(value==='tracks')loadTracks()}
 function switchTrackField(value){commitTokens();trackField.value=value;batchNotice.value=''}
 // Preview tags for all track fields until an explicit overlay (including empty) exists.
-function trackValues(t,key){return t.meta[key]??(t.tag_meta?.[key]||[])}
-function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
-function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
+function hasTagISRC(t,key){return key==='isrc'&&Boolean(t.tag_meta?.isrc?.length)}
+function trackValues(t,key){return hasTagISRC(t,key)?t.tag_meta.isrc:t.meta[key]??(t.tag_meta?.[key]||[])}
+function trackSource(t,key){if(hasTagISRC(t,key))return 'tag';return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
+function editTrack(t,key,value){if(hasTagISRC(t,key))return;t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
 function clearMissingTrack(t,key){t.meta[key]=[];t.sources[key]='custom';t.dirty=true}
 function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.dirty=true}
 function fetchTrackField(action){
@@ -56,7 +56,8 @@ function fetchTrackField(action){
     const missingIds=new Set(result.missingTrackIds||[])
     let filled=0
     for(const t of trackRows.value){
-      if(!candidates.has(t.id)){if(missingIds.has(t.id))clearMissingTrack(t,key);continue}
+      if(hasTagISRC(t,key))continue
+      if(!candidates.has(t.id)){if(missingIds.has(t.id)&&key!=='isrc'&&key!=='copyright')clearMissingTrack(t,key);continue}
       t.meta[key]=[...candidates.get(t.id)];t.sources[key]=result.source;t.dirty=true;filled++
     }
     rememberLink(result);Object.assign(cachedCandidates,result.candidates||{})
@@ -122,7 +123,8 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
       if(!trackLoaded.value){missing.push(`${f.action==='track_genre'?'Track Genre':f.label}：${trackError.value||'曲目加载失败'}`);continue}
       if(!result){
         for(const t of trackRows.value){
-          clearMissingTrack(t,f.key)
+          if(hasTagISRC(t,f.key)){trackCount++;continue}
+          if(f.key!=='isrc'&&f.key!=='copyright')clearMissingTrack(t,f.key)
           missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${failures[f.action]||'未提供此字段'}`)
         }
         continue
@@ -130,15 +132,16 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
       const byId=new Map((result.trackCredits||[]).map(t=>[t.id,t]))
       let filled=0
       for(const t of trackRows.value){
+        if(hasTagISRC(t,f.key)){trackCount++;continue}
         const row=byId.get(t.id),raw=row?.[f.key]
         const values=Array.isArray(raw)?(f.key==='genre'?defaultGenres(raw):raw):[]
         if(row?.matched&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=result.source;t.dirty=true;filled++;trackCount++}
         else {
-          clearMissingTrack(t,f.key)
+          if(f.key!=='isrc'&&f.key!=='copyright')clearMissingTrack(t,f.key)
           missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${row?.matched?'未提供此字段':'未匹配'}`)
         }
       }
-      if(filled){rememberLink(result);delete cachedCandidates[result.source]}
+      if(filled&&result.source!=='tag'){rememberLink(result);delete cachedCandidates[result.source]}
     }
     allNotice.value=scope==='album'?`已填充 ${albumCount}/${fields.length} 项专辑信息，未保存`:`已填充 ${trackCount}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
     allMissing.value=missing
@@ -174,7 +177,8 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         </div>
         <textarea v-if="f.key==='description'" :id="'album-meta-'+f.key" class="field album-meta-value album-meta-description" rows="5" :value="draft[f.key]||''" :disabled="busy" placeholder="输入专辑介绍" @input="edit(f.key,$event.target.value)"/>
         <UiTokenInput v-else-if="f.key==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft.genre??[]" label="Genre" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
-        <input v-else :id="'album-meta-'+f.key" class="field album-meta-value" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD / YYYY':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
+        <UiSelect v-else-if="f.key==='release_type'" :id="'album-meta-'+f.key" :model-value="draft.release_type||''" :options="[{value:'',label:'—'},...['Single','EP','Album','Compilation'].map(value=>({value,label:value}))]" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
+        <input v-else :id="'album-meta-'+f.key" class="field album-meta-value" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD / YYYY':f.key==='record_label'?'Record Label':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
       </div>
     </template>
     <template v-else>
@@ -186,8 +190,9 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div v-for="t in trackRows" :key="t.id" class="track-meta-row">
           <span class="track-meta-number muted">{{multiDisc?(t.disc||1)+'-':''}}{{t.track||'—'}}</span>
           <span class="track-meta-title" :title="t.title">{{t.title}}</span>
-          <UiTokenInput :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
-          <UiSelect v-if="Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="sourceValue(t.sources[trackField])" :options="sourceOptions" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>{t.sources[trackField]=v;t.dirty=true}"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <input v-if="trackField==='copyright'||trackField==='isrc'" class="field" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy||hasTagISRC(t,trackField)" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
+          <UiTokenInput v-else :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
+          <UiSelect v-if="Object.hasOwn(t.meta,trackField)&&!hasTagISRC(t,trackField)" compact class="track-meta-source source-select" :model-value="sourceValue(t.sources[trackField])" :options="sourceOptions" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>{t.sources[trackField]=v;t.dirty=true}"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
           <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="移除元数据" aria-label="移除元数据" @click="resetTrack(t,trackField)"><RotateCcw class="ic"/></button><span v-else></span>
         </div>
       </div></div>

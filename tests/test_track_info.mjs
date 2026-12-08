@@ -45,3 +45,8 @@ test('Composer, Lyricist and Genre are shared extended metadata and leave origin
  assert.equal(trackInfoFields(track).Composer,'A、B');assert.equal(trackInfoFields(track).Lyricist,'C、D');assert.equal(trackInfoFields(track).Genre,'Rock');assert.deepEqual(track.tags,[['COMPOSER','Old']])
  assert.ok(!('Composer' in trackInfoFields({...track,track_meta:{meta:{composer:[]}}})))
 })
+
+test('ISRC and track copyright appear in info without changing original tags',()=>{
+ const track={tags:[['ISRC','JPABC2512345']],track_meta:{meta:{isrc:['JPABC2512345'],copyright:['℗ A & B']}}}
+ assert.equal(trackInfoFields(track).ISRC,'JPABC2512345');assert.equal(trackInfoFields(track).Copyright,'℗ A & B');assert.deepEqual(track.tags,[['ISRC','JPABC2512345']])
+})

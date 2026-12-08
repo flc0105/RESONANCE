@@ -12,6 +12,7 @@ SOURCE_POLICY_VERSION = 2
 MORA_MARKER = '45b1d925-1448-5784-b4da-b89901050a13'
 MORA_TRACK = 'be242671-3d48-5ac8-b762-7d2db4f584b8'
 MORA_PRODUCT = '8e90f26b-372a-5c8c-bb05-1ec0f36ee60c'
+MORA_ISRC = '93a74bea-ce97-5571-a56a-c5084dba9873'
 
 
 def first(fields: Fields, key: str) -> str:

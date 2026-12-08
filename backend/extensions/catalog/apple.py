@@ -126,6 +126,16 @@ class AppleMetadata:
         return result, 'online'
 
     @staticmethod
+    def release_type(attributes):
+        if attributes.get('isCompilation') is True:
+            return 'Compilation'
+        title = attributes.get('name')
+        if not isinstance(title, str) or not title.strip():
+            return None
+        suffix = re.search(r'\s[-–—]\s*(Single|EP)\s*$', title, re.IGNORECASE)
+        return {'single': 'Single', 'ep': 'EP'}[suffix.group(1).lower()] if suffix else 'Album'
+
+    @staticmethod
     def summarize(aid, data, raw):
         albums = data.get('data', [])
         if len(albums) != 1 or str(albums[0].get('id')) != aid:
@@ -141,7 +151,9 @@ class AppleMetadata:
             raise ValueError('Apple Music 元数据超过 16 MiB')
         notes = a.get('editorialNotes') or {}
         if not isinstance(notes, dict): notes = {}
-        meta = mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short'), copyright=a.get('copyright'))
+        meta = mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short'), copyright=a.get('copyright'), record_label=a.get('recordLabel'))
+        if (release_type := AppleMetadata.release_type(a)):
+            meta['release_type'] = release_type
         genres = mapped_genres(a.get('genreNames'))
         if genres:
             meta['genre'] = genres

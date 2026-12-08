@@ -1,3 +1,8 @@
+## v0.1.188
+
+- 新增专辑 Record Label（mora）、Release Type（Apple 标题后缀与 isCompilation），曲目 Copyright（mora）、ISRC（标签优先、Apple 补缺）；Album Copyright 保持 Apple，其他自动来源规则不变。
+- 延续手动三平台独立搜索，接入编辑器、曲目信息及 Track Credits；版权原文不拆分，ISRC 标签不受覆盖，Release Type 不参与分组或 Core 分类。共享 JSON 存储与原始缓存不变。
+
 ## v0.1.187
 
 - Move association selection cancellation into the product preview header beside the raw metadata download action.

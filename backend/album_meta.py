@@ -5,7 +5,7 @@ import unicodedata
 from datetime import date
 
 
-FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre'))
+FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre', 'record_label', 'release_type'))
 
 
 def release_date(value):
@@ -106,6 +106,8 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
             value = value.strip()
         if not value:
             continue
+        if key == 'release_type' and value not in ('Album', 'Single', 'EP', 'Compilation'):
+            raise ValueError('无效 Release Type')
         source = sources.get(key, 'custom')
         if not isinstance(source, str) or not source.strip() or len(source) > 100:
             raise ValueError('无效元数据来源')

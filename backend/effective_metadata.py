@@ -1,7 +1,7 @@
 """Resolve saved overlays and exact original tag fields for library consumers."""
 import json
 from .album_meta import genre_values, genre_key, get_meta
-from .track_meta import split_credit_names, credit_values
+from .track_meta import split_credit_names, credit_values, isrc_tags
 
 
 def raw_values(row, field, *, vorbis=True):
@@ -31,6 +31,8 @@ def track_tags(row, protected=()):
             values = []
         if values:
             result[field] = values
+    if (isrc := isrc_tags(row)):
+        result['isrc'] = isrc
     return result
 
 
@@ -43,7 +45,11 @@ def resolve(overlay, fallback):
 
 
 def track(row, overlay, protected=()):
-    return resolve(overlay, track_tags(row, protected))
+    tags = track_tags(row, protected)
+    result = resolve(overlay, tags)
+    if tags.get('isrc'):
+        result['meta']['isrc'], result['sources']['isrc'] = tags['isrc'], 'tag'
+    return result
 
 
 def album(c, album_id, rows=None, overlay=None):
@@ -72,5 +78,6 @@ def credits(row, track_metadata, album_metadata):
     rights = [copyright['copyright']] if copyright.get('copyright') else []
     if 'copyright' not in copyright:
         rights = raw_values(row, 'copyright')
+    label = [copyright['record_label']] if copyright.get('record_label') else []
     return {'primary_artist': raw_values(row, 'albumartist', vorbis=False),
-            'composer': meta.get('composer', []), 'lyricist': meta.get('lyricist', []), 'copyright': rights}
+            'composer': meta.get('composer', []), 'lyricist': meta.get('lyricist', []), 'copyright': meta.get('copyright') or rights, 'record_label': label}

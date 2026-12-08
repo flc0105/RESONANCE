@@ -5,15 +5,15 @@ from threading import RLock
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...album_meta import links_for, save_identifiers
-from ...track_meta import album_rows
+from ...track_meta import album_rows, isrc_tags
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
 from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS, TRACK_VALUE_PROVIDERS
 from ..catalog.identifiers import product_ref, CATALOG_PROVIDERS
 
-CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple'], 'genre': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple']}}
-DEFAULT_PROFILE = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple'], 'copyright': ['apple'], 'genre': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple']}}
+CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple'], 'genre': ['apple'], 'record_label': ['mora'], 'release_type': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple'], 'copyright': ['mora'], 'isrc': ['apple']}}
+DEFAULT_PROFILE = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple'], 'copyright': ['apple'], 'genre': ['apple'], 'record_label': ['mora'], 'release_type': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple'], 'copyright': ['mora'], 'isrc': ['apple']}}
 
 
 def validate_profile(profile):
@@ -160,7 +160,13 @@ class MetadataManager:
         refs = dict(local['links'])
         for provider, value in pending.items():
             refs[provider] = product_ref(provider, value) if value is not None else None
-        needed = dict.fromkeys(p for _, providers in fields for p in providers)
+        tagged_isrc = {}
+        if scope == 'track':
+            with self.library.db() as c:
+                rows = album_rows(c, params['albumId'])
+                tagged_isrc = {r['id']: isrc_tags(r) for r in rows}
+        needed = dict.fromkeys(p for field, providers in fields for p in providers
+                               if field != 'isrc' or not all(tagged_isrc.values()))
         unlinked = [p for p in needed if not refs.get(p)]
         if unlinked and len(unlinked) == len(needed):
             return dict(results={}, missing={}, missingProviders=unlinked)
@@ -184,6 +190,9 @@ class MetadataManager:
 
         results, missing = {}, {}
         for field, providers in fields:
+            if field == 'isrc' and tagged_isrc and all(tagged_isrc.values()):
+                results[field] = dict(source='tag', trackCredits=[dict(id=tid, matched=True, isrc=values, source='tag') for tid, values in tagged_isrc.items()])
+                continue
             for provider in providers:
                 if not refs.get(provider):
                     missing[field] = f'{provider}：未关联平台商品'
@@ -195,6 +204,8 @@ class MetadataManager:
                     key = TRACK_FIELDS.get(field)
                     if key:
                         credits = data['trackCredits']
+                        if key == 'isrc':
+                            credits = [dict(row, matched=True, isrc=tagged_isrc[row['id']], source='tag') if tagged_isrc.get(row['id']) else row for row in credits]
                         results[field] = dict(source=provider, productRef=data['url'], trackCredits=credits)
                         missing.pop(field, None)
                         break
@@ -207,4 +218,6 @@ class MetadataManager:
                     break  # Only a confirmed product with an absent field permits fallback.
             else:
                 missing.setdefault(field, '未提供此字段')
+        if scope == 'track' and 'isrc' not in results and any(tagged_isrc.values()):
+            results['isrc'] = dict(source='tag', trackCredits=[dict(id=tid, matched=bool(values), isrc=values, source='tag') for tid, values in tagged_isrc.items()])
         return dict(results=results, missing=missing)
