@@ -20,13 +20,17 @@ import TrackCollectionActions from '../components/TrackCollectionActions.vue'
 const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
 const view=ref(null),detail=ref(null),error=ref(''),loading=ref(false),playingAll=ref(false),sort=ref('desc'),photoFailed=ref(false)
 const storage=browserStorage()
-watch(()=>route.params.id,id=>{const saved=readListFilters(storage,'/artists/'+id);sort.value=['asc','name'].includes(saved.sort)?saved.sort:'desc'},{immediate:true})
-function setSort(value){sort.value=value;saveListFilters(storage,'/artists/'+route.params.id,{sort:value==='desc'?'':value})}
+const composer=computed(()=>route.meta?.personRole==='composer')
+const peoplePath=computed(()=>composer.value?'/composers':'/artists')
+const trackFilter=computed(()=>composer.value?'composer_id':'artist_id')
+const personLabel=computed(()=>composer.value?'作曲家':'艺术家')
+watch(()=>route.fullPath,()=>{const saved=readListFilters(storage,peoplePath.value+'/'+route.params.id);sort.value=['asc','name'].includes(saved.sort)?saved.sort:'desc'},{immediate:true})
+function setSort(value){sort.value=value;saveListFilters(storage,peoplePath.value+'/'+route.params.id,{sort:value==='desc'?'':value})}
 let serial=0,controller,readyPath=null,disposed=false
 const artist=computed(()=>detail.value?.artist)
-const listLink=computed(()=>({path:'/artists',query:route.query.scope==='all'&&readListFilters(storage,'/artists').scope!=='all'?{scope:'all'}:{}}))
-const trackLink=computed(()=>({path:'/tracks',query:{artist_id:route.params.id}}))
-const favoriteLink=computed(()=>({path:'/tracks',query:{artist_id:route.params.id,favorite:'1'}}))
+const listLink=computed(()=>({path:peoplePath.value,query:!composer.value&&route.query.scope==='all'&&readListFilters(storage,'/artists').scope!=='all'?{scope:'all'}:{}}))
+const trackLink=computed(()=>({path:'/tracks',query:{[trackFilter.value]:route.params.id}}))
+const favoriteLink=computed(()=>({path:'/tracks',query:{[trackFilter.value]:route.params.id,favorite:'1'}}))
 const photo=computed(()=>artist.value?.photo&&!photoFailed.value?workspace.cover(artist.value.photo):'')
 const background=computed(()=>photo.value||(artist.value?.cover?workspace.cover(artist.value.cover):''))
 function sortAlbums(rows){return [...(rows||[])].sort((a,b)=>{
@@ -46,10 +50,10 @@ async function load(){
   const current=()=>request===serial&&route.fullPath===path
   controller?.abort();controller=new AbortController()
   if(readyPath===path)remember(path)
-  if(String(artist.value?.id)!==id){detail.value=null;readyPath=null}
+  if(String(artist.value?.id)!==id||readyPath!==path){detail.value=null;readyPath=null}
   loading.value=true;error.value=''
   try{
-    const result=await api('/artists/'+encodeURIComponent(id),'GET',undefined,controller.signal)
+    const result=await api(peoplePath.value+'/'+encodeURIComponent(id),'GET',undefined,controller.signal)
     if(!current())return
     photoFailed.value=false
     detail.value=result;loading.value=false
@@ -64,7 +68,7 @@ async function playArtist(){
   if(playingAll.value||!artist.value?.count)return
   const id=artist.value.id,path=route.fullPath;playingAll.value=true
   try{
-    const result=await fetchLibraryPages((offset,limit)=>api('/tracks?'+query({artist_id:id,limit,offset})),{count:Infinity,pageSize:1000,isCurrent:()=>!disposed&&route.fullPath===path})
+    const result=await fetchLibraryPages((offset,limit)=>api('/tracks?'+query({[trackFilter.value]:id,limit,offset})),{count:Infinity,pageSize:1000,isCurrent:()=>!disposed&&route.fullPath===path})
     if(result?.items.length)p.playList(result.items)
   }catch(e){l.fail(e)}finally{playingAll.value=false}
 }
@@ -110,14 +114,14 @@ async function saveAliases(){
 </script>
 <template>
 <section ref="view" id="artist" class="view runtime-view artist-detail">
-  <div class="breadcrumb"><RouterLink :to="listLink">艺术家</RouterLink><ChevronRight class="ic"/><span>{{artist?.name||'艺术家详情'}}</span></div>
+  <div class="breadcrumb"><RouterLink :to="listLink">{{personLabel}}</RouterLink><ChevronRight class="ic"/><span>{{artist?.name||personLabel+'详情'}}</span></div>
   <template v-if="detail">
     <ArtistActions :key="artist.id" :artist="artist" @changed="l.revision++" v-slot="{actions,select,busy}">
-      <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="[...actions,{key:'aliases',label:'管理别名',icon:Tags,disabled:aliasBusy||l.scan?.running}]" :busy="busy" @select="key=>artistAction(key,select)" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
+      <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="composer?actions:[...actions,{key:'aliases',label:'管理别名',icon:Tags,disabled:aliasBusy||l.scan?.running}]" :busy="busy" @select="key=>artistAction(key,select)" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
       <header class="identity">
-        <div class="identity-copy"><div class="eyebrow">ARTIST</div><h1>{{artist.name}}</h1><div class="summary"><span>{{primary.length}} 张主创专辑</span><i/><span>{{artist.count}} 首曲目</span><i/><span>{{detail.favorite_count}} 首收藏</span></div></div>
+        <div class="identity-copy"><div class="eyebrow">{{composer?'COMPOSER':'ARTIST'}}</div><h1>{{artist.name}}</h1><div class="summary"><span>{{primary.length}} 张{{composer?'收录专辑':'主创专辑'}}</span><i/><span>{{artist.count}} 首曲目</span><i/><span>{{detail.favorite_count}} 首收藏</span></div></div>
         <div class="identity-actions">
-          <button type="button" class="btn primary" :disabled="playingAll||!artist.count" @click="playArtist"><Play class="ic"/>播放艺术家</button>
+          <button type="button" class="btn primary" :disabled="playingAll||!artist.count" @click="playArtist"><Play class="ic"/>播放{{personLabel}}</button>
           <button type="button" class="btn" :disabled="busy" :aria-pressed="artist.pinned" @click="select('pin')"><component :is="artist.pinned?StarOff:Star" class="ic"/>{{artist.pinned?'取消置顶':'置顶'}}</button>
           <RouterLink class="btn" :to="trackLink"><ListMusic class="ic"/>查看全部曲目<ChevronRight class="ic"/></RouterLink>
         </div>
@@ -125,14 +129,14 @@ async function saveAliases(){
       </ArtistHero>
     </ArtistActions>
     <section class="artist-section" aria-labelledby="primary-albums-heading">
-      <div class="section-title"><h2 id="primary-albums-heading">主创专辑 <span class="count">{{primary.length}} 张</span></h2><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div>
-      <div v-if="primary.length" class="album-grid artist-albums"><AlbumCard v-for="album in primary" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无主创专辑</p>
+      <div class="section-title"><h2 id="primary-albums-heading">{{composer?'收录专辑':'主创专辑'}} <span class="count">{{primary.length}} 张</span></h2><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div>
+      <div v-if="primary.length" class="album-grid artist-albums"><AlbumCard v-for="album in primary" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无{{composer?'收录专辑':'主创专辑'}}</p>
     </section>
     <section class="artist-section" aria-labelledby="artist-favorites-heading">
       <div class="section-title"><h2 id="artist-favorites-heading">收藏曲目 <span class="count">{{detail.favorite_count}} 首</span></h2><RouterLink class="artist-link" :to="favoriteLink">查看全部收藏<ChevronRight class="ic"/></RouterLink></div>
       <div v-if="favorites.length" class="favorite-grid"><article v-for="(track,i) in favorites" :key="track.id" class="favorite-card"><button type="button" class="mini-art" :aria-label="'播放 '+track.title" @click="playFavorite(i)"><Cover :cover="track.cover"/><span class="play-overlay" :class="{active:p.current?.id===track.id&&p.playing}"><component :is="p.current?.id===track.id&&p.playing?Pause:Play" class="ic"/></span></button><div class="favorite-copy plain-button" @click="playFavorite(i)"><button type="button" class="artist-credit-title" @click.stop="playFavorite(i)"><strong :title="track.title">{{track.title}}</strong></button><small :title="track.artist+' · '+track.album"><ArtistCredit :track="track"/> · {{track.album}}</small></div><span class="duration">{{time(track.duration)}}</span><TrackCollectionActions :track="track" compact/></article></div><p v-else class="artist-empty">暂无收藏曲目</p>
     </section>
-    <section class="artist-section" aria-labelledby="appearances-heading">
+    <section v-if="!composer" class="artist-section" aria-labelledby="appearances-heading">
       <div class="section-title"><h2 id="appearances-heading">参与专辑 <span class="count">{{appearances.length}} 张</span></h2></div>
       <div v-if="appearances.length" class="album-grid artist-albums"><AlbumCard v-for="album in appearances" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无参与专辑</p>
     </section>

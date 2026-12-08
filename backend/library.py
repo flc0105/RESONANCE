@@ -14,7 +14,7 @@ from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
 from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
 from .album_meta import get_meta
-from . import track_meta, effective_metadata, genre_index
+from . import track_meta, effective_metadata, genre_index, composer_index
 from .library_schema import TRACK_SCHEMA, TRACK_INDEXES, LIBRARY_SCHEMA, ALBUM_TRIGGERS
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
@@ -93,6 +93,8 @@ class Library:
             genre_index.initialize(c)
         self.collections = Collections(self)
         self.artists = ArtistIndex(self, ArtistRules(self.config()['artist_rules']))
+        with self.db() as c:
+            composer_index.initialize(c)
         self.artist_artwork = ArtistArtwork(self)
     @contextmanager
     def db(self):
@@ -402,10 +404,14 @@ class Library:
             return [dict(id=row['id'],**credits[row['id']]) for row in rows]
     def track(self,id,raw=False):
         with self.db() as c:
-            c.execute('BEGIN')
+            c.execute('BEGIN IMMEDIATE' if raw else 'BEGIN')
             row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
             if not row: raise KeyError('Track not found')
             result=self.public_tracks(c,[row],raw)[0]
+            if raw and row['available'] and result['credits']['composer']:
+                composer_index.refresh(c,self.artists)
+                identities={track_meta.name_key(r['name']):r['id'] for r in c.execute('SELECT a.id,a.name FROM artists a JOIN track_composers m ON m.artist_id=a.id WHERE m.track_id=?',(id,))}
+                result['composer_links']=[{'text':name,'id':identities[track_meta.name_key(name)]} for name in result['credits']['composer'] if track_meta.name_key(name) in identities]
         if raw and result['codec']=='FLAC' and result['available']:
             # Read only the stored FLAC metadata; no PCM decoding or source writes.
             try:
@@ -615,7 +621,7 @@ class Library:
         performer=self.artists.member_match('track_artists')
         return f"(search LIKE ? ESCAPE '\\' OR {primary} OR {performer})", '%'+norm(q).replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
 
-    def track_filters(self,c,q='',album='',artist_id='',source='',root='',folder=None,favorite=False):
+    def track_filters(self,c,q='',album='',artist_id='',source='',root='',folder=None,favorite=False,composer_id=''):
         clauses=[] if favorite else ['available=1']; args=[]
         if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
         if q:
@@ -623,6 +629,8 @@ class Library:
             clauses.append(clause); args.append(pattern)
         if artist_id:
             clauses.append('id IN (SELECT track_id FROM track_artists WHERE artist_id=?)'); args.append(parse_artist_id(artist_id))
+        if composer_id:
+            clauses.append('id IN (SELECT track_id FROM track_composers WHERE artist_id=?)'); args.append(parse_artist_id(composer_id))
         for col,val in [('album_id',album),('source',source),('root',root)]:
             if val: clauses.append(col+'=?'); args.append(val)
         if folder is not None:
@@ -641,10 +649,11 @@ class Library:
         if sort in sorts: order=sorts[sort]+','+order
         return order+',id'
 
-    def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort=''):
+    def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort='',composer_id=''):
         with self.db() as c:
-            c.execute('BEGIN')
-            clauses,args=self.track_filters(c,q,album,artist_id,source,root,folder,favorite)
+            c.execute('BEGIN IMMEDIATE' if composer_id else 'BEGIN')
+            if composer_id: composer_index.refresh(c,self.artists)
+            clauses,args=self.track_filters(c,q,album,artist_id,source,root,folder,favorite,composer_id)
             where=' AND '.join(clauses)
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order=self.track_order(sort,folder=folder is not None)
@@ -653,6 +662,7 @@ class Library:
             album_metadata=get_meta(c,album) if album else None
             album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
+            composer_name=self.artists.require(c,composer_id)['name'] if composer_id else ''
             items=self.public_tracks(c,rows)
         result={'items':items,'total':total}
         if album:
@@ -661,6 +671,7 @@ class Library:
             result['album_meta']=album_metadata
             result['effective_album_meta']=album_effective
         if artist_id: result['artist_name']=artist_name
+        if composer_id: result['composer_name']=composer_name
         return result
     def genres(self, key=None, scope='albums', limit=100, offset=0, sort=''):
         if scope not in ('albums','tracks'):
@@ -684,7 +695,7 @@ class Library:
 
     def random_tracks(self, selection, exclude, recent, limit):
         """Bounded sample from the same available-track filters as library browsing."""
-        if not isinstance(selection,dict) or set(selection)-{'q','artist_id','source','favorite','playlist'}:
+        if not isinstance(selection,dict) or set(selection)-{'q','artist_id','composer_id','source','favorite','playlist'}:
             raise ValueError('Invalid random selection')
         if any(not isinstance(v,str) for k,v in selection.items() if k!='favorite') or type(selection.get('favorite',False)) is not bool:
             raise ValueError('Invalid random selection')
@@ -695,8 +706,9 @@ class Library:
                 raise ValueError('Invalid random exclusions')
         playlist=selection.get('playlist')
         with self.db() as c:
-            c.execute('BEGIN')
-            clauses,args=self.track_filters(c,q=selection.get('q',''),artist_id=selection.get('artist_id',''),source=selection.get('source',''),favorite=selection.get('favorite',False))
+            c.execute('BEGIN IMMEDIATE' if selection.get('composer_id') else 'BEGIN')
+            if selection.get('composer_id'): composer_index.refresh(c,self.artists)
+            clauses,args=self.track_filters(c,composer_id=selection.get('composer_id',''),q=selection.get('q',''),artist_id=selection.get('artist_id',''),source=selection.get('source',''),favorite=selection.get('favorite',False))
             if selection.get('favorite'): clauses.append('available=1')
             if playlist: clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)'); args.append(playlist)
             where=' AND '.join(clauses)
@@ -766,36 +778,54 @@ class Library:
                 result={kind:search.page(kind,{'artists':6,'albums':6,'tracks':10}[kind] if category=='all' else limit,
                                          0 if category=='all' else offset) for kind in wanted}
         return result if category=='all' else result[category]
-    def artist_detail(self,identity):
+    def artist_detail(self,identity,role='artist'):
+        composer=role=='composer'
         identity=parse_artist_id(identity)
         with self.db() as c:
-            c.execute('BEGIN')
+            c.execute('BEGIN IMMEDIATE' if composer else 'BEGIN')
+            if composer: composer_index.refresh(c,self.artists)
             self.artists.require(c,identity)
-            rows=self.artists.facets(c,'all',identity)
+            rows=self.artists.facets(c,'composer' if composer else 'all',identity)
+            if composer:
+                for row in rows: row['cover']=None
             if not rows: raise KeyError('Artist not found')
             presentation=self.artist_artwork.presentation(c,identity,rows[0]['artwork_key'])
             artist=self.artist_artwork.decorate(rows,hero=True)[0]
             artist['presentation']=presentation
-            artist['aliases']=self.artists.rules.aliases_for(artist['name'])
+            artist['aliases']=self.artists.rules.aliases_for(artist['name']) if not composer else []
             main='SELECT t.album_id FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             guest='SELECT t.album_id FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
+            if composer:
+                main='SELECT t.album_id FROM track_composers m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             primary=self.album_page(c,'available=1 AND album_id IN ('+main+')',[identity])['items']
-            appearances=self.album_page(c,'available=1 AND album_id IN ('+guest+') AND album_id NOT IN ('+main+')',[identity,identity])['items']
+            appearances=[] if composer else self.album_page(c,'available=1 AND album_id IN ('+guest+') AND album_id NOT IN ('+main+')',[identity,identity])['items']
             # Detail playback and track links still use Track Artist, not discovery scope.
-            track_where='available=1 AND id IN (SELECT track_id FROM track_artists WHERE artist_id=?)'
+            membership='track_composers' if composer else 'track_artists'
+            track_where=f'available=1 AND id IN (SELECT track_id FROM {membership} WHERE artist_id=?)'
             artist['count']=c.execute('SELECT count(*) FROM tracks WHERE '+track_where,(identity,)).fetchone()[0]
             where=track_where+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
             favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
             favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
             return dict(artist=artist,primary=primary,appearances=appearances,favorites=self.public_tracks(c,favorites),favorite_count=favorite_count)
     def facets(self,field,scope='primary',q='',pinned=False,sort=''):
-        assert field in ('artist','source')
+        assert field in ('artist','composer','source')
+        if field=='artist' and scope not in ('primary','all'):
+            raise ValueError('Invalid artist scope')
         with self.db() as c:
-            if field == 'artist':
+            if field in ('artist','composer'):
+                if field=='composer':
+                    c.execute('BEGIN IMMEDIATE')
+                    composer_index.refresh(c,self.artists)
+                    scope='composer'
                 rows=self.artists.facets(c,scope,pinned=pinned,sort=sort)
+                if field=='composer':
+                    for row in rows: row['cover']=None
                 if q:
-                    _,rank=self.artists.rules.search_rankers(norm(q.strip() or q),norm)
-                    rows=[row for row in rows if rank(row['name'])<ArtistRules.NO_MATCH]
+                    if field=='composer':
+                        rows=[row for row in rows if track_meta.name_key(q) in track_meta.name_key(row['name'])]
+                    else:
+                        _,rank=self.artists.rules.search_rankers(norm(q.strip() or q),norm)
+                        rows=[row for row in rows if rank(row['name'])<ArtistRules.NO_MATCH]
                 return self.artist_artwork.decorate(rows)
             return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
     def stats(self):

@@ -69,7 +69,7 @@ test('search cards use the library album grid in every category and frameless ar
  assert.doesNotMatch(viewText,/search-overview/)
  assert.doesNotMatch(styles,/\.album-grid\s*\{|\.album-meta/)
  assert.doesNotMatch(styles.split('@media(max-width:740px)')[0],/grid-template-columns|\.artist-avatar\s*\{/)
- assert.match(styles,/\.search-artist-grid :deep\(\.artist-card\)\{border:0;background:transparent;padding:0;border-radius:0\}/)
+ assert.match(await readFile(new URL('../frontend/src/components/ArtistCard.vue',import.meta.url),'utf8'),/\.artist-card\{[^}]*border:0;background:transparent;border-radius:0/)
 })
 
 // Mobile artists are rows in both tabs; album geometry and shared ArtistCard stay intact.

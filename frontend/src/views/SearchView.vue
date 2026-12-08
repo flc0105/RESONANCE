@@ -125,7 +125,6 @@ async function playAll(){
 .search-more-link{display:inline-flex;align-items:center;gap:4px;background:none;border:0;padding:5px 0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .search-more-link:hover{color:var(--text)}.search-more-link .ic{width:14px;height:14px}
 /* Desktop uses the ordinary album grid; mobile artists use compact rows in every category. */
-.search-artist-grid :deep(.artist-card){border:0;background:transparent;padding:0;border-radius:0}
 .search-skeleton{aspect-ratio:1;background:var(--surface2,var(--surface));border-radius:5px;min-width:0}
 .avatar-skeleton{border-radius:50%;max-width:145px;width:100%;justify-self:center}
 .search-loading{display:grid;gap:10px;margin-top:12px}.search-empty{margin-top:22px}

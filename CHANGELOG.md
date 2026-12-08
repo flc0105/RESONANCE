@@ -1,3 +1,13 @@
+## v0.1.179
+
+- Limit the shared artist/composer grid to six columns on desktop, with wider spacing and responsive wrapping.
+
+## v0.1.178
+
+- Add composer browsing and detail routes using the existing artist identity, artwork, list and detail components; derive composer memberships from effective metadata.
+- Share frameless circular artist/composer cards across themes. Composer artwork uses only explicitly configured shared identity artwork, with a person icon otherwise.
+- Filter composer playback, favorites and random playback by composer memberships; link Track Credits composer names to their details.
+
 ## v0.1.177
 
 - Unify Composer, Lyricist and Track Genre: preview original tags before acquisition, overwrite with successful candidates, and explicitly clear missing track values on confirmed single-field or one-click acquisition. Keep Album Genre external-only and save drafts explicitly.

@@ -84,7 +84,7 @@ test('album-list duplicate statistics are commented out while the existing toolb
   assert.ok(commented)
   for(const field of ['l.stats.albums','l.stats.tracks','l.stats.artists','l.stats.roots.length'])assert.ok(commented[1].includes(field))
   const active=library.replace(/<!--[\s\S]*?-->/g,'')
-  assert.doesNotMatch(active,/class="library-stats"/);assert.match(active,/<div v-if="mode==='albums'\|\|mode==='artists'" class="toolbar live-toolbar discovery-toolbar">/)
+  assert.doesNotMatch(active,/class="library-stats"/);assert.match(active,/<div v-if="mode==='albums'\|\|peopleListing" class="toolbar live-toolbar discovery-toolbar">/)
   assert.match(file,/v-for="s in stats"/)
 })
 
