@@ -1,0 +1,106 @@
+"""Extract per-song metadata candidates and match the selected release conservatively."""
+import json
+from collections import Counter
+from ...track_meta import split_credit_names, name_key
+
+from ...sources import MORA_TRACK, MORA_PRODUCT
+from ..qobuz.tagging import tracks, display_title, track_pos, name
+from . import mora
+
+PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
+TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre'}
+
+
+def text(value):
+    return name_key(value) if isinstance(value, str) else ''
+
+
+def positive(value):
+    try:
+        n = int(value)
+        return n if n > 0 else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def credit_names(value, protected):
+    try:
+        return split_credit_names(value, protected)
+    except ValueError:
+        return []
+
+
+def remote_rows(provider, result, protected, field, localized_genres):
+    raw = result['raw']
+    if provider == 'apple':
+        for t in json.loads(raw)['data'][0]['relationships']['tracks']['data']:
+            a = t.get('attributes', {})
+            yield dict(id=str(t.get('id') or ''), title=a.get('name'), disc=positive(a.get('discNumber')), track=positive(a.get('trackNumber')),
+                       isrc=text(a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected)))
+    elif provider == 'qobuz':
+        for t in tracks(json.loads(raw)):
+            disc, track = track_pos(t)
+            yield dict(id=str(t.get('id') or ''), title=display_title(t), disc=disc, track=track, isrc=text(t.get('isrc')),
+                       duration=positive(t.get('duration')), values=credit_names(name(t, 'composer'), protected))
+    else:
+        for t in mora.parse_metadata(raw).get('trackList') or []:
+            if not isinstance(t, dict):
+                continue
+            yield dict(id=str(t.get('musicId') or ''), title=t.get('title') or t.get('musicTitle'),
+                       disc=positive(t.get('discNumber') or t.get('discNo')), track=positive(t.get('trackNumber') or t.get('trackNo')),
+                       isrc=text(t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected))
+
+
+def local_row(row, provider, catalogs, qobuz_id=None):
+    tags = {}
+    for key, value in json.loads(row['tags'] or '[]'):
+        tags.setdefault(key.casefold(), []).append(value)
+    def unique(key):
+        values = set(tags.get(key, [])) - {''}
+        return next(iter(values)) if len(values) == 1 else ''
+    pid = ''
+    if provider == 'mora' and unique(MORA_PRODUCT) in catalogs:
+        pid = unique(MORA_TRACK)
+    elif provider == 'qobuz' and qobuz_id in catalogs:
+        pid = unique('trackid')
+    elif provider == 'apple' and text(row['source']) in ('apple music','apple music jp') and unique('albumid') in catalogs:
+        pid = unique('trackid')
+    return dict(id=row['id'], provider_id=pid, title=row['title'], disc=row['disc'] or 1, track=row['track'],
+                duration=row['duration'], isrc=text(unique('isrc') or unique('tsrc')))
+
+
+def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer', localized_genres=None):
+    if field not in PROVIDERS or provider not in PROVIDERS[field]:
+        raise ValueError('无效曲目元数据来源')
+    remote = list(remote_rows(provider, result, protected, field, localized_genres or {}))
+    local = [local_row(r, provider, result['catalogs'], (qobuz_ids or {}).get(r['id'])) for r in rows]
+    # mora omits disc numbers on single-disc releases. Keep unknown discs
+    # unmatched by position when either release indicates multiple discs.
+    if provider == 'mora' and {l['disc'] for l in local} == {1} and all(r['disc'] in (0, 1) for r in remote):
+        for r in remote:
+            r['disc'] = r['disc'] or 1
+    def compatible(l, r):
+        if not text(l['title']) or text(l['title']) != text(r['title']):
+            return False
+        if l['isrc'] and r['isrc'] and l['isrc'] != r['isrc']:
+            return False
+        if l['duration'] and r['duration'] and abs(l['duration']-r['duration']) > 3:
+            return False
+        return True
+    # Never match by index. Each remote row can be assigned to at most one local row.
+    pending = {}
+    for l in local:
+        candidates = [i for i,r in enumerate(remote) if l['provider_id'] and l['provider_id']==r['id']]
+        if not candidates:
+            candidates = [i for i,r in enumerate(remote) if l['isrc'] and l['isrc']==r['isrc']]
+        if not candidates:
+            candidates = [i for i,r in enumerate(remote) if l['track'] and l['track']==r['track'] and l['disc']==r['disc'] and compatible(l,r)]
+        if len(candidates)==1 and compatible(l,remote[candidates[0]]):
+            pending[l['id']]=candidates[0]
+    counts = Counter(pending.values())
+    out = []
+    for l in local:
+        i = pending.get(l['id'])
+        r = remote[i] if i is not None and counts[i]==1 else None
+        out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, **{field: r['values'] if r else []}))
+    return out

@@ -1,0 +1,204 @@
+<script setup>
+import {ref,computed,onMounted,onBeforeUnmount,nextTick} from 'vue'
+import {Search,Download} from 'lucide-vue-next'
+import UiToast from '../../../components/ui/UiToast.vue'
+import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
+import {dispatch} from '../../dispatch.js'
+const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
+const emit=defineEmits(['close','year','busy','result'])
+const field=props.context.field
+const fieldLabels={description:'专辑介绍',release_date:'专辑发行日期',copyright:'版权',genre:'Genre',composer:'Composer',lyricist:'Lyricist',track_genre:'Track Genre'}
+const associationMode=field==='identifiers'
+const fieldMode=associationMode||Object.hasOwn(fieldLabels,field)
+const trackKey=({composer:'composer',lyricist:'lyricist',track_genre:'genre'})[field]
+// Only the ephemeral response cache is shared with the editing session; cancel never edits a field.
+const sessionCandidates=fieldMode?(props.context.cachedCandidates||{}):{}
+const {cachedCandidates,pendingLinks,...requestContext}=props.context
+const providerLabels={mora:'mora',apple:'Apple Music JP',qobuz:'Qobuz'}
+const providers=ref(fieldMode?[]:Object.keys(providerLabels))
+const provider=ref(fieldMode?'':String(props.context.source||'').toLowerCase()==='qobuz'?'qobuz':props.context.source&&props.context.source!=='mora'?'apple':'mora')
+const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
+const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
+const top=ref(null),notice=ref(''),noticeError=ref(false)
+const controller=new AbortController();let noticeTimer=null
+const valid=()=>!controller.signal.aborted
+const call=(action,params={})=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},controller.signal)
+const providerName=computed(()=>provider.value==='apple'?'Apple Music':providerLabels[provider.value])
+function dismissNotice(){clearTimeout(noticeTimer);notice.value=''}
+async function showNotice(message,isError=false){
+  dismissNotice();noticeError.value=isError;notice.value=message
+  await nextTick();top.value?.closest('dialog')?.scrollTo({top:0})
+  if(valid())noticeTimer=setTimeout(dismissNotice,3000)
+}
+async function request(action,params){
+  if(busy.value||!valid())return null
+  busy.value=true;emit('busy',true);error.value='';dismissNotice()
+  try{return await call(action,params)}catch(e){if(valid()){error.value=e.message;await showNotice(error.value,true)}return null}finally{if(valid()){busy.value=false;emit('busy',false)}}
+}
+function genreOptions(data){return Array.isArray(data?.meta?.genre)?data.meta.genre:[]}
+function trackValues(t){return Array.isArray(t?.[trackKey])?t[trackKey]:[]}
+// Album and track Genre share the same initial selection and checkbox semantics.
+function defaultGenres(options){
+  const first=options.find(v=>!['music','ミュージック'].includes(v.trim().normalize('NFC').toLowerCase()))
+  return first?[first]:[]
+}
+function chooseGenre(options,selected,value,checked){
+  return options.filter(v=>v===value?checked:selected.includes(v))
+}
+const matchedGenreTracks=computed(()=>field==='track_genre'?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&trackValues(t).length):[])
+const batchGenres=computed(()=>[...new Set(matchedGenreTracks.value.flatMap(trackValues))])
+const multiDisc=computed(()=>(metadata.value?.trackCredits||[]).some(t=>Number(t.disc)>1))
+function trackNumber(t){return multiDisc.value?`${t.disc||1}-${t.track||'—'}`:String(t.track||'—')}
+function setMetadata(data){
+  metadata.value=data
+  if(trackKey)selectedTracks.value=(data?.trackCredits||[]).filter(t=>t.matched&&trackValues(t).length).map(t=>t.id)
+  if(field==='genre')selectedGenres.value=defaultGenres(genreOptions(data))
+  if(field==='track_genre')selectedTrackGenres.value=Object.fromEntries(matchedGenreTracks.value.map(t=>[t.id,defaultGenres(trackValues(t))]))
+}
+function toggleGenre(value,checked){
+  selectedGenres.value=chooseGenre(genreOptions(metadata.value),selectedGenres.value,value,checked)
+}
+function trackGenreSelection(t){return selectedTrackGenres.value[t.id]||[]}
+function toggleTrackGenre(t,value,checked){
+  if(!t.matched)return
+  selectedTrackGenres.value={...selectedTrackGenres.value,[t.id]:chooseGenre(trackValues(t),trackGenreSelection(t),value,checked)}
+}
+function batchGenreState(value){
+  const eligible=matchedGenreTracks.value.filter(t=>trackValues(t).includes(value))
+  const count=eligible.filter(t=>trackGenreSelection(t).includes(value)).length
+  return {checked:eligible.length>0&&count===eligible.length,mixed:count>0&&count<eligible.length}
+}
+function toggleBatchGenre(value,checked){
+  for(const t of matchedGenreTracks.value)if(trackValues(t).includes(value))toggleTrackGenre(t,value,checked)
+}
+async function useCached(value){
+  const data=fieldMode?sessionCandidates[value]:null
+  if(!data)return false
+  url.value=data.url
+  if(trackKey&&(data.trackField!==field||!Array.isArray(data.trackCredits))){await fetchMetadata(data.url);return true}
+  if(field==='genre'&&value==='apple'&&!data.genreLocaleAttempted){await fetchMetadata(data.url);return true}
+  setMetadata(data);return true
+}
+function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]}
+function linkedProduct(value){if(fieldMode&&pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return fieldMode?savedLink(value)||(value==='qobuz'&&!associationMode?local.value?.qobuzId||'':''):value==='qobuz'?local.value?.qobuzId||'':''}
+async function initial(){
+  const data=await request('metadata.context',{})
+  if(!valid()||!data)return
+  local.value=data;keyword.value=`${data.artist} ${data.album}`
+  if(fieldMode){providers.value=data.providers;provider.value=providers.value[0]}
+  await loadProvider()
+}
+async function loadProvider(){
+  const current=provider.value
+  if(await useCached(current)){if(provider.value===current)await fallbackIfMissing();return}
+  const ref=linkedProduct(provider.value);if(ref)await fetchMetadata(ref)
+}
+async function switchProvider(value){
+  if(busy.value||provider.value===value||!providers.value.includes(value))return
+  provider.value=value;setMetadata(null);url.value=linkedProduct(value);candidates.value=[];error.value='';dismissNotice()
+  await loadProvider()
+}
+// A missing field in a resolved product permits fallback; request errors and unmatched releases do not.
+function hasField(data){
+  if(trackKey)return (data.trackCredits||[]).some(t=>t.matched&&trackValues(t).length)
+  return field==='genre'?genreOptions(data).length>0:!!data.meta?.[field]
+}
+async function fallbackIfMissing(){
+  const data=metadata.value
+  if(!fieldMode||associationMode||!data||hasField(data)||trackKey&&!(data.trackCredits||[]).some(t=>t.matched))return
+  const next=providers.value[providers.value.indexOf(provider.value)+1]
+  if(next)await switchProvider(next)
+}
+async function search(){
+  if(busy.value||!local.value||!keyword.value.trim())return
+  candidates.value=[];setMetadata(null)
+  const data=await request('metadata.search',{provider:provider.value,keyword:keyword.value})
+  if(!valid()||!data)return
+  candidates.value=data
+  if(!data.length)error.value='没有找到商品，请更换关键词或输入商品链接'
+  await showNotice(data.length?`找到 ${data.length} 个商品`:error.value,!data.length)
+}
+async function fetchMetadata(value,refresh=false){
+  if(busy.value||!local.value||!provider.value||!value.trim())return
+  setMetadata(null);url.value=value
+  const data=await request('metadata.fetch',{provider:provider.value,url:value,...(refresh?{refresh:true}:{})})
+  if(valid()&&data){setMetadata(data);if(fieldMode)sessionCandidates[provider.value]=data;await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`);await fallbackIfMissing()}
+}
+function downloadMetadata(){
+  if(!metadata.value?.raw)return
+  const objectUrl=URL.createObjectURL(new Blob([metadata.value.raw],{type:metadata.value.format==='json'?'application/json':'application/octet-stream'}))
+  const link=document.createElement('a');link.href=objectUrl;link.download=metadata.value.filename;
+  (top.value||document.body).appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000)
+}
+function moraSpec(item){return [Number(item.bits)>0?`${item.bits} bit`:'位深未知',Number(item.rate)>0?`${item.rate} Hz`:'采样率未知'].join(' / ')}
+const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
+function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
+const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
+const candidateField=computed(()=>associationMode?!!metadata.value:trackKey?selectedCredits.value.length:field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
+function unlink(){if(!busy.value&&savedLink(provider.value))emit('result',{source:provider.value,productRef:null,association:true})}
+function acceptField(){if(!busy.value&&candidateField.value)emit('result',{source:provider.value,productRef:metadata.value.url,association:associationMode,trackCredits:trackKey?selectedCredits.value:undefined,meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
+onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
+</script>
+<template>
+  <div ref="top" class="organizer">
+    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]}}</small></div>
+    <div v-if="providers.length>1" class="org-inline"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]}}</button></div>
+    <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" @dismiss="dismissNotice"/></div>
+    <div v-if="metadata" class="org-card">
+      <div class="org-status"><strong>{{metadata.artist}} — {{metadata.title}}</strong><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button></div>
+      <span>{{provider==='mora'?'配信日期':'发行日期'}}：{{metadata.date||'—'}}</span>
+      <template v-if="provider==='mora'"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}} · 匹配：{{metadata.catalogMatches.join(' / ')||'—'}}</small><small class="muted">曲目 ID 匹配 {{metadata.matchedTracks}} / {{metadata.localTracks}} · {{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
+      <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
+      <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
+      <template v-if="fieldMode&&!associationMode">
+        <div v-if="trackKey" class="org-meta-preview">
+          <div class="org-track-preview-head org-track-preview-row">
+            <small class="muted">{{fieldLabels[field]}} · {{selectedCredits.length}} / {{metadata.trackCredits?.length||0}} 首</small>
+            <div v-if="field==='track_genre'&&batchGenres.length" class="org-genre-options org-track-genre-options" role="group" aria-label="批量选择 Genre">
+              <UiCheckbox v-for="value in batchGenres" :key="value" :model-value="batchGenreState(value).checked" :indeterminate="batchGenreState(value).mixed" :disabled="busy" @update:model-value="checked=>toggleBatchGenre(value,checked)">{{value}}</UiCheckbox>
+            </div>
+            <small v-else class="muted org-track-preview-value">{{fieldLabels[field]}}</small>
+          </div>
+          <div v-for="t in metadata.trackCredits||[]" :key="t.id" class="org-track-preview-row" :class="{'org-track-preview-multi':multiDisc}">
+            <UiCheckbox class="org-track-preview-title" :model-value="selectedTracks.includes(t.id)" :disabled="busy||!t.matched||!trackValues(t).length" @update:model-value="v=>{selectedTracks=v?[...selectedTracks,t.id]:selectedTracks.filter(id=>id!==t.id)}"><span class="org-track-preview-number muted">{{trackNumber(t)}}</span><span class="org-track-preview-name" :title="t.title">{{t.title}}</span></UiCheckbox>
+            <div v-if="field==='track_genre'&&t.matched&&trackValues(t).length" class="org-genre-options org-track-genre-options">
+              <UiCheckbox v-for="value in trackValues(t)" :key="value" :model-value="trackGenreSelection(t).includes(value)" :disabled="busy" @update:model-value="checked=>toggleTrackGenre(t,value,checked)">{{value}}</UiCheckbox>
+            </div>
+            <span v-else class="org-track-preview-value" :class="{muted:!t.matched||!trackValues(t).length}">{{!t.matched?'未匹配':trackValues(t).join('、')||'未提供 '+fieldLabels[field]}}</span>
+          </div>
+        </div>
+        <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
+        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else class="muted">该商品未提供此字段</p>
+      </template><button v-if="fieldMode||provider==='qobuz'" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
+      <details><summary>曲目列表</summary><ol><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol></details>
+      <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
+    </div>
+    <div class="org-search"><input class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
+    <label>{{provider==='mora'?'商品链接':'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="provider==='mora'?'https://mora.jp/package/.../.../':provider==='qobuz'?'https://play.qobuz.com/album/…':'https://music.apple.com/jp/album/…'"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
+    <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text">{{error}}</p>
+    <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{provider==='mora'?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
+    <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="busy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">使用{{associationMode?'商品关联':field==='release_date'?'发行日期':fieldLabels[field]}}</button></div>
+  </div>
+</template>
+<style scoped src="./organizer.css"></style>
+<style scoped>
+.org-meta-preview{min-width:0}
+.org-meta-preview p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 0}
+.org-genre-options{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:6px}
+.org-track-preview-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center;gap:12px;min-height:40px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.org-track-preview-head{min-height:34px;padding-top:0;border-bottom-color:var(--line2)}
+.org-track-preview-row:last-child{border-bottom:0}
+.org-track-preview-title{width:100%;min-width:0}
+.org-track-preview-title :deep(.ui-checkbox-label){display:grid;grid-template-columns:2.4ch minmax(0,1fr);align-items:center;gap:7px;flex:1;min-width:0}
+.org-track-preview-multi .org-track-preview-title :deep(.ui-checkbox-label){grid-template-columns:5ch minmax(0,1fr)}
+.org-track-preview-number{font-size:12px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.org-track-preview-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.org-track-genre-options{margin:0;min-width:0;gap:6px 14px;align-items:center}
+.org-track-genre-options :deep(.ui-checkbox-label){min-width:0;overflow-wrap:anywhere}
+.org-track-preview-value{min-width:0;overflow-wrap:anywhere}
+@media(max-width:540px){
+  .org-track-preview-row{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px}
+  .org-track-preview-name{white-space:normal;overflow-wrap:anywhere}
+  .org-track-genre-options{gap:6px 10px}
+}
+</style>
