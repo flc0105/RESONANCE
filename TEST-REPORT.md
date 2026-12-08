@@ -745,3 +745,18 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Composer、Lyricist、Track Genre 初始标签预览、成功覆盖、未匹配、缺字段、缺失平台、单项确认、全空响应及未勾选有效候选均经过测试。明确空数组保存后再次读取仍为空，原始标签不变；移除覆盖恢复标签。预览和获取不自动写库。
 - 本包合并 v0.1.176 的位置匹配及页签范围改动，直接覆盖 v0.1.175；Album Genre 保持仅显示外置值。无数据库迁移。
 - 正式 Vite 构建、Vue 浏览器挂载、真实在线请求未验证。
+
+
+## v0.1.178 Composer browsing and shared artist cards
+
+- Python: 311 tests, 276 passed, 35 skipped. New composer index tests verify case-normalized identity reuse, distinct performer/composer relationships, shared configured artwork without album fallback, strict Vorbis/overlay reading, explicit empty values, availability, favorites, random playback, and restart.
+- Node: 307/307 passed, including shared detail route and composer-only track filtering, existing artist and search behaviors, navigation, credits links. All Vue script blocks passed Node syntax checks.
+- Chromium static CSS validation: both themes at 260, 390, 700, 1000 and 1460 px, transparent frameless cards, circular avatars and no horizontal overflow. This validates layout CSS, not mounted Vue interaction.
+- Existing source baseline reconstructed from the original archive and effective patches through v177; 297 files byte-identical. Incremental ZIP CRC and overlay equivalence verified. No deleted files or standalone migrations.
+- Production Vite build, full mounted Vue interaction and Flask HTTP E2E remain unverified: dependencies unavailable in this environment.
+
+## v0.1.179 Shared people grid spacing
+
+- Node full suite: 307/307 passed.
+- Chromium static CSS with actual shared grid and card styles: desktop content widths 260, 390, 700, 980, 1100, 1460 and 2000 px yield 1, 2, 4, 6, 6, 6 and 6 columns; mobile 260 and 390 px yield 2 and 3 columns. Circular avatars and no grid overflow at tested widths.
+- All 299 baseline files verified against original source plus effective patches through v178. No template, script, backend or schema changes. Production Vite build and mounted application not tested.

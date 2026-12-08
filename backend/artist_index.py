@@ -275,10 +275,12 @@ class ArtistIndex:
                           (bool(src['pinned'] or dst['pinned']), image['artwork_key'], image['extension'], image['filename'], dst['id']))
                 dst = c.execute('SELECT * FROM artists WHERE id=?', (dst['id'],)).fetchone()
         self.rebuild(c, rules)
+        from .composer_index import invalidate
+        invalidate(c)
 
     @staticmethod
     def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identities=None):
-        if scope not in ('primary', 'all'):
+        if scope not in ('primary', 'all', 'composer'):
             raise ValueError('Invalid artist scope')
         # Discovery and card counts share the same membership scope.
         membership_filter = ' WHERE artist_id=:identity' if identity is not None else ''
@@ -289,7 +291,8 @@ class ArtistIndex:
             names = [f'artist{i}' for i in range(len(identities))]
             args.update(zip(names, map(parse_artist_id, identities)))
             membership_filter = ' WHERE artist_id IN ('+','.join(':'+name for name in names)+')'
-        members = 'SELECT artist_id,track_id FROM primary_track_artists'+membership_filter
+        table = 'track_composers' if scope == 'composer' else 'primary_track_artists'
+        members = f'SELECT artist_id,track_id FROM {table}'+membership_filter
         if scope == 'all':
             members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
         if sort not in ('','plays'): raise ValueError('Invalid artist sort')

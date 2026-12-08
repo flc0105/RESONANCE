@@ -57,10 +57,11 @@ export function saveHomePanel(storage,visible){write(storage,HOME_PANEL,!!visibl
 // Only explicit UI filter choices are persisted, independently for each list or entity.
 function listFields(path){
  if(path==='/artists')return ['scope','pinned','sort']
+ if(path==='/composers')return ['pinned','sort']
  if(path==='/albums'||path==='/favorites')return ['sort']
  if(path==='/tracks')return ['favorite','sort']
  if(/^\/albums\/[^/]+$/.test(path)||/^\/playlists\/[^/]+$/.test(path))return ['favorite','sort']
- if(/^\/artists\/[^/]+$/.test(path))return ['sort']
+ if(/^\/(artists|composers)\/[^/]+$/.test(path))return ['sort']
  return []
 }
 function listQuery(path,query){return Object.fromEntries(listFields(path).filter(key=>typeof query[key]==='string'&&query[key]).map(key=>[key,query[key]]))}
@@ -75,7 +76,7 @@ export function saveListFilters(storage,path,query){
 // Searches use the normal list preferences without saving their temporary changes.
 // Explicit artist/source links have their own temporary filter state.
 export function initialListFilters(storage,route){
- const q=route.query||{},saved=q.artist_id||q.source?{}:readListFilters(storage,route.path)
+ const q=route.query||{},saved=q.artist_id||q.composer_id||q.source?{}:readListFilters(storage,route.path)
  const explicit=Object.fromEntries(listFields(route.path).filter(key=>key!=='sort'&&typeof q[key]==='string').map(key=>[key,q[key]]))
  return {...saved,...explicit}
 }

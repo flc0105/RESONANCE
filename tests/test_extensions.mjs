@@ -280,7 +280,7 @@ test('context-free demo reads configured roots and only their first-level direct
 
 test('desktop and mobile navigation use the same declared context-free page contribution',async()=>{
   const source=(await readFile(new URL('../frontend/src/nav.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/export /g,'')
-  const names='House Disc3 Users Music FolderTree Database AudioLines MicVocal ListMusic Info Settings Ellipsis PlayCircle Library Heart Puzzle Shapes ContactRound'.split(' ')
+  const names='House Disc3 Users Music FolderTree Database AudioLines MicVocal ListMusic Info Settings Ellipsis PlayCircle Library Heart Puzzle Shapes ContactRound PenLine'.split(' ')
   const navigationGroups=new Function('getWorkspace',...names,source+'\nreturn navigationGroups')(()=>({}),...names)
   const items=navigationGroups(registeredPages(['demo'])).at(-1)
   assert.equal(items.label,'EXTENSIONS');assert.deepEqual(items.items,[['/extensions/demo/library','Demo · 目录库','Puzzle']])
