@@ -20,10 +20,6 @@ CREATE TABLE IF NOT EXISTS metadata_cache(
     locale TEXT NOT NULL, raw BLOB NOT NULL, context TEXT NOT NULL,
     retrieved_at TEXT NOT NULL, PRIMARY KEY(provider,product_ref,scope,locale)
 );
-CREATE TABLE IF NOT EXISTS album_metadata_links(
-    album_id TEXT NOT NULL, provider TEXT NOT NULL, product_ref TEXT NOT NULL,
-    PRIMARY KEY(album_id,provider)
-);
 """
 LIBRARY_SCHEMA = f'''
 CREATE TABLE IF NOT EXISTS library(id INTEGER PRIMARY KEY CHECK(id=1), created_at INTEGER);
@@ -31,7 +27,7 @@ INSERT INTO library(id,created_at) VALUES(1,{NOW_MS}) ON CONFLICT(id) DO NOTHING
 CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY NOT NULL, first_added_at INTEGER NOT NULL, added_at INTEGER);
 CREATE INDEX IF NOT EXISTS ix_albums_added ON albums(added_at DESC,id);
 CREATE TABLE IF NOT EXISTS track_meta(track_id TEXT PRIMARY KEY NOT NULL, meta TEXT NOT NULL, sources TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS album_meta(album_id TEXT PRIMARY KEY NOT NULL, meta TEXT NOT NULL, sources TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS album_meta(album_id TEXT PRIMARY KEY NOT NULL, meta TEXT NOT NULL, sources TEXT NOT NULL, identifiers TEXT NOT NULL DEFAULT '{{}}' CHECK(json_valid(identifiers) AND json_type(identifiers)='object'));
 {METADATA_SCHEMA}
 '''
 

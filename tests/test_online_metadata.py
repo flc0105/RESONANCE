@@ -2,8 +2,8 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-from backend.extensions.organizer.apple import AppleMetadata, album_id
-from backend.extensions.organizer.metadata import OnlineMetadata
+from backend.extensions.catalog.apple import AppleMetadata, album_id
+from backend.extensions.catalog.metadata import OnlineMetadata
 
 URL='https://music.apple.com/jp/album/test/123'
 

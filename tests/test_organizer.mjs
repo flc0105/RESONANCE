@@ -4,8 +4,8 @@ import {readFile} from 'node:fs/promises'
 import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
 const root='../frontend/src/extensions/organizer/'
 const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
-const panel=await readFile(new URL(root+'MetadataPanel.vue',import.meta.url),'utf8')
-const css=await readFile(new URL(root+'organizer.css',import.meta.url),'utf8')
+const panel=await readFile(new URL(root+'../shared/catalog/MetadataPanel.vue',import.meta.url),'utf8')
+const css=await readFile(new URL(root+'../shared/catalog/organizer.css',import.meta.url),'utf8')
 const ref=value=>({value})
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
 function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
@@ -27,9 +27,9 @@ function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},se
   const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))
   return {state,calls,events,mount:()=>mount(),dispose:()=>dispose()}
 }
-test('Organizer has folder organization and album metadata actions, both disabled together',()=>{
+test('Organizer exposes only folder organization; manager exposes edit mounts',()=>{
   assert.equal(registeredActions(['organizer'],'folder.actions')[0].label,'整理目录')
-  assert.equal(registeredActions(['organizer'],'album.actions')[0].label,'获取在线元数据')
+  assert.deepEqual(registeredActions(['organizer','metadata-manager'],'album.actions'),[]);assert.equal(registeredActions(['metadata-manager'],'album.meta.description')[0].label,'获取在线元数据')
   for(const mount of ['folder.actions','album.actions'])assert.deepEqual(registeredActions([],mount),[])
   for(const mount of ['track.actions','artist.actions'])assert.deepEqual(registeredActions(['organizer'],mount),[])
   assert.deepEqual(registeredPages(['organizer']),[])
@@ -51,8 +51,8 @@ test('shared metadata panel preserves confirmation, clears stale results on prov
   const {state,calls,events,mount,dispose}=fixture(panel,{scanId:'scan',groupId:'g',source:'mora'});await mount();assert.equal(state.keyword.value,'A B');await state.search();assert.equal(calls.at(-1).params.keyword,'A B');assert.equal(state.notice.value,'找到 1 个商品')
   await state.fetchMetadata(state.candidates.value[0].url);assert.equal(state.notice.value,'已获取 mora 元数据');assert.equal(state.metadata.value.format,'jsonp');assert.deepEqual(events,[]);state.acceptYear();assert.deepEqual(events,[['year','2024']]);state.switchProvider('apple');assert.equal(state.metadata.value,null);assert.deepEqual(state.candidates.value,[]);await state.search();await state.fetchMetadata(state.candidates.value[0].url);assert.equal(state.candidateYear.value,'2020');assert.equal(state.metadata.value.format,'json');dispose()
 })
-test('album action is read-only and raw data download is shared',async()=>{
-  const {state,calls,events,mount,dispose}=fixture(panel,{albumId:'a'},false);await mount();state.switchProvider('apple');await state.search();await state.fetchMetadata(state.candidates.value[0].url);state.acceptYear();assert.deepEqual(events,[]);assert.equal(calls.at(-1).params.albumId,'a');assert.equal(calls.at(-1).params.provider,'apple');dispose()
+test('Organizer year query and raw data download are shared',async()=>{
+  const {state,calls,events,mount,dispose}=fixture(panel,{scanId:'scan',groupId:'g'},false);await mount();state.switchProvider('apple');await state.search();await state.fetchMetadata(state.candidates.value[0].url);state.acceptYear();assert.deepEqual(events,[]);assert.equal(calls.at(-1).params.groupId,'g');assert.equal(calls.at(-1).params.provider,'apple');dispose()
   assert.ok(panel.indexOf('v-if="metadata"')<panel.indexOf('v-for="c in candidates"'));assert.match(panel,/link.download=metadata.value.filename/);assert.match(panel,/new Blob\(\[metadata.value.raw\]/);assert.doesNotMatch(panel,/keyword=id|Catalog 或曲目 ID|点击用作关键词/)
 })
 test('floating notice and unknown mora spec preserved',()=>{

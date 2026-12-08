@@ -3,7 +3,7 @@ import UiSelect from '../../components/ui/UiSelect.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Settings2,Search,Plus,Trash2,ArrowUp,ArrowDown} from 'lucide-vue-next'
 import UiDialog from '../../components/ui/UiDialog.vue'
-import MetadataPanel from './MetadataPanel.vue'
+import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
 import MusicLibraryPicker from '../../components/MusicLibraryPicker.vue'
 import {dispatch} from '../dispatch.js'
 const props=defineProps({context:{type:Object,required:true}})
@@ -77,4 +77,4 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
     <MetadataPanel v-if="metadataGroup" :key="metadataGroup.id" :context="{scanId:scan.id,groupId:metadataGroup.id,source:edits[metadataGroup.id].source}" select-year @busy="metadataBusy=$event" @year="acceptYear" @close="closeMetadata"/>
   </UiDialog>
 </template>
-<style scoped src="./organizer.css"></style>
+<style scoped src="../shared/catalog/organizer.css"></style>

@@ -15,12 +15,9 @@ from ...library import EXT, atomic_json, norm
 from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
-from .metadata import OnlineMetadata
-from .track_credits import match as match_track_metadata, TRACK_FIELDS
-from ...track_meta import album_rows
-from ...metadata_links import links_for
-from .qobuz import QobuzMetadata
-from ..qobuz.client import album_id as qobuz_album_id
+from ..catalog.metadata import OnlineMetadata
+from ..catalog.qobuz import QobuzMetadata
+from ..catalog.context import qobuz_tag_id
 from .rules import source_for, source_label, validate_rules, year_for, year_of
 
 
@@ -50,14 +47,6 @@ def fields_of(audio):
     return fields
 
 
-def qobuz_tag_id(fields):
-    comments=set()
-    for value in fields.get('comment', []):
-        if isinstance(value,str) and value.startswith('https://'):
-            try: comments.add(qobuz_album_id(value))
-            except ValueError: pass
-    albumids=set(fields.get('albumid', [])) - {''}
-    return next(iter(comments)) if len(comments)==1 and (not albumids or comments==albumids) else None
 
 
 class AlbumOrganizer:
@@ -84,9 +73,7 @@ class AlbumOrganizer:
         self.closed=False
         self.actions={'settings.get':self.get_settings,'settings.save':self.save_settings,
                       'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
-                      'metadata.context':self.metadata_context,'metadata.search':self.search_metadata,'metadata.fetch':self.fetch_metadata,
-                      'qobuz.settings.get':qobuz.connection.get_settings,'qobuz.settings.save':qobuz.connection.save_settings,
-                      'qobuz.settings.discover':qobuz.connection.discover,'qobuz.settings.test':qobuz.connection.test_connection}
+                      'metadata.context':self.metadata_context,'metadata.search':self.search_metadata,'metadata.fetch':self.fetch_metadata}
 
     def close(self):
         with self.lock:
@@ -223,56 +210,15 @@ class AlbumOrganizer:
             return copy.deepcopy(group)
 
     def metadata_context(self,params):
-        if 'albumId' not in params:
-            g=self._group(params)
-            return {k:g[k] for k in ('artist','album','catalogs','trackIds','qobuzId') if k in g}
-        album_id=params['albumId']
-        if not isinstance(album_id,str) or not album_id:
-            raise ValueError('请选择专辑')
-        with self.library.db() as c:
-            links=links_for(c,album_id)
-            rows=c.execute('SELECT albumartist,album,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
-        if not rows: raise KeyError('专辑不存在')
-        catalogs,ids=set(),set()
-        qobuz_ids=[]
-        for row in rows:
-            fields=defaultdict(list)
-            for key,value in json.loads(row['tags'] or '[]'):
-                fields[norm(key)].append(value)
-                if norm(key)==PRODUCT and value: catalogs.add(value)
-                if norm(key)==TRACK and value: ids.add(value)
-            qobuz_ids.append(qobuz_tag_id(fields))
-        result=dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids),links=links)
-        if qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
-        return result
+        g=self._group(params)
+        return {k:g[k] for k in ('artist','album','catalogs','trackIds','qobuzId') if k in g}
 
     def search_metadata(self,params):
         self.metadata_context(params)
-        return self.metadata.search(params)
+        return self.metadata.search({'provider':params.get('provider'),'keyword':params.get('keyword')})
 
     def fetch_metadata(self,params):
-        result=self.metadata.candidate(params,self.metadata_context(params))
-        field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
-        if field:
-            genres = None
-            if field == 'genre':
-                try:
-                    genres, origin = self.metadata.apple.localized_track_genres(result['url'], self.metadata.cache, params.get('refresh') is True)
-                    if origin == 'online':
-                        result['cacheOrigin'] = 'online'
-                except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
-                    raise ValueError(f'Apple Music 英文曲目分类获取失败：{exc}') from None
-            with self.library.db() as c:
-                rows=album_rows(c,params.get('albumId'))
-                ids={}
-                for row in rows:
-                    fields=defaultdict(list)
-                    for key,value in json.loads(row['tags'] or '[]'):
-                        fields[norm(key)].append(value)
-                    ids[row['id']]=qobuz_tag_id(fields)
-                result['trackCredits']=match_track_metadata(params['provider'],result,rows,self.library.artists.rules.protected,ids,field=field,localized_genres=genres)
-                result['trackField']=params['field']
-        return result
+        return self.metadata.candidate({k:params.get(k) for k in ('provider','url','refresh')},self.metadata_context(params))
 
     def preview(self,params):
         with self.lock:

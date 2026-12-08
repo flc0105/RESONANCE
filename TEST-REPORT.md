@@ -657,3 +657,19 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 ## v0.1.163
 
 - Node full regression: 290/290 passed; metadata editor 14/14 passed, including single- and multi-disc preview numbering. Vue script syntax check passed. Existing candidate selection tests retained. Chromium static DOM fixture using shared UiCheckbox styles and new preview layout: verified aligned right columns and no horizontal overflow at 320, 390, 540 and 800 px; ten sample tracks occupy 40 px rows at 540 and 800 px. This is a layout fixture, not a mounted Vue component or production build. Frontend dependencies absent; production Vite build and interactive browser verification not run. Backend unchanged; Python tests not rerun.
+
+## v0.1.164
+
+- Python full regression: 297 tests, 262 passed, 35 skipped. Node full regression: 293/293. Tests cover independent extension registration, configured provider capabilities and order, missing-field fallback versus errors, identifier-only saves and unlinking, shared cache and relocation, preservation of edited sources, and removal of the duplicate album action. Python compileall passed.
+- Offline migration tested against actual v163 schema with existing meta/sources, three platform links including orphan IDs and shared raw cache. Verified preserved payloads, backup, integrity_check and rollback on invalid link. No deployed database or audio modified.
+- Flask HTTP integration, live provider requests, Vue template compilation, production Vite build and mounted browser interactions not verified in this environment (dependencies absent).
+
+- Corrected delivery: retired v158→v159 migration entry point and its two migration-only tests removed; current association regression retained. Python: 295 tests, 260 passed, 35 skipped. Inline v163→v164 migration validated from a directory without project code: success, invalid link rollback, repeated invocation rejection, cache preservation.
+
+## v0.1.165
+
+- Node full regression: 294/294 passed; metadata editor 18/18 passed, including pending Genre token commit on save and preservation of sources. Changed Vue script syntax passed. Chromium static DOM fixture using project light/dark theme CSS and updated component layout: 320, 390, 540 and 800 px widths, aligned source/acquisition controls and tabs/association, no horizontal content overflow. Static layout fixture, not mounted Vue; production build and full interactive browser validation not run (frontend dependencies absent). Backend and database unchanged; Python tests not rerun.
+
+## v0.1.166
+
+- Node regression: 295/295 passed, including 19 metadata editor tests. Python: 295 tests, 260 passed, 35 skipped; 9 album metadata tests passed. Both source selectors use exactly four options; original tag indicator, retained platform source, custom on new or edited non-platform values, and default backend source tested. Python and Vue script syntax checks passed. Production Vite build and mounted browser not verified (frontend dependencies absent). No database schema change.

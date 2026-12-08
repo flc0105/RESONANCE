@@ -5,7 +5,6 @@ from .artist_index import ArtistRules
 from .album_meta import genre_values
 
 FIELDS = frozenset(('composer', 'lyricist', 'genre'))
-PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
 
 
 def name_key(value):
@@ -109,7 +108,7 @@ def save_changes(c, album_id, changes):
         if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) != set(meta):
             raise ValueError('无效曲目元数据字段')
         for field, values in meta.items():
-            if sources[field] not in ('manual', *PROVIDERS[field]):
+            if not isinstance(sources[field], str) or not sources[field].strip() or sources[field].strip() == 'tag' or len(sources[field]) > 100:
                 raise ValueError('无效曲目元数据来源')
         meta = {field: (genre_values(values) if field == 'genre' else credit_values(values)) for field, values in meta.items()}
         seen.add(tid)
