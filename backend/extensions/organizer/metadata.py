@@ -4,6 +4,8 @@ from .apple import AppleMetadata, album_id
 from ...album_meta import FIELDS
 from ...metadata_cache import MetadataCache
 from ...metadata_links import cache_key
+from .track_credits import TRACK_FIELDS
+from ...track_meta import PROVIDERS
 
 
 class OnlineMetadata:
@@ -16,6 +18,9 @@ class OnlineMetadata:
         provider = params.get('provider')
         if provider not in ('mora', 'apple') and not (provider == 'qobuz' and self.qobuz):
             raise ValueError('请选择元数据来源')
+        field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
+        if field and provider not in PROVIDERS[field]:
+            raise ValueError('无效曲目元数据来源')
         return provider
 
     def search(self, params):
@@ -59,7 +64,7 @@ class OnlineMetadata:
             if not self.cache:
                 return self.with_genres(fetch(), params)
             key = cache_key(provider, url)
-            if isinstance(params.get('field'), str) and params['field'] in FIELDS | {'composer'} and not params.get('refresh'):
+            if isinstance(params.get('field'), str) and params['field'] in FIELDS | TRACK_FIELDS.keys() and not params.get('refresh'):
                 try:
                     result = fetch(raw=self.cache.load(*key, limit=mora.MAX_RESPONSE_BYTES)[0].decode('utf-8'))
                     result['cacheOrigin'] = 'cache'

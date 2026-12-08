@@ -2,7 +2,6 @@
 import {ref,computed,onBeforeUnmount} from 'vue'
 import {Puzzle,RotateCcw} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
-import UiCheckbox from './ui/UiCheckbox.vue'
 import UiTokenInput from './ui/UiTokenInput.vue'
 import {useExtensions} from '../extensions/host.js'
 import {api} from '../api.js'
@@ -14,37 +13,48 @@ const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
 const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
 const albumId=props.album.album_id
-const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),replaceExisting=ref(false),batchNotice=ref('')
-const trackActions=computed(()=>extensions?.actions('album.meta.composer')||[])
-const trackChanges=computed(()=>trackRows.value.filter(t=>t.dirty).map(t=>({id:t.id,meta:t.reset?{}:{composer:[...t.composer]},sources:t.reset?{}:{composer:t.source}})))
+const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
+const trackFields=[{key:'composer',label:'Composer',action:'composer',provider:'apple'},{key:'lyricist',label:'Lyricist',action:'lyricist',provider:'mora'},{key:'genre',label:'Genre',action:'track_genre',provider:'apple'}]
+const trackField=ref('composer')
+const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
+const trackActions=computed(()=>extensions?.actions('album.meta.'+currentField.value.action)||[])
+const trackChanges=computed(()=>trackRows.value.filter(t=>t.dirty).map(t=>({id:t.id,meta:{...t.meta},sources:{...t.sources}})))
 let composerProvider='apple'
 async function loadTracks(){
   if(trackLoaded.value||trackLoading.value)return
   trackLoading.value=true;trackError.value=''
   try{
     const rows=await api('/albums/'+encodeURIComponent(albumId)+'/track-meta','GET',undefined,controller.signal)
-    if(alive){trackRows.value=rows.map(t=>({...t,composer:[...(t.track_meta?.meta?.composer||[])],source:t.track_meta?.sources?.composer||'',dirty:false,reset:false}));trackLoaded.value=true}
+    if(alive){trackRows.value=rows.map(t=>{
+      const sources={...t.track_meta?.sources},meta={...t.track_meta?.meta}
+      for(const key of Object.keys(sources))if(sources[key]==='tag'){delete sources[key];delete meta[key]}
+      return {...t,meta,sources,dirty:false}
+    });trackLoaded.value=true}
   }catch(e){if(alive)trackError.value=e.message}finally{if(alive)trackLoading.value=false}
 }
 const tokenEditors=new Map()
 function setTokenEditor(id,editor){if(editor)tokenEditors.set(id,editor);else tokenEditors.delete(id)}
 function commitTokens(){for(const editor of tokenEditors.values())editor.commit()}
 function switchTab(value){commitTokens();tab.value=value;if(value==='tracks')loadTracks()}
-function editComposer(t,value){t.composer=[...value];t.source='manual';t.dirty=true;t.reset=false}
-function restoreTag(t){t.reset=true;t.dirty=true;t.composer=[...(t.tag_composer||[])];t.source=t.composer.length?'tag':''}
-function fetchComposers(action){
+function switchTrackField(value){commitTokens();trackField.value=value;batchNotice.value=''}
+function trackValues(t,key){return t.meta[key]??(key==='composer'?t.tag_composer||[]:[])}
+function trackSource(t,key){return t.sources[key]||(key==='composer'&&t.tag_composer?.length?'tag':'')}
+function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]='manual';t.dirty=true}
+function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.dirty=true}
+function fetchTrackField(action){
   commitTokens()
-  extensions.open(action,{albumId,field:'composer',name:props.album.album,source:props.album.source,selectedProvider:composerProvider,cachedCandidates},result=>{
+  const f=currentField.value,key=f.key
+  extensions.open(action,{albumId,field:f.action,name:props.album.album,source:props.album.source,selectedProvider:key==='composer'?composerProvider:f.provider,cachedCandidates},result=>{
     if(!alive||busy.value||!Array.isArray(result?.trackCredits))return
-    const candidates=new Map(result.trackCredits.filter(r=>r.matched&&Array.isArray(r.composer)&&r.composer.length).map(r=>[r.id,r.composer]))
-    let filled=0,skipped=0
+    if(key!=='composer'&&result.source!==f.provider)return
+    const candidates=new Map(result.trackCredits.filter(r=>r.matched&&Array.isArray(r[key])&&r[key].length).map(r=>[r.id,r[key]]))
+    let filled=0
     for(const t of trackRows.value){
       if(!candidates.has(t.id))continue
-      if(!replaceExisting.value&&(t.composer.length||(!t.reset&&t.source))){skipped++;continue}
-      t.composer=[...candidates.get(t.id)];t.source=result.source;t.dirty=true;t.reset=false;filled++
+      t.meta[key]=[...candidates.get(t.id)];t.sources[key]=result.source;t.dirty=true;filled++
     }
-    rememberLink(result);composerProvider=result.source;Object.assign(cachedCandidates,result.candidates||{})
-    batchNotice.value=`已填充 ${filled} 首，保留已有值 ${skipped} 首`
+    rememberLink(result);if(key==='composer')composerProvider=result.source;Object.assign(cachedCandidates,result.candidates||{})
+    batchNotice.value=`${f.label}：已更新 ${filled} 首`
   })
 }
 let alive=true,selectedProvider=''
@@ -90,17 +100,17 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
     </div>
     </template>
     <template v-else>
-      <div class="track-meta-toolbar"><strong>Composer</strong><UiCheckbox v-model="replaceExisting" :disabled="busy">覆盖已有 Composer</UiCheckbox><button v-for="a in trackActions" :key="a.key" class="btn" :disabled="busy||!trackLoaded" @click="fetchComposers(a)"><Puzzle class="ic"/>获取</button></div>
+      <div class="track-meta-toolbar"><div class="track-meta-fields" role="group" aria-label="曲目元数据字段"><button v-for="f in trackFields" :key="f.key" type="button" class="btn" :class="{primary:trackField===f.key}" :aria-pressed="trackField===f.key" :disabled="busy" @click="switchTrackField(f.key)">{{f.label}}</button></div><button v-for="a in trackActions" :key="a.key" class="btn" :disabled="busy||!trackLoaded" @click="fetchTrackField(a)"><Puzzle class="ic"/>获取</button></div>
       <p v-if="batchNotice" class="muted" role="status">{{batchNotice}}</p>
       <p v-if="trackLoading" class="muted">正在加载…</p><p v-if="trackError" class="error-text">{{trackError}} <button class="btn" @click="loadTracks">重试</button></p>
       <div v-if="trackLoaded" class="track-meta-scroll"><div class="track-meta-list">
-        <div class="track-meta-row track-meta-head"><span>#</span><span>曲目</span><span>Composer</span><span>来源</span><span></span></div>
+        <div class="track-meta-row track-meta-head"><span>#</span><span>曲目</span><span>{{currentField.label}}</span><span>来源</span><span></span></div>
         <div v-for="t in trackRows" :key="t.id" class="track-meta-row">
           <span class="track-meta-number muted">{{multiDisc?(t.disc||1)+'-':''}}{{t.track||'—'}}</span>
           <span class="track-meta-title" :title="t.title">{{t.title}}</span>
-          <UiTokenInput :ref="editor=>setTokenEditor(t.id,editor)" :model-value="t.composer" :label="t.title+' Composer'" :disabled="busy" @update:model-value="editComposer(t,$event)"/>
-          <span class="track-meta-source muted" :title="sourceLabel(t.source)">{{sourceLabel(t.source)||'—'}}</span>
-          <button v-if="t.source&&t.source!=='tag'||t.dirty&&!t.reset" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="还原标签" aria-label="还原标签" @click="restoreTag(t)"><RotateCcw class="ic"/></button><span v-else></span>
+          <UiTokenInput :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
+          <span class="track-meta-source muted" :title="sourceLabel(trackSource(t,trackField))">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" :title="trackField==='composer'?'还原标签':'移除元数据'" :aria-label="trackField==='composer'?'还原标签':'移除元数据'" @click="resetTrack(t,trackField)"><RotateCcw class="ic"/></button><span v-else></span>
         </div>
       </div></div>
     </template>
@@ -110,7 +120,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
 </template>
 <style scoped>
 :global(.ui-dialog.album-meta-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.album-meta-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.album-meta-dialog .ui-dialog-head),:global(.album-meta-dialog .ui-dialog-footer){flex:none}:global(.album-meta-dialog .ui-dialog-content){min-height:0;overflow:auto}
-.album-meta-tabs{display:flex;gap:8px;margin-bottom:18px}.track-meta-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.track-meta-toolbar strong{margin-right:auto}.track-meta-toolbar label{display:flex;align-items:center;gap:5px}.track-meta-scroll{overflow-x:auto}.track-meta-list{min-width:500px}.track-meta-row{display:grid;grid-template-columns:36px minmax(100px,1fr) minmax(150px,1.4fr) 76px 26px;align-items:center;gap:8px;padding:5px 0;min-height:44px}.track-meta-head{min-height:26px;padding:0 0 5px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}.track-meta-row:not(.track-meta-head):hover{background:color-mix(in srgb,var(--text) 3%,transparent)}.track-meta-title{font-size:13px;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-number{font-size:12px;font-variant-numeric:tabular-nums}.track-meta-source{font-size:11px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-reset.icon-btn{width:26px;height:26px;color:var(--muted)}.track-meta-reset .ic{width:14px;height:14px}.track-meta-reset:hover{color:var(--accent)}
+.album-meta-tabs{display:flex;gap:8px;margin-bottom:18px}.track-meta-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.track-meta-fields{display:flex;gap:5px;margin-right:auto;flex-wrap:wrap}.track-meta-toolbar label{display:flex;align-items:center;gap:5px}.track-meta-scroll{overflow-x:auto}.track-meta-list{min-width:500px}.track-meta-row{display:grid;grid-template-columns:36px minmax(100px,1fr) minmax(150px,1.4fr) 76px 26px;align-items:center;gap:8px;padding:5px 0;min-height:44px}.track-meta-head{min-height:26px;padding:0 0 5px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}.track-meta-row:not(.track-meta-head):hover{background:color-mix(in srgb,var(--text) 3%,transparent)}.track-meta-title{font-size:13px;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-number{font-size:12px;font-variant-numeric:tabular-nums}.track-meta-source{font-size:11px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-reset.icon-btn{width:26px;height:26px;color:var(--muted)}.track-meta-reset .ic{width:14px;height:14px}.track-meta-reset:hover{color:var(--accent)}
 
 
 .album-meta-field+.album-meta-field{margin-top:18px}.album-meta-label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}.album-meta-input{display:flex;gap:8px;align-items:flex-start}.album-meta-input>.field{flex:1;min-width:0;width:100%}.album-meta-input textarea.field{height:auto;min-height:112px;padding:9px 10px;resize:vertical;line-height:1.5}.album-meta-input textarea.album-meta-genres{min-height:64px}.album-meta-plugins{display:flex;flex-direction:column;gap:6px;flex:none}.album-meta-plugins .btn{white-space:nowrap}

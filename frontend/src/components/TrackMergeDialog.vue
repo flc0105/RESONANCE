@@ -8,7 +8,7 @@ import Cover from './Cover.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import TrackRemoveDialog from './TrackRemoveDialog.vue'
 const props=defineProps({sourceId:String}),emit=defineEmits(['close'])
-const l=useLibrary(),source=ref(null),target=ref(null),rows=ref([]),total=ref(0),page=ref(0),filter=ref(''),search=ref(''),searching=ref(false),candidatePage=ref(0),candidateTotal=ref(0),loading=ref(false),busy=ref(false),error=ref(''),choice=ref(''),composerChoice=ref(''),composerConflict=ref(false)
+const l=useLibrary(),source=ref(null),target=ref(null),rows=ref([]),total=ref(0),page=ref(0),filter=ref(''),search=ref(''),searching=ref(false),candidatePage=ref(0),candidateTotal=ref(0),loading=ref(false),busy=ref(false),error=ref(''),choice=ref(''),metadataChoice=ref(''),metadataConflicts=ref([])
 const personalFilter=ref('all'),counts=ref({all:0,personal:0,empty:0}),selected=ref([]),removal=ref(null)
 const filters=[{id:'all',label:'全部'},{id:'personal',label:'有个人数据'},{id:'empty',label:'无个人数据'}]
 const reasons={missing:'',removed:'音乐库已移除',offline:'音乐库离线',present:'原文件仍存在',unknown:'无法确认'}
@@ -21,7 +21,8 @@ function openRemoval(ids){if(!loading.value&&!busy.value)removal.value={ids}}
 async function removed(ids){selected.value=selected.value.filter(id=>!ids.includes(id));removal.value=null;await list(page.value)}
 const limit=100;let serial=0,controller
 const conflict=computed(()=>source.value?.offset_ms!=null&&target.value?.offset_ms!=null&&source.value.offset_ms!==target.value.offset_ms)
-const composerNames=t=>t?.saved_track_meta?.meta?.composer
+const metadataLabels={composer:'Composer',lyricist:'Lyricist',genre:'Genre'}
+const conflictNames=t=>metadataConflicts.value.map(key=>metadataLabels[key]+': '+(t?.saved_track_meta?.meta?.[key]?.join('、')||'—')).join(' · ')
 const endpoint=id=>'/tracks/'+encodeURIComponent(id)+'/merge'
 async function request(fn){
   controller?.abort();controller=new AbortController();const signal=controller.signal,n=++serial
@@ -34,7 +35,7 @@ async function list(next=0){
   if(!error.value&&!rows.value.length&&next>0&&next*limit>=total.value)await list(Math.max(0,Math.ceil(total.value/limit)-1))
 }
 async function openSource(id){
-  source.value=null;target.value=null;search.value='';searching.value=false;candidatePage.value=0;choice.value='';composerChoice.value='';composerConflict.value=false
+  source.value=null;target.value=null;search.value='';searching.value=false;candidatePage.value=0;choice.value='';metadataChoice.value='';metadataConflicts.value=[]
   await request(async(signal,valid)=>{
     const preview=await api(endpoint(id),'GET',undefined,signal)
     if(!valid())return
@@ -48,18 +49,18 @@ async function openSource(id){
 async function find(next=0){
   if(!source.value)return
   if(!search.value.trim()){await openSource(source.value.id);return}
-  target.value=null;choice.value='';composerChoice.value='';composerConflict.value=false;searching.value=true;candidatePage.value=next;rows.value=[]
+  target.value=null;choice.value='';metadataChoice.value='';metadataConflicts.value=[];searching.value=true;candidatePage.value=next;rows.value=[]
   await request(async(signal,valid)=>{const r=await api('/tracks?'+query({q:search.value.trim(),limit,offset:next*limit}),'GET',undefined,signal);if(valid()){rows.value=r.items;candidateTotal.value=r.total}})
 }
 async function select(id){
   if(!source.value)return
-  target.value=null;choice.value='';composerChoice.value='';composerConflict.value=false;const old=source.value.id
-  await request(async(signal,valid)=>{const r=await api(endpoint(old)+'?'+query({target:id}),'GET',undefined,signal);if(valid()){source.value=r.source;target.value=r.target;composerConflict.value=!!r.composer_conflict}})
+  target.value=null;choice.value='';metadataChoice.value='';metadataConflicts.value=[];const old=source.value.id
+  await request(async(signal,valid)=>{const r=await api(endpoint(old)+'?'+query({target:id}),'GET',undefined,signal);if(valid()){source.value=r.source;target.value=r.target;metadataConflicts.value=r.metadata_conflicts||[]}})
 }
 async function merge(){
-  if(busy.value||loading.value||!source.value||!target.value||(conflict.value&&!choice.value)||(composerConflict.value&&!composerChoice.value))return
+  if(busy.value||loading.value||!source.value||!target.value||(conflict.value&&!choice.value)||(metadataConflicts.value.length&&!metadataChoice.value))return
   busy.value=true;error.value=''
-  try{await api(endpoint(source.value.id),'POST',{target:target.value.id,offsets:[source.value.offset_ms,target.value.offset_ms],offset_choice:choice.value||null,composer_preview:[source.value.saved_track_meta,target.value.saved_track_meta],composer_choice:composerChoice.value||null})}
+  try{await api(endpoint(source.value.id),'POST',{target:target.value.id,offsets:[source.value.offset_ms,target.value.offset_ms],offset_choice:choice.value||null,metadata_preview:[source.value.saved_track_meta,target.value.saved_track_meta],metadata_choice:metadataChoice.value||null})}
   catch(e){error.value=e.message;busy.value=false;return}
   try{await l.refresh()}catch(e){l.fail(e)}
   l.notify('曲目记录已合并');busy.value=false
@@ -86,7 +87,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
             <div class="merge-card-label"><span>{{i?'保留曲目':'失效曲目'}}</span><Check v-if="i&&t" class="ic"/></div>
             <template v-if="t">
               <div class="merge-identity"><Cover class="merge-cover" :cover="t.cover"/><div><strong>{{t.title}}</strong><small>{{t.artist}}</small><small>{{t.album}}</small></div></div>
-              <dl><dt>音源 / 规格</dt><dd>{{t.source}} · {{quality(t)}}</dd><dt>时长 / 曲序</dt><dd>{{time(t.duration)}} · {{t.disc||1}}-{{t.track||0}}</dd><dt>音乐库</dt><dd>{{t.root_name}}</dd><dt class="merge-path-label">路径</dt><dd class="merge-path">{{t.rel}}</dd><dt>收藏 / 播放</dt><dd>{{t.favorite?'已收藏':'未收藏'}} · {{t.plays}} 次</dd><dt>歌单</dt><dd>{{t.playlists.map(p=>p.name).join('、')||'—'}}</dd><dt>歌词偏移</dt><dd>{{t.offset_ms==null?'—':t.offset_ms+' ms'}}</dd><template v-if="t.track_meta?.meta?.composer"><dt>Composer</dt><dd>{{t.track_meta.meta.composer.join('、')||'—'}}</dd></template></dl>
+              <dl><dt>音源 / 规格</dt><dd>{{t.source}} · {{quality(t)}}</dd><dt>时长 / 曲序</dt><dd>{{time(t.duration)}} · {{t.disc||1}}-{{t.track||0}}</dd><dt>音乐库</dt><dd>{{t.root_name}}</dd><dt class="merge-path-label">路径</dt><dd class="merge-path">{{t.rel}}</dd><dt>收藏 / 播放</dt><dd>{{t.favorite?'已收藏':'未收藏'}} · {{t.plays}} 次</dd><dt>歌单</dt><dd>{{t.playlists.map(p=>p.name).join('、')||'—'}}</dd><dt>歌词偏移</dt><dd>{{t.offset_ms==null?'—':t.offset_ms+' ms'}}</dd><template v-for="(label,key) in metadataLabels" :key="key"><template v-if="t.track_meta?.meta?.[key]"><dt>{{label}}</dt><dd>{{t.track_meta.meta[key].join('、')||'—'}}</dd></template></template></dl>
             </template>
             <div v-else class="merge-placeholder"><Music2 class="ic"/>选择下方的可用曲目</div>
           </div>
@@ -96,12 +97,12 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
         <p v-else-if="!loading&&!error" class="empty-state">没有可用候选，可搜索其他曲目</p>
         <div v-if="searching&&candidateTotal>limit" class="merge-pages"><button class="btn" :disabled="!candidatePage||loading||busy" @click="find(candidatePage-1)">上一页</button><span>{{candidatePage+1}} / {{Math.ceil(candidateTotal/limit)}}</span><button class="btn" :disabled="(candidatePage+1)*limit>=candidateTotal||loading||busy" @click="find(candidatePage+1)">下一页</button></div>
         <div v-if="conflict" class="merge-offset"><strong>选择保留的歌词偏移</strong><label><input v-model="choice" type="radio" value="source" :disabled="busy">失效曲目 · {{source.offset_ms}} ms</label><label><input v-model="choice" type="radio" value="target" :disabled="busy">保留曲目 · {{target.offset_ms}} ms</label></div>
-        <div v-if="composerConflict" class="merge-offset"><strong>选择保留的 Composer</strong><label><input v-model="composerChoice" type="radio" value="source" :disabled="busy">失效曲目 · {{composerNames(source).join('、')||'—'}}</label><label><input v-model="composerChoice" type="radio" value="target" :disabled="busy">保留曲目 · {{composerNames(target).join('、')||'—'}}</label></div>
+        <div v-if="metadataConflicts.length" class="merge-offset"><strong>选择保留的冲突元数据</strong><label><input v-model="metadataChoice" type="radio" value="source" :disabled="busy">失效曲目 · {{conflictNames(source)}}</label><label><input v-model="metadataChoice" type="radio" value="target" :disabled="busy">保留曲目 · {{conflictNames(target)}}</label></div>
       </template>
       <p v-if="loading" class="muted small" role="status">正在加载…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
       <p v-if="target" class="muted small">将失效记录的收藏、歌单、播放记录、歌词偏移及已保存的曲目元数据合并到所选曲目，并移除失效索引。音乐文件不变。原文件若重新入库，将作为独立曲目。</p>
     </div>
-    <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(composerConflict&&!composerChoice)" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
+    <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
   </UiDialog>
   <TrackRemoveDialog v-if="removal" :ids="removal.ids" @close="removal=null" @removed="removed"/>
 </template>

@@ -1,10 +1,13 @@
-"""Extract per-song composer candidates and match the selected release conservatively."""
+"""Extract per-song metadata candidates and match the selected release conservatively."""
 import json
 from collections import Counter
-from ...track_meta import split_composer, name_key
+from ...track_meta import split_credit_names, name_key, PROVIDERS
+
 from ...sources import MORA_TRACK, MORA_PRODUCT
 from ..qobuz.tagging import tracks, display_title, track_pos, name
 from . import mora
+
+TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre'}
 
 
 def text(value):
@@ -19,32 +22,32 @@ def positive(value):
         return 0
 
 
-def composers(value, protected):
+def credit_names(value, protected):
     try:
-        return split_composer(value, protected)
+        return split_credit_names(value, protected)
     except ValueError:
         return []
 
 
-def remote_rows(provider, result, protected):
+def remote_rows(provider, result, protected, field, localized_genres):
     raw = result['raw']
     if provider == 'apple':
         for t in json.loads(raw)['data'][0]['relationships']['tracks']['data']:
             a = t.get('attributes', {})
             yield dict(id=str(t.get('id') or ''), title=a.get('name'), disc=positive(a.get('discNumber')), track=positive(a.get('trackNumber')),
-                       isrc=text(a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, composer=composers(a.get('composerName'), protected))
+                       isrc=text(a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected)))
     elif provider == 'qobuz':
         for t in tracks(json.loads(raw)):
             disc, track = track_pos(t)
             yield dict(id=str(t.get('id') or ''), title=display_title(t), disc=disc, track=track, isrc=text(t.get('isrc')),
-                       duration=positive(t.get('duration')), composer=composers(name(t, 'composer'), protected))
+                       duration=positive(t.get('duration')), values=credit_names(name(t, 'composer'), protected))
     else:
         for t in mora.parse_metadata(raw).get('trackList') or []:
             if not isinstance(t, dict):
                 continue
             yield dict(id=str(t.get('musicId') or ''), title=t.get('title') or t.get('musicTitle'),
                        disc=positive(t.get('discNumber') or t.get('discNo')), track=positive(t.get('trackNumber') or t.get('trackNo')),
-                       isrc=text(t.get('isrc')), duration=positive(t.get('duration')), composer=composers(t.get('composer'), protected))
+                       isrc=text(t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected))
 
 
 def local_row(row, provider, catalogs, qobuz_id=None):
@@ -65,8 +68,10 @@ def local_row(row, provider, catalogs, qobuz_id=None):
                 duration=row['duration'], isrc=text(unique('isrc') or unique('tsrc')))
 
 
-def match(provider, result, rows, protected=(), qobuz_ids=None):
-    remote = list(remote_rows(provider, result, protected))
+def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer', localized_genres=None):
+    if field not in PROVIDERS or provider not in PROVIDERS[field]:
+        raise ValueError('无效曲目元数据来源')
+    remote = list(remote_rows(provider, result, protected, field, localized_genres or {}))
     local = [local_row(r, provider, result['catalogs'], (qobuz_ids or {}).get(r['id'])) for r in rows]
     # mora omits disc numbers on single-disc releases. Keep unknown discs
     # unmatched by position when either release indicates multiple discs.
@@ -96,5 +101,5 @@ def match(provider, result, rows, protected=(), qobuz_ids=None):
     for l in local:
         i = pending.get(l['id'])
         r = remote[i] if i is not None and counts[i]==1 else None
-        out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, composer=r['composer'] if r else []))
+        out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, **{field: r['values'] if r else []}))
     return out

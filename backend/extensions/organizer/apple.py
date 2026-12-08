@@ -48,13 +48,13 @@ class AppleMetadata:
                 continue
         return hits
 
-    def candidate(self, value, *, raw=None):
+    def candidate(self, value, *, raw=None, locale='ja'):
         aid = album_id(value)
         if raw is not None:
             return self.summarize(aid, json.loads(raw), raw)
         deadline = time.monotonic()+90
         path = f'albums/{aid}'
-        data = self.client.catalog('jp', path+'?include=tracks&l=ja', deadline)
+        data = self.client.catalog('jp', path+'?include=tracks&l='+locale, deadline)
         albums = data.get('data', [])
         if len(albums) != 1 or str(albums[0].get('id')) != aid:
             raise ValueError('Apple Music 专辑身份不匹配')
@@ -73,7 +73,7 @@ class AppleMetadata:
             if key in seen or len(seen) >= 100:
                 raise ValueError('Apple Music 曲目分页异常')
             seen.add(key)
-            query = dict(parse_qsl(u.query)); query['l'] = 'ja'
+            query = dict(parse_qsl(u.query)); query['l'] = locale
             page = self.client.catalog('jp', path+'/tracks?' + urlencode(query), deadline)
             tracks.extend(page['data'])
             rel.pop('next', None)
@@ -102,6 +102,28 @@ class AppleMetadata:
         if genres and cache is not None:
             cache.save('apple', aid, 'jp', 'en-US', json.dumps(data, ensure_ascii=False))
         return genres
+
+    def localized_track_genres(self, value, cache=None, refresh=False):
+        """Return English song categories keyed by catalog song ID, not translated title."""
+        aid = album_id(value)
+        def extract(raw):
+            data = json.loads(raw)
+            self.summarize(aid, data, raw)
+            songs = data['data'][0]['relationships']['tracks']['data']
+            ids = [str(t['id']) for t in songs]
+            if len(set(ids)) != len(ids):
+                raise ValueError('Apple Music 曲目身份重复')
+            return {str(t['id']): mapped_genres(t['attributes'].get('genreNames')) for t in songs}
+        if cache is not None and not refresh:
+            try:
+                return extract(cache.load('apple', aid, 'jp', 'en-US', META_LIMIT)[0].decode('utf-8')), 'cache'
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                pass
+        raw = self.candidate(aid, locale='en-US')['raw']
+        result = extract(raw)
+        if cache is not None:
+            cache.save('apple', aid, 'jp', 'en-US', raw)
+        return result, 'online'
 
     @staticmethod
     def summarize(aid, data, raw):

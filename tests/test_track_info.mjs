@@ -40,8 +40,8 @@ test('info view preserves original tag rows and removes read-only decoration',()
  assert.doesNotMatch(view,/只读索引|基础元数据 · 只读|localOutputReader/)
 })
 
-test('Composer is shared extended metadata and leaves original tag rows untouched',()=>{
- const track={tags:[['COMPOSER','Old']],track_meta:{meta:{composer:['A','B']},sources:{composer:'apple'}}}
- assert.equal(trackInfoFields(track).Composer,'A、B');assert.deepEqual(track.tags,[['COMPOSER','Old']])
+test('Composer, Lyricist and Genre are shared extended metadata and leave original tag rows untouched',()=>{
+ const track={tags:[['COMPOSER','Old']],track_meta:{meta:{composer:['A','B'],lyricist:['C','D'],genre:['Rock']},sources:{composer:'apple',lyricist:'mora',genre:'apple'}}}
+ assert.equal(trackInfoFields(track).Composer,'A、B');assert.equal(trackInfoFields(track).Lyricist,'C、D');assert.equal(trackInfoFields(track).Genre,'Rock');assert.deepEqual(track.tags,[['COMPOSER','Old']])
  assert.ok(!('Composer' in trackInfoFields({...track,track_meta:{meta:{composer:[]}}})))
 })

@@ -16,7 +16,7 @@ from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
 from .metadata import OnlineMetadata
-from .track_credits import match as match_composers
+from .track_credits import match as match_track_metadata, TRACK_FIELDS
 from ...track_meta import album_rows
 from ...metadata_links import links_for
 from .qobuz import QobuzMetadata
@@ -252,7 +252,16 @@ class AlbumOrganizer:
 
     def fetch_metadata(self,params):
         result=self.metadata.candidate(params,self.metadata_context(params))
-        if params.get('field')=='composer':
+        field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
+        if field:
+            genres = None
+            if field == 'genre':
+                try:
+                    genres, origin = self.metadata.apple.localized_track_genres(result['url'], self.metadata.cache, params.get('refresh') is True)
+                    if origin == 'online':
+                        result['cacheOrigin'] = 'online'
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+                    raise ValueError(f'Apple Music 英文曲目分类获取失败：{exc}') from None
             with self.library.db() as c:
                 rows=album_rows(c,params.get('albumId'))
                 ids={}
@@ -261,7 +270,8 @@ class AlbumOrganizer:
                     for key,value in json.loads(row['tags'] or '[]'):
                         fields[norm(key)].append(value)
                     ids[row['id']]=qobuz_tag_id(fields)
-                result['trackCredits']=match_composers(params['provider'],result,rows,self.library.artists.rules.protected,ids)
+                result['trackCredits']=match_track_metadata(params['provider'],result,rows,self.library.artists.rules.protected,ids,field=field,localized_genres=genres)
+                result['trackField']=params['field']
         return result
 
     def preview(self,params):
