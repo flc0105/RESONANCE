@@ -1,6 +1,6 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount,nextTick} from 'vue'
-import {Search,Download} from 'lucide-vue-next'
+import {Search,Download,X} from 'lucide-vue-next'
 import UiToast from '../../../components/ui/UiToast.vue'
 import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
 import {dispatch} from '../../dispatch.js'
@@ -16,6 +16,7 @@ const trackKey=({composer:'composer',lyricist:'lyricist',track_genre:'genre'})[f
 const sessionCandidates=fieldMode&&!associationMode?(props.context.cachedCandidates||{}):{}
 // Keep association selections local to this dialog, independently of field previews.
 const associationCandidates=ref({})
+const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
@@ -27,7 +28,6 @@ const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=re
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false)
 const controller=new AbortController();let noticeTimer=null
-let manualProvider=false
 const valid=()=>!controller.signal.aborted
 const call=(action,params={})=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},controller.signal)
 const providerName=computed(()=>provider.value==='apple'?'Apple Music':providerLabels[provider.value])
@@ -103,29 +103,18 @@ async function initial(){
 }
 async function loadProvider(){
   const current=provider.value
+  if(associationMode&&cancelledAssociations.has(current)){url.value='';return}
   const selected=associationMode&&associationCandidates.value[current]
   if(selected){url.value=selected.url;setMetadata(selected);return}
   const ref=linkedProduct(current);url.value=ref
-  if(await useCached(current,ref)){if(provider.value===current)await fallbackIfMissing();return}
+  if(await useCached(current,ref))return
   if(ref)await fetchMetadata(ref)
 }
-async function switchProvider(value,automatic=false){
+async function switchProvider(value){
   if(busy.value||!valid()||!providers.value.includes(value))return
-  if(!automatic)manualProvider=true
   if(provider.value===value)return
   provider.value=value;setMetadata(null);url.value=linkedProduct(value);candidates.value=[];error.value='';dismissNotice()
   await loadProvider()
-}
-// Automatic acquisition may fall back on a missing field; an explicit tab choice stays selected.
-function hasField(data){
-  if(trackKey)return (data.trackCredits||[]).some(t=>t.matched&&trackValues(t).length)
-  return field==='genre'?genreOptions(data).length>0:!!data.meta?.[field]
-}
-async function fallbackIfMissing(){
-  const data=metadata.value
-  if(manualProvider||!fieldMode||associationMode||!data||hasField(data)||trackKey&&!(data.trackCredits||[]).some(t=>t.matched))return
-  const next=providers.value[providers.value.indexOf(provider.value)+1]
-  if(next)await switchProvider(next,true)
 }
 async function search(){
   if(busy.value||!local.value||!keyword.value.trim())return
@@ -140,7 +129,7 @@ async function fetchMetadata(value,refresh=false){
   if(busy.value||!local.value||!provider.value||!value.trim())return
   if(!associationMode)setMetadata(null);url.value=value
   const data=await request('metadata.fetch',{provider:provider.value,url:value,...(refresh?{refresh:true}:{})})
-  if(valid()&&data){setMetadata(data);if(associationMode)associationCandidates.value={...associationCandidates.value,[provider.value]:data};else if(fieldMode)sessionCandidates[provider.value]={...data,requestedRef:value};await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`);await fallbackIfMissing()}
+  if(valid()&&data){setMetadata(data);if(associationMode){cancelledAssociations.delete(provider.value);associationCandidates.value={...associationCandidates.value,[provider.value]:data}}else if(fieldMode)sessionCandidates[provider.value]={...data,requestedRef:value};await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`)}
 }
 function downloadMetadata(){
   if(!metadata.value?.raw)return
@@ -154,10 +143,18 @@ function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candi
 const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
 // Missing track fields are cleared on confirmation; unchecked valid candidates remain untouched.
 const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>!t.matched||!trackValues(t).length).map(t=>t.id):[])
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?selectedCredits.value.length+missingTrackIds.value.length:field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+missingTrackIds.value.length):field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
   const data=await request('metadata.associate',{links})
   if(valid()&&data)emit('result',data)
+}
+// Discard this dialog's selection without unlinking the saved product or changing other tabs.
+function cancelAssociationSelection(){
+  if(!associationMode||busy.value||!valid()||!metadata.value)return
+  const current=provider.value,next={...associationCandidates.value}
+  delete next[current];associationCandidates.value=next
+  cancelledAssociations.add(current)
+  setMetadata(null);url.value='';error.value='';dismissNotice()
 }
 function unlink(){if(!busy.value&&savedLink(provider.value))return commitAssociation({[provider.value]:null})}
 function acceptField(){if(busy.value||!candidateField.value)return;if(associationMode)return commitAssociation({...associationChanges.value});emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
@@ -169,7 +166,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
     <div v-if="providers.length>1" class="org-inline"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]}}<small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" @dismiss="dismissNotice"/></div>
     <div v-if="metadata" class="org-card">
-      <div class="org-status"><strong>{{metadata.artist}} — {{metadata.title}}</strong><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button></div>
+      <div class="org-status org-product-head"><strong>{{metadata.artist}} — {{metadata.title}}</strong><div class="org-product-actions"><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button><button v-if="associationMode" type="button" class="icon-btn" title="取消选择" aria-label="取消选择" :disabled="busy" @click="cancelAssociationSelection"><X class="ic"/></button></div></div>
       <span>{{provider==='mora'?'配信日期':'发行日期'}}：{{metadata.date||'—'}}</span>
       <template v-if="provider==='mora'"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}} · 匹配：{{metadata.catalogMatches.join(' / ')||'—'}}</small><small class="muted">曲目 ID 匹配 {{metadata.matchedTracks}} / {{metadata.localTracks}} · {{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
       <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
@@ -206,6 +203,9 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
+.org-product-head{flex-wrap:nowrap}
+.org-product-head>strong{flex:1;min-width:0}
+.org-product-actions{display:flex;align-items:center;gap:4px;flex:none}
 .org-meta-preview{min-width:0}
 .org-meta-preview p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 0}
 .org-genre-options{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:6px}

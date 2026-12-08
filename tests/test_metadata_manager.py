@@ -21,11 +21,7 @@ class MetadataManagerTests(unittest.TestCase):
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
         self.assertEqual(info['profile'], DEFAULT_PROFILE)
-        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['mora'])
-        with patch.object(self.svc.metadata, 'candidate') as candidate:
-            with self.assertRaisesRegex(ValueError, '获取规范'):
-                self.svc.fetch_metadata({'albumId':'a','field':'composer','provider':'apple','url':'123'})
-            candidate.assert_not_called()
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['apple','mora','qobuz'])
         profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
         self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
@@ -41,6 +37,52 @@ class MetadataManagerTests(unittest.TestCase):
         self.assertEqual(self.svc.get_settings({})['profile']['track']['composer'], ['mora'])
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
+
+    def test_manual_search_and_fetch_ignore_profile_for_every_field(self):
+        from backend.extensions.catalog import mora
+        from backend.extensions.catalog.identifiers import CATALOG_PROVIDERS
+        from backend.extensions.catalog.track_credits import TRACK_FIELDS, TRACK_VALUE_PROVIDERS
+        profile = self.svc.get_settings({})['profile']
+        profile['album']['description'] = ['apple']
+        profile['album']['release_date'] = ['apple']
+        self.svc.save_settings({'profile':profile})
+        apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','genreNames':['Rock']}}]}}}]}
+        mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer'}]}
+        qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'}}]}}
+        refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
+        fields = ('description','release_date','copyright','genre',*TRACK_FIELDS,'identifiers')
+        with patch.object(self.svc.metadata.apple,'search',return_value=[{'url':'123'}]) as apple_search, \
+             patch.object(mora,'search',return_value=[{'url':refs['mora']}]) as mora_search, \
+             patch.object(self.svc.metadata.qobuz,'search',return_value=[{'url':'qid'}]) as qobuz_search, \
+             patch.object(self.svc.metadata.apple.client,'catalog',return_value=apple), \
+             patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
+             patch.object(self.svc.metadata.qobuz.cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
+            for field in fields:
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], list(CATALOG_PROVIDERS))
+                for provider in CATALOG_PROVIDERS:
+                    with self.subTest(field=field,provider=provider):
+                        params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}
+                        self.assertTrue(self.svc.search_metadata(params))
+                        result = self.svc.fetch_metadata(params)
+                        self.assertTrue(result['raw'])
+                        if field == 'copyright': self.assertEqual(result['meta']['copyright'], {'apple':'Apple rights','mora':'mora rights','qobuz':'Qobuz rights'}[provider])
+                        if field in TRACK_FIELDS:
+                            key = TRACK_FIELDS[field]
+                            supported = provider in TRACK_VALUE_PROVIDERS[key]
+                            self.assertEqual(result['trackFieldSupported'],supported)
+                            self.assertTrue(result['trackCredits'][0]['matched'])
+                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'genre':['Rock']}[key] if supported else []
+                            self.assertEqual(result['trackCredits'][0][key],expected)
+            for search in (apple_search,mora_search,qobuz_search):
+                self.assertEqual(search.call_count,len(fields))
+                search.assert_called_with('A Album')
+        for params in ({'field':'unknown','provider':'apple'},{'field':'copyright','provider':'unknown'}):
+            with self.assertRaises(ValueError): self.svc.search_metadata(dict(params,albumId='a',keyword='A'))
+            with self.assertRaises(ValueError): self.svc.fetch_metadata(dict(params,albumId='a',url='123'))
+        self.assertEqual(self.svc.get_settings({})['profile'],profile)
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'a'),{'meta':{},'sources':{}})
+            self.assertEqual(identifiers_for(c,'a'),{})
 
     def test_identifiers_only_and_cache_independence(self):
         save_meta(self.lib, 'a', {}, {}, links={'apple':'123','mora':'https://mora.jp/package/123/CAT/'})

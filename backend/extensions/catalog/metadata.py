@@ -3,8 +3,8 @@ from . import mora
 from .apple import AppleMetadata, album_id
 from ...album_meta import FIELDS
 from ...metadata_cache import MetadataCache
-from .identifiers import cache_key
-from .track_credits import TRACK_FIELDS, PROVIDERS
+from .identifiers import cache_key, CATALOG_PROVIDERS
+from .track_credits import TRACK_FIELDS
 
 
 class OnlineMetadata:
@@ -15,11 +15,8 @@ class OnlineMetadata:
 
     def provider(self, params):
         provider = params.get('provider')
-        if provider not in ('mora', 'apple') and not (provider == 'qobuz' and self.qobuz):
+        if provider not in CATALOG_PROVIDERS or (provider == 'qobuz' and not self.qobuz):
             raise ValueError('请选择元数据来源')
-        field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
-        if field and provider not in PROVIDERS[field]:
-            raise ValueError('无效曲目元数据来源')
         return provider
 
     def search(self, params):

@@ -1,3 +1,12 @@
+## v0.1.187
+
+- Move association selection cancellation into the product preview header beside the raw metadata download action.
+- Limit source acquisition policy to one-click metadata acquisition. All three catalog platforms are available for manual field searches and previews without automatic fallback; unsupported track fields cannot clear drafts.
+
+## v0.1.186
+
+- Allow discarding an individual platform product selection in the association dialog while preserving other pending selections, search results and saved associations.
+
 ## v0.1.185
 
 - Recognize slash with or without surrounding whitespace in scalar Composer and Lyricist credits; honor protected names and preserve structured lists.

@@ -269,7 +269,10 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual([r['lyricist'] for r in lyricist['trackCredits']],[['鎖那','mikito'],[]])
         self.assertTrue(all(r['matched'] for r in lyricist['trackCredits']))
         self.assertEqual(lyricist['trackField'],'lyricist')
-        with self.assertRaises(ValueError):svc.fetch_metadata(dict(params,field='lyricist',provider='apple',url='123'))
+        with patch.object(svc.metadata.apple.client,'catalog',return_value=apple_response([apple_song('1','A',1,'Not a lyricist'),apple_song('2','B',2,'Not a lyricist')])):
+            preview=svc.fetch_metadata(dict(params,field='lyricist',provider='apple',url='123'))
+        self.assertFalse(preview['trackFieldSupported'])
+        self.assertEqual([r['lyricist'] for r in preview['trackCredits']],[[],[]])
 
     def test_apple_track_genre_is_english_independent_and_cached(self):
         ja=apple_response([apple_song('1','A',1,'TK',genreNames=['J-Pop','ミュージック']),apple_song('2','B',2,'TK',genreNames=['ロック','ミュージック'])])
@@ -290,7 +293,12 @@ class TrackMetaTests(unittest.TestCase):
             # Album genre can reuse the same full English response.
             album=svc.fetch_metadata(dict(params,field='genre'))
             self.assertEqual(fetch.call_count,2);self.assertEqual(album['meta']['genre'],['J-Pop','Music'])
-        with self.assertRaises(ValueError):svc.fetch_metadata(dict(params,provider='mora'))
+        mora_data={'title':'Album','artistName':'Artist','packageId':'CAT','trackList':[dict(musicId='a',title='A',trackNo=1,duration=100,composer='Not Genre')]}
+        with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), patch.object(svc.metadata.apple,'localized_track_genres') as localized:
+            preview=svc.fetch_metadata(dict(params,provider='mora',url='https://mora.jp/package/123/CAT/'))
+            localized.assert_not_called()
+        self.assertFalse(preview['trackFieldSupported'])
+        self.assertEqual([r['genre'] for r in preview['trackCredits']],[[],[]])
         missing=match('apple',first,self.rows[:2],field='genre',localized_genres={'1':['J-Pop']})
         self.assertEqual([r['genre'] for r in missing],[['J-Pop'],[]])
         # English album-only cache must not be mistaken for song-level data.

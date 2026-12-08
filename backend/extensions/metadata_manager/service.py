@@ -9,8 +9,8 @@ from ...track_meta import album_rows
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
-from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS
-from ..catalog.identifiers import product_ref
+from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS, TRACK_VALUE_PROVIDERS
+from ..catalog.identifiers import product_ref, CATALOG_PROVIDERS
 
 CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple'], 'genre': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple']}}
 DEFAULT_PROFILE = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple'], 'copyright': ['apple'], 'genre': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple']}}
@@ -67,15 +67,15 @@ class MetadataManager:
     def providers(self, params):
         field = params.get('field')
         if field == 'identifiers':
-            return ['apple', 'mora', 'qobuz']
+            return list(CATALOG_PROVIDERS)
         scope, key = ('track', TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album', field)
         if not isinstance(key,str) or key not in CAPABILITIES[scope]:
             raise ValueError('无效元数据字段')
-        return self.get_settings({})['profile'][scope][key]
+        return list(CATALOG_PROVIDERS)
 
     def check_provider(self, params):
         if params.get('provider') not in self.providers(params):
-            raise ValueError('来源不符合获取规范')
+            raise ValueError('请选择元数据来源')
 
     def metadata_context(self,params):
         album_id=params.get('albumId')
@@ -124,7 +124,7 @@ class MetadataManager:
         field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
         if field:
             genres = None
-            if field == 'genre':
+            if field == 'genre' and params['provider'] == 'apple':
                 try:
                     genres, origin = self.metadata.apple.localized_track_genres(result['url'], self.metadata.cache, params.get('refresh') is True)
                     if origin == 'online':
@@ -141,6 +141,7 @@ class MetadataManager:
                     ids[row['id']]=qobuz_tag_id(fields)
                 result['trackCredits']=match_track_metadata(params['provider'],result,rows,self.library.artists.rules.protected,ids,field=field,localized_genres=genres)
                 result['trackField']=params['field']
+            result['trackFieldSupported']=params['provider'] in TRACK_VALUE_PROVIDERS[field]
         return result
 
 
@@ -154,7 +155,7 @@ class MetadataManager:
         fields = (list(profile['album'].items()) if scope == 'album' else
                   [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()])
         pending = params.get('pendingLinks', {})
-        if not isinstance(pending, dict) or set(pending) - {'apple', 'mora', 'qobuz'}:
+        if not isinstance(pending, dict) or set(pending) - set(CATALOG_PROVIDERS):
             raise ValueError('无效平台商品关联')
         refs = dict(local['links'])
         for provider, value in pending.items():
