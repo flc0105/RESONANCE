@@ -751,10 +751,11 @@ class Library:
             credits.update((row['album_id'],resolved[row['id']]['albumartist_links']) for row in representatives)
         items=[dict(row,year=years.get(row['id'],''),albumartist_links=credits.get(row['id'],[])) for row in rows]
         return {'items':items,'total':total}
-    def albums(self,q='',limit=100,offset=0,sort=''):
+    def albums(self,q='',limit=100,offset=0,sort='',favorite=False):
         with self.db() as c:
             c.execute('BEGIN')
             where='available=1'; args=[]
+            if favorite: where+=' AND EXISTS (SELECT 1 FROM album_favorites f WHERE f.album_id=tracks.album_id)'
             if q:
                 clause,pattern=self.metadata_search_filter(c,q)
                 where+=' AND '+clause; args.append(pattern)

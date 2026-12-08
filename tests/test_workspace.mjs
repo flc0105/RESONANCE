@@ -87,3 +87,15 @@ test('physical removal of the feature leaves no dangling frontend imports and de
   assert.equal(options.history.kind,'history');assert.equal(mounted,1);assert.ok(options.routes.some(x=>x.path==='/albums'));assert.ok(!options.routes.some(x=>x.path==='/downloads'));assert.equal(options.routes[0].redirect,'/home');assert.equal(guard({path:'/folders'}),true);remember({},null,null);assert.equal(folderRedirects,1);assert.equal(remembered,1)
  }finally{await rm(dir,{recursive:true,force:true})}
 })
+
+
+test('album favorite state is independent, guarded and refreshed from collection API',async()=>{
+ const calls=[],errors=[],notices=[];let release,reject=false
+ const api=async(path,method,data)=>{calls.push([path,method,data]);if(method==='PUT'){if(reject)throw new Error('write failed');await new Promise(r=>release=r);return {favorite:data.favorite}}if(path==='/collection')return {favorites:['track'],album_favorites:['album'],counts:{}};return []}
+ const store=instantiate(await code('stores/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state();state.notify=s=>notices.push(s);state.fail=e=>errors.push(e.message)
+ await store.actions.refresh.call(state);assert.deepEqual(state.albumFavorites,['album']);assert.deepEqual(state.favorites,['track'])
+ const remove=store.actions.toggleAlbumFavorite.call(state,'album');assert.equal(state.albumFavoriteBusy.album,true);await store.actions.toggleAlbumFavorite.call(state,'album');assert.equal(calls.filter(c=>c[1]==='PUT').length,1);release();await remove
+ assert.deepEqual(state.albumFavorites,[]);assert.deepEqual(state.favorites,['track']);assert.equal(state.albumFavoriteRevision,1);assert.equal(state.collectionRevision,0);assert.equal(state.albumFavoriteBusy.album,undefined)
+ reject=true;await store.actions.toggleAlbumFavorite.call(state,'album');assert.deepEqual(state.albumFavorites,[]);assert.equal(state.albumFavoriteRevision,1);assert.deepEqual(errors,['write failed']);assert.equal(state.albumFavoriteBusy.album,undefined)
+ reject=false;const add=store.actions.toggleAlbumFavorite.call(state,'album');release();await add;assert.deepEqual(state.albumFavorites,['album']);assert.equal(state.albumFavoriteRevision,2);assert.deepEqual(calls.filter(c=>c[1]==='PUT').at(-1),['/albums/album/favorite','PUT',{favorite:true}]);assert.equal(notices.length,2)
+})

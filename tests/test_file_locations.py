@@ -116,6 +116,7 @@ class FileLocationTests(unittest.TestCase):
         playlist=self.lib.create_playlist('Test')['id'];self.lib.add_items(playlist,[old]);item=self.lib.playlist(playlist)['items'][0]['item_id']
         save_lyric_offset(self.lib,old,123)
         album_id=self.lib.track(old)['album_id']
+        self.lib.collections.favorite_album(album_id,True)
         save_meta(self.lib,album_id,{}, {},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}])
         with self.lib.db() as c:c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(old,))
         digest=hashlib.sha256(file.read_bytes()).hexdigest()
@@ -124,11 +125,12 @@ class FileLocationTests(unittest.TestCase):
         with self.lib.db() as c:c.execute("CREATE TRIGGER block_move BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test'); END")
         with self.assertRaises(Exception):self.op('move','Album',target_root=self.t,target_path='')
         self.assertTrue(file.exists());self.assertFalse((self.b/'Album').exists());self.assertEqual(self.lib.collections.state()['favorites'],[old])
+        self.assertEqual(self.lib.collections.state()['album_favorites'],[album_id])
         with self.lib.db() as c:c.execute('DROP TRIGGER block_move')
         result=self.op('move','Album',target_root=self.t,target_path='');new=ident(self.t,'Album/Disc/Song.flac')
         self.assertEqual(result['tracks'],1);self.assertFalse(album.exists());dest=self.b/'Album'/'Disc'/'Song.flac'
         self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertTrue(dest.with_suffix('.lrc').exists())
-        self.assertEqual(self.lib.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'favorites':[new],'counts':{new:1}})
+        self.assertEqual(self.lib.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'album_favorites':[self.lib.track(new)['album_id']],'favorites':[new],'counts':{new:1}})
         self.assertEqual(self.lib.playlist(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new)
         self.assertEqual(lyric_offset(self.lib,new),123)
         self.assertEqual(self.lib.track(new)['track_meta']['meta'],{'composer':['Composer']})

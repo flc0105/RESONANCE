@@ -772,3 +772,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Two new regressions reproduced unexpected automatic source jumps on v180. Both pass after the fix: explicit tab selection stays active for missing fields, cached and refreshed products; initial automatic fallback remains ordered.
 - Node: 309/309 passed (31 metadata editor tests); changed Vue script syntax checked with Node. Backend unchanged; Python suite not rerun. Production Vite build, mounted browser and live provider requests not tested.
+
+## v0.1.182 Album favorites
+
+- Python: 314 tests, 278 passed, 36 skipped (including Flask API tests). Verified independent track/album favorites, idempotence, search/sort/pagination, temporary unavailability, restart, and full album relocation with rollback.
+- Node: 311/311 passed. Store persistence response, duplicate request guard, failure handling, independent list preference and album detail track filter tested.
+- Chromium: actual shared CSS with static album action markup, both themes at 260/320/390/740/1000px; heart 36×34px, filled accent and no action overflow.
+- Baseline: 299 files byte-identical to original source plus effective patches through v181. Incremental ZIP CRC and overlay checked. Automatic table creation, no standalone migration or deletion. Production Vite build, mounted Vue and Flask HTTP integration not verified (dependencies unavailable).

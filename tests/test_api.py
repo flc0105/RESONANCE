@@ -471,6 +471,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api/collection',headers=h).json['favorites'],[id])
         self.assertEqual(self.c.put('/api/favorites/'+id,json={'favorite':False},headers=h).status_code,200)
         self.assertEqual(self.c.get('/api/tracks?favorite=1',headers=h).json['total'],0)
+    def test_album_favorites_api(self):
+        h={'Authorization':'Bearer '+self.token};aid=self.track['album_id'];url='/api/albums/'+aid+'/favorite'
+        self.assertEqual(self.c.put(url,json={'favorite':True}).status_code,401)
+        self.assertEqual(self.c.put(url,json={'favorite':True},headers=h).status_code,200)
+        self.assertEqual(self.c.get('/api/albums?favorite=1',headers=h).json['total'],1)
+        state=self.c.get('/api/collection',headers=h).json
+        self.assertEqual(state['album_favorites'],[aid]);self.assertEqual(state['favorites'],[])
+        self.assertEqual(self.c.put(url,json={'favorite':False},headers=h).status_code,200)
+        self.assertEqual(self.c.get('/api/albums?favorite=1',headers=h).json['total'],0)
+
     def test_history_fallback(self):
         dist=Path(self.tmp.name)/'dist';dist.mkdir();(dist/'assets').mkdir()
         (dist/'index.html').write_text('<html>RESONANCE</html>')

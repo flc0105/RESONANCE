@@ -32,9 +32,9 @@ test('only browser preferences survive re-entry; searches and contextual links n
  saveListFilters(s,'/tracks',{sort:'',favorite:''});assert.deepEqual(readListFilters(s,'/tracks'),{})
 })
 test('per-entity preferences are independent and never evict main pages',()=>{
- const s=storage();saveListFilters(s,'/albums',{sort:'recent'});saveListFilters(s,'/artists/7',{sort:'asc'});saveListFilters(s,'/playlists/1',{favorite:'1',sort:'recent'})
+ const s=storage();saveListFilters(s,'/albums',{sort:'recent',favorite:'1'});saveListFilters(s,'/artists/7',{sort:'asc'});saveListFilters(s,'/playlists/1',{favorite:'1',sort:'recent'})
  for(let i=0;i<150;i++)saveListFilters(s,'/albums/'+i,{favorite:'1'})
- assert.deepEqual(readListFilters(s,'/albums'),{sort:'recent'});assert.deepEqual(readListFilters(s,'/artists/7'),{sort:'asc'});assert.deepEqual(readListFilters(s,'/playlists/1'),{favorite:'1',sort:'recent'});assert.deepEqual(readListFilters(s,'/playlists/2'),{})
+ assert.deepEqual(readListFilters(s,'/albums'),{favorite:'1',sort:'recent'});assert.deepEqual(readListFilters(s,'/artists/7'),{sort:'asc'});assert.deepEqual(readListFilters(s,'/playlists/1'),{favorite:'1',sort:'recent'});assert.deepEqual(readListFilters(s,'/playlists/2'),{})
 })
 test('filter persistence tolerates malformed and unavailable storage',()=>{
  const s=storage();s.setItem('resonance.listFilters','{');assert.deepEqual(initialListFilters(s,route('/tracks')),{})

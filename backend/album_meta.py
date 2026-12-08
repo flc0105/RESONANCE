@@ -124,7 +124,8 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
 
 
 def relocate_meta(c, moves):
-    """Only transfer metadata after an entire indexed album moved to one new ID."""
+    """Transfer metadata for complete album moves and return their old/new IDs."""
+    moved = {}
     for old, destinations in moves.items():
         if len(destinations) != 1 or old in destinations or c.execute('SELECT 1 FROM tracks WHERE album_id=? LIMIT 1', (old,)).fetchone():
             continue
@@ -138,3 +139,5 @@ def relocate_meta(c, moves):
         chosen = existing if existing['meta'] else original
         put(c, target, chosen['meta'], chosen['sources'], {**old_ids, **new_ids})
         c.execute('DELETE FROM album_meta WHERE album_id=?', (old,))
+        moved[old] = target
+    return moved

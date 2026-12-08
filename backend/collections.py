@@ -47,6 +47,7 @@ class Collections:
         with library.db() as c:
             c.executescript('''
                 CREATE TABLE IF NOT EXISTS favorites(track_id TEXT PRIMARY KEY, added TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE TABLE IF NOT EXISTS album_favorites(album_id TEXT PRIMARY KEY NOT NULL, added TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
                 CREATE TABLE IF NOT EXISTS play_events(session_id TEXT PRIMARY KEY, track_id TEXT NOT NULL, listened REAL NOT NULL, played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, counted_at REAL);
                 CREATE INDEX IF NOT EXISTS ix_play_events_track ON play_events(track_id);
                 CREATE TABLE IF NOT EXISTS listening_segments(
@@ -68,6 +69,7 @@ class Collections:
     def state(self):
         with self.library.db() as c:
             return {'favorites':[r[0] for r in c.execute('SELECT track_id FROM favorites ORDER BY added DESC, rowid DESC')],
+                    'album_favorites':[r[0] for r in c.execute('SELECT album_id FROM album_favorites ORDER BY added DESC, rowid DESC')],
                     'counts':{r[0]:r[1] for r in c.execute('SELECT track_id,count(*) FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id')}}
 
     @staticmethod
@@ -82,6 +84,22 @@ class Collections:
             if enabled: self.insert_favorites(c,(track_id,))
             else: c.execute('DELETE FROM favorites WHERE track_id=?',(track_id,))
         return {'id':track_id,'favorite':enabled}
+
+    def favorite_album(self, album_id, enabled):
+        if not isinstance(enabled, bool): raise ValueError('favorite must be a boolean')
+        with self.library.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT 1 FROM albums WHERE id=?',(album_id,)).fetchone(): raise KeyError('Album not found')
+            if enabled: c.execute('INSERT INTO album_favorites(album_id) VALUES(?) ON CONFLICT(album_id) DO NOTHING',(album_id,))
+            else: c.execute('DELETE FROM album_favorites WHERE album_id=?',(album_id,))
+        return {'id':album_id,'favorite':enabled}
+
+    @staticmethod
+    def transfer_album_favorites(c, moves):
+        for old, target in moves.items():
+            c.execute('''INSERT INTO album_favorites(album_id,added) SELECT ?,added FROM album_favorites WHERE album_id=?
+                         ON CONFLICT(album_id) DO UPDATE SET added=min(album_favorites.added,excluded.added)''',(target,old))
+            c.execute('DELETE FROM album_favorites WHERE album_id=?',(old,))
 
     def record(self, track_id, session_id, segments):
         try:
