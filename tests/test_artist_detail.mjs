@@ -111,3 +111,13 @@ test('composer detail reuses artist page with composer-only filters and navigati
  const list=await src('views/LibraryView.vue'),card=await src('components/ArtistCard.vue'),main=await src('main.js'),cover=await src('components/Cover.vue'),playback=await src('views/PlaybackView.vue')
  assert.match(main,/path:'\/composers\/:id',component:\(\)=>import\('\.\/views\/ArtistDetailView.vue'\)/);assert.match(list,/v-else-if="peopleListing" class="artist-grid"><ArtistCard/);assert.match(card,/:person="role==='composer'"/);assert.match(cover,/person\?UserRound:Disc3/);assert.match(playback,/role==='Composer'&&composerLink\(value\)/)
 })
+
+
+test('album list uses its own favorite filter and detail heart does not change track filtering',async()=>{
+ const text=await src('views/LibraryView.vue'),route={path:'/albums',params:{},query:{},fullPath:'/albums'},calls=[],data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},l={albumFavorites:['one'],favoriteBusy:{},albumFavoriteBusy:{},revision:0,collectionRevision:0,albumFavoriteRevision:0,fail:e=>{throw e}}
+ saveListFilters(storage,'/albums',{favorite:'1',sort:'recent'})
+ const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>({}),usePlayer:()=>({}),useLibrary:()=>l,useExtensions:()=>null,getWorkspace:()=>({}),browserStorage:()=>storage,initialListFilters,canSaveListFilters,saveListFilters,libraryPositions:createLibraryPositions(),fetchLibraryPages,query,trackSortOptions,favoriteSortOption,api:async path=>{calls.push(path);return {items:[{id:'a',album_id:'one'}],total:1}}},'{load,albumLiked,albumFilters,preferences,setFilter}')
+ await vm.load();assert.match(calls[0],/^\/albums\?/);assert.match(calls[0],/favorite=1/);assert.match(calls[0],/sort=recent/);assert.equal(vm.albumFilters.value[0].value,'1')
+ route.path='/albums/one';route.fullPath=route.path;route.params.id='one';vm.preferences.value=initialListFilters(storage,route);await vm.load();assert.equal(vm.albumLiked.value,true);assert.match(calls.at(-1),/^\/tracks\?/);assert.doesNotMatch(calls.at(-1),/favorite=1/);assert.deepEqual(readListFilters(storage,'/albums/one'),{})
+ assert.match(text,/<button class="btn primary" @click="action\('play'\)">[\s\S]*?<IconButton :icon="Heart" class="album-favorite-button favorite-action"[\s\S]*?@click="l.toggleAlbumFavorite\(route.params.id\)"\/><UiActionMenu/);assert.match(text,/:filter-groups="albumFilters"/)
+})

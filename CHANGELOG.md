@@ -1,3 +1,15 @@
+## v0.1.184
+
+- Recognize spaced slash (` / `) in the shared Composer/Lyricist splitter so protected names remain intact at that boundary. Preserve explicit multi-value names and saved overlays.
+
+## v0.1.183
+
+- Normalize complete disc-local and release-wide track numbering on both sides of catalog matching; retain duration validation and one-to-one assignments.
+
+## v0.1.182
+
+- Add independent album favorites with a heart beside album playback and a favorite filter in the existing album list. Preserve favorites during complete indexed album moves.
+
 ## v0.1.181
 
 - Keep explicitly selected catalog source tabs active in single-field acquisition when a product lacks the requested field; retain automatic source fallback before manual selection.

@@ -206,7 +206,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     library.collections.transfer_track_data(c, old, new, offset[0] if offset else None)
                     c.execute('DELETE FROM tracks WHERE id=?', (old,))
                     moved_audio += 1
-                relocate_meta(c, album_moves)
+                library.collections.transfer_album_favorites(c, relocate_meta(c, album_moves))
                 if tree is not None:
                     # Preserve directory metadata before source removal changes its mtime.
                     for source, dest, stamp in reversed(tree.directories):

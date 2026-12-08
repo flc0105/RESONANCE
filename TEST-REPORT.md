@@ -772,3 +772,23 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Two new regressions reproduced unexpected automatic source jumps on v180. Both pass after the fix: explicit tab selection stays active for missing fields, cached and refreshed products; initial automatic fallback remains ordered.
 - Node: 309/309 passed (31 metadata editor tests); changed Vue script syntax checked with Node. Backend unchanged; Python suite not rerun. Production Vite build, mounted browser and live provider requests not tested.
+
+## v0.1.182 Album favorites
+
+- Python: 314 tests, 278 passed, 36 skipped (including Flask API tests). Verified independent track/album favorites, idempotence, search/sort/pagination, temporary unavailability, restart, and full album relocation with rollback.
+- Node: 311/311 passed. Store persistence response, duplicate request guard, failure handling, independent list preference and album detail track filter tested.
+- Chromium: actual shared CSS with static album action markup, both themes at 260/320/390/740/1000px; heart 36×34px, filled accent and no action overflow.
+- Baseline: 299 files byte-identical to original source plus effective patches through v181. Incremental ZIP CRC and overlay checked. Automatic table creation, no standalone migration or deletion. Production Vite build, mounted Vue and Flask HTTP integration not verified (dependencies unavailable).
+
+## v0.1.183 Disc-local and release-wide track numbering
+
+- Regression using the 14 song IDs, names, disc/track positions, ISRCs and durations supplied for Apple product 1862907111 (rye): v182 matches 7/14, normalized positions match 14/14. Local durations are simulated using the Apple durations; English genre response is simulated. Actual local file metadata and live requests are not verified.
+- Verified both numbering directions, reordered responses, title changes, duration conflicts, duplicate candidates, incomplete numbering, mora continuous numbering with missing disc fields, and actual single-field/batch service paths using mocked catalog responses. No track metadata is saved by acquisition.
+- Python: 315 tests, 279 passed, 36 skipped. Node: 311/311 passed. Changed Python files compile. No frontend or schema changes.
+- Baseline: 299 files byte-identical to original source plus effective patches through v182 and existing deletions. Incremental ZIP CRC and overlay equivalence checked. Production Vite build, Vue mount and live provider/Flask HTTP integration not verified.
+
+## v0.1.184 Shared credit spaced-slash boundary
+
+- Regression with protected `MYTH & ROID`: old code splits `MYTH & ROID / TK` into `MYTH` and `ROID / TK`; the shared splitter now returns `MYTH & ROID` and `TK`. Both Composer and Lyricist paths tested using Vorbis tag and simulated mora response; reversed ordering, standalone protected name, `AC/DC`, and explicit structured lists covered. The user's actual protection configuration, raw tags and saved overlay have not been inspected.
+- Python: 316 tests, 280 passed, 36 skipped; Track Meta 24/24 passed. Node: 311/311 passed. Changed Python files compile. No frontend, schema or source-policy change; saved overlays are not rewritten.
+- Baseline: 299 files byte-identical to original source plus effective patches through v183 and existing deletions. Incremental ZIP CRC and overlay equivalence checked. Live provider/Flask HTTP integration not verified.

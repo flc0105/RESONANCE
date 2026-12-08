@@ -58,7 +58,8 @@ export function saveHomePanel(storage,visible){write(storage,HOME_PANEL,!!visibl
 function listFields(path){
  if(path==='/artists')return ['scope','pinned','sort']
  if(path==='/composers')return ['pinned','sort']
- if(path==='/albums'||path==='/favorites')return ['sort']
+ if(path==='/albums')return ['favorite','sort']
+ if(path==='/favorites')return ['sort']
  if(path==='/tracks')return ['favorite','sort']
  if(/^\/albums\/[^/]+$/.test(path)||/^\/playlists\/[^/]+$/.test(path))return ['favorite','sort']
  if(/^\/(artists|composers)\/[^/]+$/.test(path))return ['sort']

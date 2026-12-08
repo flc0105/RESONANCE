@@ -69,6 +69,23 @@ def local_row(row, provider, catalogs, qobuz_id=None):
                 duration=row['duration'], isrc=text(unique('isrc') or unique('tsrc')))
 
 
+def disc_positions(rows):
+    """Map complete disc-local or release-wide numbering to disc-local positions."""
+    discs = sorted({r['disc'] for r in rows})
+    if not discs or discs != list(range(1, len(discs)+1)):
+        return {}
+    positions = {}
+    offset = 0
+    for disc in discs:
+        numbers = sorted(r['track'] or 0 for r in rows if r['disc'] == disc)
+        within = list(range(1, len(numbers)+1))
+        if numbers != within and numbers != [offset+n for n in within]:
+            return {}
+        positions.update({(disc, n): (disc, i) for n, i in zip(numbers, within)})
+        offset += len(numbers)
+    return positions
+
+
 def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer', localized_genres=None):
     if field not in PROVIDERS or provider not in PROVIDERS[field]:
         raise ValueError('无效曲目元数据来源')
@@ -79,8 +96,15 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
     if provider == 'mora' and {l['disc'] for l in local} == {1} and all(r['disc'] in (0, 1) for r in remote):
         for r in remote:
             r['disc'] = r['disc'] or 1
+    local_positions = disc_positions(local)
+    remote_positions = disc_positions(remote)
+
     def same_position(l, r):
-        return bool(l['track'] and l['track'] == r['track'] and l['disc'] == r['disc'])
+        lp, rp = (l['disc'], l['track']), (r['disc'], r['track'])
+        # Normalize both sides only when both numbering schemes are complete.
+        if local_positions and remote_positions:
+            lp, rp = local_positions[lp], remote_positions[rp]
+        return bool(l['track'] and lp == rp)
 
     def compatible(l, r):
         return not (l['duration'] and r['duration'] and abs(l['duration']-r['duration']) > 3)
@@ -103,11 +127,8 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
     global_positions = {}
     if (provider == 'mora' and multi_disc and len(remote) >= len(local) and all(not r['disc'] for r in remote)
             and sorted(r['track'] for r in remote) == list(range(1, len(remote)+1))):
-        ordered = sorted(local, key=lambda l: (l['disc'], l['track'] or 0))
-        discs = sorted({l['disc'] for l in local})
-        if (discs == list(range(1, len(discs)+1)) and all(
-                [l['track'] for l in ordered if l['disc'] == d] == list(range(1, sum(l['disc'] == d for l in local)+1))
-                for d in discs)):
+        if local_positions:
+            ordered = sorted(local, key=lambda l: local_positions[l['disc'], l['track']])
             global_positions = {l['id']: i for i, l in enumerate(ordered, 1)}
     def exact_audio(l, r):
         return duration_matches(l, r) and same_title(l, r) and not identity_conflict(l, r)

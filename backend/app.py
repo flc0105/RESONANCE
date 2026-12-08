@@ -153,7 +153,9 @@ def create_app(test_config=None):
     def genres():
         return jsonify(lib.genres(request.args.get('key'), request.args.get('scope','albums'), sort=request.args.get('sort',''), **paging()))
     @app.get('/api/albums')
-    def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),**paging()))
+    def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),favorite=request.args.get('favorite')=='1',**paging()))
+    @app.put('/api/albums/<album_id>/favorite')
+    def album_favorite(album_id): return jsonify(lib.collections.favorite_album(album_id,body().get('favorite')))
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
         v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),v.get('links')))

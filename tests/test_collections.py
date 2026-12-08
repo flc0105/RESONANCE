@@ -17,6 +17,32 @@ class CollectionsTests(unittest.TestCase):
         self.assertEqual(self.c.state()['favorites'],['b']);self.assertEqual(self.lib.tracks(favorite=True)['total'],1)
         self.assertEqual(self.lib.tracks(favorite=True,album='album',q='b')['items'][0]['id'],'b');self.assertEqual(self.lib.tracks(favorite=True,q='a')['total'],0)
         self.c.favorite('b',False);self.assertEqual(self.c.state()['favorites'],[])
+    def test_album_favorites_independent_and_persistent(self):
+        with self.lib.db() as c:
+            c.execute("INSERT INTO tracks(id,root,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES('d','r','d.flac','d','Other','Artist','Artist','other',60,'d',1)")
+        self.c.favorite('d',True)
+        self.assertEqual(self.lib.albums(favorite=True)['total'],0)
+        self.c.favorite_album('album',True);self.c.favorite_album('album',True)
+        self.assertEqual(self.c.state()['album_favorites'],['album'])
+        self.assertEqual(self.c.state()['favorites'],['d'])
+        self.assertEqual(self.lib.albums()['total'],2)
+        result=self.lib.albums(favorite=True,limit=1,sort='recent')
+        self.assertEqual((result['total'],result['items'][0]['id']),(1,'album'))
+        self.assertEqual(self.lib.albums(favorite=True,q='a')['total'],1)
+        self.assertEqual(self.lib.albums(favorite=True,q='d')['total'],0)
+        self.assertEqual(self.lib.albums(favorite=True,offset=1)['items'],[])
+        with self.lib.db() as c: c.execute("UPDATE tracks SET available=0 WHERE album_id='album'")
+        self.assertEqual(self.lib.albums(favorite=True)['total'],0)
+        lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(lib.collections.state()['album_favorites'],['album'])
+        with lib.db() as c: c.execute("UPDATE tracks SET available=1 WHERE album_id='album'")
+        self.assertEqual(lib.albums(favorite=True)['total'],1)
+        lib.collections.favorite_album('album',False)
+        self.assertEqual(lib.collections.state()['album_favorites'],[])
+        self.assertEqual(lib.collections.state()['favorites'],['d'])
+        with self.assertRaises(ValueError):lib.collections.favorite_album('album','true')
+        with self.assertRaises(KeyError):lib.collections.favorite_album('missing',True)
+
     def test_threshold_and_idempotency(self):
         import time
         key=str(uuid.uuid4());end=time.time()-100
@@ -35,7 +61,7 @@ class CollectionsTests(unittest.TestCase):
         with self.lib.db() as c:
             c.execute("INSERT OR REPLACE INTO tracks(id,root,rel,duration,available) VALUES('a','r','a.flac',180,0)")
         lib=Library(self.base/'data',self.base/'config.json')
-        self.assertEqual(lib.collections.state(),{'favorites':['a'],'counts':{'a':1}})
+        self.assertEqual(lib.collections.state(),{'album_favorites':[],'favorites':['a'],'counts':{'a':1}})
         self.assertEqual(lib.tracks(favorite=True)['items'][0]['available'],0)
     def test_playlist_duplicates_atomic_and_concurrent(self):
         from concurrent.futures import ThreadPoolExecutor
