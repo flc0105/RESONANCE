@@ -1,3 +1,7 @@
+## v0.1.184
+
+- Recognize spaced slash (` / `) in the shared Composer/Lyricist splitter so protected names remain intact at that boundary. Preserve explicit multi-value names and saved overlays.
+
 ## v0.1.183
 
 - Normalize complete disc-local and release-wide track numbering on both sides of catalog matching; retain duration validation and one-to-one assignments.

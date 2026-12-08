@@ -46,6 +46,22 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(track_tags({'codec':'FLAC','tags':json.dumps([('TCOM','A & B')])}).get('composer',[]),[])
         self.assertEqual(track_tags({'codec':'FLAC','tags':json.dumps([('COMPOSER','X'*300)])}).get('composer',[]),[])
 
+    def test_credit_protected_name_with_spaced_slash(self):
+        protected = ['MYTH & ROID']
+        self.assertEqual(split_credit_names('MYTH & ROID / TK', protected), ['MYTH & ROID', 'TK'])
+        self.assertEqual(split_credit_names('MYTH & ROID', protected), ['MYTH & ROID'])
+        self.assertEqual(split_credit_names('TK / MYTH & ROID', protected), ['TK', 'MYTH & ROID'])
+        self.assertEqual(split_credit_names('AC/DC / TK', protected), ['AC/DC', 'TK'])
+        self.assertEqual(split_credit_names(['MYTH & ROID / TK'], protected), ['MYTH & ROID / TK'])
+        row = local('a', 'A', 1, [('COMPOSER', 'MYTH & ROID / TK'), ('LYRICIST', 'MYTH & ROID / TK')])
+        expected = ['MYTH & ROID', 'TK']
+        self.assertEqual(track_tags(row, protected), {'composer': expected, 'lyricist': expected})
+        raw = 'moraCallback(' + json.dumps({'trackList': [{'musicId': '1', 'title': 'A', 'trackNo': 1, 'duration': 100, 'composer': 'MYTH & ROID / TK', 'lyrics': 'MYTH & ROID / TK'}]}) + ')'
+        for field in ('composer', 'lyricist'):
+            result = match('mora', {'raw': raw, 'catalogs': []}, [row], protected, field=field)
+            self.assertTrue(result[0]['matched'])
+            self.assertEqual(result[0][field], expected)
+
     def test_shared_overlay_atomic_save_and_reset(self):
         self.assertEqual(album_tracks(self.lib,'album')[0]['track_meta']['meta']['composer'],['Local','Earth, Wind & Fire'])
         with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)

@@ -786,3 +786,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Verified both numbering directions, reordered responses, title changes, duration conflicts, duplicate candidates, incomplete numbering, mora continuous numbering with missing disc fields, and actual single-field/batch service paths using mocked catalog responses. No track metadata is saved by acquisition.
 - Python: 315 tests, 279 passed, 36 skipped. Node: 311/311 passed. Changed Python files compile. No frontend or schema changes.
 - Baseline: 299 files byte-identical to original source plus effective patches through v182 and existing deletions. Incremental ZIP CRC and overlay equivalence checked. Production Vite build, Vue mount and live provider/Flask HTTP integration not verified.
+
+## v0.1.184 Shared credit spaced-slash boundary
+
+- Regression with protected `MYTH & ROID`: old code splits `MYTH & ROID / TK` into `MYTH` and `ROID / TK`; the shared splitter now returns `MYTH & ROID` and `TK`. Both Composer and Lyricist paths tested using Vorbis tag and simulated mora response; reversed ordering, standalone protected name, `AC/DC`, and explicit structured lists covered. The user's actual protection configuration, raw tags and saved overlay have not been inspected.
+- Python: 316 tests, 280 passed, 36 skipped; Track Meta 24/24 passed. Node: 311/311 passed. Changed Python files compile. No frontend, schema or source-policy change; saved overlays are not rewritten.
+- Baseline: 299 files byte-identical to original source plus effective patches through v183 and existing deletions. Incremental ZIP CRC and overlay equivalence checked. Live provider/Flask HTTP integration not verified.
