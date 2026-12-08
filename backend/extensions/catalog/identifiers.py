@@ -1,6 +1,8 @@
 """Canonical platform product references and cache keys."""
 from urllib.parse import urlsplit
 
+CATALOG_PROVIDERS = ('apple', 'mora', 'qobuz')
+
 
 def product_ref(provider, value):
     if provider == 'apple':

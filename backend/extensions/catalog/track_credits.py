@@ -6,8 +6,9 @@ from ...track_meta import split_credit_names, name_key
 from ...sources import MORA_TRACK, MORA_PRODUCT
 from ..qobuz.tagging import tracks, display_title, track_pos, name
 from . import mora
+from .identifiers import CATALOG_PROVIDERS
 
-PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
+TRACK_VALUE_PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
 TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre'}
 
 
@@ -36,19 +37,19 @@ def remote_rows(provider, result, protected, field, localized_genres):
         for t in json.loads(raw)['data'][0]['relationships']['tracks']['data']:
             a = t.get('attributes', {})
             yield dict(id=str(t.get('id') or ''), title=a.get('name'), disc=positive(a.get('discNumber')), track=positive(a.get('trackNumber')),
-                       isrc=text(a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected)))
+                       isrc=text(a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected) if field == 'composer' else []))
     elif provider == 'qobuz':
         for t in tracks(json.loads(raw)):
             disc, track = track_pos(t)
             yield dict(id=str(t.get('id') or ''), title=display_title(t), disc=disc, track=track, isrc=text(t.get('isrc')),
-                       duration=positive(t.get('duration')), values=credit_names(name(t, 'composer'), protected))
+                       duration=positive(t.get('duration')), values=credit_names(name(t, 'composer'), protected) if field == 'composer' else [])
     else:
         for t in mora.parse_metadata(raw).get('trackList') or []:
             if not isinstance(t, dict):
                 continue
             yield dict(id=str(t.get('musicId') or ''), title=t.get('title') or t.get('musicTitle'),
                        disc=positive(t.get('discNumber') or t.get('discNo')), track=positive(t.get('trackNumber') or t.get('trackNo')),
-                       isrc=text(t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected))
+                       isrc=text(t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected) if field in ('composer', 'lyricist') else [])
 
 
 def local_row(row, provider, catalogs, qobuz_id=None):
@@ -87,7 +88,7 @@ def disc_positions(rows):
 
 
 def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer', localized_genres=None):
-    if field not in PROVIDERS or provider not in PROVIDERS[field]:
+    if field not in TRACK_VALUE_PROVIDERS or provider not in CATALOG_PROVIDERS:
         raise ValueError('无效曲目元数据来源')
     remote = list(remote_rows(provider, result, protected, field, localized_genres or {}))
     local = [local_row(r, provider, result['catalogs'], (qobuz_ids or {}).get(r['id'])) for r in rows]

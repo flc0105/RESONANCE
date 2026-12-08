@@ -43,7 +43,7 @@ onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
           </div>
         </div>
       </section>
-      <p class="muted small">按照从左到右的顺序获取。单一来源不进行跨平台回退。</p>
+      <p class="muted small">一键获取按照从左到右的顺序获取。单一来源不进行跨平台回退。</p>
     </template><p v-else-if="busy" class="muted">正在加载…</p>
     <p v-if="error" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run('settings.get')">重试</button></p><p v-if="status" class="muted" role="status">{{status}}</p>
     <template #footer><button class="btn" :disabled="busy||!defaults" @click="profile=copy(defaults);status=''">恢复默认</button><button class="btn" :disabled="busy" @click="emit('close')">关闭</button><button class="btn primary" :disabled="busy||!profile" @click="run('settings.save',{profile})">保存</button></template>
