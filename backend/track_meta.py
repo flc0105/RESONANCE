@@ -2,15 +2,19 @@
 import json
 import unicodedata
 from .artist_index import ArtistRules
+from .album_meta import genre_values
+
+FIELDS = frozenset(('composer', 'lyricist', 'genre'))
+PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
 
 
 def name_key(value):
     return unicodedata.normalize('NFC', value.strip()).casefold()
 
 
-def composer_values(values):
+def credit_values(values):
     if not isinstance(values, list) or len(values) > 128 or any(not isinstance(v, str) or len(v) > 256 for v in values):
-        raise ValueError('无效 Composer 列表')
+        raise ValueError('无效创作者名单')
     return _unique(values)
 
 
@@ -24,22 +28,22 @@ def _unique(values):
     return result
 
 
-def split_composer(value, protected=()):
+def split_credit_names(value, protected=()):
     """Reuse literal name boundaries, not artist aliases. Structured lists stay intact."""
     if isinstance(value, list):
-        return composer_values(value)
+        return credit_values(value)
     if not isinstance(value, str) or not value.strip():
         return []
     rules = ArtistRules({'separators': [',', '，', '、', ';', '；', '&', '＆', '\n'],
                          'protected_names': list(protected)})
-    return composer_values(rules.split(value))
+    return credit_values(rules.split(value))
 
 
 def tag_composer(tags, protected=()):
     values = [v for k, v in tags if k.casefold() in ('composer', '©wrt', 'tcom') and v.strip()]
     # Never let an unusual or oversized original tag break the library read path.
     try:
-        return composer_values(values) if len(values) > 1 else split_composer(values[0], protected) if values else []
+        return credit_values(values) if len(values) > 1 else split_credit_names(values[0], protected) if values else []
     except ValueError:
         return []
 
@@ -53,7 +57,7 @@ def effective(row, overlay, protected=()):
     if 'composer' in overlay['meta']:
         return overlay
     values = tag_composer(json.loads(row['tags'] or '[]'), protected)
-    return {'meta': {'composer': values}, 'sources': {'composer': 'tag'}} if values else overlay
+    return {'meta': {**overlay['meta'], 'composer': values}, 'sources': {**overlay['sources'], 'composer': 'tag'}} if values else overlay
 
 
 def for_rows(c, rows, protected=()):
@@ -102,32 +106,34 @@ def save_changes(c, album_id, changes):
         tid, meta, sources = change['id'], change['meta'], change['sources']
         if not isinstance(tid, str) or tid not in ids or tid in seen:
             raise ValueError('曲目已变化或不属于当前专辑')
-        if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - {'composer'} or set(sources) != set(meta):
+        if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) != set(meta):
             raise ValueError('无效曲目元数据字段')
-        if 'composer' in meta:
-            source = sources['composer']
-            if source not in ('manual','apple','mora','qobuz'):
-                raise ValueError('无效 Composer 来源')
-            meta = {'composer': composer_values(meta['composer'])}
+        for field, values in meta.items():
+            if sources[field] not in ('manual', *PROVIDERS[field]):
+                raise ValueError('无效曲目元数据来源')
+        meta = {field: (genre_values(values) if field == 'genre' else credit_values(values)) for field, values in meta.items()}
         seen.add(tid)
         cleaned.append((tid, {'meta': meta, 'sources': sources}))
     for tid, overlay in cleaned:
         put(c, tid, overlay)
 
 
-def composer_conflict(a, b):
-    return 'composer' in a['meta'] and 'composer' in b['meta'] and {name_key(v) for v in a['meta']['composer']} != {name_key(v) for v in b['meta']['composer']}
+def metadata_conflicts(a, b):
+    return sorted(field for field in a['meta'].keys() & b['meta'].keys()
+                  if {name_key(v) for v in a['meta'][field]} != {name_key(v) for v in b['meta'][field]})
 
 
 def transfer(c, old, target, choice=None):
     if old == target:
         return
     a, b = saved(c, old), saved(c, target)
-    if composer_conflict(a, b):
-        if choice not in ('source','target'):
-            raise ValueError('请选择保留的 Composer')
-        result = a if choice == 'source' else b
-    else:
-        result = b if b['meta'] else a
+    conflicts = metadata_conflicts(a, b)
+    if conflicts and choice not in ('source', 'target'):
+        raise ValueError('请选择保留的曲目元数据')
+    result = {'meta': {}, 'sources': {}}
+    for field in a['meta'].keys() | b['meta'].keys():
+        selected = a if field not in b['meta'] or (field in conflicts and choice == 'source') else b
+        for key in result:
+            result[key][field] = selected[key][field]
     put(c, target, result)
     c.execute('DELETE FROM track_meta WHERE track_id=?', (old,))

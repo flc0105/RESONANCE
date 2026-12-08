@@ -1,3 +1,24 @@
+## v0.1.163
+
+- Align matched track titles and metadata candidates side by side in a compact preview. Align batch Genre controls with individual controls, omit redundant disc numbers for single-disc albums, and wrap options within the right column on narrow screens. Keep existing selection and extraction behavior.
+
+## v0.1.162
+
+- Apply selected nonempty matched track metadata candidates to existing values for all fields, with no overwrite switch. Preserve complete Apple song Genre candidates and share album Genre selection defaults; support per-track and batch category selection without assigning categories absent from a track.
+
+## v0.1.161
+
+- Composer batch acquisition replaces existing values by default and hides its overwrite checkbox. Lyricist and Track Genre retain their opt-in overwrite control. Unmatched or empty candidates leave existing data unchanged.
+
+## v0.1.160
+
+- Extend shared track metadata with Lyricist (mora lyrics field) and independent Track Genre (Apple Music JP English song categories). Add field selection to the compact album track editor, reuse the existing token input, cached product responses and matched-track preview, and preserve separate values and sources through saves and track merges. No database schema changes.
+
+## v0.1.159
+
+- Store complete shared Apple, mora and Qobuz metadata responses in SQLite, with atomic raw/context writes, account and locale isolation, and persistent confirmed per-album product links. Reuse linked cache on reopening; keep downloader task evidence and download/tagging behavior unchanged. Provide an explicit offline migration command for old file caches and schema, without a runtime legacy cache path.
+- Default Copyright to Apple Music JP. Replace Composer textareas with single-line token inputs, preserve literal punctuation in manual names, align compact track rows and source labels, and retain visible dialog header/footer on long lists.
+
 ## v0.1.158
 
 - Fix mora Composer matching for single-disc releases with omitted disc numbers, and validate the supplied track duration in seconds. Preserve trusted ID matching and reject ambiguous multi-disc positions.

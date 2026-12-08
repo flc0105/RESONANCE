@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from threading import RLock
 from urllib.request import getproxies
-from ...metadata_cache import read_raw, save_raw
+from ...metadata_cache import read_raw, MetadataCache
 from .client import META_LIMIT, album_id, validate_catalog
 
 _LOCK = RLock()
@@ -22,7 +22,7 @@ def scope(cfg):
 
 class CatalogCache:
     def __init__(self, data_dir):
-        self.root = data_dir / 'metadata_cache' / 'qobuz'
+        self.cache = MetadataCache(data_dir)
         self.tasks = data_dir / 'extensions' / 'qobuz' / 'tasks'
 
     @staticmethod
@@ -41,18 +41,17 @@ class CatalogCache:
         context = json.loads(read_raw(path.with_suffix('.meta.json'), 64 * 1024))
         return cls.validate(aid, raw, context), raw, context
 
-    @classmethod
-    def write(cls, path, aid, raw, context):
-        cls.validate(aid, raw, context)
-        # Pair writes are serialized; a crash between writes is detected by SHA-256.
-        save_raw(path, raw)
-        save_raw(path.with_suffix('.meta.json'), json.dumps(context, ensure_ascii=False).encode())
+    def cached(self, aid, key):
+        raw, context = self.cache.load('qobuz', aid, key, '', META_LIMIT)
+        return self.validate(aid, raw, context), raw, context
 
     def save(self, cfg, aid, raw, context):
+        aid = album_id(aid)
         key = scope(cfg)
         if key:
+            self.validate(aid, raw, context)
             with _LOCK:
-                self.write(self.root / key / (album_id(aid) + '.json'), aid, raw, context)
+                self.cache.save('qobuz', aid, key, '', raw, context)
 
     def load(self, cfg, aid):
         aid = album_id(aid)
@@ -60,20 +59,19 @@ class CatalogCache:
         with _LOCK:
             if key:
                 try:
-                    result = self.read(self.root / key / (aid + '.json'), aid)
+                    result = self.cached(aid, key)
                     if result[2].get('app_id') == cfg['app_id']:
                         return (*result, 'cache')
                 except (OSError, ValueError, TypeError, AttributeError, KeyError):
                     pass
             else:
-                # Without a configured account, an exact-ID lookup can still
-                # use locally stored catalog text; it grants no download access.
+                # Preserve accountless exact-ID lookup; never grant download access.
                 best = None
-                for path in self.root.glob('*/' + aid + '.json'):
-                    if not re.fullmatch(r'[0-9a-f]{64}', path.parent.name):
+                for cache_scope in self.cache.scopes('qobuz', aid, ''):
+                    if not re.fullmatch(r'[0-9a-f]{64}', cache_scope):
                         continue
                     try:
-                        result = self.read(path, aid)
+                        result = self.cached(aid, cache_scope)
                         stamp = datetime.fromisoformat(result[2]['retrieved_at_utc']).timestamp()
                         if best is None or stamp > best[0]:
                             best = stamp, result
@@ -83,9 +81,8 @@ class CatalogCache:
                     return (*best[1], 'cache')
             # Existing task evidence has no account fingerprint. Reuse it only
             # as explicitly identified historical metadata, never for downloads.
-            historical = self.root / 'history' / (aid + '.json')
             try:
-                result = self.read(historical, aid)
+                result = self.cached(aid, 'history')
                 return (*result, 'history')
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 pass
@@ -103,6 +100,6 @@ class CatalogCache:
                     continue
             if best:
                 data, raw, context = best[1]
-                self.write(historical, aid, raw, context)
+                self.cache.save('qobuz', aid, 'history', '', raw, context)
                 return data, raw, context, 'history'
         return None

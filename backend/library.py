@@ -571,11 +571,11 @@ class Library:
             aliases=self._merge_files(c,old,new)
             result={'source':old,'target':new}
             if new is not None:
-                result['composer_conflict']=track_meta.composer_conflict(old['saved_track_meta'],new['saved_track_meta'])
+                result['metadata_conflicts']=track_meta.metadata_conflicts(old['saved_track_meta'],new['saved_track_meta'])
             if aliases: result['same_file_targets']=aliases
             return result
 
-    def merge_tracks(self, id, target, offsets, offset_choice=None, composer_choice=None, composer_preview=None):
+    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None):
         if not isinstance(target,str) or not target or target==id: raise ValueError('Invalid target track')
         if not isinstance(offsets,list) or len(offsets)!=2 or any(v is not None and type(v) is not int for v in offsets): raise ValueError('Invalid preview offsets')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
@@ -591,9 +591,9 @@ class Library:
                     offset=a if offset_choice=='source' else b
                 else: offset=a if a is not None else b
                 overlays=[old['saved_track_meta'],new['saved_track_meta']]
-                if (composer_preview is not None or any(v['meta'] for v in overlays)) and composer_preview!=overlays:
-                    raise ValueError('Composer 已变化，请重新预览')
-                track_meta.transfer(c,id,target,composer_choice if composer_preview is not None else None)
+                if (metadata_preview is not None or any(v['meta'] for v in overlays)) and metadata_preview!=overlays:
+                    raise ValueError('曲目元数据已变化，请重新预览')
+                track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None)
                 self.collections.transfer_track_data(c,id,target,offset)
                 c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(old['added_at'],target))
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))

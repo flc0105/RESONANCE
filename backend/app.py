@@ -153,7 +153,7 @@ def create_app(test_config=None):
     def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),**paging()))
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
-        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes')))
+        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),v.get('links')))
     @app.get('/api/albums/<album_id>/track-meta')
     def album_track_metadata(album_id): return jsonify(album_tracks(lib,album_id))
     @app.get('/api/tracks')
@@ -176,7 +176,7 @@ def create_app(test_config=None):
     def merge_preview(id): return jsonify(lib.merge_preview(id,request.args.get('target')))
     @app.post('/api/tracks/<id>/merge')
     def merge_tracks(id):
-        v=body(); return jsonify(lib.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('composer_choice'),v.get('composer_preview')))
+        v=body(); return jsonify(lib.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview')))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
     @app.get('/api/tracks/<id>/artist-cover')

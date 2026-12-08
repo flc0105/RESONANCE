@@ -87,8 +87,8 @@ class MetadataTests(unittest.TestCase):
         with patch('backend.extensions.organizer.qobuz.Client') as factory:
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache');factory.assert_not_called()
         # Corruption is not a hit and another token cannot silently reuse this scope.
-        cache=CatalogCache(self.lib.data);key=scope(CFG);path=cache.root/key/(AID+'.json');self.assertTrue(path.exists())
-        path.write_text('{}')
+        cache=CatalogCache(self.lib.data);key=scope(CFG);self.assertEqual(cache.cached(AID,key)[1],response()[1])
+        with self.lib.db() as c:c.execute("UPDATE metadata_cache SET raw=? WHERE provider='qobuz' AND scope=?",(b'{}',key))
         with patch('backend.extensions.organizer.qobuz.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=response()
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'online');factory.assert_called_once()
@@ -107,7 +107,7 @@ class MetadataTests(unittest.TestCase):
         with patch('backend.extensions.organizer.qobuz.Client') as factory:
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'history');factory.assert_not_called()
         self.assertEqual(path.read_bytes(),raw);self.assertEqual(json.loads(sidecar.read_text()),ctx)
-        self.assertTrue((cache.root/'history'/(AID+'.json')).is_file())
+        self.assertEqual(cache.cached(AID,'history')[1],raw)
         # History remains usable after evidence is no longer available.
         path.unlink();sidecar.unlink()
         with patch('backend.extensions.organizer.qobuz.Client') as factory:
