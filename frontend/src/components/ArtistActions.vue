@@ -5,7 +5,7 @@ import UiDialog from './ui/UiDialog.vue'
 import {api} from '../api'
 import {useLibrary} from '../stores/library'
 import {useExtensions} from '../extensions/host.js'
-const props=defineProps({artist:{type:Object,required:true}})
+const props=defineProps({artist:{type:Object,required:true},role:String})
 const emit=defineEmits(['changed'])
 const library=useLibrary(),picker=ref(null),busy=ref(false),deleting=ref(false)
 const extensions=useExtensions()
@@ -29,7 +29,7 @@ function select(key){
 async function togglePin(){
   if(busy.value)return
   const pinned=!props.artist.pinned;busy.value=true
-  try{await api('/artists/'+props.artist.id+'/pin','PUT',{pinned});library.notify(pinned?'已置顶':'已取消置顶');emit('changed')}
+  try{await api((props.role==='composer'?'/composers/':'/artists/')+props.artist.id+'/pin','PUT',{pinned});library.notify(pinned?'已置顶':'已取消置顶');emit('changed')}
   catch(e){library.fail(e);emit('changed')}finally{busy.value=false}
 }
 async function change(event){

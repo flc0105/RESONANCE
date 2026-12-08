@@ -760,3 +760,15 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node full suite: 307/307 passed.
 - Chromium static CSS with actual shared grid and card styles: desktop content widths 260, 390, 700, 980, 1100, 1460 and 2000 px yield 1, 2, 4, 6, 6, 6 and 6 columns; mobile 260 and 390 px yield 2 and 3 columns. Circular avatars and no grid overflow at tested widths.
 - All 299 baseline files verified against original source plus effective patches through v178. No template, script, backend or schema changes. Production Vite build and mounted application not tested.
+
+## v0.1.180 Independent composer pins and quantity sorting
+
+- Python: 312 tests, 277 passed, 35 skipped; composer role pin isolation, old database initialization, restart, detail/list/filter consistency, distinct album counts and available composed-track counts verified. Existing artist pins and artwork remain intact.
+- Node: 307/307 passed; shared card/detail actions select the role-specific pin API; both list sort options and independently saved browser preferences verified. Modified Vue script blocks and Python syntax checked.
+- Baseline: 299 files byte-identical to original source plus effective patches through v179. Incremental ZIP CRC and overlay equivalence checked. New table automatically created on startup; no migration script or deletions.
+- Production Vite build, mounted Vue and Flask HTTP integration remain unverified (dependencies unavailable).
+
+## v0.1.181 Manual catalog source selection
+
+- Two new regressions reproduced unexpected automatic source jumps on v180. Both pass after the fix: explicit tab selection stays active for missing fields, cached and refreshed products; initial automatic fallback remains ordered.
+- Node: 309/309 passed (31 metadata editor tests); changed Vue script syntax checked with Node. Backend unchanged; Python suite not rerun. Production Vite build, mounted browser and live provider requests not tested.

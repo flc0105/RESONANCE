@@ -227,6 +227,8 @@ test('artist pins reuse the context menu, persist explicit state, and show only 
   props.artist.pinned=true;assert.equal(state.actions.value[0].label,'取消置顶');await state.select('pin')
   assert.deepEqual(requests[1],['/artists/7/pin','PUT',{pinned:false}]);assert.equal(events.length,2)
   state.busy.value=true;await state.select('pin');assert.equal(requests.length,2)
+  state.busy.value=false;props.role='composer';props.artist.pinned=false;await state.select('pin');assert.deepEqual(requests[2],['/composers/7/pin','PUT',{pinned:true}]);props.artist.pinned=true;await state.select('pin');assert.deepEqual(requests[3],['/composers/7/pin','PUT',{pinned:false}])
+  assert.match(artist,/<ArtistActions :artist="artist" :role="role"/);assert.match(await src('views/ArtistDetailView.vue'),/:role="composer\?'composer':'artist'"/)
   assert.match(artist,/v-if="artist.pinned" class="artist-pin"/);assert.match(artist,/\.artist-pin\{[^}]*position:absolute;right:3%;bottom:3%[^}]*pointer-events:none/)
   assert.match(artist,/RouterLink :to="\{path:\(role==='composer'\?'\/composers\/':'\/artists\/'\)/);assert.match(artist,/:is="touchLink\?'div':'a'" class="artist-card" :href="touchLink\?undefined:href"/);assert.match(artist,/@click="navigate" @keydown.enter.self="touchLink&&navigate\(\$event\)"/)
 })

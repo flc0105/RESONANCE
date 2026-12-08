@@ -14,7 +14,7 @@ onMounted(()=>touchMedia.addEventListener('change',updateTouchLink))
 onUnmounted(()=>touchMedia.removeEventListener('change',updateTouchLink))
 </script>
 <template>
-  <ArtistActions :artist="artist" @changed="$emit('changed')" v-slot="{actions,select,busy}">
+  <ArtistActions :artist="artist" :role="role" @changed="$emit('changed')" v-slot="{actions,select,busy}">
   <RouterLink :to="{path:(role==='composer'?'/composers/':'/artists/')+artist.id,query:role!=='composer'&&scope==='all'?{scope:'all'}:{}}" custom v-slot="{href,navigate}">
   <component :is="touchLink?'div':'a'" class="artist-card" :href="touchLink?undefined:href" :role="touchLink?'link':undefined" :tabindex="touchLink?0:undefined" @click="navigate" @keydown.enter.self="touchLink&&navigate($event)">
     <UiActionMenu :items="actions" :disabled="busy" label="头像操作" @select="select">

@@ -133,6 +133,8 @@ class ArtistIndex:
                     id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
                     pinned INTEGER NOT NULL DEFAULT 0,
                     artwork_key TEXT, extension TEXT, filename TEXT);
+                CREATE TABLE IF NOT EXISTS composer_pins (
+                    artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE);
                 CREATE TABLE IF NOT EXISTS track_artists (
                     artist_id INTEGER NOT NULL REFERENCES artists(id),
                     track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
@@ -295,28 +297,39 @@ class ArtistIndex:
         members = f'SELECT artist_id,track_id FROM {table}'+membership_filter
         if scope == 'all':
             members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
-        if sort not in ('','plays'): raise ValueError('Invalid artist sort')
-        pinned_filter=' AND a.pinned=1' if pinned else ''
-        play_order='total_plays DESC,' if sort=='plays' else ''
+        if sort not in ('','plays','count'): raise ValueError('Invalid artist sort')
+        pin_value = 'EXISTS (SELECT 1 FROM composer_pins cp WHERE cp.artist_id=a.id)' if scope == 'composer' else 'a.pinned'
+        pinned_filter = f' AND {pin_value}=1' if pinned else ''
+        sort_order = {'': '', 'plays': 'total_plays DESC,',
+                      'count': 'count DESC,' if scope == 'composer' else 'album_count DESC,'}[sort]
         return [dict(row) for row in c.execute(f'''
             WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id)
-            SELECT a.id,a.name,a.pinned,a.artwork_key,count(*) AS count,max(t.cover) AS cover,
+            SELECT a.id,a.name,{pin_value} AS pinned,a.artwork_key,count(*) AS count,
+                count(DISTINCT t.album_id) AS album_count,max(t.cover) AS cover,
                 sum(coalesce(plays.n,0)) AS total_plays
             FROM artists a JOIN members m ON m.artist_id=a.id
             JOIN tracks t ON t.id=m.track_id LEFT JOIN plays ON plays.track_id=t.id
             WHERE t.available=1{pinned_filter}
-            GROUP BY a.id ORDER BY a.pinned DESC,{play_order}a.name COLLATE NOCASE,a.name,a.id''',args)]
+            GROUP BY a.id ORDER BY pinned DESC,{sort_order}a.name COLLATE NOCASE,a.name,a.id''',args)]
 
     @staticmethod
     def count(c):
         return c.execute('''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
             JOIN tracks t ON t.id=m.track_id WHERE t.available=1''').fetchone()[0]
 
-    def set_pin(self, identity, pinned):
+    def set_pin(self, identity, pinned, role='artist'):
+        if role not in ('artist', 'composer'):
+            raise ValueError('Invalid artist role')
         if not isinstance(pinned, bool):
             raise ValueError('Boolean pinned required')
         with self.library.db() as c:
             c.execute('BEGIN IMMEDIATE')
             self.require(c, identity)
-            c.execute('UPDATE artists SET pinned=? WHERE id=?', (pinned, identity))
+            if role == 'composer':
+                if pinned:
+                    c.execute('INSERT INTO composer_pins(artist_id) VALUES(?) ON CONFLICT DO NOTHING', (identity,))
+                else:
+                    c.execute('DELETE FROM composer_pins WHERE artist_id=?', (identity,))
+            else:
+                c.execute('UPDATE artists SET pinned=? WHERE id=?', (pinned, identity))
         return {'pinned': pinned}

@@ -14,9 +14,9 @@ class ComposerIndexTests(unittest.TestCase):
         self.base = Path(temp.name)
         self.lib = Library(self.base/'data', self.base/'config.json')
 
-    def add(self, tid, artist, composer, codec='FLAC'):
+    def add(self, tid, artist, composer, codec='FLAC', album_id='album'):
         with self.lib.db() as c:
-            self.lib.index_track(c, dict(id=tid,root='r',rel=tid+'.flac',album_id='album',album='Album',title=tid,artist=artist,albumartist=artist,codec=codec,available=1,cover='album-cover',tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',artist],['COMPOSER',composer],['TCOM','Wrong']])))
+            self.lib.index_track(c, dict(id=tid,root='r',rel=tid+'.flac',album_id=album_id,album='Album',title=tid,artist=artist,albumartist=artist,codec=codec,available=1,cover='album-cover',tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',artist],['COMPOSER',composer],['TCOM','Wrong']])))
 
     def composers(self):
         return {r['name']:r for r in self.lib.facets('composer')}
@@ -53,3 +53,38 @@ class ComposerIndexTests(unittest.TestCase):
         self.lib=Library(self.base/'data',self.base/'config.json'); self.assertEqual(set(self.composers()),{'Two'})
         with self.lib.db() as c: c.execute("DELETE FROM tracks WHERE id='b'")
         self.assertEqual(self.composers(),{})
+
+    def test_independent_pins_and_role_quantity_sort(self):
+        # Alpha has more works but fewer albums; Zeta has two distinct albums.
+        for i in range(3): self.add('a'+str(i),'Alpha','Alpha',album_id='one')
+        self.add('z1','Zeta','Zeta',album_id='two')
+        self.add('z2','Zeta','Zeta',album_id='three')
+        self.add('b','Beta','Beta',album_id='four')
+        names=lambda role,**kw:[r['name'] for r in self.lib.facets(role,**kw)]
+        self.assertEqual(names('artist',sort='count'),['Zeta','Alpha','Beta'])
+        self.assertEqual(names('composer',sort='count'),['Alpha','Zeta','Beta'])
+        alpha=self.composers()['Alpha']['id']; zeta=self.composers()['Zeta']['id']
+        self.lib.artists.set_pin(alpha,True)
+        # Reopen a database with the v179 schema, preserving its artist pins.
+        with self.lib.db() as c: c.execute('DROP TABLE composer_pins')
+        self.lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(names('artist',pinned=True),['Alpha'])
+        self.assertEqual(names('composer',pinned=True),[])
+        self.lib.artists.set_pin(zeta,True,role='composer')
+        self.assertEqual(names('composer',pinned=True),['Zeta'])
+        self.assertEqual(names('artist',pinned=True),['Alpha'])
+        self.assertEqual(names('artist',sort='count'),['Alpha','Zeta','Beta'])
+        self.assertEqual(names('composer',sort='count'),['Zeta','Alpha','Beta'])
+        self.assertFalse(self.lib.artist_detail(alpha,'composer')['artist']['pinned'])
+        self.assertTrue(self.lib.artist_detail(zeta,'composer')['artist']['pinned'])
+        self.assertFalse(self.lib.artist_detail(zeta)['artist']['pinned'])
+        self.lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(names('composer',pinned=True),['Zeta'])
+        self.assertEqual(names('artist',pinned=True),['Alpha'])
+        self.lib.artists.set_pin(zeta,False,role='composer')
+        self.assertEqual(names('composer',pinned=True),[])
+        self.assertEqual(names('artist',pinned=True),['Alpha'])
+        with self.lib.db() as c: c.execute("UPDATE tracks SET available=0 WHERE id='z2'")
+        self.assertEqual(names('artist',sort='count'),['Alpha','Beta','Zeta'])
+        self.assertEqual(names('composer',sort='count'),['Alpha','Beta','Zeta'])
+        with self.assertRaises(ValueError): self.lib.artists.set_pin(alpha,True,role='bad')
