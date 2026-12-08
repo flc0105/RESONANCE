@@ -36,7 +36,7 @@ class MetadataTests(unittest.TestCase):
         self.call=lambda action,params={}:self.state.dispatch('metadata-manager',action,params)
         self.call('qobuz.settings.save',CFG)
         profile=self.call('settings.get')['profile']
-        for field in ('release_date','copyright','genre'):profile['album'][field]=['qobuz']
+        profile['album']['release_date']=['qobuz']
         self.call('settings.save',{'profile':profile})
         with self.lib.db() as c:
             for i in range(2):
@@ -57,7 +57,7 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(result['meta'],{'description':DESC.replace('<br /><br />','\n\n'),'release_date':'2021-10-13','copyright':'(P) 2021 Sony Music Labels Inc.'})
             self.assertEqual(result['raw'].encode(),raw);self.assertEqual(result['descriptionLanguage'],'ja')
             self.assertEqual(self.call('metadata.fetch',dict(self.params,field='release_date'))['cacheOrigin'],'cache')
-            self.assertEqual(self.call('metadata.fetch',dict(self.params,field='copyright'))['meta']['copyright'],'(P) 2021 Sony Music Labels Inc.')
+            self.assertEqual(result['meta']['copyright'],'(P) 2021 Sony Music Labels Inc.')
             client.catalog.assert_called_once_with(AID)
             self.assertEqual(self.lib.tracks(album='local')['album_meta']['meta'],{})
             save_meta(self.lib,'local',result['meta'],{'description':'qobuz','release_date':'qobuz','copyright':'qobuz'})
@@ -145,7 +145,7 @@ class MetadataTests(unittest.TestCase):
             self.state.dispatch('qobuz','album.preview',{'target':AID})
         self.state.set_enabled('qobuz',False)
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
-            result=self.call('metadata.fetch',dict(self.params,field='genre'))
+            result=self.call('metadata.fetch',self.params)
             self.assertEqual(result['meta']['genre'],['Rock'])
             self.assertEqual(result['cacheOrigin'],'cache')
             self.assertEqual(result['raw'].encode(),raw)

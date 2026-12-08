@@ -89,12 +89,29 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
         return True
     # Never match by index. Each remote row can be assigned to at most one local row.
     pending = {}
+    # Releases can omit disc numbers (mora) or include extra tracks (Apple).
+    # A position-independent match must have unique exact title and duration
+    # on both sides; never infer a match from list order or a fuzzy title.
+    multi_disc = len({l['disc'] for l in local}) > 1
+    def exact_audio(l, r):
+        return bool(l['duration'] and r['duration'] and compatible(l, r))
+
+    def unique_audio(l, r):
+        return (exact_audio(l, r)
+                and sum(exact_audio(l, other) for other in remote) == 1
+                and sum(exact_audio(other, r) for other in local) == 1)
+
     for l in local:
         candidates = [i for i,r in enumerate(remote) if l['provider_id'] and l['provider_id']==r['id']]
         if not candidates:
             candidates = [i for i,r in enumerate(remote) if l['isrc'] and l['isrc']==r['isrc']]
         if not candidates:
             candidates = [i for i,r in enumerate(remote) if l['track'] and l['track']==r['track'] and l['disc']==r['disc'] and compatible(l,r)]
+        if not candidates:
+            candidates = [i for i,r in enumerate(remote)
+                          if ((provider == 'mora' and multi_disc and not r['disc'])
+                              or (provider == 'apple' and len(local) != len(remote)))
+                          and unique_audio(l, r)]
         if len(candidates)==1 and compatible(l,remote[candidates[0]]):
             pending[l['id']]=candidates[0]
     counts = Counter(pending.values())
