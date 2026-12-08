@@ -8,7 +8,7 @@ export const cachePolicy=()=>read('cache')==='full'?'full':'range'
 let offline=false
 export const isOffline=()=>offline
 export function setOffline(value){offline=!!value}
-export const offlinePaths=['/downloads','/now-playing','/lyrics','/info','/signal','/queue','/menu']
+export const offlinePaths=['/downloads','/now-playing','/lyrics','/credits','/info','/signal','/queue','/menu']
 export async function probeSession(){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),2500)
   try{const r=await fetch('/api/session',{credentials:'same-origin',cache:'no-store',signal:controller.signal});if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}return await r.json()}finally{clearTimeout(timer)}

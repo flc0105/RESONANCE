@@ -32,6 +32,7 @@ class MetadataAssociationTests(unittest.TestCase):
         with patch.object(svc.metadata.apple.client,'catalog',return_value=json.loads(raw)) as network:
             candidate=svc.fetch_metadata(params);network.assert_called_once()
         self.assertEqual(svc.metadata_context(params)['links'],{})
+        self.assertEqual(svc.fetch_metadata(dict(params,field='identifiers'))['productRef'],'123')
         save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},links={'apple':candidate['url'],'mora':MORA_URL+'?test=1'})
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
@@ -49,10 +50,8 @@ class MetadataAssociationTests(unittest.TestCase):
         from backend.album_meta import get_meta
         svc=MetadataManager(self.lib)
         save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},links={'apple':'123'})
-        for provider,url in [('mora',MORA_URL),('qobuz','https://play.qobuz.com/album/q1')]:
-            result=svc.actions['metadata.associate']({'albumId':'local','provider':provider,'url':url})
-            self.assertEqual(result['source'],provider)
-            self.assertTrue(result['association'])
+        result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':MORA_URL,'qobuz':'https://play.qobuz.com/album/q1'}})
+        self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'}})
         # Closing the editor without saving, then reopening or restarting.
         svc=MetadataManager(Library(self.data,self.data/'config.json'))
         expected={'apple':'123','mora':MORA_URL,'qobuz':'q1'}
@@ -67,9 +66,9 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual(get_meta(c,'local'),{'meta':{'copyright':'Keep'},'sources':{'copyright':'apple'}})
         save_meta(svc.library,'local',{'copyright':'Edited'},{'copyright':'apple'})
         with svc.library.db() as c:self.assertEqual(links_for(c,'local'),expected)
-        with self.assertRaises(ValueError):svc.associate_metadata({'albumId':'local','provider':'mora','url':'https://evil.test/package/a/b/'})
+        with self.assertRaises(ValueError):svc.associate_metadata({'albumId':'local','links':{'apple':'456','mora':'https://evil.test/package/a/b/'}})
         with svc.library.db() as c:self.assertEqual(links_for(c,'local'),expected)
-        svc.associate_metadata({'albumId':'local','provider':'mora','url':None})
+        svc.associate_metadata({'albumId':'local','links':{'mora':None}})
         with patch.object(svc.metadata,'candidate') as fetch:
             self.assertEqual(svc.batch_metadata({'albumId':'local'})['missingProviders'],['mora'])
             fetch.assert_not_called()

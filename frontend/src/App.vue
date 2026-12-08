@@ -56,7 +56,7 @@ const sidebarView=ref('queue'),rightbarMedia=matchMedia('(min-width:981px)'),rig
 function rightbarLayoutChanged(event){rightbarDesktop.value=event.matches}
 onMounted(()=>rightbarMedia.addEventListener('change',rightbarLayoutChanged))
 onUnmounted(()=>rightbarMedia.removeEventListener('change',rightbarLayoutChanged))
-const playbackView=computed(()=>['/now-playing','/lyrics','/signal','/info'].includes(r.path));const wide=computed(()=>playbackView.value||(r.path==='/home'&&(!isHome.value||!homePanel.value))||['/settings','/flac-manager'].includes(r.path)||r.path.startsWith('/extensions/'));const mode=computed(()=>theme.value==='light'||(theme.value==='system'&&!matchMedia('(prefers-color-scheme: dark)').matches))
+const playbackView=computed(()=>['/now-playing','/lyrics','/credits','/signal','/info'].includes(r.path));const wide=computed(()=>playbackView.value||(r.path==='/home'&&(!isHome.value||!homePanel.value))||['/settings','/flac-manager','/genres'].includes(r.path)||r.path.startsWith('/extensions/'));const mode=computed(()=>theme.value==='light'||(theme.value==='system'&&!matchMedia('(prefers-color-scheme: dark)').matches))
 function showSearch(){if(offline)return;searchOpen.value=true;nextTick(()=>searchInput.value?.focus())}
 function closeSearch(){searchOpen.value=false}
 function find(){const q=searchKeyword(search.value);if(offline||(!q&&r.path!=='/search'))return;router.push({path:'/search',query:{q:q||undefined}})}

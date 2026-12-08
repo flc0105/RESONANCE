@@ -149,6 +149,9 @@ def create_app(test_config=None):
         return jsonify(lib.scan_status()),202
     @app.get('/api/search')
     def global_search(): return jsonify(lib.global_search(request.args.get('q',''),request.args.get('type','all'),**paging()))
+    @app.get('/api/genres')
+    def genres():
+        return jsonify(lib.genres(request.args.get('key'), request.args.get('scope','albums'), sort=request.args.get('sort',''), **paging()))
     @app.get('/api/albums')
     def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),**paging()))
     @app.put('/api/albums/<album_id>/meta')

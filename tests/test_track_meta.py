@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from backend.album_meta import save_meta
 from backend.library import Library
-from backend.track_meta import album_tracks, credit_values, split_credit_names, saved, transfer, tag_composer
+from backend.track_meta import album_tracks, credit_values, split_credit_names, saved, transfer
+from backend.effective_metadata import track_tags
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.catalog.track_credits import match
 from backend.extensions.qobuz.tagging import values as qobuz_tag_values
@@ -18,7 +19,7 @@ def change(tid, values, source='apple'):
 
 
 def local(tid, title, track, tags=(), disc=1, duration=100, album='album'):
-    return dict(id=tid,root='root',rel=tid+'.flac',album_id=album,artist='Artist',albumartist='Artist',album='Album',title=title,disc=disc,track=track,duration=duration,source='mora',available=1,tags=json.dumps(tags),search=title)
+    return dict(id=tid,root='root',rel=tid+'.flac',album_id=album,artist='Artist',albumartist='Artist',album='Album',title=title,disc=disc,track=track,duration=duration,source='mora',codec='FLAC',available=1,tags=json.dumps(tags),search=title)
 
 
 def apple_song(tid, title, track, composer=None, **kw):
@@ -41,9 +42,9 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(split_credit_names('鎖那 & samayuzame, A&B、A;Ｂ'),['鎖那','samayuzame','A','B','Ｂ'])
         self.assertEqual(split_credit_names('Earth, Wind & Fire & A',['Earth, Wind & Fire']),['Earth, Wind & Fire','A'])
         self.assertEqual(credit_values([' e\u0301 ','É','B','b']),['e\u0301','B'])
-        self.assertEqual(tag_composer([('©wrt','A,B')]),['A','B'])
-        self.assertEqual(tag_composer([('TCOM','A & B')]),['A','B'])
-        self.assertEqual(tag_composer([('COMPOSER','X'*300)]),[])
+        self.assertEqual(track_tags({'codec':'FLAC','tags':json.dumps([('©wrt','A,B')])}).get('composer',[]),[])
+        self.assertEqual(track_tags({'codec':'FLAC','tags':json.dumps([('TCOM','A & B')])}).get('composer',[]),[])
+        self.assertEqual(track_tags({'codec':'FLAC','tags':json.dumps([('COMPOSER','X'*300)])}).get('composer',[]),[])
 
     def test_shared_overlay_atomic_save_and_reset(self):
         self.assertEqual(album_tracks(self.lib,'album')[0]['track_meta']['meta']['composer'],['Local','Earth, Wind & Fire'])
@@ -173,7 +174,7 @@ class TrackMetaTests(unittest.TestCase):
                 if expected:
                     self.assertEqual(result['composer'],split_credit_names(qobuz_tag_values(album,track)['COMPOSER']))
         # Even when role-like local tags exist, they are not Composer tags.
-        self.assertEqual(tag_composer([('PERFORMERS',credits)]),[])
+        self.assertEqual(track_tags({'codec':'FLAC','tags':json.dumps([('PERFORMERS',credits)])}).get('composer',[]),[])
 
     def test_qobuz_composer_cached_response(self):
         aid='n41jgqoxa3swa'
@@ -480,3 +481,55 @@ class TrackMetaTests(unittest.TestCase):
             self.assertFalse(resolve([bad])[0]['matched'])
         songs[20]['attributes']['name']='melt (Remix)'
         self.assertFalse(resolve(rows)[20]['matched'])
+
+    def test_flowering_title_annotations(self):
+        # Japanese Apple response supplied for flowering (1535615300).
+        # Local positions/titles from the failure report; timings and ISRCs
+        # are copied from the remote response for an isolated title test.
+        actual = [
+            ('1535615301', 'flower', 279680, 'JPN301200401'),
+            ('1535615302', 'Abnormal trick', 241293, 'JPN301200402'),
+            ('1535615303', 'haze', 238853, 'JPN301200403'),
+            ('1535615304', 'phase to phrase', 209773, 'JPN301200404'),
+            ('1535615305', 'white silence', 418213, 'JPN301200405'),
+            ('1535615306', '12th laser', 158107, 'JPN301200406'),
+            ('1535615307', 'film A moment', 431013, 'JPN301200407'),
+            ('1535615308', 'daylily', 155120, 'JPN301200408'),
+            ('1535615310', 'fourth', 268560, 'JPN301200409'),
+            ('1535615311', 'sound_am326 (secret track)', 153720, 'JPN301200481'),
+        ]
+        titles = {5:'white silence (album version)', 7:'film A moment (album version)',
+                  10:'sound_am326 (secret track) (Secret Track)'}
+        songs, rows = [], []
+        for i, (sid, title, ms, isrc) in enumerate(actual, 1):
+            song = apple_song(sid, title, i, 'TK', isrc=isrc)
+            song['attributes']['durationInMillis'] = ms
+            songs.append(song)
+            rows.append(local(str(i), titles.get(i, title), i, [('ISRC', isrc)], duration=ms/1000))
+        genres = {sid:['Rock','Music'] for sid, *_ in actual}
+        def resolve(local_rows):
+            return match('apple', {'raw':json.dumps(apple_response(songs)), 'catalogs':['1535615300']}, local_rows,
+                         field='genre', localized_genres=genres)
+        self.assertEqual(sum(r['matched'] for r in resolve(rows)), 10)
+        self.assertTrue(all(r['genre'] == ['Rock','Music'] for r in resolve(rows)))
+        # Existing ISRC and duration safety checks apply even to equivalent titles.
+        for bad in (dict(rows[4], track=6), dict(rows[4], duration=0), dict(rows[4], duration=422),
+                    dict(rows[4], tags=json.dumps([('ISRC','WRONG')])),
+                    dict(rows[4], title='white silence (live)'), dict(rows[4], title='white silence (remix)')):
+            self.assertFalse(resolve([bad])[0]['matched'])
+        songs[4]['attributes']['name'] = 'white silence (single version)'
+        self.assertFalse(resolve(rows)[4]['matched'])
+        # Synthetic mora cases exercise the same common matcher, not a claim
+        # about the as-yet-unavailable flowering mora product response.
+        row = rows[-1]
+        track = dict(musicId='10', title='sound_am326 (secret track)', trackNo=10, duration=154, composer='TK', lyrics=None)
+        def mora_result(items, local_rows, field='composer'):
+            return match('mora', {'raw':'moraCallback('+json.dumps({'trackList':items})+');', 'catalogs':['CAT']}, local_rows, field=field)
+        for title in ('sound_am326 (secret track)', 'sound_am326', 'sound_am326 （ Secret Track ）'):
+            result = mora_result([dict(track,title=title)], [row])[0]
+            self.assertTrue(result['matched']); self.assertEqual(result['composer'], ['TK'])
+        result = mora_result([track],[row],field='lyricist')[0]
+        self.assertTrue(result['matched']); self.assertEqual(result['lyricist'],[])
+        for wrong in (dict(track,title='sound_am326 (remix)'),dict(track,duration=160),dict(track,trackNo=9)):
+            self.assertFalse(mora_result([wrong],[row])[0]['matched'])
+        self.assertFalse(mora_result([track,dict(track,musicId='other')],[row])[0]['matched'])

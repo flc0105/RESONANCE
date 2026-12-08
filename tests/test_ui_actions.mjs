@@ -76,14 +76,14 @@ test('track info and lyric menus use current track and respect offline and avail
  const info=text.slice(text.indexOf("mode==='info'&&t"),text.indexOf("mode==='signal'&&t"));assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.doesNotMatch(info,/<TrackCollectionActions|管理 FLAC<\/RouterLink>/)
 })
 
-test('blur preference defaults off, persists and only enables the three playback layouts',async()=>{
+test('blur preference defaults off, persists and enables the four playback layouts',async()=>{
  const theme=await src('theme.js'),settings=await src('views/SettingsView.vue'),view=await src('views/PlaybackView.vue'),backdrop=await src('components/PlaybackBackdrop.vue')
  const preference=theme.slice(theme.indexOf('export const coverBlur'),theme.indexOf('const media=')).replace('export const','const')
  const data=new Map();let save
  const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}
  const init=()=>new Function('ref','watch','localStorage',preference+'\nreturn coverBlur')(ref,(_,fn)=>save=fn,storage)
  assert.equal(init().value,false);save(true);assert.equal(init().value,true);save(false);assert.equal(init().value,false)
- assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal((view.match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,3)
+ assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal((view.match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,4)
  assert.match(backdrop,/<Cover :cover="cover" alt=""/);assert.match(backdrop,/pointer-events:none/);assert.match(backdrop,/object-fit:cover/);assert.match(backdrop,/transform:translate/);assert.match(backdrop,/blur\(32px\)/);assert.match(backdrop,/\.cover-empty\)\{display:none/)
 })
 
@@ -124,7 +124,7 @@ test('page counts share the title row and English captions follow the page type'
 test('playback navigation shares the breadcrumb row and preserves inspected track links',async()=>{
  const view=await src('views/PlaybackView.vue'),css=await src('runtime.css')
  assert.match(view,/<div class="playback-heading"><div class="breadcrumb">[\s\S]*<nav class="playback-switcher"[\s\S]*:to="playbackLink\(r,tab\[0\]\)"[\s\S]*:aria-label="tab\[1\]"/);assert.doesNotMatch(view,/class="subtabs"/)
- assert.match(css,/grid-template-rows:auto minmax\(0,1fr\);gap:10px/);assert.match(css,/\.playback-switcher \.router-link-exact-active/);assert.match(css,/\.playback-panel\.is-now-playing,\.playback-panel\.is-lyrics\{scrollbar-gutter:auto/)
+ assert.match(css,/grid-template-rows:auto minmax\(0,1fr\);gap:10px/);assert.match(css,/\.playback-switcher \.router-link-exact-active/);assert.match(css,/\.playback-panel\.is-now-playing,\.playback-panel\.is-lyrics,\.playback-panel\.is-credits\{scrollbar-gutter:auto/)
 })
 test('top bar follows routes and collection headings retain counts and capacity',async()=>{
  const app=await src('App.vue'),download=await src('features/offline/DownloadsView.vue'),library=await src('views/LibraryView.vue')

@@ -16,6 +16,37 @@ def text(value):
     return name_key(value) if isinstance(value, str) else ''
 
 
+def title_parts(value):
+    """Separate terminal annotations; keep the base and actual version names."""
+    base = text(value).translate(str.maketrans('（）', '()'))
+    suffixes = []
+    while (part := re.fullmatch(r'(.*?)\s*\(([^()]+)\)\s*', base)):
+        base = part.group(1).rstrip()
+        suffixes.append(' '.join(part.group(2).split()))
+    normalized = []
+    for suffix in reversed(suffixes):
+        if not normalized or normalized[-1] != suffix:
+            normalized.append(suffix)
+    return base, tuple(normalized)
+
+
+def annotation_match(provider, local_title, remote_title):
+    lb, ls = title_parts(local_title)
+    rb, rs = title_parts(remote_title)
+    if not lb or lb != rb:
+        return False
+    if ls == rs:
+        return True
+    # Only an omitted presentation annotation is interchangeable; different
+    # remix/live/edition names remain distinct recordings.
+    shorter, longer = (ls, rs) if len(ls) < len(rs) else (rs, ls)
+    if longer[:len(shorter)] != shorter:
+        return False
+    return all(s in ('album version', 'secret track') or
+               (provider == 'apple' and longer == rs and s.startswith('with ') and len(s) > 5)
+               for s in longer[len(shorter):])
+
+
 def positive(value):
     try:
         n = int(value)
@@ -88,11 +119,12 @@ def match(provider, result, rows, protected=(), qobuz_ids=None, field='composer'
         if not lt:
             return False
         if lt != rt:
-            # Apple may append a featured artist to the catalog title. Only
-            # accept this specific suffix at the same disc/track and duration.
-            feature = re.fullmatch(r'(.+) \(with [^()]+\)', rt) if provider == 'apple' else None
-            if not (feature and lt == feature.group(1) and same_position(l, r)
-                    and l['duration'] and r['duration']):
+            # Title annotations require verified position and both durations,
+            # including mora's validated continuous numbering across discs.
+            position = same_position(l, r) or (global_positions and
+                                              r['track'] == global_positions.get(l['id']))
+            if not (position and l['duration'] and r['duration'] and
+                    annotation_match(provider, lt, rt)):
                 return False
         if l['isrc'] and r['isrc'] and l['isrc'] != r['isrc']:
             return False

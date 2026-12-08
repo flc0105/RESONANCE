@@ -99,14 +99,14 @@ class MetadataManager:
         return result
 
     def associate_metadata(self, params):
-        provider = params.get('provider')
-        if provider not in self.providers({'field': 'identifiers'}) or 'url' not in params:
+        changes = params.get('links')
+        if not isinstance(changes, dict) or not changes or set(changes) - set(self.providers({'field': 'identifiers'})):
             raise ValueError('无效平台商品关联')
         album_id = params.get('albumId')
         if not isinstance(album_id, str) or not album_id:
             raise ValueError('请选择专辑')
-        links = save_identifiers(self.library, album_id, {provider: params['url']})
-        return {'source': provider, 'productRef': links.get(provider), 'association': True}
+        links = save_identifiers(self.library, album_id, changes)
+        return {'association': True, 'links': {provider: links.get(provider) for provider in changes}}
 
     def search_metadata(self,params):
         self.check_provider(params)
@@ -119,6 +119,8 @@ class MetadataManager:
 
     def _fetch(self, params, local, candidate=None):
         result = self.metadata.candidate(params, local) if candidate is None else self.metadata.with_genres(dict(candidate, meta=dict(candidate['meta'])), params)
+        if params.get('field') == 'identifiers':
+            result['productRef'] = product_ref(params['provider'], result['url'])
         field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
         if field:
             genres = None

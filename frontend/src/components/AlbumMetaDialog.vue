@@ -41,8 +41,8 @@ function setTokenEditor(id,editor){if(editor)tokenEditors.set(id,editor);else to
 function commitTokens(){for(const editor of tokenEditors.values())editor.commit()}
 function switchTab(value){commitTokens();tab.value=value;if(value==='tracks')loadTracks()}
 function switchTrackField(value){commitTokens();trackField.value=value;batchNotice.value=''}
-function trackValues(t,key){return t.meta[key]??(key==='composer'?t.tag_composer||[]:[])}
-function trackSource(t,key){return t.sources[key]||(key==='composer'&&t.tag_composer?.length?'tag':'')}
+function trackValues(t,key){return t.meta[key]??(t.tag_meta?.[key]||[])}
+function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
 function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
 function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.dirty=true}
 function fetchTrackField(action){
@@ -70,8 +70,8 @@ function editAssociation(action,initialProvider,preflightMissing,batchScope){
     if(result?.linkedOnly){fetchAll(true,batchScope);return}
     if(!result?.association)return
     // Explicit association was committed by the association panel; do not let an older draft override it.
-    delete links[result.source];delete cachedCandidates[result.source]
-    lastAssociationProvider=result.source
+    for(const provider of Object.keys(result.links)){delete links[provider];delete cachedCandidates[provider]}
+    lastAssociationProvider=Object.keys(result.links).at(-1)
   })
 }
 const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
@@ -160,11 +160,11 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
           <label v-if="f.key!=='genre'" :for="'album-meta-'+f.key">{{f.label}}</label><span v-else>{{f.label}}</span>
           <div class="album-meta-actions">
             <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sourceValue(sources[f.key])" :options="sourceOptions" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
-            <button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><Puzzle class="ic"/>获取</button>
+            <span v-if="f.key==='genre'&&!Object.hasOwn(draft,'genre')&&album.effective_album_meta?.sources?.genre==='tag'" class="muted track-meta-source">标签</span><button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><Puzzle class="ic"/>获取</button>
           </div>
         </div>
         <textarea v-if="f.key==='description'" :id="'album-meta-'+f.key" class="field album-meta-value album-meta-description" rows="5" :value="draft[f.key]||''" :disabled="busy" placeholder="输入专辑介绍" @input="edit(f.key,$event.target.value)"/>
-        <UiTokenInput v-else-if="f.key==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft.genre||[]" label="Genre" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
+        <UiTokenInput v-else-if="f.key==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft.genre??(album.effective_album_meta?.sources?.genre==='tag'?album.effective_album_meta.meta.genre:[])" label="Genre" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
         <input v-else :id="'album-meta-'+f.key" class="field album-meta-value" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD / YYYY':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
       </div>
     </template>

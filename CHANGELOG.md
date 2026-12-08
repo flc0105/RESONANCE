@@ -1,3 +1,16 @@
+## v0.1.174
+
+- Retain fetched catalog product selections across provider tabs and commit all pending associations in one transaction; clear corresponding outer editor link drafts after confirmation.
+
+## v0.1.173
+
+- Normalize terminal track title annotations for catalog matching, including omitted album-version and secret-track markers and repeated suffixes; retain position, duration, ISRC and version-conflict safeguards.
+
+## v0.1.172
+
+- Add independent album and track genre browsing with deterministic responsive tiles and incremental derived membership.
+- Resolve effective track metadata from saved overlays and exact Vorbis fields; add Track Credits using the shared playback backdrop.
+
 ## v0.1.171
 
 - Scope track-tab one-click metadata acquisition and association preflight to track fields (mora and Apple Music); retain full acquisition on the album tab.

@@ -706,3 +706,22 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Track-tab batch requests use the same scoped field list for preflight and acquisition; only mora and Apple are required. The album tab retains full acquisition. Scoped linked-only retry and draft-only track application pass frontend regression tests.
 - Python: 303 tests, 268 passed and 35 skipped. Node: 301/301 passed. Focused track metadata: 19/19; album editor: 25/25. Python compileall and Vue script syntax passed. No actual Vite build, mounted browser or live platform requests were performed.
+
+## v0.1.172
+
+- Python: 306 tests, 271 passed, 35 skipped; Node: 303/303. Python compileall and changed Vue script syntax passed. Existing platform association and scoped batch acquisition tests still pass.
+- Derived genre index: exact Vorbis fields, independent album/track overrides, casefolded identities, display spelling, pagination, availability, album moves, deletion, rollback and initial installation against an existing indexed database. Track Credits covers strict ALBUMARTIST, Composer, Lyricist and album copyright precedence; no legacy alias fallback.
+- Static Chromium layout check at 260, 390, 700 and 1000 px using the genre and credit CSS: equal tile heights and no horizontal overflow. This does not mount Vue. Production Vite build, Flask HTTP integration and actual device testing were not run because dependencies/deployment are unavailable.
+
+## v0.1.173
+
+- Python: 307 tests, 272 passed and 35 skipped. Track metadata: 20/20. Node: 303/303. Python compileall passed.
+- Actual user-provided flowering Japanese Apple response: with simulated local positions and durations from the response, all ten tracks match after normalizing reported title suffixes (previously 7/10 even with matching ISRC). English genre values simulated. Synthetic mora cases cover duplicate, omitted and full-width secret-track suffixes; real mora flowering response and actual local tags/timings were not supplied. Position mismatch, missing duration, ISRC conflict, duration mismatch, different recording version and duplicate candidates remain rejected.
+- Existing association, scoped acquisition, effective metadata, genre index and playback tests pass. No frontend changes, schema changes or live API/browser testing.
+
+## v0.1.174
+
+- Python unittest discovery: 307 tests, 272 passed, 35 skipped. Node: 304/304, including 27 metadata editor script tests. Python compileall passed.
+- Association dialog retains the last successful product per provider across tab changes; save from an existing or empty tab submits all changed links together. Cancel does not write identifiers; a failed request preserves the local selections for retry. Unlink remains a single-provider operation. Unconfirmed association previews no longer overwrite the outer field preview cache.
+- SQLite regression commits mora and Qobuz together on an Apple-only album, restarts the library, confirms all three links, verifies rollback when one submitted reference is invalid, and checks that the outer metadata save and single-provider unlink preserve other identifiers. Canonical Apple product reference is returned by the actual catalog fetch path.
+- Production Vite build, mounted Vue browser interaction and live provider requests were not run.

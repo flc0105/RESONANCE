@@ -101,8 +101,8 @@
 .playback-panel.is-signal .section-head{margin-bottom:18px}
 .playback-panel.is-info .info-hero h1{overflow-wrap:anywhere}
 .playback-panel .playback-error{margin:12px}
-.playback-panel.is-now-playing,.playback-panel.is-lyrics{scrollbar-gutter:auto;background:radial-gradient(ellipse at 50% 13%,#45524e 0%,#283331 35%,#1b2023 72%)}
-html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"] .playback-panel.is-lyrics{background:radial-gradient(ellipse at 50% 13%,#e1eae5 0%,#eef3ef 45%,#f6f7f7 100%)}
+.playback-panel.is-now-playing,.playback-panel.is-lyrics,.playback-panel.is-credits{scrollbar-gutter:auto;background:radial-gradient(ellipse at 50% 13%,#45524e 0%,#283331 35%,#1b2023 72%)}
+html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"] .playback-panel.is-lyrics,html[data-theme="light"] .playback-panel.is-credits{background:radial-gradient(ellipse at 50% 13%,#e1eae5 0%,#eef3ef 45%,#f6f7f7 100%)}
 .live-app .playback-panel .now-stage,.live-app .playback-panel .lyrics-stage{border:0;border-radius:0;background:none;margin:0!important;min-width:0}
 .live-app .playback-panel .now-stage{min-height:100%}
 .live-app .playback-panel.is-lyrics{display:flex;flex-direction:column}
