@@ -6,6 +6,8 @@ import UiTokenInput from './ui/UiTokenInput.vue'
 import UiSelect from './ui/UiSelect.vue'
 import {useExtensions} from '../extensions/host.js'
 import {api} from '../api.js'
+import {dispatch} from '../extensions/dispatch.js'
+import {defaultGenres} from '../extensions/shared/catalog/genre.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
@@ -13,6 +15,7 @@ const fields=[{key:'description',label:'专辑介绍'},{key:'release_date',label
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
 const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
+const fetchingAll=ref(false),allNotice=ref(''),allMissing=ref([]),missingProviders=ref([])
 const associationActions=computed(()=>extensions?.actions('album.meta.identifiers')||[])
 const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
@@ -60,10 +63,11 @@ function fetchTrackField(action){
 let alive=true
 const cachedCandidates={},links={}
 function rememberLink(result){if(result.productRef||result.association){links[result.source]=result.productRef;if(result.productRef===null)delete cachedCandidates[result.source]}}
-function editAssociation(action){
-  extensions.open(action,{albumId,field:'identifiers',name:props.album.album,cachedCandidates,pendingLinks:links},result=>{
+function editAssociation(action,initialProvider){
+  extensions.open(action,{albumId,field:'identifiers',name:props.album.album,cachedCandidates,pendingLinks:links,initialProvider},result=>{
     if(!alive||busy.value||!result?.association)return
     rememberLink(result);Object.assign(cachedCandidates,result.candidates||{})
+    if(result.productRef)missingProviders.value=missingProviders.value.filter(p=>p!==result.source)
   })
 }
 const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
@@ -83,6 +87,52 @@ function fetchField(field,action){
     Object.assign(cachedCandidates,result.candidates||{})
   })
 }
+async function fetchAll(linkedOnly=false){
+  const action=associationActions.value[0]
+  if(!action||busy.value||trackLoading.value)return
+  commitTokens();busy.value=true;fetchingAll.value=true;error.value='';allNotice.value='';allMissing.value=[];missingProviders.value=[]
+  let openProvider
+  try{
+    const data=await dispatch(action.extensionId,'metadata.batch',{albumId,pendingLinks:{...links},...(linkedOnly?{linkedOnly:true}:{})},controller.signal)
+    if(!alive)return
+    if(data.missingProviders?.length){
+      missingProviders.value=data.missingProviders
+      openProvider=missingProviders.value[0]
+      return
+    }
+    await loadTracks()
+    if(!alive)return
+    const missing=[],results=data.results||{},failures=data.missing||{}
+    let albumCount=0,trackCount=0
+    for(const f of fields){
+      const result=results[f.key],raw=result?.meta?.[f.key]
+      const value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
+      if(f.key==='genre'?value.length:typeof value==='string'&&value.trim()){
+        draft.value[f.key]=value;sources.value[f.key]=result.source;rememberLink(result);delete cachedCandidates[result.source];albumCount++
+      }else missing.push(`${f.label}：${failures[f.key]||'未提供此字段'}`)
+    }
+    for(const f of trackFields){
+      const result=results[f.action]
+      if(!trackLoaded.value){missing.push(`${f.action==='track_genre'?'Track Genre':f.label}：${trackError.value||'曲目加载失败'}`);continue}
+      if(!result){
+        for(const t of trackRows.value)missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${failures[f.action]||'未提供此字段'}`)
+        continue
+      }
+      const byId=new Map((result.trackCredits||[]).map(t=>[t.id,t]))
+      let filled=0
+      for(const t of trackRows.value){
+        const row=byId.get(t.id),raw=row?.[f.key]
+        const values=Array.isArray(raw)?(f.key==='genre'?defaultGenres(raw):raw):[]
+        if(row?.matched&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=result.source;t.dirty=true;filled++;trackCount++}
+        else missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${row?.matched?'未提供此字段':'未匹配'}`)
+      }
+      if(filled){rememberLink(result);delete cachedCandidates[result.source]}
+    }
+    allNotice.value=`已填充 ${albumCount}/4 项专辑信息、${trackCount}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
+    allMissing.value=missing
+  }catch(e){if(alive)error.value=e.message}
+  finally{if(alive){busy.value=false;fetchingAll.value=false;if(openProvider)editAssociation(action,openProvider)}}
+}
 async function save(){
   if(busy.value||trackLoading.value)return
   commitTokens();busy.value=true;error.value=''
@@ -98,8 +148,10 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
   <UiDialog :model-value="true" title="编辑专辑元数据" dialog-class="album-meta-dialog" :description="album.album+' · '+(album.albumartist||album.artist||'')" :busy="busy" @update:model-value="v=>{if(!v)emit('close')}">
     <div class="album-meta-toolbar">
       <div class="album-meta-tabs" role="group" aria-label="元数据范围"><button class="btn" :class="{primary:tab==='album'}" :aria-pressed="tab==='album'" :disabled="busy" @click="switchTab('album')">专辑</button><button class="btn" :class="{primary:tab==='tracks'}" :aria-pressed="tab==='tracks'" :disabled="busy" @click="switchTab('tracks')">曲目</button></div>
-      <div v-if="tab==='album'&&associationActions.length" class="album-associations"><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button></div>
+      <div v-if="associationActions.length" class="album-associations"><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><button type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button></div>
     </div>
+    <div v-if="missingProviders.length" class="album-meta-batch" role="status">请先关联：{{missingProviders.map(sourceLabel).join('、')}}。关联后再次点击一键获取。 <button class="btn album-meta-fetch" :disabled="busy" @click="fetchAll(true)">仅获取已关联平台</button></div>
+    <div v-if="allNotice" class="album-meta-batch" role="status"><span>{{allNotice}}</span><details v-if="allMissing.length"><summary>未获取 {{allMissing.length}} 项</summary><ul><li v-for="(item,i) in allMissing" :key="i">{{item}}</li></ul></details></div>
     <template v-if="tab==='album'">
       <div v-for="f in fields" :key="f.key" class="album-meta-field">
         <div class="album-meta-label">
@@ -130,7 +182,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
       </div></div>
     </template>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
-    <template #footer><button class="btn" :disabled="busy" @click="emit('close')">取消</button><button class="btn primary" :disabled="busy||trackLoading" @click="save">{{busy?'保存中…':'保存'}}</button></template>
+    <template #footer><button class="btn" :disabled="busy" @click="emit('close')">取消</button><button class="btn primary" :disabled="busy||trackLoading" @click="save">{{busy&&!fetchingAll?'保存中…':'保存'}}</button></template>
   </UiDialog>
 </template>
 <style scoped>
@@ -144,5 +196,5 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
 .album-meta-fetch.btn{height:28px;padding:0 8px;gap:5px;font-size:12px}.album-meta-fetch .ic{width:13px;height:13px}
 .album-meta-value.field{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:34px}.album-meta-description.field{height:auto;min-height:104px;padding:8px 10px;resize:vertical;line-height:1.5}
 .source-select.ui-select,.album-source-select.ui-select{min-width:0;min-height:26px;height:26px;color:var(--muted);font-size:11px;font-weight:400;background:transparent;border-color:transparent;padding:2px 4px;gap:4px}.album-source-select.ui-select{max-width:150px}.source-select.ui-select{width:100%;max-width:100%}.source-select.ui-select .ic,.album-source-select.ui-select .ic{width:12px;height:12px}.source-select.ui-select:hover,.album-source-select.ui-select:hover,.source-select.ui-select-open,.album-source-select.ui-select-open{color:var(--text);background:var(--surface2);border-color:var(--line2)}
-.album-associations{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.album-associations .btn{height:30px;padding:0 9px}
+.album-meta-batch{font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5}.album-meta-batch details{margin-top:4px}.album-meta-batch ul{max-height:160px;overflow:auto;margin:5px 0;padding-left:20px}.album-associations{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.album-associations .btn{height:30px;padding:0 9px}
 </style>

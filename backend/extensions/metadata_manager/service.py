@@ -9,9 +9,10 @@ from ...track_meta import album_rows
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
-from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS, PROVIDERS
+from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS
+from ..catalog.identifiers import product_ref
 
-CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple', 'qobuz', 'mora'], 'genre': ['apple', 'qobuz']}, 'track': {k: list(v) for k,v in PROVIDERS.items()}}
+CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple'], 'genre': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple']}}
 DEFAULT_PROFILE = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple'], 'copyright': ['apple'], 'genre': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple']}}
 
 
@@ -39,7 +40,7 @@ class MetadataManager:
         qobuz = QobuzMetadata(library.data)
         self.metadata = OnlineMetadata(library.data, qobuz)
         self.actions = {'settings.get': self.get_settings, 'settings.save': self.save_settings,
-                        'metadata.context': self.metadata_context, 'metadata.search': self.search_metadata, 'metadata.fetch': self.fetch_metadata,
+                        'metadata.context': self.metadata_context, 'metadata.search': self.search_metadata, 'metadata.fetch': self.fetch_metadata, 'metadata.batch': self.batch_metadata,
                         'qobuz.settings.get': qobuz.connection.get_settings, 'qobuz.settings.save': qobuz.connection.save_settings,
                         'qobuz.settings.discover': qobuz.connection.discover, 'qobuz.settings.test': qobuz.connection.test_connection}
 
@@ -48,7 +49,13 @@ class MetadataManager:
 
     def get_settings(self, params):
         with self.lock:
-            profile = validate_profile(json.loads(self.settings_path.read_text(encoding='utf-8')))
+            profile = json.loads(self.settings_path.read_text(encoding='utf-8'))
+            # Fixed fields are policy, not user-selectable preferences.
+            for scope, fields in CAPABILITIES.items():
+                for key, allowed in fields.items():
+                    if len(allowed) == 1:
+                        profile[scope][key] = list(allowed)
+            validate_profile(profile)
         return {'profile': profile, 'capabilities': CAPABILITIES, 'defaults': DEFAULT_PROFILE}
 
     def save_settings(self, params):
@@ -98,7 +105,10 @@ class MetadataManager:
 
     def fetch_metadata(self,params):
         self.check_provider(params)
-        result=self.metadata.candidate(params,self.metadata_context(params))
+        return self._fetch(params, self.metadata_context(params))
+
+    def _fetch(self, params, local, candidate=None):
+        result = self.metadata.candidate(params, local) if candidate is None else self.metadata.with_genres(dict(candidate, meta=dict(candidate['meta'])), params)
         field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
         if field:
             genres = None
@@ -121,3 +131,64 @@ class MetadataManager:
                 result['trackField']=params['field']
         return result
 
+
+    def batch_metadata(self, params):
+        """Read confirmed products only; return candidates without saving overlays."""
+        local = self.metadata_context(dict(params, field='identifiers'))
+        profile = self.get_settings({})['profile']
+        pending = params.get('pendingLinks', {})
+        if not isinstance(pending, dict) or set(pending) - {'apple', 'mora', 'qobuz'}:
+            raise ValueError('无效平台商品关联')
+        refs = dict(local['links'])
+        for provider, value in pending.items():
+            refs[provider] = product_ref(provider, value) if value is not None else None
+        needed = dict.fromkeys(p for fields in profile.values() for providers in fields.values() for p in providers)
+        unlinked = [p for p in needed if not refs.get(p)]
+        if unlinked and params.get('linkedOnly') is not True:
+            return dict(results={}, missing={}, missingProviders=unlinked)
+        resolved, failures = {}, {}
+        errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
+
+        def resolve(provider):
+            if provider in failures:
+                raise ValueError(failures[provider])
+            if provider in resolved:
+                return resolved[provider]
+            try:
+                if not refs.get(provider):
+                    raise ValueError('未关联平台商品')
+                candidate = self.metadata.candidate(dict(provider=provider, field='identifiers', url=refs[provider]), local)
+                resolved[provider] = candidate
+                return candidate
+            except errors as exc:
+                failures[provider] = str(exc)
+                raise
+
+        results, missing = {}, {}
+        fields = [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()]
+        fields += [(key, providers) for key, providers in profile['album'].items()]
+        for field, providers in fields:
+            for provider in providers:
+                if not refs.get(provider):
+                    missing[field] = f'{provider}：未关联平台商品'
+                    # Explicit linked-only mode can use the next configured source.
+                    continue
+                try:
+                    candidate = resolve(provider)
+                    data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate)
+                    key = TRACK_FIELDS.get(field)
+                    if key:
+                        credits = data['trackCredits']
+                        results[field] = dict(source=provider, productRef=data['url'], trackCredits=credits)
+                        missing.pop(field, None)
+                        break
+                    elif data['meta'].get(field):
+                        results[field] = dict(source=provider, productRef=data['url'], meta={field: data['meta'][field]})
+                        missing.pop(field, None)
+                        break
+                except errors as exc:
+                    missing[field] = f'{provider}：{exc}'
+                    break  # Only a confirmed product with an absent field permits fallback.
+            else:
+                missing.setdefault(field, '未提供此字段')
+        return dict(results=results, missing=missing)

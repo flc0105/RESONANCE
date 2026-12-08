@@ -1,3 +1,13 @@
+## v0.1.168
+
+- Require confirmed platform associations before one-click metadata acquisition; open the missing provider in the existing association dialog, with an explicit linked-only option.
+- Match mora multidisc tracks without disc numbers and Apple releases with different track counts using unique exact title and compatible duration; report all missing track fields individually.
+
+## v0.1.167
+
+- Lock album Copyright/Genre and track Genre to Apple Music, track Composer/Lyricist to mora; preserve Description and Release Date source profiles.
+- Add one-click metadata acquisition in the album editor with shared catalog responses, conservative release matching, partial failure details and draft-only application.
+
 ## v0.1.166
 
 - Limit album and track metadata source selectors to Apple Music, mora, Qobuz and Custom. New unassigned sources default to custom; existing platform sources are retained on edits.

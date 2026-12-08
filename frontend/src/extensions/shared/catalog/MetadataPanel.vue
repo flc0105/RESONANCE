@@ -4,6 +4,7 @@ import {Search,Download} from 'lucide-vue-next'
 import UiToast from '../../../components/ui/UiToast.vue'
 import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
 import {dispatch} from '../../dispatch.js'
+import {defaultGenres} from './genre.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
@@ -38,10 +39,6 @@ async function request(action,params){
 function genreOptions(data){return Array.isArray(data?.meta?.genre)?data.meta.genre:[]}
 function trackValues(t){return Array.isArray(t?.[trackKey])?t[trackKey]:[]}
 // Album and track Genre share the same initial selection and checkbox semantics.
-function defaultGenres(options){
-  const first=options.find(v=>!['music','ミュージック'].includes(v.trim().normalize('NFC').toLowerCase()))
-  return first?[first]:[]
-}
 function chooseGenre(options,selected,value,checked){
   return options.filter(v=>v===value?checked:selected.includes(v))
 }
@@ -72,7 +69,7 @@ function toggleBatchGenre(value,checked){
   for(const t of matchedGenreTracks.value)if(trackValues(t).includes(value))toggleTrackGenre(t,value,checked)
 }
 async function useCached(value){
-  const data=fieldMode?sessionCandidates[value]:null
+  const data=fieldMode&&!associationMode?sessionCandidates[value]:null
   if(!data)return false
   url.value=data.url
   if(trackKey&&(data.trackField!==field||!Array.isArray(data.trackCredits))){await fetchMetadata(data.url);return true}
@@ -85,7 +82,7 @@ async function initial(){
   const data=await request('metadata.context',{})
   if(!valid()||!data)return
   local.value=data;keyword.value=`${data.artist} ${data.album}`
-  if(fieldMode){providers.value=data.providers;provider.value=providers.value[0]}
+  if(fieldMode){providers.value=data.providers;provider.value=associationMode&&providers.value.includes(props.context.initialProvider)?props.context.initialProvider:providers.value[0]}
   await loadProvider()
 }
 async function loadProvider(){

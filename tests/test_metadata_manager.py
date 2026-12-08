@@ -26,13 +26,20 @@ class MetadataManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '获取规范'):
                 self.svc.fetch_metadata({'albumId':'a','field':'composer','provider':'apple','url':'123'})
             candidate.assert_not_called()
-        profile = info['profile']; profile['track']['composer'] = ['qobuz','mora']
+        profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
-        self.assertEqual(MetadataManager(self.lib).metadata_context({'albumId':'a','field':'composer'})['providers'], ['qobuz','mora'])
+        self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
+        for scope, key, invalid in [('track','composer',['apple']),('track','composer',['mora','qobuz']),('track','lyricist',['apple']),('track','genre',['qobuz']),('album','copyright',['mora']),('album','genre',['apple','qobuz'])]:
+            profile = self.svc.get_settings({})['profile']; profile[scope][key] = invalid
+            with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
         for invalid in ([], ['mora','mora'], ['unknown'], [None], [{}]):
-            profile['track']['composer'] = invalid
-            with self.assertRaises(ValueError):self.svc.save_settings({'profile':profile})
-        self.assertEqual(self.svc.get_settings({})['profile']['track']['composer'], ['qobuz','mora'])
+            profile = self.svc.get_settings({})['profile']; profile['album']['description'] = invalid
+            with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
+        # A saved preference cannot override fixed policy after upgrading.
+        profile = self.svc.get_settings({})['profile']; profile['track']['composer'] = ['qobuz','mora']
+        self.svc.settings_path.write_text(json.dumps(profile))
+        self.assertEqual(self.svc.get_settings({})['profile']['track']['composer'], ['mora'])
+        self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
 
     def test_identifiers_only_and_cache_independence(self):

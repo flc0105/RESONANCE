@@ -673,3 +673,19 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 ## v0.1.166
 
 - Node regression: 295/295 passed, including 19 metadata editor tests. Python: 295 tests, 260 passed, 35 skipped; 9 album metadata tests passed. Both source selectors use exactly four options; original tag indicator, retained platform source, custom on new or edited non-platform values, and default backend source tested. Python and Vue script syntax checks passed. Production Vite build and mounted browser not verified (frontend dependencies absent). No database schema change.
+
+
+## v0.1.167 — fixed acquisition profile and one-click draft
+
+- Python unittest: 297 total, 262 passed, 35 skipped. Node: 296/296 passed, including album metadata 20/20.
+- Fixed provider restrictions are enforced by the service and returned capabilities; Description/Release Date preferences remain unchanged.
+- Mocked provider integration verifies shared raw responses, fallback only on confirmed missing fields, ambiguous release rejection, isolated failures, partial track updates, and unchanged persisted metadata/identifiers until explicit save.
+- Existing compact UI and four source options remain intact. No schema or migration change.
+- Production Vite build, live browser mount and real online API calls not verified in this environment.
+
+
+## v0.1.168
+
+- Python: 299 total, 264 passed, 35 skipped; track metadata 17/17. Node: 298/298, including metadata editor 22/22. Python compilation and modified Vue script syntax checks passed.
+- Association preflight makes no catalog search or fetch when links are missing; pending links and explicit unlinks are respected. Linked-only acquisition isolates unavailable providers; no automatic metadata save.
+- Synthetic 26-track, two-disc fixture based on the reported track titles verifies mora missing disc numbers with sequential and repeated track numbers, and a 27-track Apple release with shifted positions. Duplicate titles with compatible durations and incompatible durations are rejected. Per-track failures are reported even when every track lacks a match. Actual mora product response for this album was not available; live API requests and mounted Vue build remain unverified.
