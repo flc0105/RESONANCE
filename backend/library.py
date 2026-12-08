@@ -14,7 +14,7 @@ from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
 from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
 from .album_meta import get_meta
-from . import track_meta
+from . import track_meta, effective_metadata, genre_index
 from .library_schema import TRACK_SCHEMA, TRACK_INDEXES, LIBRARY_SCHEMA, ALBUM_TRIGGERS
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
@@ -89,6 +89,8 @@ class Library:
             CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);
             COMMIT;
             ''')
+        with self.db() as c:
+            genre_index.initialize(c)
         self.collections = Collections(self)
         self.artists = ArtistIndex(self, ArtistRules(self.config()['artist_rules']))
         self.artist_artwork = ArtistArtwork(self)
@@ -384,7 +386,12 @@ class Library:
         rows=list(rows)
         credits=self.artists.credits(c,rows)
         metadata=track_meta.for_rows(c,rows,self.artists.rules.protected)
-        return [dict(self.public(row,raw),track_meta=metadata[row['id']],**credits[row['id']]) for row in rows]
+        items = [dict(self.public(row,raw),track_meta=metadata[row['id']],**credits[row['id']]) for row in rows]
+        if raw:
+            albums = {aid:get_meta(c,aid) for aid in {r['album_id'] for r in rows}}
+            for row, item in zip(rows,items):
+                item['credits'] = effective_metadata.credits(row, metadata[row['id']], albums[row['album_id']])
+        return items
     def artist_credits(self, ids):
         if not isinstance(ids,list) or not 1<=len(ids)<=500 or any(not isinstance(t,str) or not t or len(t)>128 for t in ids):
             raise ValueError('Invalid track IDs')
@@ -644,6 +651,7 @@ class Library:
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             summary=self.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
             album_metadata=get_meta(c,album) if album else None
+            album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
             items=self.public_tracks(c,rows)
         result={'items':items,'total':total}
@@ -651,8 +659,29 @@ class Library:
             result['year']=summary[0]['year'] if summary else ''
             result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
             result['album_meta']=album_metadata
+            result['effective_album_meta']=album_effective
         if artist_id: result['artist_name']=artist_name
         return result
+    def genres(self, key=None, scope='albums', limit=100, offset=0, sort=''):
+        if scope not in ('albums','tracks'):
+            raise ValueError('Invalid genre scope')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            genre_index.refresh(c, self.artists.rules.protected)
+            listing = genre_index.list_genres(c)
+            if key is None:
+                return listing
+            genre = next((g for g in listing if g['id']==key), None)
+            if genre is None:
+                raise KeyError('Genre not found')
+            if scope == 'albums':
+                result = self.album_page(c, 'available=1 AND album_id IN (SELECT album_id FROM album_genres WHERE genre_key=?)', [key], limit, offset, sort)
+            else:
+                where = 'available=1 AND id IN (SELECT track_id FROM track_genres WHERE genre_key=?)'
+                rows = c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+self.track_order(sort)+' LIMIT ? OFFSET ?', (key,limit,offset)).fetchall()
+                result = {'items':self.public_tracks(c,rows), 'total':genre['tracks']}
+            return dict(result, genre=genre)
+
     def random_tracks(self, selection, exclude, recent, limit):
         """Bounded sample from the same available-track filters as library browsing."""
         if not isinstance(selection,dict) or set(selection)-{'q','artist_id','source','favorite','playlist'}:

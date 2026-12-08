@@ -689,3 +689,39 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 299 total, 264 passed, 35 skipped; track metadata 17/17. Node: 298/298, including metadata editor 22/22. Python compilation and modified Vue script syntax checks passed.
 - Association preflight makes no catalog search or fetch when links are missing; pending links and explicit unlinks are respected. Linked-only acquisition isolates unavailable providers; no automatic metadata save.
 - Synthetic 26-track, two-disc fixture based on the reported track titles verifies mora missing disc numbers with sequential and repeated track numbers, and a 27-track Apple release with shifted positions. Duplicate titles with compatible durations and incompatible durations are rejected. Per-track failures are reported even when every track lacks a match. Actual mora product response for this album was not available; live API requests and mounted Vue build remain unverified.
+
+## v0.1.169
+
+- Python full regression: 301 tests, 266 passed, 35 skipped. Track metadata 18/18; Organizer 22/22. Node full regression 299/299; metadata editor 23/23.
+- Actual user-supplied 27-track mora JSONP and Japanese Apple JSON loaded through the SQLite cache and Metadata Manager single-field and batch paths: 26/26 matches for each track field, 26 nonempty Composer, 25 nonempty Lyricist (kanazawan is null), 26 Genre values. Local 26 track positions/titles follow the user report; durations are simulated from mora, English Apple genres simulated from the Japanese data. No search or network calls; track_meta remained empty until explicit save.
+- Regression verifies linked product priority over a different session candidate, association reopening and switching, pending unlink, Organizer reuse/refresh and rejection of unindexed groups. Python compilation passed. Actual local file durations/tags, online provider requests, mounted Vue and Vite production build not verified.
+
+## v0.1.170
+
+- Python unittest discovery: 302 tests, 267 passed, 35 skipped. Node tests (`tests/*.mjs` and `frontend/tests/*.test.js`): 300/300 passed. Album metadata frontend script tests: 24/24; association SQLite tests: 2/2.
+- Start with Apple-only saved identifiers, explicitly associate mora and Qobuz, restart the library/service, and verify all three links in context and batch preflight. Confirm normal metadata saving preserves the links, invalid association is rejected and unlink affects only its provider. Online candidate requests are mocked; no search is invoked by batch preflight.
+- Explicit association commits only the identifier, not the album/track editing drafts. Failed commit does not emit success; missing association prompt is shown only in the association panel opened by one-click acquisition. Linked-only action stays in that panel. Vue script tests use mocked component dependencies; production build, real browser mounting and live catalog/API integration are not verified.
+
+## v0.1.171
+
+- Track-tab batch requests use the same scoped field list for preflight and acquisition; only mora and Apple are required. The album tab retains full acquisition. Scoped linked-only retry and draft-only track application pass frontend regression tests.
+- Python: 303 tests, 268 passed and 35 skipped. Node: 301/301 passed. Focused track metadata: 19/19; album editor: 25/25. Python compileall and Vue script syntax passed. No actual Vite build, mounted browser or live platform requests were performed.
+
+## v0.1.172
+
+- Python: 306 tests, 271 passed, 35 skipped; Node: 303/303. Python compileall and changed Vue script syntax passed. Existing platform association and scoped batch acquisition tests still pass.
+- Derived genre index: exact Vorbis fields, independent album/track overrides, casefolded identities, display spelling, pagination, availability, album moves, deletion, rollback and initial installation against an existing indexed database. Track Credits covers strict ALBUMARTIST, Composer, Lyricist and album copyright precedence; no legacy alias fallback.
+- Static Chromium layout check at 260, 390, 700 and 1000 px using the genre and credit CSS: equal tile heights and no horizontal overflow. This does not mount Vue. Production Vite build, Flask HTTP integration and actual device testing were not run because dependencies/deployment are unavailable.
+
+## v0.1.173
+
+- Python: 307 tests, 272 passed and 35 skipped. Track metadata: 20/20. Node: 303/303. Python compileall passed.
+- Actual user-provided flowering Japanese Apple response: with simulated local positions and durations from the response, all ten tracks match after normalizing reported title suffixes (previously 7/10 even with matching ISRC). English genre values simulated. Synthetic mora cases cover duplicate, omitted and full-width secret-track suffixes; real mora flowering response and actual local tags/timings were not supplied. Position mismatch, missing duration, ISRC conflict, duration mismatch, different recording version and duplicate candidates remain rejected.
+- Existing association, scoped acquisition, effective metadata, genre index and playback tests pass. No frontend changes, schema changes or live API/browser testing.
+
+## v0.1.174
+
+- Python unittest discovery: 307 tests, 272 passed, 35 skipped. Node: 304/304, including 27 metadata editor script tests. Python compileall passed.
+- Association dialog retains the last successful product per provider across tab changes; save from an existing or empty tab submits all changed links together. Cancel does not write identifiers; a failed request preserves the local selections for retry. Unlink remains a single-provider operation. Unconfirmed association previews no longer overwrite the outer field preview cache.
+- SQLite regression commits mora and Qobuz together on an Apple-only album, restarts the library, confirms all three links, verifies rollback when one submitted reference is invalid, and checks that the outer metadata save and single-provider unlink preserve other identifiers. Canonical Apple product reference is returned by the actual catalog fetch path.
+- Production Vite build, mounted Vue browser interaction and live provider requests were not run.

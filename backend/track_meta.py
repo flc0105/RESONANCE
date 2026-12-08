@@ -38,25 +38,14 @@ def split_credit_names(value, protected=()):
     return credit_values(rules.split(value))
 
 
-def tag_composer(tags, protected=()):
-    values = [v for k, v in tags if k.casefold() in ('composer', '©wrt', 'tcom') and v.strip()]
-    # Never let an unusual or oversized original tag break the library read path.
-    try:
-        return credit_values(values) if len(values) > 1 else split_credit_names(values[0], protected) if values else []
-    except ValueError:
-        return []
-
-
 def saved(c, track_id):
     row = c.execute('SELECT meta,sources FROM track_meta WHERE track_id=?', (track_id,)).fetchone()
     return {k: json.loads(row[k]) for k in ('meta', 'sources')} if row else {'meta': {}, 'sources': {}}
 
 
 def effective(row, overlay, protected=()):
-    if 'composer' in overlay['meta']:
-        return overlay
-    values = tag_composer(json.loads(row['tags'] or '[]'), protected)
-    return {'meta': {**overlay['meta'], 'composer': values}, 'sources': {**overlay['sources'], 'composer': 'tag'}} if values else overlay
+    from .effective_metadata import track
+    return track(row, overlay, protected)
 
 
 def for_rows(c, rows, protected=()):
@@ -82,7 +71,8 @@ def album_tracks(library, album_id):
         c.execute('BEGIN')
         rows = album_rows(c, album_id)
         values = for_rows(c, rows, library.artists.rules.protected)
-        return [dict({k: r[k] for k in ('id','title','disc','track')}, track_meta=values[r['id']], tag_composer=tag_composer(json.loads(r['tags'] or '[]'), library.artists.rules.protected)) for r in rows]
+        from .effective_metadata import track_tags
+        return [dict({k: r[k] for k in ('id','title','disc','track')}, track_meta=values[r['id']], tag_meta=track_tags(r, library.artists.rules.protected)) for r in rows]
 
 
 def put(c, track_id, overlay):

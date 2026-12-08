@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {playbackLink,playbackTarget,inspectedId} from '../src/playback-context.js'
 test('inspected track survives all four tabs independently of playback',()=>{
  let route={path:'/info',query:{id:'selected'}}
- for(const path of ['/signal','/lyrics','/now-playing','/info']) {
+ for(const path of ['/signal','/lyrics','/now-playing','/info','/credits']) {
   route=playbackLink(route,path)
   assert.deepEqual(route,{path,query:{id:'selected'}})
   assert.equal(playbackTarget(route,{id:'playing'}),'selected')

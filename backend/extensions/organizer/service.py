@@ -11,7 +11,9 @@ from mutagen.flac import FLAC
 from ...artwork import NAMES as COVER_NAMES
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...file_locations import file_stamp, validate_locations, relocate_files
-from ...library import EXT, atomic_json, norm
+from ...library import EXT, atomic_json, norm, ident
+from ...album_meta import links_for
+from ..catalog.identifiers import product_ref
 from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
@@ -210,15 +212,34 @@ class AlbumOrganizer:
             return copy.deepcopy(group)
 
     def metadata_context(self,params):
-        g=self._group(params)
-        return {k:g[k] for k in ('artist','album','catalogs','trackIds','qobuzId') if k in g}
+        with self.lock:
+            g=self._group(params)
+            root=self._snapshot(params)['root']
+        local={k:g[k] for k in ('artist','album','catalogs','trackIds','qobuzId') if k in g}
+        # Only reuse a confirmed link when every scanned audio file belongs
+        # to the same indexed album. Unindexed/ambiguous groups stay manual.
+        with self.library.db() as c:
+            rows=[c.execute('SELECT album_id,album,albumartist FROM tracks WHERE id=? AND available=1',
+                            (ident(root,f['rel']),)).fetchone() for f in g['files'] if f['audio']]
+            if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
+                ids={r['album_id'] for r in rows}
+                if len(ids)==1:
+                    links=links_for(c,next(iter(ids)))
+                    if links:local['links']=links
+        return local
 
     def search_metadata(self,params):
         self.metadata_context(params)
         return self.metadata.search({'provider':params.get('provider'),'keyword':params.get('keyword')})
 
     def fetch_metadata(self,params):
-        return self.metadata.candidate({k:params.get(k) for k in ('provider','url','refresh')},self.metadata_context(params))
+        local=self.metadata_context(params)
+        request={k:params.get(k) for k in ('provider','url','refresh')}
+        provider=request['provider']
+        linked=local.get('links',{}).get(provider)
+        if linked and product_ref(provider,request['url'])==linked:
+            request['field']='identifiers'  # Reuse the confirmed product's raw cache.
+        return self.metadata.candidate(request,local)
 
     def preview(self,params):
         with self.lock:
