@@ -204,6 +204,9 @@ def create_app(test_config=None):
     @app.put('/api/artists/<int:artist_id>/pin')
     def artist_pin(artist_id):
         return jsonify(lib.artists.set_pin(artist_id,body().get('pinned')))
+    @app.put('/api/composers/<int:artist_id>/pin')
+    def composer_pin(artist_id):
+        return jsonify(lib.artists.set_pin(artist_id,body().get('pinned'),role='composer'))
     @app.route('/api/artists/<int:artist>/avatar', methods=['GET','POST','DELETE'])
     def artist_avatar(artist):
         if request.method == 'POST':

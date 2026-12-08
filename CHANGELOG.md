@@ -1,3 +1,12 @@
+## v0.1.181
+
+- Keep explicitly selected catalog source tabs active in single-field acquisition when a product lacks the requested field; retain automatic source fallback before manual selection.
+
+## v0.1.180
+
+- Store composer pins independently from artist pins while keeping the shared identity, artwork and actions.
+- Sort composers by available composed-track count and artists by distinct available album count within the current scope; keep role-specific pins first.
+
 ## v0.1.179
 
 - Limit the shared artist/composer grid to six columns on desktop, with wider spacing and responsive wrapping.

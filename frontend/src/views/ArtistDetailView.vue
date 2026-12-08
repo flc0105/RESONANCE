@@ -116,7 +116,7 @@ async function saveAliases(){
 <section ref="view" id="artist" class="view runtime-view artist-detail">
   <div class="breadcrumb"><RouterLink :to="listLink">{{personLabel}}</RouterLink><ChevronRight class="ic"/><span>{{artist?.name||personLabel+'详情'}}</span></div>
   <template v-if="detail">
-    <ArtistActions :key="artist.id" :artist="artist" @changed="l.revision++" v-slot="{actions,select,busy}">
+    <ArtistActions :key="peoplePath+'/'+artist.id" :artist="artist" :role="composer?'composer':'artist'" @changed="l.revision++" v-slot="{actions,select,busy}">
       <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="composer?actions:[...actions,{key:'aliases',label:'管理别名',icon:Tags,disabled:aliasBusy||l.scan?.running}]" :busy="busy" @select="key=>artistAction(key,select)" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
       <header class="identity">
         <div class="identity-copy"><div class="eyebrow">{{composer?'COMPOSER':'ARTIST'}}</div><h1>{{artist.name}}</h1><div class="summary"><span>{{primary.length}} 张{{composer?'收录专辑':'主创专辑'}}</span><i/><span>{{artist.count}} 首曲目</span><i/><span>{{detail.favorite_count}} 首收藏</span></div></div>

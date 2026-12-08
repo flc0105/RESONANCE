@@ -27,6 +27,7 @@ const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=re
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false)
 const controller=new AbortController();let noticeTimer=null
+let manualProvider=false
 const valid=()=>!controller.signal.aborted
 const call=(action,params={})=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},controller.signal)
 const providerName=computed(()=>provider.value==='apple'?'Apple Music':providerLabels[provider.value])
@@ -108,21 +109,23 @@ async function loadProvider(){
   if(await useCached(current,ref)){if(provider.value===current)await fallbackIfMissing();return}
   if(ref)await fetchMetadata(ref)
 }
-async function switchProvider(value){
-  if(busy.value||provider.value===value||!providers.value.includes(value))return
+async function switchProvider(value,automatic=false){
+  if(busy.value||!valid()||!providers.value.includes(value))return
+  if(!automatic)manualProvider=true
+  if(provider.value===value)return
   provider.value=value;setMetadata(null);url.value=linkedProduct(value);candidates.value=[];error.value='';dismissNotice()
   await loadProvider()
 }
-// A missing field in a resolved product permits fallback; request errors and unmatched releases do not.
+// Automatic acquisition may fall back on a missing field; an explicit tab choice stays selected.
 function hasField(data){
   if(trackKey)return (data.trackCredits||[]).some(t=>t.matched&&trackValues(t).length)
   return field==='genre'?genreOptions(data).length>0:!!data.meta?.[field]
 }
 async function fallbackIfMissing(){
   const data=metadata.value
-  if(!fieldMode||associationMode||!data||hasField(data)||trackKey&&!(data.trackCredits||[]).some(t=>t.matched))return
+  if(manualProvider||!fieldMode||associationMode||!data||hasField(data)||trackKey&&!(data.trackCredits||[]).some(t=>t.matched))return
   const next=providers.value[providers.value.indexOf(provider.value)+1]
-  if(next)await switchProvider(next)
+  if(next)await switchProvider(next,true)
 }
 async function search(){
   if(busy.value||!local.value||!keyword.value.trim())return
