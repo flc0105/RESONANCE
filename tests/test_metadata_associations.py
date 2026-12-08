@@ -58,7 +58,8 @@ class MetadataAssociationTests(unittest.TestCase):
         for field in ('identifiers','composer','lyricist','description','copyright'):
             self.assertEqual(svc.metadata_context({'albumId':'local','field':field})['links'],expected)
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as fetch, patch.object(svc.metadata,'search') as search:
-            result=svc.batch_metadata({'albumId':'local'})
+            result=svc.batch_metadata({'albumId':'local','scope':'album'})
+            svc.batch_metadata({'albumId':'local','scope':'track'})
             self.assertNotIn('missingProviders',result)
             self.assertEqual({call.args[0]['provider']:call.args[0]['url'] for call in fetch.call_args_list},expected)
             search.assert_not_called()
@@ -69,9 +70,11 @@ class MetadataAssociationTests(unittest.TestCase):
         with self.assertRaises(ValueError):svc.associate_metadata({'albumId':'local','links':{'apple':'456','mora':'https://evil.test/package/a/b/'}})
         with svc.library.db() as c:self.assertEqual(links_for(c,'local'),expected)
         svc.associate_metadata({'albumId':'local','links':{'mora':None}})
-        with patch.object(svc.metadata,'candidate') as fetch:
-            self.assertEqual(svc.batch_metadata({'albumId':'local'})['missingProviders'],['mora'])
-            fetch.assert_not_called()
+        with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as fetch:
+            partial=svc.batch_metadata({'albumId':'local','scope':'track'})
+            self.assertNotIn('missingProviders',partial)
+            self.assertIn('未关联',partial['missing']['composer'])
+            self.assertEqual({call.args[0]['provider'] for call in fetch.call_args_list},{'apple'})
         with svc.library.db() as c:
             self.assertEqual(links_for(c,'local'),{'apple':'123','qobuz':'q1'})
             self.assertEqual(get_meta(c,'local')['meta'],{'copyright':'Edited'})
