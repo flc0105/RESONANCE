@@ -1,10 +1,48 @@
 """Shared per-track metadata overlay; the original tags remain read-only."""
 import json
+import re
 import unicodedata
 from .artist_index import ArtistRules
 from .album_meta import genre_values
 
-FIELDS = frozenset(('composer', 'lyricist', 'genre'))
+FIELDS = frozenset(('composer', 'lyricist', 'genre', 'copyright', 'isrc'))
+
+
+def isrc_value(value):
+    """Normalize a valid 12-character ISRC, including the hyphenated form."""
+    if not isinstance(value, str):
+        return ''
+    value = value.strip().upper()
+    if re.fullmatch(r'[A-Z]{2}-[A-Z0-9]{3}-[0-9]{2}-[0-9]{5}', value):
+        value = value.replace('-', '')
+    return value if re.fullmatch(r'[A-Z]{2}[A-Z0-9]{3}[0-9]{7}', value) else ''
+
+
+def isrc_tags(row):
+    from .sources import MORA_ISRC
+    tags = json.loads(row['tags'] or '[]')
+    for key in (MORA_ISRC, 'isrc'):
+        values = {isrc_value(v) for k, v in tags if k.casefold() == key} - {''}
+        if len(values) == 1:
+            return [next(iter(values))]
+        if len(values) > 1:
+            return []
+    return []
+
+
+def field_values(field, values):
+    if field == 'genre':
+        return genre_values(values)
+    if field in ('copyright', 'isrc'):
+        if not isinstance(values, list) or len(values) > 1 or any(not isinstance(v, str) or len(v) > 65536 for v in values):
+            raise ValueError('无效曲目元数据内容')
+        if field == 'isrc' and values:
+            value = isrc_value(values[0])
+            if not value:
+                raise ValueError('无效 ISRC')
+            return [value]
+        return [v.strip() for v in values if v.strip()]
+    return credit_values(values)
 
 
 def name_key(value):
@@ -48,14 +86,19 @@ def effective(row, overlay, protected=()):
     return track(row, overlay, protected)
 
 
-def for_rows(c, rows, protected=()):
-    rows = list(rows)
+def overlays_for(c, rows):
     ids = [r['id'] for r in rows]
     overlays = {}
     for start in range(0, len(ids), 500):
         batch = ids[start:start+500]
         for row in c.execute('SELECT * FROM track_meta WHERE track_id IN ('+','.join('?' for _ in batch)+')', batch):
             overlays[row['track_id']] = {k: json.loads(row[k]) for k in ('meta', 'sources')}
+    return overlays
+
+
+def for_rows(c, rows, protected=()):
+    rows = list(rows)
+    overlays = overlays_for(c, rows)
     return {r['id']: effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected) for r in rows}
 
 
@@ -70,9 +113,15 @@ def album_tracks(library, album_id):
     with library.db() as c:
         c.execute('BEGIN')
         rows = album_rows(c, album_id)
-        values = for_rows(c, rows, library.artists.rules.protected)
+        overlays = overlays_for(c, rows)
         from .effective_metadata import track_tags
-        return [dict({k: r[k] for k in ('id','title','disc','track')}, track_meta=values[r['id']], tag_meta=track_tags(r, library.artists.rules.protected)) for r in rows]
+        result = []
+        for r in rows:
+            overlay = overlays.get(r['id'], {'meta': {}, 'sources': {}})
+            result.append(dict({k: r[k] for k in ('id','title','disc','track')}, saved_track_meta=overlay,
+                               track_meta=effective(r, overlay, library.artists.rules.protected),
+                               tag_meta=track_tags(r, library.artists.rules.protected)))
+        return result
 
 
 def put(c, track_id, overlay):
@@ -100,7 +149,7 @@ def save_changes(c, album_id, changes):
         for field, values in meta.items():
             if not isinstance(sources[field], str) or not sources[field].strip() or sources[field].strip() == 'tag' or len(sources[field]) > 100:
                 raise ValueError('无效曲目元数据来源')
-        meta = {field: (genre_values(values) if field == 'genre' else credit_values(values)) for field, values in meta.items()}
+        meta = {field: field_values(field, values) for field, values in meta.items()}
         seen.add(tid)
         cleaned.append((tid, {'meta': meta, 'sources': sources}))
     for tid, overlay in cleaned:

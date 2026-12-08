@@ -1,15 +1,15 @@
 """Extract per-song metadata and match tracks within the selected release."""
 import json
 from collections import Counter
-from ...track_meta import split_credit_names, name_key
+from ...track_meta import split_credit_names, name_key, isrc_value, isrc_tags
 
 from ...sources import MORA_TRACK, MORA_PRODUCT
 from ..qobuz.tagging import tracks, display_title, track_pos, name
 from . import mora
 from .identifiers import CATALOG_PROVIDERS
 
-TRACK_VALUE_PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
-TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre'}
+TRACK_VALUE_PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',), 'copyright': ('mora', 'qobuz'), 'isrc': ('apple', 'qobuz')}
+TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre', 'track_copyright': 'copyright', 'isrc': 'isrc'}
 
 
 def text(value):
@@ -31,25 +31,29 @@ def credit_names(value, protected):
         return []
 
 
+def scalar_values(value):
+    return [value.strip()] if isinstance(value, str) and value.strip() else []
+
+
 def remote_rows(provider, result, protected, field, localized_genres):
     raw = result['raw']
     if provider == 'apple':
         for t in json.loads(raw)['data'][0]['relationships']['tracks']['data']:
             a = t.get('attributes', {})
             yield dict(id=str(t.get('id') or ''), title=a.get('name'), disc=positive(a.get('discNumber')), track=positive(a.get('trackNumber')),
-                       isrc=text(a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected) if field == 'composer' else []))
+                       isrc=text(isrc_value(a.get('isrc')) or a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected) if field == 'composer' else scalar_values(isrc_value(a.get('isrc'))) if field == 'isrc' else []))
     elif provider == 'qobuz':
         for t in tracks(json.loads(raw)):
             disc, track = track_pos(t)
-            yield dict(id=str(t.get('id') or ''), title=display_title(t), disc=disc, track=track, isrc=text(t.get('isrc')),
-                       duration=positive(t.get('duration')), values=credit_names(name(t, 'composer'), protected) if field == 'composer' else [])
+            yield dict(id=str(t.get('id') or ''), title=display_title(t), disc=disc, track=track, isrc=text(isrc_value(t.get('isrc')) or t.get('isrc')),
+                       duration=positive(t.get('duration')), values=credit_names(name(t, 'composer'), protected) if field == 'composer' else scalar_values(t.get('copyright')) if field == 'copyright' else scalar_values(isrc_value(t.get('isrc'))) if field == 'isrc' else [])
     else:
         for t in mora.parse_metadata(raw).get('trackList') or []:
             if not isinstance(t, dict):
                 continue
             yield dict(id=str(t.get('musicId') or ''), title=t.get('title') or t.get('musicTitle'),
                        disc=positive(t.get('discNumber') or t.get('discNo')), track=positive(t.get('trackNumber') or t.get('trackNo')),
-                       isrc=text(t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected) if field in ('composer', 'lyricist') else [])
+                       isrc=text(isrc_value(t.get('isrc')) or t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected) if field in ('composer', 'lyricist') else scalar_values(t.get('master')) if field == 'copyright' else [])
 
 
 def local_row(row, provider, catalogs, qobuz_id=None):
@@ -67,7 +71,7 @@ def local_row(row, provider, catalogs, qobuz_id=None):
     elif provider == 'apple' and text(row['source']) in ('apple music','apple music jp') and unique('albumid') in catalogs:
         pid = unique('trackid')
     return dict(id=row['id'], provider_id=pid, title=row['title'], disc=row['disc'] or 1, track=row['track'],
-                duration=row['duration'], isrc=text(unique('isrc') or unique('tsrc')))
+                duration=row['duration'], isrc=text(next(iter(isrc_tags(row)), '') or unique('isrc') or unique('tsrc')))
 
 
 def disc_positions(rows):

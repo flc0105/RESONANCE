@@ -7,7 +7,7 @@ import QobuzSettings from '../qobuz/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),capabilities=ref({}),defaults=ref(null),busy=ref(false),error=ref(''),status=ref('')
-const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',composer:'Composer',lyricist:'Lyricist'}
+const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',composer:'Composer',lyricist:'Lyricist',record_label:'Record Label',release_type:'Release Type',isrc:'ISRC'}
 const names={apple:'Apple Music',mora:'mora',qobuz:'Qobuz'}
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))
@@ -33,7 +33,7 @@ onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
         <strong>{{scope==='album'?'Album':'Track'}}</strong>
         <div v-for="(values,key) in profile[scope]" :key="key" class="mm-row">
           <span class="mm-label">{{labels[key]}}</span>
-          <div class="mm-chain">
+          <div class="mm-chain"><template v-if="scope==='track'&&key==='isrc'"><span class="mm-chip mm-fixed">Tag</span><ChevronRight class="ic mm-arrow"/></template>
             <template v-for="(provider,i) in values" :key="provider">
               <ChevronRight v-if="i" class="ic mm-arrow"/>
               <UiSelect v-if="values.length>1" compact class="mm-chip" :model-value="provider" :options="chipOptions(values,i,provider)" :aria-label="names[provider]+' 来源顺序'" :disabled="busy" @update:model-value="v=>chipAction(values,i,v)"/>

@@ -68,7 +68,7 @@ class QobuzMetadata:
                 data, raw, context = client.catalog(aid)
             self.cache.save(cfg, aid, raw, context)
             origin = 'online'
-        meta = mapped_meta(data.get('description'), data.get('release_date_original'), copyright=data.get('copyright'))
+        meta = mapped_meta(data.get('description'), data.get('release_date_original'), copyright=data.get('copyright'), record_label=name(data, 'label'))
         genres = catalog_genres(data)
         if genres:
             meta['genre'] = genres

@@ -43,10 +43,10 @@ class GenreTests(unittest.TestCase):
 
     def test_credits_and_strict_tags(self):
         self.add(row('a','one',[('ALBUMARTIST','Primary'),('ARTIST','Other'),('COMPOSER','A & B、a'),('LYRICIST','Writer'),('COPYRIGHT','Tag copyright'),('GENRE','Pop'),('TCOM','Wrong')]),row('b','one',[('ARTIST','Fallback'),('TCOM','Wrong'),('©wrt','Wrong'),('TCON','Wrong')]))
-        self.assertEqual(self.lib.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'lyricist':['Writer'],'copyright':['Tag copyright']})
-        self.assertEqual(self.lib.track('b',True)['credits'],dict(primary_artist=[],composer=[],lyricist=[],copyright=[]))
+        self.assertEqual(self.lib.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'lyricist':['Writer'],'copyright':['Tag copyright'],'record_label':[]})
+        self.assertEqual(self.lib.track('b',True)['credits'],dict(primary_artist=[],composer=[],lyricist=[],copyright=[],record_label=[]))
         save_meta(self.lib,'one',{'copyright':'External copyright'},{'copyright':'apple'},[{'id':'a','meta':{'composer':['C'],'lyricist':[]},'sources':{'composer':'mora','lyricist':'custom'}}])
-        self.assertEqual(self.lib.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['C'],'lyricist':[],'copyright':['External copyright']})
+        self.assertEqual(self.lib.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['C'],'lyricist':[],'copyright':['External copyright'],'record_label':[]})
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['genre'],['Pop'])
         self.assertEqual(track_tags(row('x','x',[('COMPOSER','A & B')],codec='MP3')), {})
         self.assertEqual(self.lib.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})

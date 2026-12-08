@@ -111,7 +111,7 @@ class AlbumMetaTests(unittest.TestCase):
         params={'provider':'apple','url':'1','field':'description'}; local={'catalogs':[],'trackIds':[]}
         with patch.object(service.apple.client,'catalog',side_effect=lambda *a:payload()) as fetch:
             result=service.candidate(params,local)
-            self.assertEqual(result['meta'],{'release_date':'2025-11-21','copyright':'℗ 2025 sanapri'})
+            self.assertEqual(result['meta'],{'release_date':'2025-11-21','copyright':'℗ 2025 sanapri','release_type':'Album'})
             self.assertEqual(service.candidate(dict(params,field='copyright'),local)['raw'],result['raw']);fetch.assert_called_once()
             attributes['editorialNotes']={'standard':'<p>Long &amp; full</p><p>Second</p>','short':'Short'}
             refreshed=service.candidate(dict(params,refresh=True),local)
@@ -164,3 +164,12 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(catalog_genres({'genre':{'name':'ワールド','slug':'world'},'genres_list':['Musiques du monde']}),['ワールド'])
         self.assertEqual(catalog_genres({'genre':{'name':'アニメ','slug':'anime'}}),['アニメ'])
         self.assertEqual(catalog_genres({'genres_list':['Rock']}),[])
+
+    def test_v188_release_type_title_and_compilation_only(self):
+        for title, flag, expected in [('Song - Single',False,'Single'),('Song - EP',False,'EP'),('Song - EP',True,'Compilation'),('Song',False,'Album'),('Single',False,'Album'),('Long album - single',False,'Single'),('Single Story',False,'Album')]:
+            self.assertEqual(AppleMetadata.release_type({'name':title,'isCompilation':flag,'isSingle':True,'trackCount':1}),expected)
+        self.assertIsNone(AppleMetadata.release_type({}))
+        for value in ('Single','EP','Album','Compilation'):
+            result=save_meta(self.lib,'album',{'release_type':value,'record_label':'Label'}, {'release_type':'apple','record_label':'mora'})
+            self.assertEqual(result['meta'],{'release_type':value,'record_label':'Label'})
+        with self.assertRaises(ValueError):save_meta(self.lib,'album',{'release_type':'Other'}, {})

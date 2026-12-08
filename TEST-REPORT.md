@@ -812,3 +812,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python: 318 runnable tests, 282 passed and 36 skipped; Metadata Manager 3/3, Track Meta 25/25, Organizer 22/22. The new matrix exercises search and fetch for all 8 field/association contexts across 3 providers, with mocked search/network/cache fixtures. One-click settings, scope and fallback regression tests pass. Unfiltered discovery hits the existing missing standalone `migrate_metadata_cache.py` import; excluded that test module in the final run.
 - Changed Python and Vue script syntax checks passed. Headless Chromium static header fixture using actual header markup and CSS: 320/390/800 px, long title, both 28 px icons on one row, no horizontal overflow. This was not a mounted Vue application test.
 - Vite build attempted, blocked by missing Vite. No live provider, Flask HTTP or physical device verification. `apply_rch_patch.py` unavailable; independently verify incremental ZIP CRC and byte-for-byte overlay against the current baseline.
+
+
+## v0.1.188 Extended album and track metadata
+
+- Node 318/318 passed (35 album metadata tests, 5 track information tests); full run includes `tests/*.mjs` and `frontend/tests/*.test.js`.
+- Python 320 runnable tests: 284 passed, 36 skipped, zero failures. Album Meta 10/10, Track Meta 26/26, Metadata Manager 3/3. Excluded the pre-existing migration test module requiring the absent `migrate_metadata_cache.py`. Tests exercise all 12 manual field/association contexts across three providers, actual temporary SQLite caches, fixed sources, valid/missing/invalid ISRC, tag precedence over saved overlay, independent album/track copyright, release type mapping and validation, editing without automatic persistence, and old manual navigation behavior.
+- Python/JavaScript syntax and incremental ZIP overlay verification executed separately. No live APIs, physical devices, full Vue runtime or production build verification; Vite unavailable. Official apply script not supplied.

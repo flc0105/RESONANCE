@@ -345,10 +345,10 @@ class TrackMetaTests(unittest.TestCase):
              patch.object(svc.metadata.qobuz,'candidate',return_value={'url':'https://play.qobuz.com/album/oldq','meta':{}}) as qobuz_fetch:
             album_result=svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':pending})
             result=svc.batch_metadata({'albumId':'album','scope':'track','pendingLinks':pending})
-            self.assertEqual(set(album_result['results']),{'description','release_date','copyright','genre'})
-            self.assertEqual(set(result['results']),{'composer','lyricist','track_genre'})
+            self.assertEqual(set(album_result['results']),{'description','release_date','copyright','genre','release_type'})
+            self.assertEqual(set(result['results']),{'composer','lyricist','track_genre','track_copyright','isrc'})
             self.assertEqual(result['missing'],{})
-            self.assertEqual(album_result['missing'],{})
+            self.assertEqual(set(album_result['missing']),{'record_label'})
             self.assertEqual(album_result['results']['description']['source'],'apple')
             self.assertEqual([r['lyricist'] for r in result['results']['lyricist']['trackCredits']],[['Writer'],[]])
             self.assertEqual(result['results']['track_genre']['trackCredits'][1]['genre'],['Rock','Music'])
@@ -373,19 +373,19 @@ class TrackMetaTests(unittest.TestCase):
         with patch.object(svc.metadata,'search') as search, patch.object(svc.metadata.apple.client,'catalog',return_value=ja), patch.object(svc.metadata.qobuz,'candidate',side_effect=ValueError('offline')), patch('backend.extensions.catalog.mora.metadata') as mora_fetch:
             result=svc.batch_metadata({'albumId':'album','scope':'album'})
             self.assertNotIn('missingProviders',result)
-            self.assertEqual(set(result['results']),{'release_date','copyright','genre'})
-            self.assertEqual(set(result['missing']),{'description'})
+            self.assertEqual(set(result['results']),{'release_date','copyright','genre','release_type'})
+            self.assertEqual(set(result['missing']),{'description','record_label'})
             self.assertIn('offline',result['missing']['description'])
             track=svc.batch_metadata({'albumId':'album','scope':'track'})
-            self.assertEqual(set(track['results']),{'track_genre'})
-            self.assertEqual(set(track['missing']),{'composer','lyricist'})
+            self.assertEqual(set(track['results']),{'track_genre','isrc'})
+            self.assertEqual(set(track['missing']),{'composer','lyricist','track_copyright'})
             self.assertIn('未关联',track['missing']['composer'])
             search.assert_not_called();mora_fetch.assert_not_called()
             # Missing Qobuz must not block Apple, including the configured Description fallback.
             result=svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':{'qobuz':None}})
             self.assertNotIn('missingProviders',result)
             self.assertEqual(result['results']['description']['meta']['description'],'Apple intro')
-            self.assertEqual(result['missing'],{})
+            self.assertEqual(set(result['missing']),{'record_label'})
             search.assert_not_called();mora_fetch.assert_not_called()
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as candidate:
             result=svc.batch_metadata({'albumId':'album','scope':'track','pendingLinks':{'apple':None,'mora':'https://mora.jp/package/123/CAT/'}})
@@ -407,23 +407,23 @@ class TrackMetaTests(unittest.TestCase):
              patch.object(svc,'_fetch',side_effect=lambda params,local,data: {'url':data['url'],'trackCredits':[]}) as fetch, \
              patch.object(svc.metadata,'search') as search:
             result=svc.batch_metadata({'albumId':'album','scope':'track'})
-            self.assertEqual(set(result['results']),{'composer','lyricist','track_genre'})
+            self.assertEqual(set(result['results']),{'composer','lyricist','track_genre','track_copyright','isrc'})
             self.assertEqual(result['missing'],{})
             self.assertEqual([c.args[0]['provider'] for c in candidate.call_args_list],['mora','apple'])
-            self.assertEqual({c.args[0]['field'] for c in fetch.call_args_list},{'composer','lyricist','track_genre'})
+            self.assertEqual({c.args[0]['field'] for c in fetch.call_args_list},{'composer','lyricist','track_genre','track_copyright','isrc'})
             search.assert_not_called()
             candidate.reset_mock();fetch.reset_mock()
             result=svc.batch_metadata({'albumId':'album','scope':'track','pendingLinks':{'apple':None}})
             self.assertNotIn('missingProviders',result)
-            self.assertEqual(set(result['results']),{'composer','lyricist'})
+            self.assertEqual(set(result['results']),{'composer','lyricist','track_copyright'})
             self.assertIn('未关联',result['missing']['track_genre'])
             self.assertEqual([c.args[0]['provider'] for c in candidate.call_args_list],['mora'])
             search.assert_not_called()
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as candidate:
             result=svc.batch_metadata({'albumId':'album','scope':'album'})
             self.assertNotIn('missingProviders',result)
-            self.assertEqual({c.args[0]['provider'] for c in candidate.call_args_list},{'apple'})
-            self.assertEqual(set(result['missing']),{'description','release_date','copyright','genre'})
+            self.assertEqual({c.args[0]['provider'] for c in candidate.call_args_list},{'apple','mora'})
+            self.assertEqual(set(result['missing']),{'description','release_date','copyright','genre','record_label','release_type'})
             with self.assertRaises(ValueError):svc.batch_metadata({'albumId':'album','scope':'invalid'})
         from backend.album_meta import get_meta, links_for
         with self.lib.db() as c:
@@ -707,3 +707,61 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(fetch.call_count,2)
         with self.lib.db() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)
+
+    def test_v188_fixed_sources_and_tag_priority_with_cached_products(self):
+        from backend.sources import MORA_ISRC
+        from backend.track_meta import isrc_tags
+        from backend.extensions.catalog.identifiers import cache_key
+        from backend.album_meta import get_meta
+        svc = MetadataManager(self.lib)
+        mora_url = 'https://mora.jp/package/123/CAT/'
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([[MORA_ISRC.upper(), 'JP-ABC-25-12345'], ['ISRC', 'USABC2512345']]), 'a'))
+        self.assertEqual(isrc_tags({'tags':json.dumps([['ISRC','bad'],[MORA_ISRC,'bad']])}), [])
+        self.assertEqual(isrc_tags({'tags':json.dumps([['isrc','usxyz2412345']])}), ['USXYZ2412345'])
+        ja = apple_response([apple_song('1','A',1,isrc='JPZZZ2512345'),apple_song('2','B',2,isrc='USXYZ2412345')])
+        ja['data'][0]['attributes'].update(name='Remote - EP', isCompilation=False, copyright='Apple album rights', recordLabel='Apple label')
+        en = json.loads(json.dumps(ja))
+        for song in en['data'][0]['relationships']['tracks']['data']:
+            song['attributes']['genreNames']=['Rock']
+        en['data'][0]['attributes']['genreNames']=['Rock']
+        mora_data={'title':'Album','artistName':'Artist','packageId':'CAT','labelcompanyname':'mora label','master':'mora album rights','trackList':[
+            {'musicId':'1','title':'A','trackNo':1,'duration':100,'master':'℗ A & B / C'},
+            {'musicId':'2','title':'B','trackNo':2,'duration':100}]}
+        svc.metadata.cache.save(*cache_key('apple','123'),json.dumps(ja))
+        svc.metadata.cache.save('apple','123','jp','en-US',json.dumps(en))
+        svc.metadata.cache.save(*cache_key('mora',mora_url),'moraCallback('+json.dumps(mora_data)+');')
+        save_meta(self.lib,'album',{'copyright':'Old'}, {'copyright':'apple'}, [dict(id='a',meta={'isrc':['USABC2512345']},sources={'isrc':'custom'})],links={'apple':'123','mora':mora_url,'qobuz':'q1'})
+        with patch.object(svc.metadata.apple.client,'catalog',side_effect=AssertionError('unexpected Apple network')), \
+             patch('backend.extensions.catalog.mora.metadata',side_effect=AssertionError('unexpected mora network')), \
+             patch.object(svc.metadata.qobuz,'candidate',return_value={'url':'https://play.qobuz.com/album/q1','meta':{'copyright':'Qobuz rights','record_label':'Wrong'}}) as qobuz:
+            album = svc.batch_metadata({'albumId':'album','scope':'album'})['results']
+            self.assertEqual(album['copyright']['meta'],{'copyright':'Apple album rights'})
+            self.assertEqual(album['record_label']['meta'],{'record_label':'mora label'})
+            self.assertEqual(album['release_type']['meta'],{'release_type':'EP'})
+            result = svc.batch_metadata({'albumId':'album','scope':'track'})['results']
+            self.assertEqual([r['copyright'] for r in result['track_copyright']['trackCredits']],[['℗ A & B / C'],[]])
+            self.assertEqual([r['isrc'] for r in result['isrc']['trackCredits']],[['JPABC2512345'],['USXYZ2412345']])
+            self.assertEqual(result['isrc']['trackCredits'][0]['source'],'tag')
+            qobuz.assert_called_once()  # Description only; never a fallback for new fields.
+            partial = svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':{'mora':None}})
+            self.assertNotIn('record_label',partial['results'])
+            partial = svc.batch_metadata({'albumId':'album','scope':'track','pendingLinks':{'apple':None}})
+            self.assertEqual(partial['results']['track_copyright']['source'],'mora')
+            self.assertEqual(partial['results']['isrc']['source'],'tag')
+            self.assertEqual(partial['results']['isrc']['trackCredits'][1]['isrc'],[])
+        row=album_tracks(self.lib,'album')[0]
+        self.assertEqual(row['saved_track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(row['track_meta']['meta']['isrc'],['JPABC2512345'])
+        self.assertEqual(row['track_meta']['sources']['isrc'],'tag')
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Old'})
+            self.assertEqual(saved(c,'b')['meta'],{})
+        save_meta(self.lib,'album',{'copyright':'Apple album rights','record_label':'mora label','release_type':'EP'}, {}, [dict(id='b',meta={'copyright':['℗ A & B / C'],'isrc':['US-XYZ-24-12345']},sources={'copyright':'mora','isrc':'apple'})])
+        credits=self.lib.track('b',True)['credits']
+        self.assertEqual(credits['record_label'],['mora label'])
+        self.assertEqual(credits['copyright'],['℗ A & B / C'])
+        self.assertEqual(self.lib.track('b')['track_meta']['meta']['isrc'],['USXYZ2412345'])
+        for field, values in [('isrc',['wrong']),('isrc',['USXYZ2412345','JPABC2512345']),('copyright',['one','two'])]:
+            with self.assertRaises(ValueError):
+                save_meta(self.lib,'album',{}, {}, [dict(id='b',meta={field:values},sources={field:'custom'})])
