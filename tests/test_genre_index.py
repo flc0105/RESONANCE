@@ -1,0 +1,67 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from backend.library import Library
+from backend.album_meta import save_meta
+from backend.effective_metadata import track_tags
+
+
+def row(tid, aid, tags, **kw):
+    return dict(dict(id=tid,root='r',rel=tid+'.flac',title=tid,artist='Performer',albumartist='Fallback',album=aid,album_id=aid,codec='FLAC',disc=1,track=1,available=1,tags=json.dumps(tags),search=tid,cover=aid), **kw)
+
+
+class GenreTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
+        self.base=Path(temp.name);self.lib=Library(self.base/'data',self.base/'config.json')
+
+    def add(self,*rows):
+        with self.lib.db() as c:
+            for r in rows:self.lib.index_track(c,r)
+
+    def genres(self):
+        return {r['id']:r for r in self.lib.genres()}
+
+    def test_independent_overlays_and_case_identity(self):
+        self.add(row('a','one',[('GENRE','j-pop'),('GENRE','J-POP'),('STYLE','Wrong')]),row('b','one',[('genre','J-Pop')]),row('c','two',[('GENRE','Rock')]),row('d','two',[('TCON','Wrong'),('GENRE','Wrong')],codec='MP3'))
+        save_meta(self.lib,'one',{'genre':['J-Pop']},{'genre':'apple'},[{'id':'b','meta':{'genre':['Rock']},'sources':{'genre':'apple'}}])
+        g=self.genres();self.assertEqual(set(g),{'j-pop','rock'});self.assertEqual((g['j-pop']['name'],g['j-pop']['albums'],g['j-pop']['tracks']),('J-Pop',1,1));self.assertEqual((g['rock']['albums'],g['rock']['tracks']),(1,2))
+        self.assertEqual([x['id'] for x in self.lib.genres('rock','albums')['items']],['two'])
+        self.assertEqual({x['id'] for x in self.lib.genres('rock','tracks')['items']},{'b','c'})
+        self.assertEqual(self.lib.genres('rock','tracks',limit=1)['total'],2)
+        self.assertEqual(self.lib.genres('rock','tracks',limit=1,offset=1)['items'][0]['id'],self.lib.genres('rock','tracks')['items'][1]['id'])
+        save_meta(self.lib,'one',{}, {},[{'id':'b','meta':{},'sources':{}}])
+        self.assertEqual(self.genres()['j-pop']['tracks'],2)
+        self.assertEqual(self.lib.tracks(album='one')['effective_album_meta']['sources']['genre'],'tag')
+        with self.lib.db() as c:c.execute("UPDATE tracks SET available=0 WHERE id='a'")
+        self.assertEqual(self.genres()['j-pop']['tracks'],1)
+        with self.lib.db() as c:c.execute("UPDATE tracks SET album_id='three',tags=? WHERE id='b'",(json.dumps([['GENRE','Anime']]),))
+        self.assertNotIn('j-pop',self.genres());self.assertEqual(self.genres()['anime']['albums'],1)
+        with self.lib.db() as c:c.execute("DELETE FROM tracks WHERE id='b'")
+        self.assertNotIn('anime',self.genres())
+
+    def test_credits_and_strict_tags(self):
+        self.add(row('a','one',[('ALBUMARTIST','Primary'),('ARTIST','Other'),('COMPOSER','A & B、a'),('LYRICIST','Writer'),('COPYRIGHT','Tag copyright'),('GENRE','Pop'),('TCOM','Wrong')]),row('b','one',[('ARTIST','Fallback'),('TCOM','Wrong'),('©wrt','Wrong'),('TCON','Wrong')]))
+        self.assertEqual(self.lib.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'lyricist':['Writer'],'copyright':['Tag copyright']})
+        self.assertEqual(self.lib.track('b',True)['credits'],dict(primary_artist=[],composer=[],lyricist=[],copyright=[]))
+        save_meta(self.lib,'one',{'copyright':'External copyright'},{'copyright':'apple'},[{'id':'a','meta':{'composer':['C'],'lyricist':[]},'sources':{'composer':'mora','lyricist':'custom'}}])
+        self.assertEqual(self.lib.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['C'],'lyricist':[],'copyright':['External copyright']})
+        self.assertEqual(self.lib.track('a')['track_meta']['meta']['genre'],['Pop'])
+        self.assertEqual(track_tags(row('x','x',[('COMPOSER','A & B')],codec='MP3')), {})
+        self.assertEqual(self.lib.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})
+
+    def test_first_open_existing_database_and_transaction_rollback(self):
+        self.add(row('a','one',[('GENRE','Anime')]))
+        # Model an existing database before the derived-index schema was installed.
+        with self.lib.db() as c:
+            for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'genre_%'").fetchall():c.execute('DROP TRIGGER '+name)
+            for name in ('genre_dirty','album_genres','track_genres'):c.execute('DROP TABLE '+name)
+        self.lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(self.genres()['anime']['tracks'],1)
+        with self.assertRaises(RuntimeError):
+            with self.lib.db() as c:
+                c.execute("UPDATE tracks SET tags='[]' WHERE id='a'");raise RuntimeError('rollback')
+        self.assertEqual(self.genres()['anime']['tracks'],1)
+        self.lib=Library(self.base/'data',self.base/'config.json')
+        self.assertEqual(self.genres()['anime']['tracks'],1)
