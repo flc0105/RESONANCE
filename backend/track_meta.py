@@ -33,7 +33,7 @@ def split_credit_names(value, protected=()):
         return credit_values(value)
     if not isinstance(value, str) or not value.strip():
         return []
-    rules = ArtistRules({'separators': [',', '，', '、', ';', '；', '&', '＆', '\n', ' / '],
+    rules = ArtistRules({'separators': [',', '，', '、', ';', '；', '&', '＆', '\n', '/'],
                          'protected_names': list(protected)})
     return credit_values(rules.split(value))
 

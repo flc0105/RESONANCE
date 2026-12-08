@@ -11,3 +11,10 @@ export function playbackLink(route, path) {
 export function playbackTarget(route, current) {
   return inspectedId(route) || current?.id || null
 }
+
+// Replace only within the same playback context; entering or leaving a preview is a new visit.
+export function replacePlaybackLink(from, to) {
+  const target = typeof to === 'string' ? {path:to} : to
+  return playbackTabs.includes(from.path) && playbackTabs.includes(target.path)
+    && inspectedId(from) === inspectedId(target)
+}

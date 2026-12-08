@@ -51,7 +51,7 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(split_credit_names('MYTH & ROID / TK', protected), ['MYTH & ROID', 'TK'])
         self.assertEqual(split_credit_names('MYTH & ROID', protected), ['MYTH & ROID'])
         self.assertEqual(split_credit_names('TK / MYTH & ROID', protected), ['TK', 'MYTH & ROID'])
-        self.assertEqual(split_credit_names('AC/DC / TK', protected), ['AC/DC', 'TK'])
+        self.assertEqual(split_credit_names('AC/DC / TK', protected + ['AC/DC']), ['AC/DC', 'TK'])
         self.assertEqual(split_credit_names(['MYTH & ROID / TK'], protected), ['MYTH & ROID / TK'])
         row = local('a', 'A', 1, [('COMPOSER', 'MYTH & ROID / TK'), ('LYRICIST', 'MYTH & ROID / TK')])
         expected = ['MYTH & ROID', 'TK']
@@ -59,6 +59,23 @@ class TrackMetaTests(unittest.TestCase):
         raw = 'moraCallback(' + json.dumps({'trackList': [{'musicId': '1', 'title': 'A', 'trackNo': 1, 'duration': 100, 'composer': 'MYTH & ROID / TK', 'lyrics': 'MYTH & ROID / TK'}]}) + ')'
         for field in ('composer', 'lyricist'):
             result = match('mora', {'raw': raw, 'catalogs': []}, [row], protected, field=field)
+            self.assertTrue(result[0]['matched'])
+            self.assertEqual(result[0][field], expected)
+
+    def test_credit_unspaced_slash(self):
+        value = "トミタカズキ/Diggy-MO'"
+        expected = ['トミタカズキ', "Diggy-MO'"]
+        for separator in ('/', ' /', '/ ', ' / '):
+            self.assertEqual(split_credit_names(separator.join(expected)), expected)
+            self.assertEqual(split_credit_names('MYTH & ROID'+separator+'TK', ['MYTH & ROID']), ['MYTH & ROID', 'TK'])
+            self.assertEqual(split_credit_names('TK'+separator+'AC/DC', ['AC/DC']), ['TK', 'AC/DC'])
+        self.assertEqual(split_credit_names('/A//B/A/'), ['A', 'B'])
+        self.assertEqual(split_credit_names([value]), [value])
+        row = local('a', 'A', 1, [('COMPOSER', value), ('LYRICIST', value)])
+        self.assertEqual(track_tags(row), {'composer': expected, 'lyricist': expected})
+        raw = 'moraCallback(' + json.dumps({'trackList': [{'musicId': '1', 'title': 'A', 'trackNo': 1, 'duration': 100, 'composer': value, 'lyrics': value}]}) + ')'
+        for field in ('composer', 'lyricist'):
+            result = match('mora', {'raw': raw, 'catalogs': []}, [row], [], field=field)
             self.assertTrue(result[0]['matched'])
             self.assertEqual(result[0][field], expected)
 

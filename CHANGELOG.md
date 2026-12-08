@@ -1,3 +1,8 @@
+## v0.1.185
+
+- Recognize slash with or without surrounding whitespace in scalar Composer and Lyricist credits; honor protected names and preserve structured lists.
+- Replace navigation between playback tabs within the same live or inspected context, retaining normal history when entering playback, changing inspected track, or returning to live playback via the player bar. Keep Queue and library navigation independent.
+
 ## v0.1.184
 
 - Recognize spaced slash (` / `) in the shared Composer/Lyricist splitter so protected names remain intact at that boundary. Preserve explicit multi-value names and saved overlays.
