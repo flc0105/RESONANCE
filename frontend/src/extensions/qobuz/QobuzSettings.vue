@@ -9,7 +9,7 @@ const emit=defineEmits(['close','saved'])
 const form=ref({app_id:'',app_secret:'',token:'',proxy:'',max_retries:5,retry_delay:2}),saved=ref(null)
 const candidates=ref([]),candidate=ref(''),busy=ref('load'),error=ref(''),status=ref('')
 const controller=new AbortController()
-const call=(action,params={})=>dispatch(props.metadataOnly?'organizer':'qobuz',props.metadataOnly?'qobuz.'+action:action,params,controller.signal)
+const call=(action,params={})=>dispatch(props.metadataOnly?'metadata-manager':'qobuz',props.metadataOnly?'qobuz.'+action:action,params,controller.signal)
 async function run(kind,fn){
   busy.value=kind;error.value='';status.value=''
   try{await fn()}catch(e){if(!controller.signal.aborted)error.value=e.message}
@@ -32,6 +32,7 @@ onMounted(load);onBeforeUnmount(()=>controller.abort())
 </script>
 <template>
   <UiDialog :model-value="true" title="Qobuz 设置" :busy="!!busy" @update:model-value="emit('close')">
+    <slot name="header" :busy="!!busy"/>
     <form class="qd-settings" @submit.prevent="save">
       <label>App ID<div class="qd-field-row"><input v-model.trim="form.app_id" class="field" :disabled="!!busy" autocomplete="off" inputmode="numeric"/><button type="button" class="btn" :disabled="!!busy" title="获取 Web Player App ID" aria-label="获取 App ID" @click="discover('app_id')"><RefreshCw class="ic" :class="{spinning:busy==='app_id'}"/></button></div></label>
       <label v-if="!metadataOnly">App Secret<div class="qd-field-row"><input v-model.trim="form.app_secret" class="field" type="password" :placeholder="saved?.has_secret&&form.app_id===saved.app_id?'已保存，留空保留':'输入配套 App Secret'" autocomplete="new-password" :disabled="!!busy"/><button class="btn" type="button" :disabled="!!busy||!form.app_id" title="获取 App Secret 候选" aria-label="获取 App Secret" @click="discover('app_secret')"><RefreshCw class="ic" :class="{spinning:busy==='app_secret'}"/></button></div></label>

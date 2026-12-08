@@ -7,8 +7,8 @@ from unittest.mock import patch
 from backend.album_meta import save_meta
 from backend.library import Library
 from backend.track_meta import album_tracks, credit_values, split_credit_names, saved, transfer, tag_composer
-from backend.extensions.organizer.service import AlbumOrganizer
-from backend.extensions.organizer.track_credits import match
+from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.catalog.track_credits import match
 from backend.extensions.qobuz.tagging import values as qobuz_tag_values
 from backend.sources import MORA_TRACK, MORA_PRODUCT
 
@@ -82,7 +82,8 @@ class TrackMetaTests(unittest.TestCase):
     def test_apple_match_and_shared_cache(self):
         songs=[apple_song('2','B',2,'鎖那 & samayuzame'),apple_song('1','A',1,'First'),apple_song('3','Extra',3,'X')]
         data=apple_response(songs)
-        svc=AlbumOrganizer(self.lib);self.addCleanup(svc.close)
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        profile=svc.get_settings({})['profile'];profile['track']['composer']=['apple'];svc.save_settings({'profile':profile})
         url='https://music.apple.com/jp/album/a/123'
         with patch.object(svc.metadata.apple.client,'catalog',return_value=data) as fetch:
             svc.fetch_metadata({'albumId':'album','provider':'apple','url':url,'field':'description'})
@@ -120,9 +121,9 @@ class TrackMetaTests(unittest.TestCase):
         # Exercise actual Organizer candidate and cache paths without a network request.
         with self.lib.db() as c:
             for row in rows: self.lib.index_track(c,row)
-        svc = AlbumOrganizer(self.lib); self.addCleanup(svc.close)
+        svc = MetadataManager(self.lib); self.addCleanup(svc.close)
         params = {'albumId':'mora-example','provider':'mora','url':'https://mora.jp/package/00000175/TCJPR0000393903/','field':'composer'}
-        with patch('backend.extensions.organizer.mora.metadata', return_value=(data,raw)) as fetch:
+        with patch('backend.extensions.catalog.mora.metadata', return_value=(data,raw)) as fetch:
             for _ in range(2):
                 result = svc.fetch_metadata(params)
                 self.assertEqual([r['composer'] for r in result['trackCredits']], expected)
@@ -183,9 +184,10 @@ class TrackMetaTests(unittest.TestCase):
             dict(id=2,title='B',track_number=2,media_number=1,duration=100,
                  performers='Another, Composer')]}}
         raw=json.dumps(data,ensure_ascii=False).encode('utf-8')
-        svc=AlbumOrganizer(self.lib);self.addCleanup(svc.close)
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        profile=svc.get_settings({})['profile'];profile['track']['composer']=['qobuz'];svc.save_settings({'profile':profile})
         for origin in ('cache','history'):
-            with self.subTest(origin=origin), patch.object(svc.metadata.qobuz.cache,'load',return_value=(data,raw,{},origin)), patch('backend.extensions.organizer.qobuz.Client') as client:
+            with self.subTest(origin=origin), patch.object(svc.metadata.qobuz.cache,'load',return_value=(data,raw,{},origin)), patch('backend.extensions.catalog.qobuz.Client') as client:
                 result=svc.fetch_metadata({'albumId':'album','provider':'qobuz','url':aid,'field':'composer'})
                 self.assertEqual([r['composer'] for r in result['trackCredits']],[['澤野弘之'],[]])
                 self.assertEqual(result['raw'].encode('utf-8'),raw)
@@ -204,9 +206,9 @@ class TrackMetaTests(unittest.TestCase):
             dict(musicId='a', title='A', trackNo=1, duration=100, composer='mikito', lyrics='鎖那,mikito'),
             dict(musicId='b', title='B', trackNo=2, duration=100, composer='鎖那', lyrics=None, lyricsKana='サナ')]}
         raw='moraCallback('+json.dumps(data,ensure_ascii=False)+');'
-        svc=AlbumOrganizer(self.lib);self.addCleanup(svc.close)
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
         params={'albumId':'album','provider':'mora','url':'https://mora.jp/package/00000175/CAT/','field':'composer'}
-        with patch('backend.extensions.organizer.mora.metadata',return_value=(data,raw)) as fetch:
+        with patch('backend.extensions.catalog.mora.metadata',return_value=(data,raw)) as fetch:
             composer=svc.fetch_metadata(params)
             lyricist=svc.fetch_metadata(dict(params,field='lyricist'))
             self.assertEqual(fetch.call_count,1)
@@ -222,7 +224,7 @@ class TrackMetaTests(unittest.TestCase):
         # English titles and order differ; genres must follow song IDs, not position or album classification.
         en=apple_response([apple_song('2','Translated B',2,'TK',genreNames=['Rock','Music','rock']),apple_song('1','Translated A',1,'TK',genreNames=['J-Pop','Music','Anime'])])
         en['data'][0]['attributes']['genreNames']=['J-Pop','Music']
-        svc=AlbumOrganizer(self.lib);self.addCleanup(svc.close)
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
         params={'albumId':'album','provider':'apple','url':'123','field':'track_genre'}
         with patch.object(svc.metadata.apple.client,'catalog',side_effect=lambda region,path,deadline: en if 'l=en-US' in path else ja) as fetch:
             first=svc.fetch_metadata(params)
@@ -254,7 +256,7 @@ class TrackMetaTests(unittest.TestCase):
         effective=self.lib.track('a')['track_meta']
         self.assertEqual(effective['meta'],{'composer':['Local','Earth, Wind & Fire'],'lyricist':['A; B','C & D'],'genre':['Rock']})
         self.assertEqual(effective['sources']['composer'],'tag')
-        for bad in ({'id':'a','meta':{'lyricist':['A']},'sources':{'lyricist':'apple'}},{'id':'a','meta':{'genre':['Rock']},'sources':{'genre':'mora'}},{'id':'a','meta':{'lyrics':['X']},'sources':{'lyrics':'mora'}}):
+        for bad in ({'id':'a','meta':{'lyricist':['A']},'sources':{'lyricist':''}},{'id':'a','meta':{'genre':['Rock']},'sources':{'genre':'tag'}},{'id':'a','meta':{'lyrics':['X']},'sources':{'lyrics':'mora'}}):
             with self.assertRaises(ValueError):save_meta(self.lib,'album',{}, {},[bad])
         with self.lib.db() as c:
             from backend.track_meta import metadata_conflicts

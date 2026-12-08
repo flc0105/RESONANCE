@@ -9,8 +9,9 @@ from unittest.mock import patch
 from backend.library import Library
 from backend.album_meta import save_meta, relocate_meta
 from backend.metadata_cache import MetadataCache
-from backend.metadata_links import cache_key, links_for
-from backend.extensions.organizer.service import AlbumOrganizer
+from backend.extensions.catalog.identifiers import cache_key
+from backend.album_meta import links_for
+from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.qobuz.catalog_cache import CatalogCache
 from migrate_metadata_cache import migrate
 
@@ -46,7 +47,7 @@ class MigrationTests(unittest.TestCase):
         # Simulate the exact v158 schema without the two new tables.
         save_meta(self.lib,'local',{'copyright':'existing'},{'copyright':'manual'})
         with self.lib.db() as c:
-            c.execute('DROP TABLE metadata_cache');c.execute('DROP TABLE album_metadata_links')
+            c.execute('DROP TABLE metadata_cache')
         apple=apple_raw(); english=b'{"data":[{"id":"123","type":"albums","attributes":{"genreNames":["Rock"]}}]}'
         mora='moraCallback({"title":"Album","trackList":[{"composer":"鎖那","trackNo":1}]});'.encode()
         qobuz,ctx=qobuz_raw(); qscope='a'*64
@@ -77,15 +78,16 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(len(list(self.data.glob('metadata_cache.pre-v159.*'))),0)
 
     def test_links_are_confirmed_atomic_reused_after_restart_and_relocated(self):
-        svc=AlbumOrganizer(self.lib);self.addCleanup(svc.close)
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
         raw=apple_raw()
         params={'albumId':'local','provider':'apple','url':APPLE_URL,'field':'copyright'}
         with patch.object(svc.metadata.apple.client,'catalog',return_value=json.loads(raw)) as network:
             candidate=svc.fetch_metadata(params);network.assert_called_once()
         self.assertEqual(svc.metadata_context(params)['links'],{})
         save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},links={'apple':candidate['url'],'mora':MORA_URL+'?test=1'})
-        self.lib=Library(self.data,self.data/'config.json');svc2=AlbumOrganizer(self.lib);self.addCleanup(svc2.close)
+        self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
+        profile=svc2.get_settings({})['profile'];profile['track']['composer']=['apple'];svc2.save_settings({'profile':profile})
         with patch.object(svc2.metadata.apple.client,'catalog',side_effect=AssertionError('network forbidden')):
             again=svc2.fetch_metadata(dict(params,url=links['apple'],field='composer'))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['trackCredits'][0]['composer'],['鎖那','岸田勇気'])

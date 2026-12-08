@@ -426,7 +426,7 @@ test('extension page exposes an empty-safe title action target without a separat
 
 test('dialog result is returned exactly once and old sessions cannot return or close the new one',async()=>{
   const {host,calls,loads,access}=await hostFixture();const results=[]
-  access(true);calls[0].resolve(['organizer']);await flush()
+  access(true);calls[0].resolve(['metadata-manager']);await flush()
   const [action]=host.actions('album.meta.description')
   const first=host.open(action,{albumId:'A'},data=>results.push(data));loads[0].resolve({default:'panel'});await first
   const old=host.active.value
@@ -441,13 +441,14 @@ test('dialog result is returned exactly once and old sessions cannot return or c
 })
 
 
-test('Organizer contributes settings only at plugin management, independent of Downloader',async()=>{
+test('Metadata Manager contributes settings only at plugin management, independent of Downloader',async()=>{
   assert.deepEqual(registeredActions(['qobuz'],'extension.settings'),[])
-  const [action]=registeredActions(['organizer'],'extension.settings')
-  assert.equal(action.label,'Qobuz 设置');assert.equal(action.extensionId,'organizer');assert.equal(action.ownsDialog,true)
-  const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('organizer/MetadataPanel.vue'),wrapper=await src('organizer/QobuzMetadataSettings.vue')
+  assert.deepEqual(registeredActions(['organizer'],'extension.settings'),[])
+  const [action]=registeredActions(['metadata-manager'],'extension.settings')
+  assert.equal(action.label,'Metadata Manager 设置');assert.equal(action.extensionId,'metadata-manager');assert.equal(action.ownsDialog,true)
+  const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('shared/catalog/MetadataPanel.vue'),wrapper=await src('metadata-manager/MetadataSettings.vue')
   assert.match(management,/actions\('extension.settings'\)/);assert.match(management,/a.extensionId===item.id&&item.state==='enabled'/);assert.match(management,/@click="open\(action,\{\}\)"/)
   assert.match(host,/<component v-if="active\?\.action.ownsDialog&&active.component"/);assert.match(host,/<UiDialog v-else/)
-  assert.match(wrapper,/<QobuzSettings metadata-only/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
-  const f=await hostFixture();f.access(true);f.calls[0].resolve(['organizer']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
+  assert.match(wrapper,/<QobuzSettings[^>]*metadata-only/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
+  const f=await hostFixture();f.access(true);f.calls[0].resolve(['metadata-manager']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
 })

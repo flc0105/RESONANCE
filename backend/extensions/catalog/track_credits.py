@@ -1,12 +1,13 @@
 """Extract per-song metadata candidates and match the selected release conservatively."""
 import json
 from collections import Counter
-from ...track_meta import split_credit_names, name_key, PROVIDERS
+from ...track_meta import split_credit_names, name_key
 
 from ...sources import MORA_TRACK, MORA_PRODUCT
 from ..qobuz.tagging import tracks, display_title, track_pos, name
 from . import mora
 
+PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',)}
 TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre'}
 
 

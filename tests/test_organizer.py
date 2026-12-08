@@ -17,8 +17,9 @@ from backend.library import Library, ident
 from backend.file_locations import relocate_files, same_location
 from backend.lyrics import save_lyric_offset, resolve
 from backend.extensions.organizer.service import AlbumOrganizer, spec_label
+from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.state import ExtensionState
-from backend.extensions.organizer import mora
+from backend.extensions.catalog import mora
 from backend.extensions.organizer.rules import source_for, validate_rules, year_for
 from backend.sources import MORA_MARKER as MARKER, MORA_PRODUCT as PRODUCT, MORA_TRACK as TRACK
 
@@ -153,30 +154,33 @@ class OrganizerTests(unittest.TestCase):
     def test_online_metadata_shared_context(self):
         audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scan()
         album_id=self.lib.track(self.old)['album_id']
-        scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id}
+        scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id,'field':'description'}
+        manager=MetadataManager(self.lib)
         local=self.svc.metadata_context(scope)
-        self.assertEqual(dict(local,links={}),self.svc.metadata_context(album))
+        self.assertEqual(dict(local,links={},providers=['qobuz','apple','mora']),manager.metadata_context(album))
         self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
-        for context in (scope,album):
-            with patch.object(self.svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
-                self.assertEqual(self.svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
-            with patch('backend.extensions.organizer.mora.candidate',return_value={'date':'2020','raw':'moraCallback({});'}) as candidate:
+        for svc,context in ((self.svc,scope),(manager,album)):
+            with patch.object(svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
+                self.assertEqual(svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
+            with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({});'}) as candidate:
                 url='https://mora.jp/package/123/CAT/'
-                self.assertEqual(self.svc.fetch_metadata(dict(context,provider='mora',url=url)),{'date':'2020','raw':'moraCallback({});','cacheOrigin':'online'});candidate.assert_called_once_with(url,['CAT'],['T1'])
+                origin='online' if svc is self.svc else 'cache'
+                self.assertEqual(svc.fetch_metadata(dict(context,provider='mora',url=url)),{'date':'2020','raw':'moraCallback({});','cacheOrigin':origin})
+                candidate.assert_called_once_with(url,['CAT'],['T1'],**({} if origin=='online' else {'raw':'moraCallback({});'}))
         with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
-        with self.assertRaises(KeyError):self.svc.metadata_context({'albumId':'missing'})
-        self.assertNotIn('mora.search',self.svc.actions)
-        self.assertNotIn('mora.metadata',self.svc.actions)
+        with self.assertRaises(KeyError):manager.metadata_context({'albumId':'missing','field':'description'})
+        self.assertNotIn('qobuz.settings.get',self.svc.actions)
+        self.assertNotIn('scan',manager.actions)
 
-    def test_metadata_and_organizer_disable_together(self):
-        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer},self.lib)
-        album={'albumId':self.lib.track(self.old)['album_id']}
-        self.assertEqual(state.dispatch('organizer','metadata.context',album)['album'],'Album')
+    def test_metadata_and_organizer_disable_independently(self):
+        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'metadata-manager':MetadataManager},self.lib)
+        album={'albumId':self.lib.track(self.old)['album_id'],'field':'description'}
         state.set_enabled('organizer',False)
-        for action in ('metadata.context','metadata.search','metadata.fetch','scan'):
-            with self.assertRaises(KeyError):state.dispatch('organizer',action,album)
-        state.set_enabled('organizer',True)
-        self.assertEqual(state.dispatch('organizer','metadata.context',album)['album'],'Album')
+        self.assertEqual(state.dispatch('metadata-manager','metadata.context',album)['album'],'Album')
+        with self.assertRaises(KeyError):state.dispatch('organizer','scan',{})
+        state.set_enabled('organizer',True);state.set_enabled('metadata-manager',False)
+        self.assertIn('rules',state.dispatch('organizer','settings.get',{}))
+        with self.assertRaises(KeyError):state.dispatch('metadata-manager','metadata.context',album)
         state.set_enabled('organizer',False)
 
     def test_cross_device_copy_path_and_settings(self):

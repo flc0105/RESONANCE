@@ -3,7 +3,7 @@ import json
 import re
 import unicodedata
 from datetime import date
-from .metadata_links import save_links, relocate_links
+
 
 FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre'))
 
@@ -47,6 +47,40 @@ def get_meta(c, album_id):
     return {key: json.loads(row[key]) if row else {} for key in ('meta', 'sources')}
 
 
+def identifiers_for(c, album_id):
+    row = c.execute('SELECT identifiers FROM album_meta WHERE album_id=?', (album_id,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def links_for(c, album_id):
+    return {provider: value['url' if provider == 'mora' else 'id']
+            for provider, value in identifiers_for(c, album_id).items()}
+
+
+def updated_identifiers(c, album_id, changes):
+    from .extensions.catalog.identifiers import product_ref
+    result = identifiers_for(c, album_id)
+    if changes is None:
+        return result
+    if not isinstance(changes, dict) or set(changes) - {'apple', 'mora', 'qobuz'}:
+        raise ValueError('无效平台商品关联')
+    for provider, value in changes.items():
+        if value is None:
+            result.pop(provider, None)
+            continue
+        ref = product_ref(provider, value)
+        result[provider] = {'url': ref} if provider == 'mora' else {'id': ref, 'storefront': 'jp'} if provider == 'apple' else {'id': ref}
+    return result
+
+
+def put(c, album_id, meta, sources, identifiers):
+    if meta or sources or identifiers:
+        c.execute('INSERT INTO album_meta(album_id,meta,sources,identifiers) VALUES(?,?,?,?) ON CONFLICT(album_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources,identifiers=excluded.identifiers',
+                  (album_id, *(json.dumps(value, ensure_ascii=False) for value in (meta, sources, identifiers))))
+    else:
+        c.execute('DELETE FROM album_meta WHERE album_id=?', (album_id,))
+
+
 def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
     if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) - FIELDS:
         raise ValueError('无效专辑元数据')
@@ -60,7 +94,7 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
             value = value.strip()
         if not value:
             continue
-        source = sources.get(key, 'manual')
+        source = sources.get(key, 'custom')
         if not isinstance(source, str) or not source.strip() or len(source) > 100:
             raise ValueError('无效元数据来源')
         cleaned[key] = release_date(value) if key == 'release_date' else value
@@ -69,16 +103,11 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
-        if links is not None:
-            save_links(c, album_id, links)
+        identifiers = updated_identifiers(c, album_id, links)
         if track_changes is not None:
             from .track_meta import save_changes
             save_changes(c, album_id, track_changes)
-        if cleaned:
-            c.execute('INSERT INTO album_meta(album_id,meta,sources) VALUES(?,?,?) ON CONFLICT(album_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources',
-                      (album_id, json.dumps(cleaned, ensure_ascii=False), json.dumps(provenance, ensure_ascii=False)))
-        else:
-            c.execute('DELETE FROM album_meta WHERE album_id=?', (album_id,))
+        put(c, album_id, cleaned, provenance, identifiers)
     return {'meta': cleaned, 'sources': provenance}
 
 
@@ -88,14 +117,12 @@ def relocate_meta(c, moves):
         if len(destinations) != 1 or old in destinations or c.execute('SELECT 1 FROM tracks WHERE album_id=? LIMIT 1', (old,)).fetchone():
             continue
         target = next(iter(destinations))
-        relocate_links(c, old, target)
-        original = get_meta(c, old)
-        if not original['meta']:
-            continue
-        existing = get_meta(c, target)
-        if existing['meta'] and existing != original:
+        original, existing = get_meta(c, old), get_meta(c, target)
+        old_ids, new_ids = identifiers_for(c, old), identifiers_for(c, target)
+        if any(p in new_ids and new_ids[p] != ref for p, ref in old_ids.items()):
+            raise ValueError('目标专辑已有不同平台商品关联，请先处理冲突')
+        if original['meta'] and existing['meta'] and existing != original:
             raise ValueError('目标专辑已有不同元数据，请先处理冲突')
-        if not existing['meta']:
-            c.execute('UPDATE album_meta SET album_id=? WHERE album_id=?', (target, old))
-        else:
-            c.execute('DELETE FROM album_meta WHERE album_id=?', (old,))
+        chosen = existing if existing['meta'] else original
+        put(c, target, chosen['meta'], chosen['sources'], {**old_ids, **new_ids})
+        c.execute('DELETE FROM album_meta WHERE album_id=?', (old,))

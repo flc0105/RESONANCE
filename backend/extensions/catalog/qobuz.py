@@ -11,7 +11,7 @@ def require_metadata_credentials(cfg):
     try:
         require_credentials(cfg)
     except ValueError as exc:
-        raise ValueError(f'{exc}，请前往设置 → 插件管理 → Album Organizer → Qobuz 设置') from exc
+        raise ValueError(f'{exc}，请前往设置 → 插件管理 → Metadata Manager → Qobuz 连接设置') from exc
 
 
 def catalog_genres(data):

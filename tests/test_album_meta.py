@@ -5,10 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, relocate_meta, release_date
-from backend.extensions.organizer import mora
-from backend.extensions.organizer.apple import AppleMetadata
-from backend.extensions.organizer.metadata import OnlineMetadata
-from backend.metadata_links import cache_key, links_for
+from backend.extensions.catalog import mora
+from backend.extensions.catalog.apple import AppleMetadata
+from backend.extensions.catalog.metadata import OnlineMetadata
+from backend.extensions.catalog.identifiers import cache_key
+from backend.album_meta import links_for
 
 
 class AlbumMetaTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class AlbumMetaTests(unittest.TestCase):
         with self.lib.db() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
 
     def test_copyright_storage_and_missing_values(self):
-        from backend.extensions.organizer.meta_fields import mapped_meta
+        from backend.extensions.catalog.meta_fields import mapped_meta
         for invalid in (None, '', '  ', 123, []):
             self.assertEqual(mapped_meta(None,None,copyright=invalid),{})
         value='© 2025 Label ℗ 2025 Recording'
@@ -125,7 +126,7 @@ class AlbumMetaTests(unittest.TestCase):
         for invalid in (None, 'Rock', [1], ['x'*257], ['x']*129):
             with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':invalid},{})
             self.assertEqual(self.lib.tracks(album='album')['album_meta'], saved)
-        self.assertEqual(save_meta(self.lib,'album',{'genre':[], 'copyright':'℗ Label'},{'genre':'manual'}), {'meta':{'copyright':'℗ Label'},'sources':{'copyright':'manual'}})
+        self.assertEqual(save_meta(self.lib,'album',{'genre':[], 'copyright':'℗ Label'},{'genre':'manual'}), {'meta':{'copyright':'℗ Label'},'sources':{'copyright':'custom'}})
 
     def test_apple_genre_localization_is_separate_and_cached(self):
         service=OnlineMetadata(self.lib.data)
@@ -153,12 +154,11 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(service.cache.load(*cache_key('apple','1'))[0].decode(),original['raw'])
         with patch.object(service.apple.client,'catalog',side_effect=ValueError('offline')):
             service.cache.save('apple','1','jp','en-US','{"data":[]}')
-            fallback=service.candidate(dict(params,field='genre'),local)
-            self.assertEqual(fallback['meta']['genre'],original['meta']['genre'])
-            self.assertEqual(fallback['raw'],original['raw'])
+            with self.assertRaisesRegex(ValueError,'offline'):
+                service.candidate(dict(params,field='genre'),local)
 
     def test_qobuz_genre_leaf_not_parent_or_slug_guess(self):
-        from backend.extensions.organizer.qobuz import catalog_genres
+        from backend.extensions.catalog.qobuz import catalog_genres
         self.assertEqual(catalog_genres({'genre':{'name':'ロック','slug':'rock'},'genres_list':['Pop/Rock','Pop/Rock→Rock']}),['Rock'])
         self.assertEqual(catalog_genres({'genre':{'name':'J-POP','slug':'j-pop'},'genres_list':['World','World→Asia→Japan→J-pop']}),['J-pop'])
         self.assertEqual(catalog_genres({'genre':{'name':'ワールド','slug':'world'},'genres_list':['Musiques du monde']}),['ワールド'])

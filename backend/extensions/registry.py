@@ -7,6 +7,7 @@ from .mora.service import MoraScanner
 from .state import ExtensionState
 from .qobuz.service import QobuzDownloader
 from .organizer.service import AlbumOrganizer
+from .metadata_manager.service import MetadataManager
 
 EXTENSIONS = {
     'demo': DemoService,
@@ -15,6 +16,7 @@ EXTENSIONS = {
     'apple-artist-artwork': AppleArtistArtwork,
     'qobuz': QobuzDownloader,
     'organizer': AlbumOrganizer,
+    'metadata-manager': MetadataManager,
 }
 
 

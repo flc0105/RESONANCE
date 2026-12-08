@@ -1,3 +1,17 @@
+## v0.1.166
+
+- Limit album and track metadata source selectors to Apple Music, mora, Qobuz and Custom. New unassigned sources default to custom; existing platform sources are retained on edits.
+
+## v0.1.165
+
+- Compact the album metadata editor: align association management with the tabs, group source and acquisition controls, use full-width values and the existing Genre token editor, and present source selectors as muted text in both tabs. Keep provider settings, persistence and candidate selection unchanged.
+
+## v0.1.164
+
+- Remove the retired standalone cache migration entry point and its legacy migration tests; retain current metadata association regression coverage.
+- Introduce an independently enabled Metadata Manager with per-field ordered provider settings, default mora Composer/Lyricist and Apple Genre/Copyright/Release Date, and Qobuz → Apple → mora Description. Share Catalog providers and cache with Organizer; keep Organizer's directory/year workflow. Remove the duplicate album-detail online lookup action. Preserve source on edits and allow explicit source selection.
+- Store confirmed release identifiers in album_meta.identifiers, including identifier-only records. Migrate the old association table offline; preserve cache, album/track identity and lifecycle, and existing audio/downloader behavior.
+
 ## v0.1.163
 
 - Align matched track titles and metadata candidates side by side in a compact preview. Align batch Genre controls with individual controls, omit redundant disc numbers for single-disc albums, and wrap options within the right column on narrow screens. Keep existing selection and extraction behavior.

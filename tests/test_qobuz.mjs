@@ -116,8 +116,8 @@ test('completed publication scans only its saved destination including multi-dis
  const f=await fixture('QobuzPage','selectTask,scan',dispatch,{deps:{useLibrary:()=>l}});await f.mounted();await f.state.selectTask('finished');await f.state.scan();assert.deepEqual(calls,[[false,{root:'r',folder:'Japanese/Release'}]]);f.unmounted()
 })
 
-test('metadata-only settings use Organizer dispatch independently and never require a secret',async()=>{
+test('metadata-only settings use Metadata Manager dispatch independently and never require a secret',async()=>{
   const calls=[];const dispatch=async(id,action,params)=>{calls.push({id,action,params});return action.endsWith('get')?{app_id:'123456789',has_secret:false,has_token:true,max_retries:5,retry_delay:2}:action.endsWith('test')?{language:'ja'}:params}
   const {state,mounted}=await fixture('QobuzSettings','form,test,save,params',dispatch,{props:{metadataOnly:true,target:'album'}})
-  await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='organizer'&&c.action.startsWith('qobuz.settings.')));assert.ok(calls.every(c=>!('app_secret' in c.params)&&!('token' in c.params)))
+  await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='metadata-manager'&&c.action.startsWith('qobuz.settings.')));assert.ok(calls.every(c=>!('app_secret' in c.params)&&!('token' in c.params)))
 })

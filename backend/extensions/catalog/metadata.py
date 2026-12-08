@@ -3,9 +3,8 @@ from . import mora
 from .apple import AppleMetadata, album_id
 from ...album_meta import FIELDS
 from ...metadata_cache import MetadataCache
-from ...metadata_links import cache_key
-from .track_credits import TRACK_FIELDS
-from ...track_meta import PROVIDERS
+from .identifiers import cache_key
+from .track_credits import TRACK_FIELDS, PROVIDERS
 
 
 class OnlineMetadata:
@@ -37,12 +36,11 @@ class OnlineMetadata:
         if params.get('provider') != 'apple' or params.get('field') != 'genre':
             return result
         aid = album_id(result['url'])
-        try:
-            genres = self.apple.localized_genres(aid, self.cache, params.get('refresh') is True)
-            if genres:
-                result['meta']['genre'] = genres
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-            pass  # Japanese catalog names remain usable when localization fails.
+        genres = self.apple.localized_genres(aid, self.cache, params.get('refresh') is True)
+        if genres:
+            result['meta']['genre'] = genres
+        else:
+            result['meta'].pop('genre', None)
         result['genreLocaleAttempted'] = True
         return result
 
@@ -64,13 +62,14 @@ class OnlineMetadata:
             if not self.cache:
                 return self.with_genres(fetch(), params)
             key = cache_key(provider, url)
-            if isinstance(params.get('field'), str) and params['field'] in FIELDS | TRACK_FIELDS.keys() and not params.get('refresh'):
+            if isinstance(params.get('field'), str) and params['field'] in FIELDS | TRACK_FIELDS.keys() | {'identifiers'} and not params.get('refresh'):
                 try:
                     result = fetch(raw=self.cache.load(*key, limit=mora.MAX_RESPONSE_BYTES)[0].decode('utf-8'))
                     result['cacheOrigin'] = 'cache'
-                    return self.with_genres(result, params)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
                     pass  # Missing or damaged cache: obtain a fresh response.
+                else:
+                    return self.with_genres(result, params)
             result = fetch()
             self.cache.save(*key, result['raw'])
             result['cacheOrigin'] = 'online'
