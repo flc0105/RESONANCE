@@ -1,3 +1,16 @@
+## v0.1.177
+
+- Unify Composer, Lyricist and Track Genre: preview original tags before acquisition, overwrite with successful candidates, and explicitly clear missing track values on confirmed single-field or one-click acquisition. Keep Album Genre external-only and save drafts explicitly.
+
+## v0.1.176
+
+- Match tracks in confirmed releases by unique disc/track position and compatible duration without title annotation restrictions.
+- Scope one-click acquisition to the active album or track tab; keep Genre and Composer editor values external-only.
+
+## v0.1.175
+
+- Allow one-click metadata acquisition with partial catalog associations; prompt only when no relevant product is linked and resume after a relevant association is saved.
+
 ## v0.1.174
 
 - Retain fetched catalog product selections across provider tabs and commit all pending associations in one transaction; clear corresponding outer editor link drafts after confirmation.

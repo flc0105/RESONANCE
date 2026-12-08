@@ -98,7 +98,7 @@ async function initial(){
       :providers.value[0]
   }
   await loadProvider()
-  if(associationMode&&preflightMissing?.length&&valid())await showNotice('请先关联：'+preflightMissing.map(p=>providerLabels[p]).join('、'),true)
+  if(associationMode&&preflightMissing?.length&&valid())await showNotice('关联任一可用商品后即可获取：'+preflightMissing.map(p=>providerLabels[p]).join('、'))
 }
 async function loadProvider(){
   const current=provider.value
@@ -149,13 +149,15 @@ function moraSpec(item){return [Number(item.bits)>0?`${item.bits} bit`:'位深�
 const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
 function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
 const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?selectedCredits.value.length:field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
+// Missing track fields are cleared on confirmation; unchecked valid candidates remain untouched.
+const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>!t.matched||!trackValues(t).length).map(t=>t.id):[])
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?selectedCredits.value.length+missingTrackIds.value.length:field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
   const data=await request('metadata.associate',{links})
   if(valid()&&data)emit('result',data)
 }
 function unlink(){if(!busy.value&&savedLink(provider.value))return commitAssociation({[provider.value]:null})}
-function acceptField(){if(busy.value||!candidateField.value)return;if(associationMode)return commitAssociation({...associationChanges.value});emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
+function acceptField(){if(busy.value||!candidateField.value)return;if(associationMode)return commitAssociation({...associationChanges.value});emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
 onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </script>
 <template>
@@ -196,7 +198,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
     <label>{{provider==='mora'?'商品链接':'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="provider==='mora'?'https://mora.jp/package/.../.../':provider==='qobuz'?'https://play.qobuz.com/album/…':'https://music.apple.com/jp/album/…'"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text">{{error}}</p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{provider==='mora'?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <div class="org-actions"><button v-if="associationMode&&preflightMissing?.length" class="btn" :disabled="busy" @click="emit('result',{linkedOnly:true})">仅获取已关联平台</button><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="busy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
+    <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="busy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>

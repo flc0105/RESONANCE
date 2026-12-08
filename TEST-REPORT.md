@@ -725,3 +725,23 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Association dialog retains the last successful product per provider across tab changes; save from an existing or empty tab submits all changed links together. Cancel does not write identifiers; a failed request preserves the local selections for retry. Unlink remains a single-provider operation. Unconfirmed association previews no longer overwrite the outer field preview cache.
 - SQLite regression commits mora and Qobuz together on an Apple-only album, restarts the library, confirms all three links, verifies rollback when one submitted reference is invalid, and checks that the outer metadata save and single-provider unlink preserve other identifiers. Canonical Apple product reference is returned by the actual catalog fetch path.
 - Production Vite build, mounted Vue browser interaction and live provider requests were not run.
+
+## v0.1.175
+
+- Python unittest discovery: 307 tests, 272 passed and 35 skipped. Node: 304/304, including 27 metadata editor script tests. Python compileall passed.
+- Partial associations proceed without a dialog: Apple-only acquisition, missing Qobuz Description fallback, mora-only track acquisition, missing fixed providers, pending unlink, and provider error isolation. No automatic search or metadata persistence. Only an entirely unlinked acquisition scope opens the association dialog; saving a relevant association resumes that scope, while manual association and unrelated providers do not trigger acquisition.
+- Production Vite build, mounted Vue browser interaction and live provider requests were not run.
+
+## v0.1.176
+
+- Python 全量 308 项：273 通过、35 跳过；Node 全量 304/304。Track Meta 21 项、商品关联 2 项和前端元数据编辑 27 项专项通过。
+- Aimer《BEST SELECTION "blanc"》附件 Qobuz 第 3 首，时长 362 秒；以模拟 Apple 曲名波浪线及 ISRC 差异复现位置匹配，已通过。真实 Apple 商品响应和本地 FLAC 时长尚未取得。此前 flowering、egomaniac feedback 的响应字段回归、mora 连续曲号、重复位置及超出时长容差验证通过。
+- 专辑与曲目获取范围隔离，部分关联、失败提示、关联后继续、禁止自动保存、无外置 Genre/Composer 时编辑框为空、Effective Metadata 原有读取逻辑回归通过。
+- 正式 Vite 构建、Vue 浏览器挂载、真实在线请求未验证。
+
+## v0.1.177
+
+- Python 全量 309 项：274 通过、35 跳过；Node 全量 306/306（元数据编辑专项 29/29，Track Meta 专项 22/22）。
+- Composer、Lyricist、Track Genre 初始标签预览、成功覆盖、未匹配、缺字段、缺失平台、单项确认、全空响应及未勾选有效候选均经过测试。明确空数组保存后再次读取仍为空，原始标签不变；移除覆盖恢复标签。预览和获取不自动写库。
+- 本包合并 v0.1.176 的位置匹配及页签范围改动，直接覆盖 v0.1.175；Album Genre 保持仅显示外置值。无数据库迁移。
+- 正式 Vite 构建、Vue 浏览器挂载、真实在线请求未验证。

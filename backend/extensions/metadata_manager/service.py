@@ -146,14 +146,13 @@ class MetadataManager:
 
     def batch_metadata(self, params):
         """Read confirmed products only; return candidates without saving overlays."""
-        scope = params.get('scope', 'all')
-        if scope not in ('all', 'track'):
+        scope = params.get('scope')
+        if scope not in ('album', 'track'):
             raise ValueError('无效元数据获取范围')
         local = self.metadata_context(dict(params, field='identifiers'))
         profile = self.get_settings({})['profile']
-        fields = [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()]
-        if scope == 'all':
-            fields += list(profile['album'].items())
+        fields = (list(profile['album'].items()) if scope == 'album' else
+                  [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()])
         pending = params.get('pendingLinks', {})
         if not isinstance(pending, dict) or set(pending) - {'apple', 'mora', 'qobuz'}:
             raise ValueError('无效平台商品关联')
@@ -162,7 +161,7 @@ class MetadataManager:
             refs[provider] = product_ref(provider, value) if value is not None else None
         needed = dict.fromkeys(p for _, providers in fields for p in providers)
         unlinked = [p for p in needed if not refs.get(p)]
-        if unlinked and params.get('linkedOnly') is not True:
+        if unlinked and len(unlinked) == len(needed):
             return dict(results={}, missing={}, missingProviders=unlinked)
         resolved, failures = {}, {}
         errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
@@ -187,7 +186,7 @@ class MetadataManager:
             for provider in providers:
                 if not refs.get(provider):
                     missing[field] = f'{provider}：未关联平台商品'
-                    # Explicit linked-only mode can use the next configured source.
+                    # Skip unavailable platforms and try the next configured source.
                     continue
                 try:
                     candidate = resolve(provider)
