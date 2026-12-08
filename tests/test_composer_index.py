@@ -1,0 +1,55 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image
+from backend.library import Library
+from backend.album_meta import save_meta
+
+
+class ComposerIndexTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.lib = Library(self.base/'data', self.base/'config.json')
+
+    def add(self, tid, artist, composer, codec='FLAC'):
+        with self.lib.db() as c:
+            self.lib.index_track(c, dict(id=tid,root='r',rel=tid+'.flac',album_id='album',album='Album',title=tid,artist=artist,albumartist=artist,codec=codec,available=1,cover='album-cover',tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',artist],['COMPOSER',composer],['TCOM','Wrong']])))
+
+    def composers(self):
+        return {r['name']:r for r in self.lib.facets('composer')}
+
+    def test_shared_identity_and_strict_role_artwork(self):
+        self.add('a','Aimer','TK & Other'); self.add('b','TK','tk'); self.add('c','TK','Someone Else'); self.add('d','Aimer','MP3 Composer','MP3')
+        performers={r['name']:r for r in self.lib.facets('artist')}
+        composers=self.composers(); self.assertEqual(set(composers),{'TK','Other','Someone Else'})
+        tk=composers['TK']; self.assertEqual(tk['id'],performers['TK']['id']); self.assertEqual(tk['count'],2)
+        self.assertIsNone(tk['cover']); self.assertEqual(performers['TK']['cover'],'album-cover')
+        detail=self.lib.artist_detail(tk['id'],'composer'); self.assertEqual(detail['artist']['count'],2); self.assertEqual(detail['primary'][0]['count'],4); self.assertEqual(detail['appearances'],[]); self.assertIsNone(detail['artist']['cover'])
+        self.assertEqual({x['id'] for x in self.lib.tracks(composer_id=tk['id'])['items']},{'a','b'})
+        self.assertEqual({x['id'] for x in self.lib.random_tracks({'composer_id':str(tk['id'])},[],[],10)['items']},{'a','b'})
+        self.lib.collections.favorite('a',True);self.lib.collections.favorite('c',True)
+        self.assertEqual(self.lib.artist_detail(tk['id'],'composer')['favorite_count'],1)
+        self.assertEqual([x['id'] for x in self.lib.tracks(composer_id=tk['id'],favorite=True)['items']],['a'])
+        self.assertEqual(self.lib.track('a',True)['composer_links'][0],{'id':tk['id'],'text':'TK'})
+        img=io.BytesIO(); Image.new('RGB',(64,64),'red').save(img,format='PNG')
+        self.lib.artist_artwork.replace(tk['id'],img.getvalue(),'tk.png')
+        self.assertEqual(self.composers()['TK']['cover'],{r['name']:r for r in self.lib.facets('artist')}['TK']['cover'])
+        self.assertTrue(self.lib.artist_detail(tk['id'],'composer')['artist']['photo'])
+        self.lib.artist_artwork.delete(tk['id']);self.assertIsNone(self.composers()['TK']['cover'])
+        self.assertNotIn('Other',{r['name']:r for r in self.lib.facets('artist','all')})
+        self.assertEqual([r['id'] for r in self.lib.facets('composer',q='tK')],[tk['id']])
+
+    def test_effective_overlay_refresh_and_restart(self):
+        self.add('a','Artist','One');self.add('b','Artist','one');old=self.composers()['One']['id']
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'composer':[]},'sources':{'composer':'custom'}},{'id':'b','meta':{'composer':['Two']},'sources':{'composer':'mora'}}])
+        self.assertEqual(set(self.composers()),{'Two'})
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{},'sources':{}}])
+        self.assertEqual(self.composers()['One']['id'],old)
+        with self.lib.db() as c: c.execute("UPDATE tracks SET available=0 WHERE id='a'")
+        self.assertEqual(set(self.composers()),{'Two'})
+        self.lib=Library(self.base/'data',self.base/'config.json'); self.assertEqual(set(self.composers()),{'Two'})
+        with self.lib.db() as c: c.execute("DELETE FROM tracks WHERE id='b'")
+        self.assertEqual(self.composers(),{})
