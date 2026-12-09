@@ -1,0 +1,74 @@
+{
+  "id": "mora",
+  "label": "mora",
+  "enabled": true,
+  "order": 20,
+  "handlers": {
+    "search": "mora.search",
+    "metadata": "mora.metadata",
+    "decode": "mora.decode"
+  },
+  "identity": {
+    "handler": "mora.id",
+    "storageKey": "url",
+    "cacheHandler": "mora.cache"
+  },
+  "response": {
+    "albumRoot": "$",
+    "tracksRoot": "$.trackList",
+    "trackAttributes": "$"
+  },
+  "mapping": {
+    "album": {
+      "description": "packageComment",
+      "release_date": "dispStartDate",
+      "copyright": "master",
+      "genre": null,
+      "record_label": "labelcompanyname",
+      "release_type": null
+    },
+    "track": {
+      "composer": "composer",
+      "lyricist": "lyrics",
+      "arranger": "arranger",
+      "producer": "producer",
+      "genre": null,
+      "copyright": "master",
+      "isrc": null,
+      "release_date": "startDate"
+    }
+  },
+  "matching": {
+    "remoteTrack": {
+      "id": "musicId",
+      "title": [
+        "title",
+        "musicTitle"
+      ],
+      "disc": [
+        "discNumber",
+        "discNo"
+      ],
+      "track": [
+        "trackNumber",
+        "trackNo"
+      ],
+      "duration": "duration",
+      "isrc": "isrc"
+    },
+    "localIdentityHandler": "mora.local_track",
+    "allowMissingDisc": true,
+    "allowReleaseWideNumbers": true
+  },
+  "presentation": {
+    "inputLabel": "商品链接",
+    "placeholder": "https://mora.jp/package/.../.../",
+    "sourceLabel": "mora",
+    "nativeSources": [
+      "mora"
+    ],
+    "audioDetails": true,
+    "dateLabel": "配信日期",
+    "defaultForUnspecified": true
+  }
+}

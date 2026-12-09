@@ -1,0 +1,90 @@
+{
+  "id": "apple",
+  "label": "Apple Music JP",
+  "enabled": true,
+  "order": 10,
+  "handlers": {
+    "search": "apple.search",
+    "metadata": "apple.metadata",
+    "decode": "json.decode",
+    "resources": {
+      "album_en": "apple.album_en",
+      "tracks_en": "apple.tracks_en"
+    }
+  },
+  "identity": {
+    "handler": "apple.id",
+    "storageKey": "id",
+    "extra": {
+      "storefront": "jp"
+    },
+    "cacheScope": "jp",
+    "cacheLocale": "ja"
+  },
+  "response": {
+    "albumRoot": "$.data[0].attributes",
+    "tracksRoot": "$.data[0].relationships.tracks.data",
+    "trackAttributes": "$.attributes"
+  },
+  "mapping": {
+    "album": {
+      "description": "editorialNotes.standard",
+      "release_date": "releaseDate",
+      "copyright": "copyright",
+      "genre": {
+        "path": "genreNames",
+        "resource": "album_en"
+      },
+      "record_label": "recordLabel",
+      "release_type": {
+        "handler": "release_type_from_title",
+        "inputs": {
+          "title": "name",
+          "compilation": "isCompilation"
+        }
+      }
+    },
+    "track": {
+      "composer": "composerName",
+      "lyricist": null,
+      "arranger": null,
+      "producer": null,
+      "genre": {
+        "path": "genreNames",
+        "resource": "tracks_en",
+        "joinBy": "track_id"
+      },
+      "copyright": null,
+      "isrc": "isrc",
+      "release_date": "releaseDate"
+    }
+  },
+  "matching": {
+    "remoteTrack": {
+      "id": "id",
+      "title": "attributes.name",
+      "disc": "attributes.discNumber",
+      "track": "attributes.trackNumber",
+      "duration": "attributes.durationInMillis",
+      "isrc": "attributes.isrc",
+      "durationUnit": "milliseconds"
+    },
+    "localProductTag": "albumid",
+    "localTrackTag": "trackid",
+    "localSources": [
+      "apple music",
+      "apple music jp"
+    ],
+    "allowShiftedEdition": true
+  },
+  "presentation": {
+    "inputLabel": "专辑链接或 ID",
+    "placeholder": "https://music.apple.com/jp/album/…",
+    "sourceLabel": "Apple Music",
+    "nativeSources": [
+      "apple music",
+      "apple music jp"
+    ],
+    "defaultForUnspecified": false
+  }
+}
