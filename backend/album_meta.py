@@ -9,19 +9,17 @@ FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre', 'record
 
 
 def release_date(value):
-    """Validate a known year or calendar date without inventing missing precision."""
+    """Validate a complete calendar date and normalize it to YYYY-MM-DD."""
     if not isinstance(value, str):
-        raise ValueError('发行日期必须为 YYYY 或 YYYY-MM-DD')
+        raise ValueError('发行日期必须为 YYYY-MM-DD')
     value = value.strip()
-    if re.fullmatch(r'[0-9]{4}', value) and int(value):
-        return value
     match = re.fullmatch(r'([0-9]{4})([-/.])([0-9]{2})\2([0-9]{2})(?:[ T]00:00:00)?', value)
     if match:
         try:
             return date(*(int(match.group(i)) for i in (1, 3, 4))).isoformat()
         except ValueError:
             pass
-    raise ValueError('发行日期必须为有效的 YYYY 或 YYYY-MM-DD')
+    raise ValueError('发行日期必须为有效的 YYYY-MM-DD')
 
 
 def genre_key(value):

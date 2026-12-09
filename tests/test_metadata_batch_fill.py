@@ -209,9 +209,8 @@ class MetadataBatchFillTests(unittest.TestCase):
         from backend.track_meta import field_values
         from backend.effective_metadata import track_tags
         self.assertEqual(field_values('release_date',['2024/02/29']),['2024-02-29'])
-        self.assertEqual(field_values('release_date',['2024']),['2024'])
         self.assertEqual(field_values('release_date',[]),[])
-        for invalid in (['2023-02-29'],['2024-01'],['2024','2025'],['0000']):
+        for invalid in (['2024'],['2023-02-29'],['2024-01'],['2024','2025'],['0000']):
             with self.assertRaises(ValueError): field_values('release_date',invalid)
         self.assertEqual(track_tags(local('x','X',1,[('PRODUCER','P / Q')]))['producer'],['P','Q'])
         fields={'album':[],'track':['producer','release_date']}
@@ -222,13 +221,13 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.lib.db() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ARRANGER','Tag arranger'),('PRODUCER','Local producer')]),'b'))
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
-                  [{'id':'a','meta':{'lyricist':[],'release_date':['2017']},'sources':{'lyricist':'custom','release_date':'custom'}}])
+                  [{'id':'a','meta':{'lyricist':[],'release_date':['2017-01-02']},'sources':{'lyricist':'custom','release_date':'custom'}}])
         plan=self.preview(fields)
         self.assertEqual([(w['trackId'],w['field'],w['value']) for w in plan['writes']],[('a','producer',['P','Q'])])
         self.assertEqual(self.apply(plan)['counts'],{'album':0,'track':1})
         self.assertEqual(self.preview(fields)['writes'],[])
         with self.lib.db() as c:
-            self.assertEqual(saved(c,'a')['meta']['release_date'],['2017'])
+            self.assertEqual(saved(c,'a')['meta']['release_date'],['2017-01-02'])
             self.assertNotIn('producer',saved(c,'b')['meta'])
         self.assertEqual(self.lib.track('a',True)['credits']['producer'],['P','Q'])
         self.assertEqual(self.lib.track('b',True)['credits']['producer'],['Local producer'])

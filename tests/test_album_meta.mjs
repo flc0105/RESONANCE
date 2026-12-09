@@ -23,8 +23,8 @@ test('metadata editor uses existing mounts, applies one field, edits source and 
  vm.fetchField('release_date',vm.actions.value.release_date[0]);assert.equal(opened[1][1].cachedCandidates.mora,data)
  opened[1][2]({source:'mora',meta:data.meta});assert.deepEqual(vm.draft.value,{description:'Introduction',release_date:'2025-11-21'})
  vm.fetchField('copyright',vm.actions.value.copyright[0]);assert.equal(opened[2][1].cachedCandidates.mora,data);opened[2][2]({source:'apple',meta:{}});assert.equal(vm.draft.value.copyright,undefined);opened[2][2]({source:'mora',meta:data.meta});assert.equal(vm.draft.value.copyright,'℗ 2025 Label');assert.equal(vm.sources.value.copyright,'mora');
- vm.edit('release_date','2025');assert.equal(vm.sources.value.release_date,'mora');await vm.save()
- assert.deepEqual(calls[0].slice(0,3),['/albums/a/meta','PUT',{meta:{description:'Introduction',release_date:'2025',copyright:'℗ 2025 Label'},sources:{description:'mora',release_date:'mora',copyright:'mora'}}]);assert.equal(events[0][0],'saved')
+ vm.edit('release_date','2025-11-22');assert.equal(vm.sources.value.release_date,'mora');await vm.save()
+ assert.deepEqual(calls[0].slice(0,3),['/albums/a/meta','PUT',{meta:{description:'Introduction',release_date:'2025-11-22',copyright:'℗ 2025 Label'},sources:{description:'mora',release_date:'mora',copyright:'mora'}}]);assert.equal(events[0][0],'saved')
  dispose();accept({source:'apple',meta:{description:'late'}});assert.equal(vm.draft.value.description,'Introduction')
  assert.deepEqual(registeredActions([],'album.meta.description'),[])
 })
@@ -247,7 +247,7 @@ test('album and track source pickers preserve saved source identities when regis
  for(const v of ['official','unknown','manual'])assert.equal(vm.sourceValue(v),v);for(const v of ['',undefined])assert.equal(vm.sourceValue(v),'custom')
  assert.equal(vm.sourceLabel('tag'),'标签');assert.equal(vm.sourceLabel('unknown'),'unknown')
  assert.equal(vm.sources.value.description,'unknown');vm.edit('description','Corrected');assert.equal(vm.sources.value.description,'unknown')
- vm.edit('copyright','Corrected label');assert.equal(vm.sources.value.copyright,'apple');vm.edit('release_date','2020');assert.equal(vm.sources.value.release_date,'custom')
+ vm.edit('copyright','Corrected label');assert.equal(vm.sources.value.copyright,'apple');vm.edit('release_date','2020-01-01');assert.equal(vm.sources.value.release_date,'custom')
  await vm.loadTracks();const [a,b]=vm.trackRows.value;assert.equal(a.sources.composer,'official');assert.equal(vm.trackSource(b,'composer'),'tag')
  vm.editTrack(a,'composer',['Corrected']);assert.equal(a.sources.composer,'official');vm.editTrack(a,'lyricist',['Corrected']);assert.equal(a.sources.lyricist,'mora');vm.editTrack(b,'composer',['New']);assert.equal(b.sources.composer,'custom')
  await vm.save();assert.equal(calls.at(-1)[2].track_changes[0].sources.composer,'official')
@@ -559,4 +559,10 @@ test('association keyword shortcuts are inline label links without a selected or
  assert.match(text,/\.org-association-search-all:disabled\{[^}]*opacity:/)
  assert.match(text,/<label>\{\{descriptor.inputLabel\|\|'专辑链接或 ID'\}\}/)
  assert.match(text,/class="org-inline org-provider-tabs"/)
+})
+
+test('album and track release date placeholders require complete dates',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue')
+ assert.equal((text.match(/\?'YYYY-MM-DD'/g)||[]).length,2)
+ assert.doesNotMatch(text,/YYYY-MM-DD \/ YYYY/)
 })
