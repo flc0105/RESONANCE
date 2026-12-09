@@ -1,3 +1,7 @@
+## v0.1.191
+
+- 批量元数据补全移动端采用专辑卡片、双列筛选、固定预览操作区；全屏预览支持 Album / Track 字段区折叠、字段值纵向排列和安全区适配，桌面表格及补全逻辑保持。
+
 ## v0.1.190
 
 - 曲目扩展元数据新增 Producer（mora）和 Track Release Date（Apple），均无自动 fallback；接入单项获取、一键获取、缓存补全、Info 及 Producer 的 Track Credits。
