@@ -1,8 +1,7 @@
 """Shared per-track metadata overlay; the original tags remain read-only."""
 import json
 import re
-import unicodedata
-from .artist_index import ArtistRules
+from .artist_index import ArtistRules, name_key
 from .album_meta import genre_values, release_date
 
 FIELDS = frozenset(('composer', 'lyricist', 'arranger', 'producer', 'genre', 'copyright', 'isrc', 'release_date'))
@@ -45,10 +44,6 @@ def field_values(field, values):
             return [value]
         return [v.strip() for v in values if v.strip()]
     return credit_values(values)
-
-
-def name_key(value):
-    return unicodedata.normalize('NFC', value.strip()).casefold()
 
 
 def credit_values(values):
@@ -160,20 +155,33 @@ def save_changes(c, album_id, changes):
 
 def metadata_conflicts(a, b):
     return sorted(field for field in a['meta'].keys() & b['meta'].keys()
-                  if {name_key(v) for v in a['meta'][field]} != {name_key(v) for v in b['meta'][field]})
+                  if {name_key(v) for v in a['meta'][field]} != {name_key(v) for v in b['meta'][field]} or a['sources'].get(field)!=b['sources'].get(field))
 
 
-def transfer(c, old, target, choice=None):
+def provenance_conflicts(overlay, source_ids, target_ids):
+    """Saved online values retain evidence only when the product reference agrees."""
+    return sorted(field for field, provider in overlay['sources'].items()
+                  if provider not in ('custom','tag') and
+                  (provider not in source_ids or source_ids[provider]!=target_ids.get(provider)))
+
+
+def transfer_values(a,b,choice=None,discard=()):
+    conflicts=metadata_conflicts(a,b)
+    if conflicts and choice not in ('source','target'):
+        raise ValueError('请选择保留的曲目元数据')
+    result={'meta':{},'sources':{}}
+    for field in a['meta'].keys() | b['meta'].keys():
+        selected=a if field not in b['meta'] or (field in conflicts and choice=='source') else b
+        if selected is a and field in discard:
+            selected=b
+        if field in selected['meta']:
+            for key in result:
+                result[key][field]=selected[key][field]
+    return result
+
+
+def transfer(c, old, target, choice=None, discard=()):
     if old == target:
         return
-    a, b = saved(c, old), saved(c, target)
-    conflicts = metadata_conflicts(a, b)
-    if conflicts and choice not in ('source', 'target'):
-        raise ValueError('请选择保留的曲目元数据')
-    result = {'meta': {}, 'sources': {}}
-    for field in a['meta'].keys() | b['meta'].keys():
-        selected = a if field not in b['meta'] or (field in conflicts and choice == 'source') else b
-        for key in result:
-            result[key][field] = selected[key][field]
-    put(c, target, result)
+    put(c,target,transfer_values(saved(c,old),saved(c,target),choice,discard))
     c.execute('DELETE FROM track_meta WHERE track_id=?', (old,))

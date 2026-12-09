@@ -2,9 +2,15 @@
 import {getWorkspace} from '../workspace'
 import TrackMergeDialog from '../components/TrackMergeDialog.vue'
 import ArtistRulesSettings from '../components/ArtistRulesSettings.vue'
+import ArtistMergePreview from '../components/ArtistMergePreview.vue'
+import UiDialog from '../components/ui/UiDialog.vue'
 import ExtensionSettings from '../extensions/ExtensionSettings.vue'
 const CacheSettings=getWorkspace().downloads?.Settings
-import {ref,onMounted} from 'vue';import StreamingSettings from '../components/StreamingSettings.vue';import {usePlayer} from '../stores/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {api} from '../api';import {theme,coverBlur} from '../theme';import {useLibrary} from '../stores/library';import UiSelect from '../components/ui/UiSelect.vue';import UiCheckbox from '../components/ui/UiCheckbox.vue';import SettingsPanel from '../components/ui/SettingsPanel.vue';import SettingField from '../components/ui/SettingField.vue';import IconButton from '../components/IconButton.vue';const l=useLibrary(),player=usePlayer();const cfg=ref(null),busy=ref(false),changing=ref(false),currentPassword=ref(''),newPassword=ref(''),confirmation=ref(''),passwordBusy=ref(false);async function updatePassword(){if(passwordBusy.value)return;if(newPassword.value!==confirmation.value){l.fail(new Error('两次输入的新密码不一致'));return}passwordBusy.value=true;try{await api('/password','POST',{current_password:currentPassword.value,new_password:newPassword.value});currentPassword.value='';newPassword.value='';confirmation.value='';changing.value=false;l.notify('管理员密码已修改，其他登录会话已失效')}catch(e){l.fail(e)}finally{passwordBusy.value=false}};onMounted(async()=>{try{cfg.value=await api('/settings')}catch(e){l.fail(e)}});async function save(scan=false){busy.value=true;try{cfg.value=await api('/settings','PUT',cfg.value);await l.refresh();await player.loadStreamingSettings();l.notify('设置已保存');if(scan)await l.start()}catch(e){l.fail(e)}finally{busy.value=false}}async function logout(){try{await api('/logout','POST',{});window.dispatchEvent(new Event('auth-expired'))}catch(e){l.fail(e)}}
+import {ref,onMounted} from 'vue';import StreamingSettings from '../components/StreamingSettings.vue';import {usePlayer} from '../stores/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {api} from '../api';import {theme,coverBlur} from '../theme';import {useLibrary} from '../stores/library';import UiSelect from '../components/ui/UiSelect.vue';import UiCheckbox from '../components/ui/UiCheckbox.vue';import SettingsPanel from '../components/ui/SettingsPanel.vue';import SettingField from '../components/ui/SettingField.vue';import IconButton from '../components/IconButton.vue';const l=useLibrary(),player=usePlayer();const cfg=ref(null),busy=ref(false),changing=ref(false),currentPassword=ref(''),newPassword=ref(''),confirmation=ref(''),passwordBusy=ref(false);async function updatePassword(){if(passwordBusy.value)return;if(newPassword.value!==confirmation.value){l.fail(new Error('两次输入的新密码不一致'));return}passwordBusy.value=true;try{await api('/password','POST',{current_password:currentPassword.value,new_password:newPassword.value});currentPassword.value='';newPassword.value='';confirmation.value='';changing.value=false;l.notify('管理员密码已修改，其他登录会话已失效')}catch(e){l.fail(e)}finally{passwordBusy.value=false}};const savedArtistRules=ref(null);onMounted(async()=>{try{cfg.value=await api('/settings');savedArtistRules.value=JSON.parse(JSON.stringify(cfg.value.artist_rules))}catch(e){l.fail(e)}});const mergePlan=ref(null),mergeChoices=ref({}),pendingSettings=ref(null),pendingScan=ref(false);
+async function save(scan=false,confirmation=null){busy.value=true;try{const data=confirmation?{...pendingSettings.value,artist_merge:confirmation}:JSON.parse(JSON.stringify(cfg.value));const result=await api('/settings','PUT',data);if(result.merge_plan){pendingSettings.value=data;pendingScan.value=scan;mergePlan.value=result.merge_plan;mergeChoices.value={};return}cfg.value=result;savedArtistRules.value=JSON.parse(JSON.stringify(result.artist_rules));mergePlan.value=null;pendingSettings.value=null;await l.refresh();await player.loadStreamingSettings();l.notify('设置已保存');if(scan)await l.start()}catch(e){l.fail(e)}finally{busy.value=false}}
+function confirmArtistMerge(){return save(pendingScan.value,{signature:mergePlan.value.signature,choices:mergeChoices.value})}
+function cancelArtistMerge(){if(savedArtistRules.value)cfg.value.artist_rules=JSON.parse(JSON.stringify(savedArtistRules.value));mergePlan.value=null;pendingSettings.value=null;mergeChoices.value={}}
+async function logout(){try{await api('/logout','POST',{});window.dispatchEvent(new Event('auth-expired'))}catch(e){l.fail(e)}}
 
 const invalidOpen=ref(false)
 function savedRoot(root){return l.stats.roots.find(r=>r.path===root.path)}
@@ -55,6 +61,10 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
       </SettingsPanel>
     </div>
     <TrackMergeDialog v-if="invalidOpen&&getWorkspace().online" @close="invalidOpen=false"/>
+  <UiDialog v-if="mergePlan" :model-value="true" title="确认归并艺术家" :busy="busy" @update:model-value="cancelArtistMerge">
+    <ArtistMergePreview :plan="mergePlan" v-model:choices="mergeChoices" :busy="busy"/>
+    <template #footer><button class="btn" :disabled="busy" @click="cancelArtistMerge">取消</button><button class="btn primary" :disabled="busy" @click="confirmArtistMerge">确认归并</button></template>
+  </UiDialog>
   </section>
 </template>
 

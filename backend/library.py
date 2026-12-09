@@ -12,9 +12,9 @@ from .streaming import settings as streaming_settings
 from .sources import detect_source, SOURCE_POLICY_VERSION
 from .artwork import index_stamp, select_cover
 from .artist_artwork import ArtistArtwork
-from .artist_index import ArtistIndex, ArtistRules, parse_artist_id
+from .artist_index import ArtistIndex, ArtistRules, parse_artist_id, name_key
 from .album_meta import get_meta
-from . import track_meta, effective_metadata, genre_index, composer_index
+from . import album_meta, track_meta, effective_metadata, genre_index, composer_index
 from .library_schema import TRACK_SCHEMA, TRACK_INDEXES, LIBRARY_SCHEMA, ALBUM_TRIGGERS
 
 EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff', '.aif'}
@@ -138,18 +138,33 @@ class Library:
             ids=[ident(r['path']) for r in roots]
             with self.db() as c:
                 c.execute('BEGIN IMMEDIATE')
-                if rules.config != self.artists.rules.config: self.artists.apply_rules(c,rules)
+                if rules.config != self.artists.rules.config:
+                    plan, pending = self.artists.confirm_plan(c,rules,v.get('artist_merge'))
+                    if pending:
+                        c.rollback()
+                        return pending
+                    self.artists.apply_rules(c,rules,plan)
                 if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
                 else: c.execute('UPDATE tracks SET available=0')
-                atomic_json(self.config_file,out)
+                self._commit_config(c,out)
             self.artists.rules=rules
         return out
+    def _commit_config(self, c, config):
+        previous = self.config_file.read_bytes() if self.config_file.exists() else None
+        atomic_json(self.config_file, config)
+        try:
+            c.commit()
+        except BaseException:
+            if previous is None:
+                self.config_file.unlink()
+            else:
+                atomic_json(self.config_file,json.loads(previous))
+            raise
+
     def set_artist_aliases(self, identity, aliases, confirmed_merges=None):
         if not isinstance(aliases,list) or any(not isinstance(v,str) or not v.strip() for v in aliases):
             raise ValueError('Invalid artist aliases')
         aliases=list(dict.fromkeys(v.strip() for v in aliases))
-        if confirmed_merges is not None and (not isinstance(confirmed_merges,list) or any(not isinstance(v,str) for v in confirmed_merges)):
-            raise ValueError('Invalid artist merge confirmation')
         if not self.lock.acquire(blocking=False): raise ValueError('Wait for current library operation')
         try:
             config=self.config()
@@ -157,47 +172,30 @@ class Library:
                 c.execute('BEGIN IMMEDIATE')
                 artist=self.artists.require(c,identity)
                 name=artist['name']
-                existing=self.artists.rules.aliases
-                if name in existing or not self.artists.facets(c,'all',identity):
+                current=self.artists.rules
+                composer_index.refresh(c,self.artists)
+                if current.canonical(name)!=name or not (self.artists.facets(c,'all',identity) or self.artists.facets(c,'composer',identity)):
                     raise KeyError('Artist not found')
-                other={alias:target for alias,target in existing.items() if target!=name}
-                # An alias owned by a different identity must not be reassigned.
-                conflicts={norm(alias):target for alias,target in other.items()}
-                canonical_names={}
-                for target in other.values():
-                    canonical_names.setdefault(norm(target),set()).add(target)
-                existing_names=set()
-                for row in c.execute('''SELECT a.name FROM artists a WHERE a.id!=? AND (
-                    EXISTS (SELECT 1 FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=a.id)
-                    OR EXISTS (SELECT 1 FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=a.id)
-                    OR a.pinned=1 OR a.artwork_key IS NOT NULL)''',(identity,)):
-                    other_name=row['name']
-                    if existing.get(other_name)==name: continue
-                    existing_names.add(other_name)
-                    canonical_names.setdefault(norm(other_name),set()).add(other_name)
-                merges=[]
+                other={alias:target for alias,target in current.aliases.items() if target!=name}
+                conflicts={name_key(alias):target for alias,target in other.items()}
                 for alias in aliases:
+                    key=name_key(alias)
                     if alias==name: raise ValueError('别名不能与艺术家名称相同')
-                    if existing.get(alias)==name: continue
-                    key=norm(alias)
                     if key in conflicts:
                         raise ValueError(f'别名 {alias} 已归属于 {conflicts[key]}')
-                    candidates=canonical_names.get(key,set())
-                    if candidates:
-                        if candidates=={alias} and alias in existing_names:
-                            merges.append(alias)
-                        else:
-                            raise ValueError(f'名称 {alias} 与已有艺术家冲突：'+ '、'.join(sorted(candidates)))
-                # Preview first; confirm exactly the identities observed under the same lock.
-                if set(merges)!=set(confirmed_merges or []):
-                    if merges: return {'merge_required':merges}
-                    raise ValueError('艺术家归并状态已变化，请重新保存')
+                    if key in {name_key(target) for target in other.values()} and not any(name_key(r[0])==key for r in c.execute('SELECT name FROM artists')):
+                        raise ValueError(f'名称 {alias} 仍是其他别名的归并目标')
                 rules=ArtistRules(dict(config['artist_rules'],aliases={**other,**dict.fromkeys(aliases,name)}))
-                if rules.config!=self.artists.rules.config:
-                    self.artists.apply_rules(c,rules)
+                if rules.config!=current.config:
+                    plan,pending=self.artists.confirm_plan(c,rules,confirmed_merges)
+                    if pending:
+                        c.rollback()
+                        return pending
+                    self.artists.apply_rules(c,rules,plan)
+                    composer_index.refresh(c,self.artists,rules)
                     config['artist_rules']=rules.config
-                    atomic_json(self.config_file,config)
-                active=bool(self.artists.facets(c,'all',identity))
+                    self._commit_config(c,config)
+                active=bool(self.artists.facets(c,'all',identity) or self.artists.facets(c,'composer',identity))
             self.artists.rules=rules
             return {'aliases':rules.aliases_for(name),'active':active}
         finally:
@@ -411,7 +409,7 @@ class Library:
             if raw and row['available'] and result['credits']['composer']:
                 composer_index.refresh(c,self.artists)
                 identities={track_meta.name_key(r['name']):r['id'] for r in c.execute('SELECT a.id,a.name FROM artists a JOIN track_composers m ON m.artist_id=a.id WHERE m.track_id=?',(id,))}
-                result['composer_links']=[{'text':name,'id':identities[track_meta.name_key(name)]} for name in result['credits']['composer'] if track_meta.name_key(name) in identities]
+                result['composer_links']=[{'text':name,'id':identities[track_meta.name_key(self.artists.rules.canonical(name))]} for name in result['credits']['composer'] if track_meta.name_key(self.artists.rules.canonical(name)) in identities]
         if raw and result['codec']=='FLAC' and result['available']:
             # Read only the stored FLAC metadata; no PCM decoding or source writes.
             try:
@@ -470,7 +468,7 @@ class Library:
 
     def unavailable_tracks(self, q='', limit=50, offset=0, personal='all'):
         if personal not in ('all','personal','empty'): raise ValueError('Invalid personal data filter')
-        present='tracks.id IN ('+self.collections.personal_track_ids_sql()+')'
+        present='tracks.id IN ('+self.collections.unavailable_personal_ids_sql()+')'
         where='available=0'; args=[]
         if q:
             where+=" AND instr(search,?)>0"; args.append(norm(q))
@@ -491,12 +489,26 @@ class Library:
             raise ValueError('Invalid track selection')
         if type(safe_only) is not bool or (ids is None and not safe_only): raise ValueError('Invalid removal scope')
         selected=set(ids) if ids is not None else None
-        present='tracks.id IN ('+self.collections.personal_track_ids_sql()+')'
-        rows=[r for r in c.execute('SELECT id,root,rel,('+present+') AS personal FROM tracks WHERE available=0 ORDER BY id') if selected is None or r['id'] in selected]
+        present='tracks.id IN ('+self.collections.unavailable_personal_ids_sql()+')'
+        track_present='tracks.id IN ('+self.collections.personal_track_ids_sql()+')'
+        rows=[r for r in c.execute('SELECT id,root,rel,album_id,album,albumartist,size,mtime,('+present+') AS personal,('+track_present+') AS track_personal FROM tracks WHERE available=0 ORDER BY id') if selected is None or r['id'] in selected]
         if selected is not None and selected!={r['id'] for r in rows}: raise ValueError('曲目状态已变化，请重新选择')
         reasons=self._unavailable_reasons(rows)
         eligible=[r for r in rows if not safe_only or reasons[r['id']] in ('missing','removed')]
-        return {'ids':[r['id'] for r in eligible], 'personal':sum(r['personal'] for r in eligible),
+        ids=[r['id'] for r in eligible]
+        selected_ids=set(ids)
+        albums=[]
+        for aid in sorted({r['album_id'] for r in eligible if r['album_id']}):
+            members={r[0] for r in c.execute('SELECT id FROM tracks WHERE album_id=?',(aid,))}
+            if not members<=selected_ids:
+                continue
+            data=album_meta.snapshot(c,aid)
+            row=next(r for r in eligible if r['album_id']==aid)
+            albums.append(dict(id=aid,album=row['album'],artist=row['albumartist'],tracks=len(members),**data))
+        signature=ident([dict(r) for r in eligible],[(i,reasons[i]) for i in ids],albums,
+                        self.collections.track_data_snapshot(c,ids),safe_only)
+        return {'ids':ids, 'personal':sum(r['personal'] for r in eligible),
+                'albums':albums,'signature':signature,'track_personal':sum(r['track_personal'] for r in eligible),
                 'protected':len(rows)-len(eligible),'offline':sum(reasons[r['id']]=='offline' for r in eligible),
                 'uncertain':sum(reasons[r['id']] in ('unknown','present') for r in eligible),'safe_only':safe_only}
 
@@ -505,16 +517,19 @@ class Library:
             c.execute('BEGIN')
             return self._removal_plan(c,ids,ids is None)
 
-    def remove_unavailable(self,ids,safe_only=False,personal=None):
+    def remove_unavailable(self,ids,safe_only=False,personal=None,signature=None):
         if not isinstance(ids,list) or not ids or type(personal) is not int: raise ValueError('Invalid removal preview')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
         try:
             with self.db() as c:
                 c.execute('BEGIN IMMEDIATE')
                 plan=self._removal_plan(c,ids,safe_only)
-                if plan['protected'] or plan['personal']!=personal: raise ValueError('曲目状态或个人数据已变化，请重新预览')
+                if plan['protected'] or plan['personal']!=personal or plan['signature']!=signature: raise ValueError('曲目状态或个人数据已变化，请重新预览')
                 self.collections.remove_track_data(c,plan['ids'])
                 c.executemany('DELETE FROM tracks WHERE id=?',((id,) for id in plan['ids']))
+                album_ids=[a['id'] for a in plan['albums']]
+                self.collections.remove_album_data(c,album_ids)
+                c.executemany('DELETE FROM album_meta WHERE album_id=?',((aid,) for aid in album_ids))
             self.events.publish(**{'collection.changed': {'removed':len(plan['ids'])}})
             return {'removed':len(plan['ids'])}
         finally: self.lock.release()
@@ -576,6 +591,23 @@ class Library:
                 if (st.st_size,st.st_mtime_ns)!=(target['size'],target['mtime']): raise ValueError('目标文件已变化，请先刷新索引')
         return aliases
 
+    def _track_merge_plan(self,c,old,new):
+        a,b=old['album_id'],new['album_id']
+        result={'metadata_conflicts':track_meta.metadata_conflicts(old['saved_track_meta'],new['saved_track_meta'])}
+        if a!=b:
+            album=album_meta.merge_plan(c,a,b)
+            album['source_id']=a;album['target_id']=b
+            album['remaining']=c.execute('SELECT count(*) FROM tracks WHERE album_id=? AND id<>?',(a,old['id'])).fetchone()[0]
+            album['has_data']=bool(album['source']['meta'] or album['source']['identifiers'] or album['source']['favorite'] is not None)
+            album['can_merge']=bool(a and b and not album['remaining'] and not album['identifier_conflicts'] and not album['evidence_conflicts'])
+            result['album_plan']=album
+            source_ids,target_ids=album['source']['identifiers'],album['target']['identifiers']
+            result['provenance_conflicts']=track_meta.provenance_conflicts(old['saved_track_meta'],source_ids,target_ids)
+            if album['can_merge']:
+                result['merged_provenance_conflicts']=track_meta.provenance_conflicts(old['saved_track_meta'],source_ids,{**source_ids,**target_ids})
+        result['signature']=ident(old,new,result,self.collections.track_data_snapshot(c,[old['id'],new['id']]))
+        return result
+
     def merge_preview(self, id, target=None):
         with self.db() as c:
             c.execute('BEGIN')
@@ -584,11 +616,11 @@ class Library:
             aliases=self._merge_files(c,old,new)
             result={'source':old,'target':new}
             if new is not None:
-                result['metadata_conflicts']=track_meta.metadata_conflicts(old['saved_track_meta'],new['saved_track_meta'])
+                result.update(self._track_merge_plan(c,old,new))
             if aliases: result['same_file_targets']=aliases
             return result
 
-    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None):
+    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None, discard_source_fields=False):
         if not isinstance(target,str) or not target or target==id: raise ValueError('Invalid target track')
         if not isinstance(offsets,list) or len(offsets)!=2 or any(v is not None and type(v) is not int for v in offsets): raise ValueError('Invalid preview offsets')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
@@ -597,6 +629,21 @@ class Library:
                 c.execute('BEGIN IMMEDIATE')
                 old=self._merge_summary(c,id); new=self._merge_summary(c,target)
                 self._merge_files(c,old,new)
+                plan=self._track_merge_plan(c,old,new)
+                if plan['signature']!=signature:
+                    raise ValueError('曲目或专辑资料已变化，请重新预览')
+                album=plan.get('album_plan')
+                merge_album=album_choice=='merge'
+                if album_choice not in (None,'keep','merge') or (merge_album and (not album or not album['can_merge'])):
+                    raise ValueError('请选择有效的专辑资料处理方式')
+                if album and not album['remaining'] and album['has_data'] and album_choice is None:
+                    raise ValueError('请选择如何处理旧专辑资料')
+                if merge_album:
+                    album_meta.merge_values(album,album_metadata_choice)
+                provenance=plan.get('merged_provenance_conflicts' if merge_album else 'provenance_conflicts',[])
+                selected_conflicts=[f for f in provenance if f not in new['saved_track_meta']['meta'] or (f in plan['metadata_conflicts'] and metadata_choice=='source')]
+                if selected_conflicts and discard_source_fields is not True:
+                    raise ValueError('曲目元数据的商品关联不同，请确认舍弃不兼容的旧字段')
                 a,b=old['offset_ms'],new['offset_ms']
                 if offsets!=[a,b]: raise ValueError('歌词偏移已变化，请重新预览')
                 if a is not None and b is not None and a!=b:
@@ -606,10 +653,12 @@ class Library:
                 overlays=[old['saved_track_meta'],new['saved_track_meta']]
                 if (metadata_preview is not None or any(v['meta'] for v in overlays)) and metadata_preview!=overlays:
                     raise ValueError('曲目元数据已变化，请重新预览')
-                track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None)
                 self.collections.transfer_track_data(c,id,target,offset)
                 c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(old['added_at'],target))
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))
+                if merge_album:
+                    self.collections.transfer_album_favorites(c,album_meta.relocate_meta(c,{old['album_id']:{new['album_id']}},album_metadata_choice))
+                track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None,selected_conflicts)
                 result=self._merge_summary(c,target)
             self.events.publish(**{'collection.changed': {'source':id,'target':target}})
             return result
@@ -793,7 +842,7 @@ class Library:
             presentation=self.artist_artwork.presentation(c,identity,rows[0]['artwork_key'])
             artist=self.artist_artwork.decorate(rows,hero=True)[0]
             artist['presentation']=presentation
-            artist['aliases']=self.artists.rules.aliases_for(artist['name']) if not composer else []
+            artist['aliases']=self.artists.rules.aliases_for(artist['name'])
             main='SELECT t.album_id FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             guest='SELECT t.album_id FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             if composer:
@@ -822,11 +871,9 @@ class Library:
                 if field=='composer':
                     for row in rows: row['cover']=None
                 if q:
-                    if field=='composer':
-                        rows=[row for row in rows if track_meta.name_key(q) in track_meta.name_key(row['name'])]
-                    else:
-                        _,rank=self.artists.rules.search_rankers(norm(q.strip() or q),norm)
-                        rows=[row for row in rows if rank(row['name'])<ArtistRules.NO_MATCH]
+                    normalize=name_key if field=='composer' else norm
+                    _,rank=self.artists.rules.search_rankers(normalize(q.strip() or q),normalize)
+                    rows=[row for row in rows if rank(row['name'])<ArtistRules.NO_MATCH]
                 return self.artist_artwork.decorate(rows)
             return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
     def stats(self):

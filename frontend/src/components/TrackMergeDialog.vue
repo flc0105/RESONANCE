@@ -7,6 +7,7 @@ import UiDialog from './ui/UiDialog.vue'
 import Cover from './Cover.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import TrackRemoveDialog from './TrackRemoveDialog.vue'
+import {albumFields,trackFields} from '../extensions/shared/catalog/fields.js'
 const props=defineProps({sourceId:String}),emit=defineEmits(['close'])
 const l=useLibrary(),source=ref(null),target=ref(null),rows=ref([]),total=ref(0),page=ref(0),filter=ref(''),search=ref(''),searching=ref(false),candidatePage=ref(0),candidateTotal=ref(0),loading=ref(false),busy=ref(false),error=ref(''),choice=ref(''),metadataChoice=ref(''),metadataConflicts=ref([])
 const personalFilter=ref('all'),counts=ref({all:0,personal:0,empty:0}),selected=ref([]),removal=ref(null)
@@ -21,7 +22,14 @@ function openRemoval(ids){if(!loading.value&&!busy.value)removal.value={ids}}
 async function removed(ids){selected.value=selected.value.filter(id=>!ids.includes(id));removal.value=null;await list(page.value)}
 const limit=100;let serial=0,controller
 const conflict=computed(()=>source.value?.offset_ms!=null&&target.value?.offset_ms!=null&&source.value.offset_ms!==target.value.offset_ms)
-const metadataLabels={composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',genre:'Genre',release_date:'Release Date'}
+const metadataLabels=Object.fromEntries(trackFields.map(f=>[f.key,f.label])),albumLabels=Object.fromEntries(albumFields.map(f=>[f.key,f.label]))
+const mergePlan=ref(null),albumChoice=ref(''),albumMetadataChoice=ref(''),discardFields=ref(false)
+const albumPlan=computed(()=>mergePlan.value?.album_plan)
+const provenanceConflicts=computed(()=>{const fields=mergePlan.value?.[albumChoice.value==='merge'?'merged_provenance_conflicts':'provenance_conflicts']||[];return fields.filter(f=>!(f in (target.value?.saved_track_meta?.meta||{}))||(metadataConflicts.value.includes(f)&&metadataChoice.value==='source'))})
+const needsAlbumChoice=computed(()=>albumPlan.value?.has_data&&!albumPlan.value.remaining&&!albumChoice.value)
+const mergeBlocked=computed(()=>needsAlbumChoice.value||(albumChoice.value==='merge'&&albumPlan.value?.conflicts.length&&!albumMetadataChoice.value)||(provenanceConflicts.value.length&&!discardFields.value))
+function resetMergePlan(){mergePlan.value=null;albumChoice.value='';albumMetadataChoice.value='';discardFields.value=false}
+const albumValue=(data,key)=>{const value=data.meta[key];return (Array.isArray(value)?value.join('、'):value)||'—'}
 const conflictNames=t=>metadataConflicts.value.map(key=>metadataLabels[key]+': '+(t?.saved_track_meta?.meta?.[key]?.join('、')||'—')).join(' · ')
 const endpoint=id=>'/tracks/'+encodeURIComponent(id)+'/merge'
 async function request(fn){
@@ -35,7 +43,7 @@ async function list(next=0){
   if(!error.value&&!rows.value.length&&next>0&&next*limit>=total.value)await list(Math.max(0,Math.ceil(total.value/limit)-1))
 }
 async function openSource(id){
-  source.value=null;target.value=null;search.value='';searching.value=false;candidatePage.value=0;choice.value='';metadataChoice.value='';metadataConflicts.value=[]
+  source.value=null;target.value=null;search.value='';searching.value=false;candidatePage.value=0;choice.value='';metadataChoice.value='';metadataConflicts.value=[];resetMergePlan()
   await request(async(signal,valid)=>{
     const preview=await api(endpoint(id),'GET',undefined,signal)
     if(!valid())return
@@ -49,18 +57,18 @@ async function openSource(id){
 async function find(next=0){
   if(!source.value)return
   if(!search.value.trim()){await openSource(source.value.id);return}
-  target.value=null;choice.value='';metadataChoice.value='';metadataConflicts.value=[];searching.value=true;candidatePage.value=next;rows.value=[]
+  target.value=null;choice.value='';metadataChoice.value='';metadataConflicts.value=[];resetMergePlan();searching.value=true;candidatePage.value=next;rows.value=[]
   await request(async(signal,valid)=>{const r=await api('/tracks?'+query({q:search.value.trim(),limit,offset:next*limit}),'GET',undefined,signal);if(valid()){rows.value=r.items;candidateTotal.value=r.total}})
 }
 async function select(id){
   if(!source.value)return
-  target.value=null;choice.value='';metadataChoice.value='';metadataConflicts.value=[];const old=source.value.id
-  await request(async(signal,valid)=>{const r=await api(endpoint(old)+'?'+query({target:id}),'GET',undefined,signal);if(valid()){source.value=r.source;target.value=r.target;metadataConflicts.value=r.metadata_conflicts||[]}})
+  target.value=null;choice.value='';metadataChoice.value='';metadataConflicts.value=[];resetMergePlan();const old=source.value.id
+  await request(async(signal,valid)=>{const r=await api(endpoint(old)+'?'+query({target:id}),'GET',undefined,signal);if(valid()){source.value=r.source;target.value=r.target;metadataConflicts.value=r.metadata_conflicts||[];mergePlan.value=r}})
 }
 async function merge(){
-  if(busy.value||loading.value||!source.value||!target.value||(conflict.value&&!choice.value)||(metadataConflicts.value.length&&!metadataChoice.value))return
+  if(busy.value||loading.value||!source.value||!target.value||(conflict.value&&!choice.value)||(metadataConflicts.value.length&&!metadataChoice.value)||mergeBlocked.value)return
   busy.value=true;error.value=''
-  try{await api(endpoint(source.value.id),'POST',{target:target.value.id,offsets:[source.value.offset_ms,target.value.offset_ms],offset_choice:choice.value||null,metadata_preview:[source.value.saved_track_meta,target.value.saved_track_meta],metadata_choice:metadataChoice.value||null})}
+  try{await api(endpoint(source.value.id),'POST',{target:target.value.id,offsets:[source.value.offset_ms,target.value.offset_ms],offset_choice:choice.value||null,metadata_preview:[source.value.saved_track_meta,target.value.saved_track_meta],metadata_choice:metadataChoice.value||null,signature:mergePlan.value?.signature,album_choice:albumChoice.value||null,album_metadata_choice:albumMetadataChoice.value||null,discard_source_fields:discardFields.value})}
   catch(e){error.value=e.message;busy.value=false;return}
   try{await l.refresh()}catch(e){l.fail(e)}
   l.notify('曲目记录已合并');busy.value=false
@@ -97,12 +105,24 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
         <p v-else-if="!loading&&!error" class="empty-state">没有可用候选，可搜索其他曲目</p>
         <div v-if="searching&&candidateTotal>limit" class="merge-pages"><button class="btn" :disabled="!candidatePage||loading||busy" @click="find(candidatePage-1)">上一页</button><span>{{candidatePage+1}} / {{Math.ceil(candidateTotal/limit)}}</span><button class="btn" :disabled="(candidatePage+1)*limit>=candidateTotal||loading||busy" @click="find(candidatePage+1)">下一页</button></div>
         <div v-if="conflict" class="merge-offset"><strong>选择保留的歌词偏移</strong><label><input v-model="choice" type="radio" value="source" :disabled="busy">失效曲目 · {{source.offset_ms}} ms</label><label><input v-model="choice" type="radio" value="target" :disabled="busy">保留曲目 · {{target.offset_ms}} ms</label></div>
-        <div v-if="metadataConflicts.length" class="merge-offset"><strong>选择保留的冲突元数据</strong><label><input v-model="metadataChoice" type="radio" value="source" :disabled="busy">失效曲目 · {{conflictNames(source)}}</label><label><input v-model="metadataChoice" type="radio" value="target" :disabled="busy">保留曲目 · {{conflictNames(target)}}</label></div>
+        <div v-if="metadataConflicts.length" class="merge-offset"><strong>选择保留的冲突元数据</strong><label><input v-model="metadataChoice" @change="discardFields=false" type="radio" value="source" :disabled="busy">失效曲目 · {{conflictNames(source)}}</label><label><input v-model="metadataChoice" @change="discardFields=false" type="radio" value="target" :disabled="busy">保留曲目 · {{conflictNames(target)}}</label></div>
+        <section v-if="albumPlan?.has_data" class="merge-album-plan">
+          <strong>专辑资料 · {{source.album}} → {{target.album}}</strong>
+          <p class="muted small">旧专辑有 {{Object.keys(albumPlan.source.meta).length}} 项元数据、{{Object.keys(albumPlan.source.identifiers).length}} 个商品关联{{albumPlan.source.favorite?'及专辑收藏':''}}。</p>
+          <p v-if="albumPlan.remaining" class="muted small">旧专辑还有 {{albumPlan.remaining}} 首曲目，保留原专辑资料。</p>
+          <template v-else>
+            <div class="merge-offset"><label><input v-model="albumChoice" @change="discardFields=false" type="radio" value="keep" :disabled="busy">保留旧专辑资料，稍后处理</label><label v-if="albumPlan.can_merge"><input v-model="albumChoice" @change="discardFields=false" type="radio" value="merge" :disabled="busy">确认同一专辑，合并资料及收藏</label></div>
+            <p v-if="(albumPlan.identifier_conflicts.length||albumPlan.evidence_conflicts?.length)" class="error-text small">以下商品关联不同，暂时保留旧专辑资料：{{[...new Set([...albumPlan.identifier_conflicts,...(albumPlan.evidence_conflicts||[])])].join('、')}}</p>
+            <div v-if="albumChoice==='merge'&&albumPlan.conflicts.length" class="merge-offset"><strong>选择保留的冲突专辑元数据</strong><label v-for="side in ['source','target']" :key="side"><input v-model="albumMetadataChoice" type="radio" :value="side" :disabled="busy">{{side==='source'?'旧专辑':'目标专辑'}} · {{albumPlan.conflicts.map(k=>albumLabels[k]+': '+albumValue(albumPlan[side],k)).join(' · ')}}</label></div>
+          </template>
+          <details><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="merge-album-values"><strong>{{side==='source'?'旧专辑':'目标专辑'}}</strong><div v-for="(v,k) in albumPlan[side].meta" :key="k" class="small">{{albumLabels[k]||k}}：{{albumValue(albumPlan[side],k)}} · {{albumPlan[side].sources[k]}}</div><div v-for="(v,k) in albumPlan[side].identifiers" :key="k" class="small muted">{{k}}：{{Object.values(v).join(' / ')}}</div></div></details>
+        </section>
+        <div v-if="provenanceConflicts.length" class="merge-album-plan"><strong class="error-text">曲目元数据的商品关联不一致</strong><p class="small">{{provenanceConflicts.map(k=>metadataLabels[k]).join('、')}} 的旧值无法沿用当前商品关联。</p><UiCheckbox v-model="discardFields" :disabled="busy">舍弃上述旧字段，保留目标值</UiCheckbox></div>
       </template>
       <p v-if="loading" class="muted small" role="status">正在加载…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
       <p v-if="target" class="muted small">将失效记录的收藏、歌单、播放记录、歌词偏移及已保存的曲目元数据合并到所选曲目，并移除失效索引。音乐文件不变。原文件若重新入库，将作为独立曲目。</p>
     </div>
-    <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
+    <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)||mergeBlocked" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
   </UiDialog>
   <TrackRemoveDialog v-if="removal" :ids="removal.ids" @close="removal=null" @removed="removed"/>
 </template>
@@ -119,4 +139,5 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
 .merge-row{display:flex;gap:10px;align-items:center;text-align:left;padding:7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);width:100%;min-width:0;cursor:pointer;flex:none}.merge-row:hover,.merge-row.selected{background:var(--surface2);border-color:var(--line2)}.merge-row.selected{border-color:var(--accent)}.merge-art{width:42px;height:42px;flex:none;border-radius:5px}.merge-row-text{flex:1;min-width:0;display:grid;gap:3px}.merge-row-text strong,.merge-row-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.merge-row-text strong{font-size:13px}.merge-row-text small{font-size:11px;color:var(--muted)}.merge-arrow,.merge-check{flex:none;color:var(--muted);width:15px}.merge-check{color:var(--accent)}.merge-pages{display:flex;align-items:center;justify-content:flex-end;gap:12px;color:var(--muted);font-size:12px;flex:none}.merge-total{margin-right:auto}.merge-back{align-self:flex-start}.merge-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex:none}.merge-card{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;display:grid;align-content:start;gap:10px}.merge-card.merge-target{border-color:var(--accent)}.merge-card-label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}.merge-target .merge-card-label{color:var(--accent)}.merge-card-label .ic{width:16px;height:16px}.merge-identity{display:flex;gap:10px;align-items:center;min-width:0}.merge-cover{width:58px;height:58px;flex:none;border-radius:6px}.merge-identity>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.merge-identity strong{font-size:14px}.merge-identity small{color:var(--muted);font-size:12px}.merge-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;font-size:12px;margin:0}.merge-card dt{color:var(--muted)}.merge-card dd{margin:0;overflow-wrap:anywhere}.merge-card .merge-path-label,.merge-card .merge-path{grid-column:1/-1}.merge-path{font-size:11px;color:var(--muted);line-height:1.45}.merge-placeholder{display:grid;place-content:center;justify-items:center;gap:8px;color:var(--muted);font-size:12px;min-height:100px;height:100%}.merge-placeholder .ic{width:25px;height:25px}.merge-offset{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12px}.merge-offset label{display:flex;gap:5px;align-items:center}.merge-body p{margin:0}@media(max-width:640px){.merge-compare{grid-template-columns:1fr}.merge-card{padding:10px}.merge-body .merge-search{flex-wrap:wrap}.merge-row .pill{font-size:10px}.merge-pages{gap:6px;flex-wrap:wrap}.merge-row{gap:7px;padding:6px}.merge-art{width:36px;height:36px}}
 .merge-filters,.merge-selection{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}.merge-filters .btn{font-size:12px;padding:5px 10px}.merge-filters .btn.active{border-color:var(--accent);color:var(--accent);background:var(--surface2)}.merge-filters .btn span{color:var(--muted);font-size:11px}.merge-selection{justify-content:flex-start}.merge-selection>.btn{margin-left:auto}.merge-index-row{display:flex;align-items:center;gap:6px;padding:0 5px;min-width:0;flex:none}.merge-index-row>.ui-checkbox,.merge-index-row>.merge-remove{flex:none}.merge-index-row>.merge-row{flex:1;width:auto}.merge-index-row .pill{white-space:nowrap}.merge-index-row .merge-remove{color:var(--muted)}.merge-index-row .merge-remove:hover{color:var(--text)}
 @media(max-width:640px){.merge-index-row{gap:3px;padding:0 2px}.merge-index-row .merge-row{gap:5px;flex-wrap:wrap}.merge-index-row .merge-row-text{flex:1 1 calc(100% - 46px)}.merge-index-row .pill{font-size:10px}.merge-index-row .merge-arrow{margin-left:auto}}
+.merge-album-plan{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:10px;overflow-wrap:anywhere}.merge-album-values{display:grid;gap:4px;padding:6px 0}
 </style>
