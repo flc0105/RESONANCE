@@ -83,6 +83,10 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(next(x for x in context['providerDetails'] if x['id']=='fixture')['supportsField'])
         hit=svc.search_metadata(dict(base,keyword='A & B'))[0];self.assertEqual(hit['url'],'r1');self.assertIn('q=A+%26+B',calls[0])
         data=svc.fetch_metadata(dict(base,url='r1'));self.assertEqual(data['trackCredits'][0]['composer'],['Artist A']);self.assertEqual(data['trackCredits'][1]['fieldResult']['status'],'missing')
+        # Policy-only preflight includes a newly configured provider in the canonical field order.
+        policy=svc.policy();policy['track']['release_date']=['apple'];policy['track']['composer']=['fixture'];atomic_json(svc.policy_path,policy)
+        preflight=svc.batch_metadata({'albumId':'album','scope':'track'})
+        self.assertEqual(preflight['missingProviders'],['apple','mora','fixture'])
         svc.associate_metadata({'albumId':'album','links':{'fixture':'r1'}})
         with lib.db() as c: self.assertEqual(links_for(c,'album')['fixture'],'r1')
         with self.assertRaises(CatalogError) as err: svc.fetch_metadata(dict(base,url='unknown'))

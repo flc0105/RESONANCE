@@ -881,3 +881,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Chromium 使用实际 Vue 组件与模拟 dispatch，320/390/800px 深浅主题，平台关联与设置各六组通过。模拟时钟推进 30 秒，验证其他平台同时完成、实际重试按钮、迟到响应、mora 规格和匹配文案、来源替换/添加/排序/保存、Qobuz Tab 草稿及无横向溢出。检查桌面/手机截图，设置头部和底部操作保持可见。
 - mora socket 超时原有 30 秒；新增前台整次查询超时与 AbortSignal，服务端同步网络调用仍按底层请求完成或超时。历史原始响应含 mediaFormatNo、mediaType、productTypeNo，现有样本不足以建立可靠编码映射，保留原规格展示。
 - 未执行完整 Python 回归、真实平台 API 或 Safari 真机联调；正式前端构建因缺少 Vite 未完成。正式 apply_rch_patch.py 未提供，使用独立 ZIP CRC 和完整基线叠加校验。
+
+## v0.1.198 元数据默认字段、批量选择及动态来源提示
+
+- Node 全量 331/331 通过，Python Metadata Manager 3/3、Batch Fill 10/10、Track Meta 26/26、Provider Registry 2/2、Album Meta 10/10（51/51）通过。包含真实本地 HTTP 第四平台接入及来源预检、共享字段顺序、六张补全后归零、失败/停止/刷新选择状态。
+- Chromium 实际 Vue 组件与模拟接口，390/1200px 深浅主题四组通过：六张成功补全后选中数归零，再选剩余一张计数为一，不可补全行不能加入全选，空表列随四平台变化，Track 初始发行日期及对应获取动作正确。
+- 用户审计报告：62 张专辑，2203 字段完全一致、604 Genre 子集、3 历史署名拆分差异、373 手动来源、5 未验证字段；168 条可比较关联中 160 条曲目数一致。仅分析报告，未修改用户数据库。报告商品身份比较包含曲目级与专辑级标识层级差异，不能直接认定错关联。
+- 未完成完整 Python 回归、真实部署及 Safari 真机联调；正式 Vite 构建缺少依赖。未提供 apply_rch_patch.py，独立 ZIP CRC 和基线叠加校验。

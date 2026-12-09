@@ -5,13 +5,14 @@ import UiToast from '../../../components/ui/UiToast.vue'
 import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
 import {dispatch} from '../../dispatch.js'
 import {defaultGenres} from './genre.js'
+import {albumFields,trackFields} from './fields.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
-const fieldLabels={description:'专辑介绍',release_date:'专辑发行日期',copyright:'版权',genre:'Genre',composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',track_release_date:'Release Date',track_genre:'Track Genre',record_label:'Record Label',release_type:'Release Type',track_copyright:'Copyright',isrc:'ISRC'}
+const fieldLabels=Object.fromEntries([...albumFields.map(f=>[f.key,f.label]),...trackFields.map(f=>[f.action,f.label])])
 const associationMode=field==='identifiers'
 const fieldMode=associationMode||Object.hasOwn(fieldLabels,field)
-const trackKey=({composer:'composer',lyricist:'lyricist',arranger:'arranger',producer:'producer',track_release_date:'release_date',track_genre:'genre',track_copyright:'copyright',isrc:'isrc'})[field]
+const trackKey=trackFields.find(f=>f.action===field)?.key
 // Only the ephemeral response cache is shared with the editing session; cancel never edits a field.
 const sessionCandidates=fieldMode&&!associationMode?(props.context.cachedCandidates||{}):{}
 // Keep association selections local to this dialog, independently of field previews.
@@ -145,7 +146,10 @@ async function initial(){
     :fieldMode?providers.value.includes(data.preferredProvider)?data.preferredProvider:''
     :providers.value.includes(native)?native:providers.value.find(p=>savedLink(p))||(!source?providerDetails.value.find(p=>p.enabled&&p.defaultForUnspecified)?.id:undefined)||providers.value[0]||''
   await loadProvider()
-  if(associationMode&&preflightMissing?.length&&valid()&&!retryNotice.value)await showNotice('关联任一可用商品后即可获取：'+preflightMissing.map(p=>providerLabels.value[p]||p).join('、'))
+  if(associationMode&&preflightMissing?.length&&valid()&&!retryNotice.value){
+    const eligible=[...new Set(preflightMissing)].filter(p=>providers.value.includes(p))
+    if(eligible.length)await showNotice('按当前来源规范，先关联以下任一平台商品：'+eligible.map(p=>providerLabels.value[p]||p).join('、')+'。其他平台可在来源获取规范中设置。')
+  }
 }
 async function loadProvider(){
   const current=provider.value

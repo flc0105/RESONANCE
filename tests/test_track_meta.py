@@ -419,7 +419,7 @@ class TrackMetaTests(unittest.TestCase):
             result=svc.batch_metadata({'albumId':'album','scope':'track'})
             self.assertEqual(set(result['results']),{'composer','lyricist','arranger','producer','track_genre','track_copyright','isrc','track_release_date'})
             self.assertEqual(result['missing'],{})
-            self.assertEqual([c.args[0]['provider'] for c in candidate.call_args_list],['mora','apple'])
+            self.assertEqual([c.args[0]['provider'] for c in candidate.call_args_list],['apple','mora'])
             self.assertEqual({c.args[0]['field'] for c in fetch.call_args_list},{'composer','lyricist','arranger','producer','track_genre','track_copyright','isrc','track_release_date'})
             search.assert_not_called()
             candidate.reset_mock();fetch.reset_mock()
