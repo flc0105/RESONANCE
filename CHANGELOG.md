@@ -1,3 +1,17 @@
+## v0.1.191
+
+- 批量元数据补全移动端采用专辑卡片、双列筛选、固定预览操作区；全屏预览支持 Album / Track 字段区折叠、字段值纵向排列和安全区适配，桌面表格及补全逻辑保持。
+
+## v0.1.190
+
+- 曲目扩展元数据新增 Producer（mora）和 Track Release Date（Apple），均无自动 fallback；接入单项获取、一键获取、缓存补全、Info 及 Producer 的 Track Credits。
+- 批量补全预览按 Album / Track、碟号和曲目分组，字段勾选紧凑排列，滚动明细时保留确认操作。
+
+## v0.1.189
+
+- Metadata Manager 注册独立批量元数据补全页面，支持筛选、跨页选择、商品关联、仅缓存预览、字段选择和逐专辑事务补全，保留已有值及有效标签。
+- 曲目新增 Arranger，多值字段固定 mora、无自动 fallback；不拆 Qobuz performers。单项获取默认选中来源获取规范的首选平台，保留三平台手动切换。
+
 ## v0.1.188
 
 - 新增专辑 Record Label（mora）、Release Type（Apple 标题后缀与 isCompilation），曲目 Copyright（mora）、ISRC（标签优先、Apple 补缺）；Album Copyright 保持 Apple，其他自动来源规则不变。

@@ -46,8 +46,8 @@ class MetadataManagerTests(unittest.TestCase):
         profile['album']['description'] = ['apple']
         profile['album']['release_date'] = ['apple']
         self.svc.save_settings({'profile':profile})
-        apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','recordLabel':'Apple label','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','isrc':'JPABC2512345','genreNames':['Rock']}}]}}}]}
-        mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','master':'mora track rights'}]}
+        apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','recordLabel':'Apple label','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','releaseDate':'2022-01-12','isrc':'JPABC2512345','genreNames':['Rock']}}]}}}]}
+        mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','arranger':'mora Arranger','producer':'mora Producer','master':'mora track rights'}]}
         qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'copyright':'Qobuz track rights','isrc':'USABC2512345'}]}}
         refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
         fields = ('description','release_date','copyright','genre','record_label','release_type',*TRACK_FIELDS,'identifiers')
@@ -73,7 +73,7 @@ class MetadataManagerTests(unittest.TestCase):
                             supported = provider in TRACK_VALUE_PROVIDERS[key]
                             self.assertEqual(result['trackFieldSupported'],supported)
                             self.assertTrue(result['trackCredits'][0]['matched'])
-                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'genre':['Rock'],'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else []
+                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else []
                             self.assertEqual(result['trackCredits'][0][key],expected)
             for search in (apple_search,mora_search,qobuz_search):
                 self.assertEqual(search.call_count,len(fields))

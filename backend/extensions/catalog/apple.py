@@ -82,7 +82,7 @@ class AppleMetadata:
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
         return self.summarize(aid, data, raw)
 
-    def localized_genres(self, value, cache=None, refresh=False):
+    def localized_genres(self, value, cache=None, refresh=False, *, cache_only=False):
         """English attributes for the same JP catalog album, separate from full Japanese data."""
         aid = album_id(value)
 
@@ -97,13 +97,15 @@ class AppleMetadata:
                 return extract(json.loads(cache.load('apple', aid, 'jp', 'en-US', META_LIMIT)[0]))
             except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
                 pass
+        if cache_only:
+            raise FileNotFoundError('缺少 Apple 英文专辑分类缓存')
         data = self.client.catalog('jp', f'albums/{aid}?l=en-US', time.monotonic()+45)
         genres = extract(data)
         if genres and cache is not None:
             cache.save('apple', aid, 'jp', 'en-US', json.dumps(data, ensure_ascii=False))
         return genres
 
-    def localized_track_genres(self, value, cache=None, refresh=False):
+    def localized_track_genres(self, value, cache=None, refresh=False, *, cache_only=False):
         """Return English song categories keyed by catalog song ID, not translated title."""
         aid = album_id(value)
         def extract(raw):
@@ -119,6 +121,8 @@ class AppleMetadata:
                 return extract(cache.load('apple', aid, 'jp', 'en-US', META_LIMIT)[0].decode('utf-8')), 'cache'
             except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
                 pass
+        if cache_only:
+            raise FileNotFoundError('缺少完整 Apple 英文曲目分类缓存')
         raw = self.candidate(aid, locale='en-US')['raw']
         result = extract(raw)
         if cache is not None:

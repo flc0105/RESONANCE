@@ -50,3 +50,10 @@ test('ISRC and track copyright appear in info without changing original tags',()
  const track={tags:[['ISRC','JPABC2512345']],track_meta:{meta:{isrc:['JPABC2512345'],copyright:['℗ A & B']}}}
  assert.equal(trackInfoFields(track).ISRC,'JPABC2512345');assert.equal(trackInfoFields(track).Copyright,'℗ A & B');assert.deepEqual(track.tags,[['ISRC','JPABC2512345']])
 })
+
+
+test('track release date remains separate from original date and Producer appears in Info',()=>{
+ const t={tags:[['DATE','2022-01-01']],track_meta:{meta:{producer:['A','B'],release_date:['2019-07-10']}}}
+ const fields=trackInfoFields(t);assert.equal(fields['日期'],'2022-01-01');assert.equal(fields['Release Date'],'2019-07-10');assert.equal(fields.Producer,'A、B')
+ assert.ok(!('Release Date' in trackInfoFields({date:'2022'})))
+})

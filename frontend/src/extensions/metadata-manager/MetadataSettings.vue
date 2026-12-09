@@ -7,7 +7,7 @@ import QobuzSettings from '../qobuz/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),capabilities=ref({}),defaults=ref(null),busy=ref(false),error=ref(''),status=ref('')
-const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',composer:'Composer',lyricist:'Lyricist',record_label:'Record Label',release_type:'Release Type',isrc:'ISRC'}
+const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',record_label:'Record Label',release_type:'Release Type',isrc:'ISRC'}
 const names={apple:'Apple Music',mora:'mora',qobuz:'Qobuz'}
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))

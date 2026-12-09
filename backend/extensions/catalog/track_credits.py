@@ -2,14 +2,15 @@
 import json
 from collections import Counter
 from ...track_meta import split_credit_names, name_key, isrc_value, isrc_tags
+from ...album_meta import release_date
 
 from ...sources import MORA_TRACK, MORA_PRODUCT
 from ..qobuz.tagging import tracks, display_title, track_pos, name
 from . import mora
 from .identifiers import CATALOG_PROVIDERS
 
-TRACK_VALUE_PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'genre': ('apple',), 'copyright': ('mora', 'qobuz'), 'isrc': ('apple', 'qobuz')}
-TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'track_genre': 'genre', 'track_copyright': 'copyright', 'isrc': 'isrc'}
+TRACK_VALUE_PROVIDERS = {'composer': ('apple', 'mora', 'qobuz'), 'lyricist': ('mora',), 'arranger': ('mora',), 'producer': ('mora',), 'release_date': ('apple',), 'genre': ('apple',), 'copyright': ('mora', 'qobuz'), 'isrc': ('apple', 'qobuz')}
+TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'arranger': 'arranger', 'producer': 'producer', 'track_release_date': 'release_date', 'track_genre': 'genre', 'track_copyright': 'copyright', 'isrc': 'isrc'}
 
 
 def text(value):
@@ -35,13 +36,20 @@ def scalar_values(value):
     return [value.strip()] if isinstance(value, str) and value.strip() else []
 
 
+def date_values(value):
+    try:
+        return [release_date(value)]
+    except ValueError:
+        return []
+
+
 def remote_rows(provider, result, protected, field, localized_genres):
     raw = result['raw']
     if provider == 'apple':
         for t in json.loads(raw)['data'][0]['relationships']['tracks']['data']:
             a = t.get('attributes', {})
             yield dict(id=str(t.get('id') or ''), title=a.get('name'), disc=positive(a.get('discNumber')), track=positive(a.get('trackNumber')),
-                       isrc=text(isrc_value(a.get('isrc')) or a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected) if field == 'composer' else scalar_values(isrc_value(a.get('isrc'))) if field == 'isrc' else []))
+                       isrc=text(isrc_value(a.get('isrc')) or a.get('isrc')), duration=positive(a.get('durationInMillis'))/1000, values=(localized_genres.get(str(t.get('id') or ''), []) if field == 'genre' else credit_names(a.get('composerName'), protected) if field == 'composer' else scalar_values(isrc_value(a.get('isrc'))) if field == 'isrc' else date_values(a.get('releaseDate')) if field == 'release_date' else []))
     elif provider == 'qobuz':
         for t in tracks(json.loads(raw)):
             disc, track = track_pos(t)
@@ -53,7 +61,7 @@ def remote_rows(provider, result, protected, field, localized_genres):
                 continue
             yield dict(id=str(t.get('musicId') or ''), title=t.get('title') or t.get('musicTitle'),
                        disc=positive(t.get('discNumber') or t.get('discNo')), track=positive(t.get('trackNumber') or t.get('trackNo')),
-                       isrc=text(isrc_value(t.get('isrc')) or t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else 'composer'), protected) if field in ('composer', 'lyricist') else scalar_values(t.get('master')) if field == 'copyright' else [])
+                       isrc=text(isrc_value(t.get('isrc')) or t.get('isrc')), duration=positive(t.get('duration')), values=credit_names(t.get('lyrics' if field == 'lyricist' else field), protected) if field in ('composer', 'lyricist', 'arranger', 'producer') else scalar_values(t.get('master')) if field == 'copyright' else [])
 
 
 def local_row(row, provider, catalogs, qobuz_id=None):

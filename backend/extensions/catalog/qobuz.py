@@ -56,13 +56,15 @@ class QobuzMetadata:
                 continue
         return hits
 
-    def candidate(self, value, refresh=False):
+    def candidate(self, value, refresh=False, *, cache_only=False):
         aid = album_id(value)
         cfg = self.connection.snapshot()
-        cached = None if refresh else self.cache.load(cfg, aid)
+        cached = None if refresh else self.cache.load(cfg, aid, **({"cache_only": True} if cache_only else {}))
         if cached:
             data, raw, context, origin = cached
         else:
+            if cache_only:
+                raise FileNotFoundError('没有对应的 Qobuz 元数据缓存')
             require_metadata_credentials(cfg)
             with Client(cfg) as client:
                 data, raw, context = client.catalog(aid)

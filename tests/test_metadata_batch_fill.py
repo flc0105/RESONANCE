@@ -1,0 +1,178 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from contextlib import ExitStack
+
+from backend.library import Library
+from backend.album_meta import save_meta, get_meta, links_for, save_identifiers
+from backend.track_meta import saved
+from backend.extensions.catalog.identifiers import cache_key
+from backend.extensions.metadata_manager.service import MetadataManager
+from test_track_meta import local, apple_response, apple_song
+from test_qobuz_metadata import response, AID, CFG
+
+
+class MetadataBatchFillTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.lib = Library(base/'data', base/'config.json')
+        self.svc = MetadataManager(self.lib)
+        self.cache = self.svc.metadata.cache
+        self.mora = 'https://mora.jp/package/123/CAT/'
+        self.fields = {'album':['record_label','copyright','description','genre','release_type'],
+                       'track':['composer','lyricist','arranger','producer','copyright','genre','isrc','release_date']}
+        rows = [local('a','A',1,[('COMPOSER','Tag C'),('ISRC','JPABC2512345')]),
+                local('b','B',2,[('ARRANGER','Tag arranger')]), local('c','C',1,album='unlinked')]
+        with self.lib.db() as c:
+            for row in rows: self.lib.index_track(c,row)
+        save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
+                  [{'id':'a','meta':{'lyricist':[]},'sources':{'lyricist':'custom'}},
+                   {'id':'b','meta':{'composer':['Keep C']},'sources':{'composer':'custom'}}],
+                  links={'apple':'123','mora':self.mora,'qobuz':AID})
+        self.mora_data = {'title':'Album','artistName':'Artist','packageId':'CAT','labelcompanyname':'Mora Label','packageComment':'Mora description','trackList':[
+            dict(musicId='1',title='A',trackNo=1,duration=100,composer='Remote C',lyrics='Remote L',arranger='A/B',producer='P/Q',master='Rights A'),
+            dict(musicId='2',title='B',trackNo=2,duration=100,composer='Remote C2',lyrics='Remote L2',arranger='Remote A2',producer='Remote P2',master='Rights B')]}
+        self.cache_mora()
+        ja = apple_response([apple_song('1','A',1,'Apple C',isrc='USABC2512345',releaseDate='2018-09-12'),apple_song('2','B',2,'Apple C2',isrc='JPXYZ2512345',releaseDate='2020-02-30')])
+        ja['data'][0]['attributes'].update(name='Album - EP',releaseDate='2022-01-01',copyright='Apple rights',editorialNotes={'standard':'Apple description'},genreNames=['Japanese'])
+        self.cache.save(*cache_key('apple','123'),json.dumps(ja))
+        self.en = apple_response([apple_song('1','A',1,genreNames=['Music','Rock']),apple_song('2','B',2,genreNames=['Music','Anime'])])
+        self.en['data'][0]['attributes']['genreNames']=['Music','Rock']
+        stack=ExitStack(); self.addCleanup(stack.close)
+        self.network = [stack.enter_context(patch(target,side_effect=AssertionError('network forbidden'))) for target in ('backend.extensions.catalog.mora.metadata','backend.extensions.catalog.qobuz.Client')]
+        self.network.append(stack.enter_context(patch.object(self.svc.metadata.apple.client,'catalog',side_effect=AssertionError('network forbidden'))))
+
+    def cache_mora(self):
+        self.cache.save(*cache_key('mora',self.mora),'moraCallback('+json.dumps(self.mora_data)+');')
+
+    def preview(self, fields=None):
+        return self.svc.fill_preview({'albumId':'album','fields':self.fields if fields is None else fields})
+
+    def apply(self, plan, **kw):
+        return self.svc.fill_apply(dict(albumId='album',fields=plan['fields'],signature=plan['signature'],**kw))
+
+    def db_state(self):
+        with self.lib.db() as c:
+            return tuple([tuple(r) for r in c.execute('SELECT * FROM '+table+' ORDER BY 1,2')] for table in ('album_meta','track_meta','metadata_cache','tracks'))
+
+    def test_cache_only_list_preview_and_subset_commit(self):
+        before = self.db_state()
+        rows = {a['albumId']:a for a in self.svc.fill_list({})['albums']}
+        self.assertEqual(rows['album']['status'],{'apple':'cached','mora':'cached','qobuz':'bound'})
+        self.assertEqual(rows['unlinked']['counts'],{'album':0,'track':0})
+        plan = self.preview()
+        self.assertEqual(self.db_state(),before)
+        values = {(w['scope'],w.get('trackId'),w['field']):w['value'] for w in plan['writes']}
+        self.assertEqual(values[('album',None,'description')],'Apple description') # Qobuz has no usable cache, next configured source.
+        self.assertEqual(values[('album',None,'record_label')],'Mora Label')
+        self.assertEqual(values[('album',None,'release_type')],'EP')
+        self.assertNotIn(('album',None,'copyright'),values)
+        self.assertNotIn(('album',None,'genre'),values) # English cache missing; never query network.
+        self.assertEqual(values[('track','a','arranger')],['A','B'])
+        self.assertEqual(values[('track','b','lyricist')],['Remote L2'])
+        self.assertEqual(values[('track','b','isrc')],['JPXYZ2512345'])
+        for tid,key in [('a','composer'),('a','lyricist'),('a','isrc'),('b','arranger'),('b','composer'),('a','genre'),('b','genre')]:
+            self.assertNotIn(('track',tid,key),values)
+        self.assertEqual(self.apply(plan,applyFields={'album':['record_label'],'track':['arranger']})['counts'],{'album':1,'track':1})
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep','record_label':'Mora Label'})
+            self.assertEqual(saved(c,'a')['meta'],{'lyricist':[],'arranger':['A','B']})
+            self.assertEqual(saved(c,'b')['meta'],{'composer':['Keep C']})
+            self.assertEqual(links_for(c,'album'),{'apple':'123','mora':self.mora,'qobuz':AID})
+        self.assertEqual(self.db_state()[2:],before[2:])
+        with self.assertRaises(ValueError): self.apply(plan)
+        new = self.preview(); self.apply(new)
+        self.assertEqual(self.preview()['writes'],[])
+        for network in self.network: network.assert_not_called()
+
+    def test_stale_preview_and_missing_field_scope_are_atomic(self):
+        plan = self.preview()
+        self.cache.save('apple','123','jp','en-US',json.dumps(self.en))
+        before = self.db_state()
+        with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan)
+        self.assertEqual(self.db_state(),before)
+        plan = self.preview()
+        with self.assertRaises(ValueError): self.apply(plan,applyFields={'album':['release_date'],'track':[]})
+        self.assertEqual(self.db_state(),before)
+        self.assertTrue(any(w['field']=='genre' and w['value']==['Rock'] for w in plan['writes']))
+        save_identifiers(self.lib,'album',{'mora':None})
+        before = self.db_state()
+        with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan)
+        self.assertEqual(self.db_state(),before)
+        for network in self.network: network.assert_not_called()
+
+    def test_concurrent_manual_save_prevents_overwrite(self):
+        plan=self.preview()
+        save_meta(self.lib,'album',{'copyright':'Keep','record_label':'Manual label'},
+                  {'copyright':'custom','record_label':'custom'})
+        before=self.db_state()
+        with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan)
+        self.assertEqual(self.db_state(),before)
+        next_plan=self.preview()
+        self.assertFalse(any(w['field']=='record_label' for w in next_plan['writes']))
+        self.apply(next_plan)
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'album')['meta']['record_label'],'Manual label')
+
+    def test_qobuz_cache_and_no_performers_extraction(self):
+        data,raw,ctx=response('Qobuz intro')
+        self.svc.metadata.qobuz.connection.save_settings(CFG)
+        self.svc.metadata.qobuz.cache.save(CFG,AID,raw,ctx)
+        plan=self.preview()
+        self.assertEqual(plan['status']['qobuz'],'cached')
+        self.assertEqual(next(w['value'] for w in plan['writes'] if w['field']=='description'),'Qobuz intro')
+        save_identifiers(self.lib,'album',{'mora':None})
+        plan=self.preview()
+        self.assertFalse(any(w['field'] in ('composer','lyricist','arranger','record_label') for w in plan['writes']))
+        from backend.extensions.catalog.track_credits import remote_rows
+        q={'raw':json.dumps({'tracks':{'items':[{'id':1,'title':'A','performers':'X, Arranger - Y, Lyricist - Z, Producer','composer':{'name':'Z'}}]}})}
+        for field in ('lyricist','arranger','producer','release_date'):
+            self.assertEqual(list(remote_rows('qobuz',q,[],field,{}))[0]['values'],[])
+        self.assertEqual(list(remote_rows('qobuz',q,[],'composer',{}))[0]['values'],['Z'])
+        for network in self.network: network.assert_not_called()
+
+    def test_preferred_provider_from_profile_and_fixed_arranger(self):
+        profile=self.svc.get_settings({})['profile'];profile['album']['description']=['mora','apple']
+        self.svc.save_settings({'profile':profile})
+        for field,expected in [('description','mora'),('composer','mora'),('lyricist','mora'),('arranger','mora'),('producer','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
+            data=self.svc.metadata_context({'albumId':'album','field':field})
+            self.assertEqual(data['preferredProvider'],expected)
+            self.assertEqual(data['providers'],['apple','mora','qobuz'])
+        for field, providers in [('arranger',['mora','qobuz']),('producer',['mora','qobuz']),('release_date',['apple','mora'])]:
+            invalid=json.loads(json.dumps(profile));invalid['track'][field]=providers
+            with self.assertRaises(ValueError): self.svc.save_settings({'profile':invalid})
+        self.assertNotIn('preferredProvider',self.svc.metadata_context({'albumId':'album','field':'identifiers'}))
+
+    def test_producer_and_track_date_cache_fill_preserves_tags_and_saved_values(self):
+        from backend.track_meta import field_values
+        from backend.effective_metadata import track_tags
+        self.assertEqual(field_values('release_date',['2024/02/29']),['2024-02-29'])
+        self.assertEqual(field_values('release_date',['2024']),['2024'])
+        self.assertEqual(field_values('release_date',[]),[])
+        for invalid in (['2023-02-29'],['2024-01'],['2024','2025'],['0000']):
+            with self.assertRaises(ValueError): field_values('release_date',invalid)
+        self.assertEqual(track_tags(local('x','X',1,[('PRODUCER','P / Q')]))['producer'],['P','Q'])
+        fields={'album':[],'track':['producer','release_date']}
+        plan=self.preview(fields)
+        self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
+            ('a','producer'):(['P','Q'],'mora'),('b','producer'):(['Remote P2'],'mora'),
+            ('a','release_date'):(['2018-09-12'],'apple')})
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ARRANGER','Tag arranger'),('PRODUCER','Local producer')]),'b'))
+        save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
+                  [{'id':'a','meta':{'lyricist':[],'release_date':['2017']},'sources':{'lyricist':'custom','release_date':'custom'}}])
+        plan=self.preview(fields)
+        self.assertEqual([(w['trackId'],w['field'],w['value']) for w in plan['writes']],[('a','producer',['P','Q'])])
+        self.assertEqual(self.apply(plan)['counts'],{'album':0,'track':1})
+        self.assertEqual(self.preview(fields)['writes'],[])
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'a')['meta']['release_date'],['2017'])
+            self.assertNotIn('producer',saved(c,'b')['meta'])
+        self.assertEqual(self.lib.track('a',True)['credits']['producer'],['P','Q'])
+        self.assertEqual(self.lib.track('b',True)['credits']['producer'],['Local producer'])
+        for network in self.network: network.assert_not_called()
+
+if __name__=='__main__': unittest.main()

@@ -3,9 +3,9 @@ import json
 import re
 import unicodedata
 from .artist_index import ArtistRules
-from .album_meta import genre_values
+from .album_meta import genre_values, release_date
 
-FIELDS = frozenset(('composer', 'lyricist', 'genre', 'copyright', 'isrc'))
+FIELDS = frozenset(('composer', 'lyricist', 'arranger', 'producer', 'genre', 'copyright', 'isrc', 'release_date'))
 
 
 def isrc_value(value):
@@ -33,9 +33,11 @@ def isrc_tags(row):
 def field_values(field, values):
     if field == 'genre':
         return genre_values(values)
-    if field in ('copyright', 'isrc'):
+    if field in ('copyright', 'isrc', 'release_date'):
         if not isinstance(values, list) or len(values) > 1 or any(not isinstance(v, str) or len(v) > 65536 for v in values):
             raise ValueError('无效曲目元数据内容')
+        if field == 'release_date':
+            return [release_date(values[0])] if values and values[0].strip() else []
         if field == 'isrc' and values:
             value = isrc_value(values[0])
             if not value:

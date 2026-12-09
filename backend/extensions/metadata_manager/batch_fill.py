@@ -1,0 +1,187 @@
+"""Preview and fill only missing metadata using confirmed, cached catalog products."""
+import hashlib
+import json
+from collections import Counter
+from ... import album_meta, track_meta, effective_metadata
+from ..catalog.identifiers import CATALOG_PROVIDERS
+from ..catalog.track_credits import TRACK_FIELDS
+from .service import CAPABILITIES
+
+ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
+
+
+def selection(params):
+    fields = params.get('fields', {s: list(v) for s, v in CAPABILITIES.items()})
+    if not isinstance(fields, dict) or set(fields) != set(CAPABILITIES):
+        raise ValueError('无效补全范围')
+    result = {}
+    for scope, allowed in CAPABILITIES.items():
+        keys = fields[scope]
+        if not isinstance(keys, list) or any(not isinstance(k, str) or k not in allowed for k in keys) or len(set(keys)) != len(keys):
+            raise ValueError('无效补全字段')
+        result[scope] = [k for k in allowed if k in keys]
+    return result
+
+
+def default_genres(values):
+    # Same selection policy as shared/catalog/genre.js, without translating names.
+    return [v for v in values if album_meta.genre_key(v) not in ('music', 'ミュージック')][:1]
+
+
+def signature(plan):
+    payload = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def plan_album(service, c, aid, fields, profile):
+    rows = track_meta.album_rows(c, aid)
+    album = album_meta.get_meta(c, aid)
+    links = album_meta.links_for(c, aid)
+    effective_album = effective_metadata.album(c, aid, rows, album)['meta']
+    protected = service.library.artists.rules.protected
+    overlays = track_meta.overlays_for(c, rows)
+    effective_tracks = {r['id']: track_meta.effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected)['meta'] for r in rows}
+    missing_album = [k for k in fields['album'] if k not in effective_album]
+    missing_tracks = {r['id']: [k for k in fields['track'] if k not in effective_tracks[r['id']]] for r in rows}
+    status = {p: 'unbound' if not links.get(p) else 'bound' for p in CATALOG_PROVIDERS}
+    candidates = {}
+    if links:
+        local = service.metadata_context({'albumId': aid, 'field': 'identifiers'})
+        for provider, ref in links.items():
+            try:
+                candidates[provider] = service.metadata.candidate({'provider': provider, 'field': 'identifiers', 'url': ref}, local, cache_only=True)
+                status[provider] = 'cached'
+            except ERRORS:
+                pass
+    writes, skipped = [], Counter()
+    actions = {key: action for action, key in TRACK_FIELDS.items()}
+    missing_track_keys = {k for keys in missing_tracks.values() for k in keys}
+    results = {}
+    if candidates:
+        for scope, needed in (('album', missing_album), ('track', [actions[k] for k in fields['track'] if k in missing_track_keys])):
+            if needed:
+                results[scope] = service.batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
+                    cached_candidates=candidates, profile=profile, only_fields=needed)
+
+    def unavailable(scope, field, action):
+        configured = profile[scope][field]
+        if not any(links.get(p) for p in configured):
+            return '未关联所需平台'
+        if not any(p in candidates for p in configured):
+            return '缺少可用缓存'
+        return results.get(scope, {}).get('missing', {}).get(action, '未提供此字段')
+
+    for field in missing_album:
+        result = results.get('album', {}).get('results', {}).get(field, {})
+        value = result.get('meta', {}).get(field)
+        if field == 'genre' and isinstance(value, list):
+            value = default_genres(value)
+        if value:
+            try:
+                cleaned, _ = album_meta.validate_meta({field: value}, {field: result['source']})
+                if field in cleaned:
+                    writes.append(dict(scope='album', field=field, value=cleaned[field], source=result['source']))
+                    continue
+            except ERRORS:
+                skipped['无效字段值'] += 1
+                continue
+        skipped[unavailable('album', field, field)] += 1
+
+    track_results = results.get('track', {}).get('results', {})
+    by_field = {key: {r['id']: r for r in track_results.get(action, {}).get('trackCredits', [])}
+                for key, action in actions.items()}
+    for row in rows:
+        for field in missing_tracks[row['id']]:
+            action = actions[field]
+            candidate = by_field[field].get(row['id'])
+            if not candidate:
+                skipped[unavailable('track', field, action)] += 1
+                continue
+            if not candidate.get('matched'):
+                skipped['曲目未匹配'] += 1
+                continue
+            value = candidate.get(field, [])
+            if field == 'genre':
+                value = default_genres(value)
+            try:
+                value = track_meta.field_values(field, value)
+            except ERRORS:
+                skipped['无效字段值'] += 1
+                continue
+            source = candidate.get('source') or track_results[action]['source']
+            if not value or source == 'tag':
+                skipped['未提供此字段'] += 1
+                continue
+            writes.append(dict(scope='track', field=field, trackId=row['id'], title=row['title'], disc=row['disc'],
+                               track=row['track'], value=value, source=source))
+    counts = {s: sum(w['scope'] == s for w in writes) for s in fields}
+    first = rows[0]
+    return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
+                cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
+                missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
+                skipped=dict(skipped), fields=fields, writes=writes)
+
+
+def list_albums(service, params):
+    fields = selection({})
+    profile = service.get_settings({})['profile']
+    with service.library.db() as c:
+        c.execute('BEGIN')
+        ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
+        albums = []
+        for aid in ids:
+            data = plan_album(service, c, aid, fields, profile)
+            albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped')})
+    return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.roots()],
+            'profile': profile}
+
+
+def preview(service, params):
+    aid = params.get('albumId')
+    if not isinstance(aid, str) or not aid:
+        raise ValueError('请选择专辑')
+    fields = selection(params)
+    profile = service.get_settings({})['profile']
+    with service.library.db() as c:
+        c.execute('BEGIN')
+        plan = plan_album(service, c, aid, fields, profile)
+    return dict(plan, signature=signature(plan))
+
+
+def apply(service, params):
+    aid = params.get('albumId')
+    if not isinstance(aid, str) or not aid or not isinstance(params.get('signature'), str):
+        raise ValueError('请先预览补全')
+    fields = selection(params)
+    selected = selection({'fields': params.get('applyFields', fields)})
+    if any(set(selected[s]) - set(fields[s]) for s in fields):
+        raise ValueError('写入范围超出预览')
+    # BEGIN IMMEDIATE prevents another writer from changing metadata, bindings or
+    # cache snapshots between the verification and commit. Catalog reads never write.
+    with service.library.lock, service.lock, service.library.db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        profile = service.get_settings({})['profile']
+        plan = plan_album(service, c, aid, fields, profile)
+        if signature(plan) != params['signature']:
+            raise ValueError('专辑数据或补全结果已变化，请重新预览')
+        album = album_meta.get_meta(c, aid)
+        changes = {}
+        counts = {s: 0 for s in fields}
+        for w in plan['writes']:
+            if w['field'] not in selected[w['scope']]:
+                continue
+            counts[w['scope']] += 1
+            if w['scope'] == 'album':
+                overlay = album
+            else:
+                tid = w['trackId']
+                if tid not in changes:
+                    changes[tid] = track_meta.saved(c, tid)
+                overlay = changes[tid]
+            overlay['meta'][w['field']] = w['value']
+            overlay['sources'][w['field']] = w['source']
+        if counts['album']:
+            album_meta.put(c, aid, album['meta'], album['sources'], album_meta.identifiers_for(c, aid))
+        if changes:
+            track_meta.save_changes(c, aid, [dict(id=tid, **overlay) for tid, overlay in changes.items()])
+    return {'albumId': aid, 'counts': counts}

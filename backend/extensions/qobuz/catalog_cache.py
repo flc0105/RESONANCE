@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 from datetime import datetime
+from contextlib import nullcontext
 from threading import RLock
 from urllib.request import getproxies
 from ...metadata_cache import read_raw, MetadataCache
@@ -53,10 +54,12 @@ class CatalogCache:
             with _LOCK:
                 self.cache.save('qobuz', aid, key, '', raw, context)
 
-    def load(self, cfg, aid):
+    def load(self, cfg, aid, *, cache_only=False):
         aid = album_id(aid)
         key = scope(cfg)
-        with _LOCK:
+        # SQLite-only reads need no evidence-file lock, particularly while
+        # a batch fill holds a library write transaction.
+        with (nullcontext() if cache_only else _LOCK):
             if key:
                 try:
                     result = self.cached(aid, key)
@@ -86,6 +89,8 @@ class CatalogCache:
                 return (*result, 'history')
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 pass
+            if cache_only:
+                return None
             best = None
             for path in self.tasks.glob('*/.evidence/' + aid + '.json'):
                 try:

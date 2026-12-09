@@ -819,3 +819,25 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node 318/318 passed (35 album metadata tests, 5 track information tests); full run includes `tests/*.mjs` and `frontend/tests/*.test.js`.
 - Python 320 runnable tests: 284 passed, 36 skipped, zero failures. Album Meta 10/10, Track Meta 26/26, Metadata Manager 3/3. Excluded the pre-existing migration test module requiring the absent `migrate_metadata_cache.py`. Tests exercise all 12 manual field/association contexts across three providers, actual temporary SQLite caches, fixed sources, valid/missing/invalid ISRC, tag precedence over saved overlay, independent album/track copyright, release type mapping and validation, editing without automatic persistence, and old manual navigation behavior.
 - Python/JavaScript syntax and incremental ZIP overlay verification executed separately. No live APIs, physical devices, full Vue runtime or production build verification; Vite unavailable. Official apply script not supplied.
+
+## v0.1.189 Metadata Manager batch fill and Arranger
+
+- Node full suite: 321/321 passed. Added page registration, cross-page selection and filters, association entry, preview field selection, subset execution and stop behavior, and preferred manual provider regressions. Tests exercise the extracted page scripts, not a mounted Vue runtime.
+- Python: 325 runnable tests, 289 passed, 36 skipped, zero failures. Excluded the pre-existing test_metadata_cache_migration.py module because the supplied baseline does not contain migrate_metadata_cache.py. New temporary-SQLite tests cover cache-only reads (network mocked to fail), existing and explicitly empty fields, effective tags, source policy, exact Qobuz cache validation, no performers parsing, subset writes, stale preview after cache/association changes, and preservation of values saved after preview. Per-album writes are transactional; repeated fill is idempotent.
+- Arranger is a separate multi-value Track Meta field with fixed mora source, no automatic fallback. Manual field selection still exposes all three providers and starts with the first configured source. Existing manual association behavior is retained.
+- Production Vite build attempted but blocked by missing Vite. No mounted Vue, live platform API, physical-device, large-library performance or real deployment/database verification. Official apply_rch_patch.py not supplied; incremental ZIP CRC and independent byte-for-byte overlay verification used instead.
+
+
+## v0.1.190 Producer, track release date and grouped batch preview
+
+- Node full suite (`tests/*.mjs`, `frontend/tests/*.test.js`): 323/323 passed. Python: 326 runnable tests, 290 passed, 36 skipped, zero failures; excluded the existing test_metadata_cache_migration.py import failure (missing migrate_metadata_cache.py). Metadata batch fill 6/6, Track Meta 26/26, Metadata Manager 3/3.
+- Tests cover fixed source policies, three-provider manual search/fetch, date validation and preserved date precision, independent album/track dates, protected producer tags and saved dates during cache-only fill, no performers parsing, grouped multi-disc preview with duplicate titles, selected fields/counts and unchanged signed write plan. Existing batch fill and association regressions pass.
+- Static Chromium layout fixture using the preview markup and CSS in light/dark themes at 320, 390, 800 and 1200 px: no horizontal overflow, scrollable content and visible footer. This fixture is not mounted Vue integration. Production Vite build attempted but blocked by missing Vite. No live provider, full browser integration or physical-device verification.
+- No database schema or dependencies changed. Official apply_rch_patch.py not supplied; incremental ZIP validated independently.
+
+## v0.1.191 Mobile metadata batch layout
+
+- Node full suite (`tests/*.mjs`, `frontend/tests/*.test.js`): 323/323 passed, including field section collapse preserving selection and signed preview. Python metadata batch fill: 6/6 passed; no backend changes, full Python suite not rerun.
+- Chromium with Vue 3.5.13 runtime compiler, actual MetadataBatchPage setup and template, shared UiCheckbox/UiSelect/UiDialog setup and templates, mocked dispatch, host, cover and icons: light/dark at 320/390/430/740/800/1200 px. Mobile list and preview have no horizontal overflow; checked provider action context, card selection, collapsed scopes and count updates, confirming writes through mocked dispatch, and visible sticky action/footer within the scrollport. Desktop retains the table and expanded field sections.
+- Production build attempted; Vite not installed. No full application build, real backend browser integration or physical iOS/Android device verification. Screenshots use mock data and placeholder icons.
+- No database, backend, schema or dependency changes. Official apply_rch_patch.py unavailable; incremental ZIP validated independently.
