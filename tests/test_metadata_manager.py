@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, identifiers_for, relocate_meta
-from backend.extensions.metadata_manager.service import MetadataManager, DEFAULT_PROFILE
+from backend.extensions.metadata_manager.service import MetadataManager, POLICY_PRESET
 from backend.metadata_cache import MetadataCache
 
 
@@ -20,17 +20,20 @@ class MetadataManagerTests(unittest.TestCase):
 
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
-        self.assertEqual(info['profile'], DEFAULT_PROFILE)
+        self.assertEqual(info['profile'], POLICY_PRESET)
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['apple','mora','qobuz'])
         profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
         self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
-        for scope, key, invalid in [('track','composer',['apple']),('track','composer',['mora','qobuz']),('track','lyricist',['apple']),('track','genre',['qobuz']),('album','copyright',['mora']),('album','genre',['apple','qobuz'])]:
-            profile = self.svc.get_settings({})['profile']; profile[scope][key] = invalid
-            with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
-        for invalid in ([], ['mora','mora'], ['unknown'], [None], [{}]):
+        self.assertEqual(info['fieldProviders']['track']['composer'], ['apple','mora','qobuz'])
+        self.assertEqual(info['fieldProviders']['track']['lyricist'], ['mora'])
+        self.assertNotIn('defaults', info)
+        self.assertNotIn('capabilities', info)
+        for invalid in ([], ['mora','mora'], ['tag'], ['custom'], [None], [{}], ['bad id']):
             profile = self.svc.get_settings({})['profile']; profile['album']['description'] = invalid
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
+        for old in ({'allowed':POLICY_PRESET,'defaults':POLICY_PRESET}, {'profile':POLICY_PRESET}):
+            with self.assertRaises(ValueError): self.svc.save_settings({'profile':old})
         # Only the active source-policy file determines preferences.
         legacy = self.svc.policy_path.with_name('settings.json')
         profile = self.svc.get_settings({})['profile']; profile['track']['composer'] = ['qobuz','mora']
@@ -38,11 +41,17 @@ class MetadataManagerTests(unittest.TestCase):
         self.assertEqual(self.svc.get_settings({})['profile']['track']['composer'], ['mora'])
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
         policy = json.loads(self.svc.policy_path.read_text())
-        policy['profile']['album']['release_date'] = ['mora','apple']
+        policy['album']['release_date'] = ['mora','apple']
         self.svc.policy_path.write_text(json.dumps(policy))
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'release_date'})['preferredProvider'],'mora')
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'],['mora','apple'])
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
+        policy['track']['composer'] = ['apple','mora']
+        self.svc.save_settings({'profile':policy})
+        self.assertEqual(json.loads(self.svc.policy_path.read_text()),policy)
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['preferredProvider'],'apple')
+        self.svc.policy_path.write_text(json.dumps({'defaults':policy}))
+        with self.assertRaises(ValueError): self.svc.policy()
 
     def test_manual_search_and_fetch_ignore_profile_for_every_field(self):
         from backend.extensions.catalog import mora

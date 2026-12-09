@@ -1,104 +1,50 @@
 {
-  "allowed": {
-    "album": {
-      "description": [
-        "qobuz",
-        "apple",
-        "mora"
-      ],
-      "release_date": [
-        "apple",
-        "qobuz",
-        "mora"
-      ],
-      "copyright": [
-        "apple"
-      ],
-      "genre": [
-        "apple"
-      ],
-      "record_label": [
-        "mora"
-      ],
-      "release_type": [
-        "apple"
-      ]
-    },
-    "track": {
-      "composer": [
-        "mora"
-      ],
-      "lyricist": [
-        "mora"
-      ],
-      "arranger": [
-        "mora"
-      ],
-      "producer": [
-        "mora"
-      ],
-      "release_date": [
-        "apple"
-      ],
-      "genre": [
-        "apple"
-      ],
-      "copyright": [
-        "mora"
-      ],
-      "isrc": [
-        "apple"
-      ]
-    }
+  "album": {
+    "description": [
+      "qobuz",
+      "apple",
+      "mora"
+    ],
+    "release_date": [
+      "apple"
+    ],
+    "copyright": [
+      "apple"
+    ],
+    "genre": [
+      "apple"
+    ],
+    "record_label": [
+      "mora"
+    ],
+    "release_type": [
+      "apple"
+    ]
   },
-  "defaults": {
-    "album": {
-      "description": [
-        "qobuz",
-        "apple",
-        "mora"
-      ],
-      "release_date": [
-        "apple"
-      ],
-      "copyright": [
-        "apple"
-      ],
-      "genre": [
-        "apple"
-      ],
-      "record_label": [
-        "mora"
-      ],
-      "release_type": [
-        "apple"
-      ]
-    },
-    "track": {
-      "composer": [
-        "mora"
-      ],
-      "lyricist": [
-        "mora"
-      ],
-      "arranger": [
-        "mora"
-      ],
-      "producer": [
-        "mora"
-      ],
-      "release_date": [
-        "apple"
-      ],
-      "genre": [
-        "apple"
-      ],
-      "copyright": [
-        "mora"
-      ],
-      "isrc": [
-        "apple"
-      ]
-    }
+  "track": {
+    "composer": [
+      "mora"
+    ],
+    "lyricist": [
+      "mora"
+    ],
+    "arranger": [
+      "mora"
+    ],
+    "producer": [
+      "mora"
+    ],
+    "release_date": [
+      "apple"
+    ],
+    "genre": [
+      "apple"
+    ],
+    "copyright": [
+      "mora"
+    ],
+    "isrc": [
+      "apple"
+    ]
   }
 }

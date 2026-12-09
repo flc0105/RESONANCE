@@ -133,17 +133,15 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
         continue
       }
       const byId=new Map((result.trackCredits||[]).map(t=>[t.id,t]))
-      let filled=0
       for(const t of trackRows.value){
         const row=byId.get(t.id),raw=row?.[f.key]
         const values=Array.isArray(raw)?(f.key==='genre'?defaultGenres(raw):raw):[]
-        if(row?.matched&&(!row.fieldResult||row.fieldResult.status==='available')&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=result.source;t.dirty=true;filled++;trackCount++}
+        if(row?.matched&&(!row.fieldResult||row.fieldResult.status==='available')&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=row.source||result.source;t.dirty=true;trackCount++;const source=row.source||result.source;rememberLink({source,productRef:row.productRef||result.productRef});delete cachedCandidates[source]}
         else {
           if(row?.matched&&row.fieldResult?.status==='missing'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
           missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${row?.fieldResult?.message||(row?.matched?'未提供此字段':'未匹配')}`)
         }
       }
-      if(filled){rememberLink(result);delete cachedCandidates[result.source]}
     }
     allNotice.value=scope==='album'?`已填充 ${albumCount}/${fields.length} 项专辑信息，未保存`:`已填充 ${trackCount}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
     allMissing.value=missing

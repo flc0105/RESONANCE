@@ -160,17 +160,50 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(list(remote_rows(self.svc.metadata.registry.get('qobuz'),q,[],'composer'))[0]['values'],['Z'])
         for network in self.network: network.assert_not_called()
 
-    def test_preferred_provider_from_profile_and_fixed_arranger(self):
+    def test_preferred_provider_from_active_policy_and_registry_support(self):
         profile=self.svc.get_settings({})['profile'];profile['album']['description']=['mora','apple']
         self.svc.save_settings({'profile':profile})
         for field,expected in [('description','mora'),('composer','mora'),('lyricist','mora'),('arranger','mora'),('producer','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
             data=self.svc.metadata_context({'albumId':'album','field':field})
             self.assertEqual(data['preferredProvider'],expected)
             self.assertEqual(data['providers'],['apple','mora','qobuz'])
-        for field, providers in [('arranger',['mora','qobuz']),('producer',['mora','qobuz']),('release_date',['apple','mora'])]:
-            invalid=json.loads(json.dumps(profile));invalid['track'][field]=providers
-            with self.assertRaises(ValueError): self.svc.save_settings({'profile':invalid})
+        self.assertEqual(self.svc.get_settings({})['fieldProviders']['track']['arranger'],['mora'])
+        profile['track']['arranger']=['qobuz','mora']
+        profile['track']['release_date']=['mora','apple','qobuz']
+        self.svc.save_settings({'profile':profile})
+        self.assertEqual(self.svc.metadata_context({'albumId':'album','field':'track_release_date'})['preferredProvider'],'mora')
+        self.assertEqual(self.svc.metadata_context({'albumId':'album','field':'arranger'})['preferredProvider'],'mora')
         self.assertNotIn('preferredProvider',self.svc.metadata_context({'albumId':'album','field':'identifiers'}))
+
+    def test_track_source_order_uses_cached_fallback_per_track(self):
+        profile=self.svc.policy()
+        profile['track']['composer']=['mora','apple']
+        self.svc.save_settings({'profile':profile})
+        self.mora_data['trackList'][0].pop('composer')
+        self.cache_mora()
+        plan=self.preview({'album':[],'track':['composer']})
+        self.assertEqual([(w['trackId'],w['value'],w['source']) for w in plan['writes']], [('a',['Apple C'],'apple')])
+        self.apply(plan)
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'a')['meta']['composer'],['Apple C'])
+            self.assertEqual(saved(c,'a')['sources']['composer'],'apple')
+            self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
+        for network in self.network: network.assert_not_called()
+
+    def test_configured_track_fallback_uses_per_track_source_and_active_policy(self):
+        self.mora_data['trackList'][0]['composer']=''
+        self.cache_mora()
+        profile=self.svc.policy()
+        profile['track']['composer']=['mora','apple']
+        self.svc.save_settings({'profile':profile})
+        fields={'album':[],'track':['composer']}
+        plan=self.preview(fields)
+        self.assertEqual([(w['trackId'],w['value'],w['source']) for w in plan['writes']], [('a',['Apple C'],'apple')])
+        self.apply(plan)
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'a')['sources']['composer'],'apple')
+            self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
+        for network in self.network: network.assert_not_called()
 
     def test_producer_and_track_date_cache_fill_preserves_tags_and_saved_values(self):
         from backend.track_meta import field_values

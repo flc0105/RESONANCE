@@ -6,7 +6,7 @@ import UiSelect from '../../components/ui/UiSelect.vue'
 import QobuzSettings from '../qobuz/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
 const emit=defineEmits(['close'])
-const tab=ref('profile'),profile=ref(null),capabilities=ref({}),defaults=ref(null),busy=ref(false),error=ref(''),status=ref('')
+const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
 const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',record_label:'Record Label',release_type:'Release Type',isrc:'ISRC'}
 const providerDetails=ref([]),providerPath=ref('')
 const tabs=[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Providers'},{id:'qobuz',label:'Qobuz 连接设置'}]
@@ -24,7 +24,7 @@ const copy=value=>JSON.parse(JSON.stringify(value))
 const call=(action,params={})=>dispatch('metadata-manager',action,params,controller.signal)
 async function run(action,params={}){
   busy.value=true;error.value='';status.value=''
-  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);capabilities.value=result.capabilities;defaults.value=result.defaults;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';if(action==='settings.save')status.value='已保存';else if(action==='providers.reload')status.value='已重新加载'}
+  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';if(action==='settings.save')status.value='已保存';else if(action==='providers.reload')status.value='已重新加载'}
   catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted)busy.value=false}
 }
 function move(values,i,step){const j=i+step;if(j<0||j>=values.length)return;[values[i],values[j]]=[values[j],values[i]];status.value=''}
@@ -32,7 +32,7 @@ function remove(values,i){if(values.length>1){values.splice(i,1);status.value=''
 function add(values,value){if(!values.includes(value)){values.push(value);status.value=''}}
 function chipAction(values,i,action){if(action==='up')move(values,i,-1);else if(action==='down')move(values,i,1);else if(action==='remove')remove(values,i)}
 function chipOptions(values,i,provider){return [{value:provider,label:nameOf(provider),disabled:true},{value:'up',label:'提高优先级',disabled:i===0},{value:'down',label:'降低优先级',disabled:i===values.length-1},{value:'remove',label:'移除来源'}]}
-function options(scope,key){return capabilities.value[scope][key].filter(p=>!profile.value[scope][key].includes(p)).map(p=>({value:p,label:nameOf(p)}))}
+function options(scope,key){return fieldProviders.value[scope][key].filter(p=>!profile.value[scope][key].includes(p)).map(p=>({value:p,label:nameOf(p)}))}
 onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
 </script>
 <template>
@@ -66,7 +66,7 @@ onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
     </template><p v-else-if="busy" class="muted">正在加载…</p>
     </section>
     <p v-if="error&&tab!=='qobuz'" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run('settings.get')">重试</button></p><p v-if="status&&tab!=='qobuz'" class="muted" role="status">{{status}}</p>
-    <template #footer><button v-if="tab==='profile'" class="btn" :disabled="dialogBusy||!defaults" @click="profile=copy(defaults);status=''">恢复默认</button><button class="btn" :disabled="dialogBusy" @click="emit('close')">关闭</button><button v-if="tab==='profile'" class="btn primary" :disabled="dialogBusy||!profile" @click="run('settings.save',{profile})">保存</button><button v-if="tab==='qobuz'" class="btn primary" :disabled="dialogBusy||!qobuzSettings?.saved" @click="qobuzSettings?.save()">{{qobuzSettings?.busy==='save'?'保存中…':'保存'}}</button></template>
+    <template #footer><button v-if="tab==='profile'" class="btn" :disabled="dialogBusy||!factoryProfile" @click="profile=copy(factoryProfile);status=''">恢复默认</button><button class="btn" :disabled="dialogBusy" @click="emit('close')">关闭</button><button v-if="tab==='profile'" class="btn primary" :disabled="dialogBusy||!profile" @click="run('settings.save',{profile})">保存</button><button v-if="tab==='qobuz'" class="btn primary" :disabled="dialogBusy||!qobuzSettings?.saved" @click="qobuzSettings?.save()">{{qobuzSettings?.busy==='save'?'保存中…':'保存'}}</button></template>
   </UiDialog>
 </template>
 <style scoped>

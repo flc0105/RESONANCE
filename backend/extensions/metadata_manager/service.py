@@ -6,29 +6,32 @@ from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
-from ...album_meta import links_for, save_identifiers
-from ...track_meta import album_rows
+from ...album_meta import links_for, save_identifiers, FIELDS as ALBUM_FIELDS
+from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
 from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS
 from ..catalog.identifiers import product_ref
+from ..catalog.registry import ID
 
 POLICY_PRESET = json.loads(Path(__file__).with_name('source-policy.json').read_text(encoding='utf-8'))
-CAPABILITIES = POLICY_PRESET['allowed']  # Standard field order and shipped automatic policy.
-DEFAULT_PROFILE = POLICY_PRESET['defaults']
+FIELD_KEYS = {scope: tuple(fields) for scope, fields in POLICY_PRESET.items()}
+assert set(FIELD_KEYS) == {'album', 'track'} and set(FIELD_KEYS['album']) == ALBUM_FIELDS and set(FIELD_KEYS['track']) == TRACK_META_FIELDS
 
 
-def validate_profile(profile, capabilities=CAPABILITIES):
-    if not isinstance(profile, dict) or set(profile) != set(capabilities):
+def validate_profile(profile):
+    if not isinstance(profile, dict) or set(profile) != set(FIELD_KEYS):
         raise ValueError('无效来源获取规范')
-    for scope, fields in capabilities.items():
+    for scope, fields in FIELD_KEYS.items():
         values = profile[scope]
         if not isinstance(values, dict) or set(values) != set(fields):
             raise ValueError('无效来源获取规范字段')
-        for key, allowed in fields.items():
+        for key in fields:
             providers = values[key]
-            if not isinstance(providers, list) or not providers or any(not isinstance(v, str) or v not in allowed for v in providers) or len(set(providers)) != len(providers):
+            if (not isinstance(providers, list) or not providers or
+                any(not isinstance(v, str) or not ID.fullmatch(v) or v in ('tag', 'custom') for v in providers) or
+                len(set(providers)) != len(providers)):
                 raise ValueError('无效来源获取规范来源')
     return profile
 
@@ -52,13 +55,7 @@ class MetadataManager:
         pass  # Registry drains synchronous requests before closing.
 
     def policy(self):
-        policy=json.loads(self.policy_path.read_text(encoding='utf-8'))
-        allowed=policy['allowed']
-        if set(allowed)!=set(CAPABILITIES) or any(set(allowed[s])!=set(CAPABILITIES[s]) for s in CAPABILITIES):
-            raise ValueError('无效来源规范字段')
-        validate_profile(policy['defaults'],allowed)
-        validate_profile(policy.get('profile',policy['defaults']),allowed)
-        return policy
+        return validate_profile(json.loads(self.policy_path.read_text(encoding='utf-8')))
 
     def reload_providers(self, params):
         with self.lock:
@@ -67,16 +64,16 @@ class MetadataManager:
 
     def get_settings(self, params):
         with self.lock:
-            policy=self.policy(); allowed=policy['allowed']
-            profile = policy.get('profile',policy['defaults'])
-        return {'profile':profile,'capabilities':allowed,'defaults':policy['defaults'],
-                'providerDetails':self.metadata.registry.describe(),'providerPath':str(self.metadata.registry.path)}
+            profile = self.policy()
+            registry = self.metadata.registry
+            field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)]
+                                      for field in fields} for scope, fields in FIELD_KEYS.items()}
+            return {'profile': profile, 'fieldProviders': field_providers,
+                    'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(), 'providerPath': str(registry.path)}
 
     def save_settings(self, params):
         with self.lock:
-            policy=self.policy()
-            policy['profile']=validate_profile(params.get('profile'),policy['allowed'])
-            atomic_json(self.policy_path,policy)
+            atomic_json(self.policy_path, validate_profile(params.get('profile')))
         return self.get_settings({})
 
     def providers(self, params):
@@ -84,7 +81,7 @@ class MetadataManager:
         if field == 'identifiers':
             return self.metadata.registry.ids()
         scope, key = ('track', TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album', field)
-        if not isinstance(key,str) or key not in CAPABILITIES[scope]:
+        if not isinstance(key,str) or key not in FIELD_KEYS[scope]:
             raise ValueError('无效元数据字段')
         return self.metadata.registry.ids()
 
@@ -113,8 +110,8 @@ class MetadataManager:
         if params.get('field') != 'identifiers':
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
-            order = self.get_settings({})['profile'][scope][key]
-            result['preferredProvider'] = next((p for p in order if p in result['providers']), '')
+            order = self.policy()[scope][key]
+            result['preferredProvider'] = next((p for p in order if p in result['providers'] and self.metadata.registry.supports(p, scope, key)), '')
             result['providerDetails']=self.metadata.registry.describe(scope,key)
         else:
             result['providerDetails']=self.metadata.registry.describe()
@@ -179,7 +176,7 @@ class MetadataManager:
         if scope not in ('album', 'track'):
             raise ValueError('无效元数据获取范围')
         local = self.metadata_context(dict(params, field='identifiers'))
-        profile = profile if profile is not None else self.get_settings({})['profile']
+        profile = profile if profile is not None else self.policy()
         fields = (list(profile['album'].items()) if scope == 'album' else
                   [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()])
         if only_fields is not None:
@@ -226,6 +223,7 @@ class MetadataManager:
                 attempts[field].append(dict(provider=provider, reason=reason, status=status, code=code))
 
         for field, providers in fields:
+            track_rows = {}
             for provider in providers:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
                 registry=self.metadata.registry
@@ -258,9 +256,17 @@ class MetadataManager:
                         continue
                     if key:
                         credits = data['trackCredits']
-                        results[field] = dict(source=provider, productRef=data['url'], trackCredits=credits)
+                        if field not in results:
+                            results[field] = dict(source=provider, productRef=data['url'], trackCredits=[])
+                        for row in credits:
+                            prior = track_rows.get(row['id'])
+                            if prior is None or prior.get('fieldResult', {}).get('status') == 'missing':
+                                track_rows[row['id']] = dict(row, source=provider, productRef=data['url'])
+                        results[field]['trackCredits'] = list(track_rows.values())
                         missing.pop(field, None)
-                        break
+                        if not any(row.get('fieldResult', {}).get('status') == 'missing' for row in track_rows.values()):
+                            break
+                        continue
                     elif data['meta'].get(field):
                         results[field] = dict(source=provider, productRef=data['url'], meta={field: data['meta'][field]})
                         missing.pop(field, None)
@@ -274,9 +280,14 @@ class MetadataManager:
                     status=failure(exc)
                     note(field, provider, str(exc),status['status'],status['reason'])
                     missing[field] = f'{provider}：{exc}'
+                    for row in track_rows.values():
+                        if row.get('fieldResult', {}).get('status') == 'missing':
+                            row.update(source=provider, productRef=refs.get(provider), fieldResult=status)
                     break  # Only a confirmed product with an absent field permits fallback.
             else:
                 missing.setdefault(field, '未提供此字段')
+            if field in results:
+                missing.pop(field, None)
         return dict(results=results, missing=missing, **({'missingAttempts': dict(attempts)} if cache_only else {}))
 
     def fill_list(self, params):

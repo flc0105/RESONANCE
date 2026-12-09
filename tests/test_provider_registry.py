@@ -87,7 +87,7 @@ class RegistryTests(unittest.TestCase):
         with lib.db() as c: self.assertEqual(links_for(c,'album')['fixture'],'r1')
         with self.assertRaises(CatalogError) as err: svc.fetch_metadata(dict(base,url='unknown'))
         self.assertEqual(err.exception.code,'product_not_found')
-        policy=svc.policy();policy['allowed']['track']['composer']=['fixture'];policy['defaults']['track']['composer']=['fixture'];atomic_json(svc.policy_path,policy)
+        policy=svc.policy();policy['track']['composer']=['fixture'];atomic_json(svc.policy_path,policy)
         fields={'album':[],'track':['composer']}; before=len(calls)
         with patch.object(HttpJsonProvider,'request',side_effect=AssertionError('network forbidden')):
             plan=svc.fill_preview({'albumId':'album','fields':fields});self.assertEqual(plan['writes'][0]['value'],['Artist A'])

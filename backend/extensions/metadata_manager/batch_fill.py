@@ -4,17 +4,17 @@ import json
 from ... import album_meta, track_meta, effective_metadata
 from ..catalog.track_credits import TRACK_FIELDS
 from ..catalog.results import failure
-from .service import CAPABILITIES
+from .service import FIELD_KEYS
 
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
 
 
 def selection(params):
-    fields = params.get('fields', {s: list(v) for s, v in CAPABILITIES.items()})
-    if not isinstance(fields, dict) or set(fields) != set(CAPABILITIES):
+    fields = params.get('fields', {s: list(v) for s, v in FIELD_KEYS.items()})
+    if not isinstance(fields, dict) or set(fields) != set(FIELD_KEYS):
         raise ValueError('无效补全范围')
     result = {}
-    for scope, allowed in CAPABILITIES.items():
+    for scope, allowed in FIELD_KEYS.items():
         keys = fields[scope]
         if not isinstance(keys, list) or any(not isinstance(k, str) or k not in allowed for k in keys) or len(set(keys)) != len(keys):
             raise ValueError('无效补全字段')
@@ -151,7 +151,7 @@ def plan_album(service, c, aid, fields, profile):
 
 def list_albums(service, params):
     fields = selection({})
-    profile = service.get_settings({})['profile']
+    profile = service.policy()
     with service.library.db() as c:
         c.execute('BEGIN')
         ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
@@ -168,7 +168,7 @@ def preview(service, params):
     if not isinstance(aid, str) or not aid:
         raise ValueError('请选择专辑')
     fields = selection(params)
-    profile = service.get_settings({})['profile']
+    profile = service.policy()
     with service.library.db() as c:
         c.execute('BEGIN')
         plan = plan_album(service, c, aid, fields, profile)
@@ -187,7 +187,7 @@ def apply(service, params):
     # cache snapshots between the verification and commit. Catalog reads never write.
     with service.library.lock, service.lock, service.library.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        profile = service.get_settings({})['profile']
+        profile = service.policy()
         plan = plan_album(service, c, aid, fields, profile)
         if signature(plan) != params['signature']:
             raise ValueError('专辑数据或补全结果已变化，请重新预览')

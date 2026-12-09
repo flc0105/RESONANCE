@@ -868,3 +868,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - 验证 source-policy.json 唯一来源顺序、旧 settings.json 不参与读取、有效 profile 更新与预览失效；SQLite 实际持久化带原始标签的 Composer/ISRC 在线覆盖与来源，已保存字段保护及 cache-only 不联网；字段确实缺失可清空，失败与不支持保护原值。
 - Chromium 实际 Vue 设置组件与模拟接口，320/390/800px 深浅主题六组通过；同一 Dialog 的三 Tab、Qobuz 未保存输入保留、保存不退出、键盘切换和无横向溢出。
 - 正式 Vite 构建缺少 Vite；真实平台 API、完整前后端联调、Safari 真机未验证。未提供 apply_rch_patch.py，独立核验 ZIP 与基线叠加。
+
+## v0.1.196 单一来源规范
+
+- Node 全量 325/325；Python 专项 Metadata Manager 3/3、Provider Registry 2/2、批量补全 10/10、Track Meta 26/26。Python 全量运行超时，未取得最终汇总；旧迁移脚本缺失的测试仍排除。修改模块 Python 语法检查通过。
+- 单一扁平配置读写、旧结构拒绝、Provider 能力生成选项、首选平台更新、曲目多来源补全和实际来源保存、Composer/ISRC 标签推荐及数据库持久化测试通过。一次性迁移命令在六种正常配置及一种无效配置上实际验证：保留选择、备份原文件、无效数据时原文件不变。
+- 未执行正式 Vite 构建、实际浏览器/真机或真实平台 API 联调。未提供 apply_rch_patch.py；独立 ZIP CRC 与完整基线叠加核验通过。
