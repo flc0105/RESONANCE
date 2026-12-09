@@ -1,7 +1,6 @@
 """Preview and fill only missing metadata using confirmed, cached catalog products."""
 import hashlib
 import json
-from collections import Counter
 from ... import album_meta, track_meta, effective_metadata
 from ..catalog.identifiers import CATALOG_PROVIDERS
 from ..catalog.track_credits import TRACK_FIELDS
@@ -53,7 +52,7 @@ def plan_album(service, c, aid, fields, profile):
                 status[provider] = 'cached'
             except ERRORS:
                 pass
-    writes, skipped = [], Counter()
+    writes, skipped = [], []
     actions = {key: action for action, key in TRACK_FIELDS.items()}
     missing_track_keys = {k for keys in missing_tracks.values() for k in keys}
     results = {}
@@ -64,12 +63,21 @@ def plan_album(service, c, aid, fields, profile):
                     cached_candidates=candidates, profile=profile, only_fields=needed)
 
     def unavailable(scope, field, action):
-        configured = profile[scope][field]
-        if not any(links.get(p) for p in configured):
-            return '未关联所需平台'
-        if not any(p in candidates for p in configured):
-            return '缺少可用缓存'
-        return results.get(scope, {}).get('missing', {}).get(action, '未提供此字段')
+        attempts = results.get(scope, {}).get('missingAttempts', {}).get(action)
+        if attempts:
+            return attempts
+        return [dict(provider=p, reason='未关联商品' if not links.get(p) else
+                     '缺少可用缓存' if p not in candidates else '未提供此字段')
+                for p in profile[scope][field]]
+
+    def skip(scope, field, attempts, row=None):
+        item = dict(scope=scope, field=field, attempts=attempts)
+        if row is not None:
+            item.update(trackId=row['id'], title=row['title'], disc=row['disc'], track=row['track'])
+        skipped.append(item)
+
+    def reason(provider, message):
+        return [dict(provider=provider, reason=message)]
 
     for field in missing_album:
         result = results.get('album', {}).get('results', {}).get(field, {})
@@ -83,9 +91,9 @@ def plan_album(service, c, aid, fields, profile):
                     writes.append(dict(scope='album', field=field, value=cleaned[field], source=result['source']))
                     continue
             except ERRORS:
-                skipped['无效字段值'] += 1
+                skip('album', field, reason(result['source'], '无效字段值'))
                 continue
-        skipped[unavailable('album', field, field)] += 1
+        skip('album', field, unavailable('album', field, field))
 
     track_results = results.get('track', {}).get('results', {})
     by_field = {key: {r['id']: r for r in track_results.get(action, {}).get('trackCredits', [])}
@@ -93,12 +101,14 @@ def plan_album(service, c, aid, fields, profile):
     for row in rows:
         for field in missing_tracks[row['id']]:
             action = actions[field]
+            result = track_results.get(action, {})
             candidate = by_field[field].get(row['id'])
-            if not candidate:
-                skipped[unavailable('track', field, action)] += 1
+            if not candidate or result.get('source') == 'tag':
+                skip('track', field, unavailable('track', field, action), row)
                 continue
+            source = candidate.get('source') or result['source']
             if not candidate.get('matched'):
-                skipped['曲目未匹配'] += 1
+                skip('track', field, reason(source, '曲目未匹配'), row)
                 continue
             value = candidate.get(field, [])
             if field == 'genre':
@@ -106,11 +116,10 @@ def plan_album(service, c, aid, fields, profile):
             try:
                 value = track_meta.field_values(field, value)
             except ERRORS:
-                skipped['无效字段值'] += 1
+                skip('track', field, reason(source, '无效字段值'), row)
                 continue
-            source = candidate.get('source') or track_results[action]['source']
             if not value or source == 'tag':
-                skipped['未提供此字段'] += 1
+                skip('track', field, reason(source, '未提供此字段'), row)
                 continue
             writes.append(dict(scope='track', field=field, trackId=row['id'], title=row['title'], disc=row['disc'],
                                track=row['track'], value=value, source=source))
@@ -119,7 +128,7 @@ def plan_album(service, c, aid, fields, profile):
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
-                skipped=dict(skipped), fields=fields, writes=writes)
+                skipped=skipped, fields=fields, writes=writes)
 
 
 def list_albums(service, params):

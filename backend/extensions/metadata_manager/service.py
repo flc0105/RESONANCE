@@ -175,7 +175,7 @@ class MetadataManager:
         needed = dict.fromkeys(p for field, providers in fields for p in providers
                                if field != 'isrc' or not all(tagged_isrc.values()))
         unlinked = [p for p in needed if not refs.get(p)]
-        if unlinked and len(unlinked) == len(needed):
+        if not cache_only and unlinked and len(unlinked) == len(needed):
             return dict(results={}, missing={}, missingProviders=unlinked)
         resolved, failures = {}, {}
         errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
@@ -200,7 +200,12 @@ class MetadataManager:
                 failures[provider] = str(exc)
                 raise
 
-        results, missing = {}, {}
+        results, missing, attempts = {}, {}, defaultdict(list)
+
+        def note(field, provider, reason):
+            if cache_only:
+                attempts[field].append(dict(provider=provider, reason=reason))
+
         for field, providers in fields:
             if field == 'isrc' and tagged_isrc and all(tagged_isrc.values()):
                 results[field] = dict(source='tag', trackCredits=[dict(id=tid, matched=True, isrc=values, source='tag') for tid, values in tagged_isrc.items()])
@@ -208,10 +213,12 @@ class MetadataManager:
             for provider in providers:
                 if not refs.get(provider):
                     missing[field] = f'{provider}：未关联平台商品'
+                    note(field, provider, '未关联商品')
                     # Skip unavailable platforms and try the next configured source.
                     continue
                 if cache_only and provider not in (cached_candidates or {}):
                     missing[field] = f'{provider}：没有可用的元数据缓存'
+                    note(field, provider, '缺少可用缓存')
                     continue
                 try:
                     candidate = resolve(provider)
@@ -228,14 +235,16 @@ class MetadataManager:
                         results[field] = dict(source=provider, productRef=data['url'], meta={field: data['meta'][field]})
                         missing.pop(field, None)
                         break
+                    note(field, provider, '未提供此字段')
                 except errors as exc:
+                    note(field, provider, str(exc))
                     missing[field] = f'{provider}：{exc}'
                     break  # Only a confirmed product with an absent field permits fallback.
             else:
                 missing.setdefault(field, '未提供此字段')
         if scope == 'track' and 'isrc' not in results and any(tagged_isrc.values()):
             results['isrc'] = dict(source='tag', trackCredits=[dict(id=tid, matched=bool(values), isrc=values, source='tag') for tid, values in tagged_isrc.items()])
-        return dict(results=results, missing=missing)
+        return dict(results=results, missing=missing, **({'missingAttempts': dict(attempts)} if cache_only else {}))
 
     def fill_list(self, params):
         from .batch_fill import list_albums

@@ -17,10 +17,10 @@ test('batch page filters without dropping selection, reuses association, preview
  const album=(id,status,counts)=>({albumId:id,title:id,artist:'Artist',root:'r',source:'mora',status,counts,missing:{album:1,track:2},links:{},tracks:1})
  const albums=[album('a',{apple:'cached',mora:'cached',qobuz:'unbound'},{album:1,track:1}),album('b',{apple:'bound',mora:'cached',qobuz:'unbound'},{album:1,track:1}),album('c',{apple:'unbound',mora:'unbound',qobuz:'unbound'},{album:0,track:0})]
  const profile={album:{copyright:['apple']},track:{arranger:['mora']}}
- const dispatch=async(id,action,params)=>{calls.push({id,action,params});assert.equal(id,'metadata-manager');if(action.endsWith('.list'))return {albums,roots:[{id:'r',name:'Library'}],profile};if(action.endsWith('.preview'))return {...albums.find(a=>a.albumId===params.albumId),fields:params.fields,signature:params.albumId+'-signed',writes:[{scope:'album',field:'copyright',value:'Rights',source:'apple'},{scope:'track',field:'arranger',trackId:'t',value:['A'],source:'mora'}],skipped:{}};if(action.endsWith('.apply')){vm.stop.value=true;return {counts:{album:0,track:1}}}throw Error('unexpected action')}
- vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,inject:()=>null,useExtensions:()=>({actions:m=>registeredActions(['metadata-manager'],m),open:(...a)=>opened.push(a)}),useLibrary:()=>library,dispatch},'rows,selected,tab,keyword,provider,status,filtered,chosen,hiddenCount,toggle,association,preview,fields,toggleScope,totalWrites,execute,completed,stop,scopeExpanded,toggleScopeExpanded')
+ const dispatch=async(id,action,params)=>{calls.push({id,action,params});assert.equal(id,'metadata-manager');if(action.endsWith('.list'))return {albums,roots:[{id:'r',name:'Library'}],profile};if(action.endsWith('.preview'))return {...albums.find(a=>a.albumId===params.albumId),fields:params.fields,signature:params.albumId+'-signed',writes:[{scope:'album',field:'copyright',value:'Rights',source:'apple'},{scope:'track',field:'arranger',trackId:'t',value:['A'],source:'mora'}],skipped:[]};if(action.endsWith('.apply')){vm.stop.value=true;return {counts:{album:0,track:1}}}throw Error('unexpected action')}
+ vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,inject:()=>null,useExtensions:()=>({actions:m=>registeredActions(['metadata-manager'],m),open:(...a)=>opened.push(a)}),useLibrary:()=>library,dispatch},'rows,selected,tab,tabs,keyword,filtered,chosen,hiddenCount,toggle,association,preview,fields,toggleScope,totalWrites,execute,completed,stop,scopeExpanded,toggleScopeExpanded')
  await mount();assert.deepEqual(vm.selected.value,['a','b']);assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b'])
- vm.keyword.value='b';assert.equal(vm.chosen.value.length,2);assert.equal(vm.hiddenCount.value,1);vm.keyword.value='';vm.provider.value='apple';vm.status.value='cached';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a'])
+ assert.equal(vm.tab.value,'fillable');assert.equal(vm.tabs.value[0].id,'fillable');vm.keyword.value='b';assert.equal(vm.chosen.value.length,2);assert.equal(vm.hiddenCount.value,1);vm.keyword.value='';vm.tab.value='all';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b','c']);vm.tab.value='cached';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b'])
  vm.association(albums[0],'mora');assert.equal(opened[0][0].mount,'album.meta.identifiers');assert.equal(opened[0][1].initialProvider,'mora')
  await vm.preview();assert.equal(vm.totalWrites.value,4);assert.deepEqual(vm.scopeExpanded.value,{album:false,track:false})
  vm.toggleScopeExpanded('track');assert.equal(vm.scopeExpanded.value.track,true);assert.equal(vm.totalWrites.value,4)
@@ -37,19 +37,30 @@ test('single field defaults to first configured provider without disabling other
 
 test('preview groups writes by scope, disc and stable track ID without changing the selected plan',async()=>{
  const text=await src('extensions/metadata-manager/MetadataBatchPage.vue')
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'groupWrites,plans,fields,planned,totalWrites,toggleField')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'groupWrites,plans,fields,planned,totalWrites,totalSkipped,toggleField')
  const writes=[{scope:'album',field:'record_label',value:'Label',source:'mora'},
  {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',value:['P'],source:'mora'},
  {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'release_date',value:['2020'],source:'apple'},
  {scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'producer',value:['Q'],source:'mora'}]
  const original=JSON.stringify(writes)
- vm.plans.value=[{albumId:'a',signature:'unchanged',writes}];vm.fields.value={album:['record_label'],track:['producer','release_date']}
+ vm.plans.value=[{albumId:'a',signature:'unchanged',writes,skipped:[{scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'release_date',attempts:[{provider:'apple',reason:'未提供此字段'}]},{scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',attempts:[{provider:'mora',reason:'未提供此字段'}]}]}];vm.fields.value={album:['record_label'],track:['producer','release_date']}
  const {groups}=vm.planned.value[0]
  assert.equal(groups.album.length,1);assert.equal(groups.trackCount,2);assert.equal(groups.writeCount,3)
  assert.deepEqual(groups.discs.map(d=>[d.disc,d.count,d.tracks.map(t=>t.id)]),[[1,2,['a']],[2,1,['b']]])
  assert.equal(groups.discs[0].tracks[0].writes.length,2)
  vm.toggleField('track','producer',false);assert.equal(vm.totalWrites.value,2);assert.equal(vm.planned.value[0].groups.trackCount,1)
  assert.equal(vm.planned.value[0].signature,'unchanged');assert.equal(JSON.stringify(writes),original)
- assert.match(text,/v-for="d in p.groups.discs"/);assert.match(text,/v-for="t in d.tracks"/)
+ assert.equal(vm.totalSkipped.value,1);assert.equal(vm.planned.value[0].missingGroups.discs[0].disc,2);assert.match(text,/v-for="d in part.groups.discs"/);assert.match(text,/v-for="t in d.tracks"/)
  for(const key of ['producer','track_release_date'])assert.equal(registeredActions(['metadata-manager'],'album.meta.'+key).length,1)
+})
+
+
+test('album editor loads saved overlay and refreshes counts on save or close',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue'),requests=[],calls=[],library={revision:0}
+ const saved={meta:{record_label:'Keep'},sources:{record_label:'mora'}}
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>library,query:p=>new URLSearchParams(p).toString(),api:async(path,method)=>{requests.push([path,method]);return {items:[{album_id:'a',album:'Album',albumartist:'Artist',source:'mora'}],album_meta:saved}},dispatch:async(id,action)=>{calls.push(action);return {albums:[],roots:[],profile:{}}}},'editAlbum,editing,closeEditor,selected')
+ await vm.editAlbum({albumId:'a'});assert.deepEqual(requests,[['/tracks?album=a&limit=1','GET']]);assert.equal(vm.editing.value.album_meta,saved);assert.equal(vm.editing.value.album_id,'a')
+ await vm.closeEditor(true);assert.equal(vm.editing.value,null);assert.equal(library.revision,1);assert.equal(calls.length,1)
+ await vm.editAlbum({albumId:'a'});await vm.closeEditor();assert.equal(library.revision,1);assert.equal(calls.length,2)
+ assert.match(text,/<AlbumMetaDialog v-if="editing"/);assert.doesNotMatch(text,/<UiSelect/)
 })
