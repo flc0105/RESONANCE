@@ -1,0 +1,63 @@
+{
+  "id": "qobuz",
+  "label": "Qobuz",
+  "enabled": true,
+  "order": 30,
+  "handlers": {
+    "search": "qobuz.search",
+    "metadata": "qobuz.metadata",
+    "decode": "json.decode"
+  },
+  "identity": {
+    "handler": "qobuz.id",
+    "storageKey": "id",
+    "managedCache": true
+  },
+  "response": {
+    "albumRoot": "$",
+    "tracksRoot": "$.tracks.items",
+    "trackAttributes": "$"
+  },
+  "mapping": {
+    "album": {
+      "description": "description",
+      "release_date": "release_date_original",
+      "copyright": "copyright",
+      "genre": null,
+      "record_label": "label.name",
+      "release_type": null
+    },
+    "track": {
+      "composer": "composer.name",
+      "lyricist": null,
+      "arranger": null,
+      "producer": null,
+      "genre": null,
+      "copyright": "copyright",
+      "isrc": "isrc",
+      "release_date": "release_date_original"
+    }
+  },
+  "matching": {
+    "remoteTrack": {
+      "id": "id",
+      "title": {
+        "handler": "qobuz.title"
+      },
+      "positionHandler": "qobuz.position",
+      "duration": "duration",
+      "isrc": "isrc"
+    },
+    "localIdentityHandler": "qobuz.local_track"
+  },
+  "presentation": {
+    "inputLabel": "专辑链接或 ID",
+    "placeholder": "https://play.qobuz.com/album/…",
+    "sourceLabel": "Qobuz",
+    "nativeSources": [
+      "qobuz"
+    ],
+    "nativeLink": "qobuzId",
+    "alwaysRefresh": true
+  }
+}

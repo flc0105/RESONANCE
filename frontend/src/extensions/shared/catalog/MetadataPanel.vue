@@ -21,27 +21,72 @@ const associationChanges=computed(()=>Object.fromEntries(Object.entries(associat
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
 const {cachedCandidates,pendingLinks,preflightMissing,...requestContext}=props.context
-const providerLabels={mora:'mora',apple:'Apple Music JP',qobuz:'Qobuz'}
-const providers=ref(fieldMode?[]:Object.keys(providerLabels))
-const provider=ref(fieldMode?'':String(props.context.source||'').toLowerCase()==='qobuz'?'qobuz':props.context.source&&props.context.source!=='mora'?'apple':'mora')
+const providerDetails=ref([])
+const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
+const providers=ref([]),provider=ref('')
+const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
-const top=ref(null),notice=ref(''),noticeError=ref(false)
-const controller=new AbortController();let noticeTimer=null
+const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
+const tabStates=new Map(),pending=ref({}),globalBusy=ref(false)
+const anyBusy=computed(()=>globalBusy.value||Object.keys(pending.value).length>0)
+const controller=new AbortController();let noticeTimer=null,noticeVersion=0
 const valid=()=>!controller.signal.aborted
-const call=(action,params={})=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},controller.signal)
-const providerName=computed(()=>provider.value==='apple'?'Apple Music':providerLabels[provider.value])
-function dismissNotice(){clearTimeout(noticeTimer);notice.value=''}
-async function showNotice(message,isError=false){
-  dismissNotice();noticeError.value=isError;notice.value=message
-  await nextTick();top.value?.closest('dialog')?.scrollTo({top:0})
-  if(valid())noticeTimer=setTimeout(dismissNotice,3000)
+const call=(action,params={},signal=controller.signal)=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},signal)
+const providerName=computed(()=>descriptor.value.sourceLabel||descriptor.value.label||provider.value)
+function nameOf(p){const d=providerDetails.value.find(d=>d.id===p);return d?.sourceLabel||d?.label||p}
+function dismissNotice(){noticeVersion++;clearTimeout(noticeTimer);notice.value='';retryNotice.value=null}
+async function showNotice(message,isError=false,retry=null){
+  if(retryNotice.value&&!retry)return
+  dismissNotice();const version=noticeVersion;noticeError.value=isError;notice.value=message;retryNotice.value=retry
+  await nextTick();if(version!==noticeVersion||!valid())return
+  if(!retry){top.value?.closest('dialog')?.scrollTo({top:0});noticeTimer=setTimeout(()=>{if(version===noticeVersion)dismissNotice()},3000)}
 }
-async function request(action,params){
-  if(busy.value||!valid())return null
-  busy.value=true;emit('busy',true);error.value='';dismissNotice()
-  try{return await call(action,params)}catch(e){if(valid()){error.value=e.message;await showNotice(error.value,true)}return null}finally{if(valid()){busy.value=false;emit('busy',false)}}
+// Each platform owns its request and draft. Only the visible tab updates the visible refs.
+function patchTab(p,patch){
+  if(provider.value===p){
+    if(Object.hasOwn(patch,'metadata'))setMetadata(patch.metadata)
+    if(Object.hasOwn(patch,'candidates'))candidates.value=patch.candidates
+    if(Object.hasOwn(patch,'url'))url.value=patch.url
+    if(Object.hasOwn(patch,'error'))error.value=patch.error
+    if(Object.hasOwn(patch,'retry'))retryCurrent.value=patch.retry
+  }else tabStates.set(p,{...tabStates.get(p),...patch})
 }
+function updateBusy(){busy.value=globalBusy.value||Object.hasOwn(pending.value,provider.value);emit('busy',anyBusy.value)}
+async function request(action,params,retry=null){
+  const p=params.provider, lookup=action==='metadata.search'||action==='metadata.fetch'
+  if(!valid()||globalBusy.value||(lookup?Object.hasOwn(pending.value,p):anyBusy.value))return null
+  if(lookup){pending.value={...pending.value,[p]:true};patchTab(p,{error:'',retry:null})}
+  else {globalBusy.value=true;error.value=''}
+  updateBusy();dismissNotice()
+  let timer,abort,child
+  try{
+    if(!lookup)return await call(action,params)
+    child=new AbortController()
+    const deadline=new Promise((_,reject)=>{
+      abort=()=>{child.abort();reject(new Error('请求已取消'))}
+      controller.signal.addEventListener('abort',abort,{once:true})
+      timer=setTimeout(()=>{reject(new Error('请求超时（30 秒）'));child.abort()},30000)
+    })
+    return await Promise.race([call(action,params,child.signal),deadline])
+  }catch(e){
+    if(valid()){
+      if(lookup){patchTab(p,{error:e.message,retry});await showNotice(`${nameOf(p)}：${e.message}`,true,retry)}
+      else {error.value=e.message;await showNotice(error.value,true)}
+    }
+    return null
+  }finally{
+    clearTimeout(timer);if(abort)controller.signal.removeEventListener('abort',abort)
+    if(lookup){const next={...pending.value};delete next[p];pending.value=next}else globalBusy.value=false
+    if(valid())updateBusy()
+  }
+}
+function retryLookup(p,action,params){return async()=>{
+  if(!valid()||globalBusy.value||Object.hasOwn(pending.value,p))return
+  if(provider.value!==p)await switchProvider(p)
+  if(action==='metadata.search')await search(params.keyword)
+  else await fetchMetadata(params.url,params.refresh===true)
+}}
 function genreOptions(data){return Array.isArray(data?.meta?.genre)?data.meta.genre:[]}
 function trackValues(t){return Array.isArray(t?.[trackKey])?t[trackKey]:[]}
 // Album and track Genre share the same initial selection and checkbox semantics.
@@ -78,58 +123,70 @@ async function useCached(value,ref){
   const data=fieldMode&&!associationMode?sessionCandidates[value]:null
   if(!data||(ref&&data.url!==ref&&data.requestedRef!==ref)||(pendingLinks&&Object.hasOwn(pendingLinks,value)&&!ref))return false
   url.value=data.url
+  if(data.registrySignature!==local.value?.registrySignature){await fetchMetadata(data.url);return true}
   if(trackKey&&(data.trackField!==field||!Array.isArray(data.trackCredits))){await fetchMetadata(data.url);return true}
-  if(field==='genre'&&value==='apple'&&!data.genreLocaleAttempted){await fetchMetadata(data.url);return true}
+  if(fieldMode&&!associationMode&&data.requestedField!==field&&data.albumFieldResults?.[field]?.status==='unavailable'){await fetchMetadata(data.url);return true}
   setMetadata(data);return true
 }
 function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]}
-function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||(value==='qobuz'&&!associationMode?local.value?.qobuzId||'':'')}
+function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||(!associationMode?local.value?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||'':'')}
 async function initial(){
   const data=await request('metadata.context',{})
   if(!valid()||!data)return
   local.value=data;keyword.value=`${data.artist} ${data.album}`
-  if(fieldMode){
-    providers.value=data.providers
-    const preferred=String(props.context.source||'').toLowerCase()
-    const native=preferred==='mora'?'mora':preferred==='qobuz'?'qobuz':preferred.startsWith('apple music')?'apple':''
-    provider.value=associationMode
-      ?providers.value.includes(props.context.initialProvider)?props.context.initialProvider
-        :providers.value.includes(native)&&savedLink(native)?native
-        :providers.value.find(p=>savedLink(p))||providers.value[0]
-      :providers.value.includes(data.preferredProvider)?data.preferredProvider:providers.value[0]
-  }
+  providerDetails.value=data.providerDetails||[]
+  providers.value=data.providers||[]
+  const source=String(props.context.source||'').toLowerCase()
+  const native=providerDetails.value.find(p=>p.enabled&&p.nativeSources?.includes(source))?.id
+  provider.value=associationMode
+    ?providers.value.includes(props.context.initialProvider)?props.context.initialProvider
+      :providers.value.includes(native)&&savedLink(native)?native
+      :providers.value.find(p=>savedLink(p))||providers.value[0]||''
+    :fieldMode?providers.value.includes(data.preferredProvider)?data.preferredProvider:''
+    :providers.value.includes(native)?native:providers.value.find(p=>savedLink(p))||(!source?providerDetails.value.find(p=>p.enabled&&p.defaultForUnspecified)?.id:undefined)||providers.value[0]||''
   await loadProvider()
-  if(associationMode&&preflightMissing?.length&&valid())await showNotice('关联任一可用商品后即可获取：'+preflightMissing.map(p=>providerLabels[p]).join('、'))
+  if(associationMode&&preflightMissing?.length&&valid()&&!retryNotice.value)await showNotice('关联任一可用商品后即可获取：'+preflightMissing.map(p=>providerLabels.value[p]||p).join('、'))
 }
 async function loadProvider(){
   const current=provider.value
+  if(!current)return
   if(associationMode&&cancelledAssociations.has(current)){url.value='';return}
   const selected=associationMode&&associationCandidates.value[current]
   if(selected){url.value=selected.url;setMetadata(selected);return}
   const ref=linkedProduct(current);url.value=ref
   if(await useCached(current,ref))return
-  if(ref)await fetchMetadata(ref)
+  if(ref&&provider.value===current)await fetchMetadata(ref)
 }
 async function switchProvider(value){
-  if(busy.value||!valid()||!providers.value.includes(value))return
-  if(provider.value===value)return
-  provider.value=value;setMetadata(null);url.value=linkedProduct(value);candidates.value=[];error.value='';dismissNotice()
-  await loadProvider()
+  if(globalBusy.value||!valid()||!providers.value.includes(value)||provider.value===value)return
+  if(provider.value)tabStates.set(provider.value,{metadata:metadata.value,url:url.value,keyword:keyword.value,candidates:candidates.value,error:error.value,retry:retryCurrent.value})
+  provider.value=value;const saved=tabStates.get(value)
+  setMetadata(saved?.metadata||null);keyword.value=saved?.keyword??keyword.value;url.value=saved?.url??linkedProduct(value);candidates.value=saved?.candidates||[];error.value=saved?.error||'';retryCurrent.value=saved?.retry||null;dismissNotice();updateBusy()
+  if(!saved&&!Object.hasOwn(pending.value,value))await loadProvider()
 }
-async function search(){
-  if(busy.value||!local.value||!keyword.value.trim())return
-  candidates.value=[];if(!associationMode)setMetadata(null)
-  const data=await request('metadata.search',{provider:provider.value,keyword:keyword.value})
+async function search(value=keyword.value){
+  const p=provider.value,term=typeof value==='string'?value:keyword.value
+  if(busy.value||!local.value||!p||!term.trim())return
+  keyword.value=term;candidates.value=[];if(!associationMode)setMetadata(null)
+  const params={provider:p,keyword:term}
+  const data=await request('metadata.search',params,retryLookup(p,'metadata.search',params))
   if(!valid()||!data)return
-  candidates.value=data
-  if(!data.length)error.value='没有找到商品，请更换关键词或输入商品链接'
-  await showNotice(data.length?`找到 ${data.length} 个商品`:error.value,!data.length)
+  const message=data.length?'':'没有找到商品，请更换关键词或输入商品链接'
+  patchTab(p,{candidates:data,error:message})
+  if(provider.value===p)await showNotice(data.length?`找到 ${data.length} 个商品`:message,!data.length)
 }
 async function fetchMetadata(value,refresh=false){
-  if(busy.value||!local.value||!provider.value||!value.trim())return
+  const p=provider.value
+  if(busy.value||!local.value||!p||!value.trim())return
   if(!associationMode)setMetadata(null);url.value=value
-  const data=await request('metadata.fetch',{provider:provider.value,url:value,...(refresh?{refresh:true}:{})})
-  if(valid()&&data){setMetadata(data);if(associationMode){cancelledAssociations.delete(provider.value);associationCandidates.value={...associationCandidates.value,[provider.value]:data}}else if(fieldMode)sessionCandidates[provider.value]={...data,requestedRef:value};await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${providerName.value} 元数据`)}
+  const params={provider:p,url:value,...(refresh?{refresh:true}:{})}
+  const data=await request('metadata.fetch',params,retryLookup(p,'metadata.fetch',params))
+  if(valid()&&data){
+    patchTab(p,{metadata:data})
+    if(associationMode){cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:data}}
+    else if(fieldMode)sessionCandidates[p]={...data,requestedRef:value}
+    if(provider.value===p)await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)
+  }
 }
 function downloadMetadata(){
   if(!metadata.value?.raw)return
@@ -140,10 +197,12 @@ function downloadMetadata(){
 function moraSpec(item){return [Number(item.bits)>0?`${item.bits} bit`:'位深未知',Number(item.rate)>0?`${item.rate} Hz`:'采样率未知'].join(' / ')}
 const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
 function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
-const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
-// Existing multi-value fields support explicit empty overlays; scalar fields only adopt valid selections.
-const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>!t.matched||!trackValues(t).length).map(t=>t.id):[])
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','isrc','release_date'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
+const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&(!t.fieldResult||t.fieldResult.status==='available')&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
+// Credits, Genre and ISRC support explicit empty overlays when a matched field is missing.
+const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&t.fieldResult?.status==='missing').map(t=>t.id):[])
+function trackStatus(t){const state=t.fieldResult;return state?.status==='unavailable'?(state.message||'获取失败'):state?.status==='unsupported'?'平台不提供此字段':`暂无${fieldLabels[field]}信息`}
+const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','release_date'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
   const data=await request('metadata.associate',{links})
   if(valid()&&data)emit('result',data)
@@ -154,24 +213,25 @@ function cancelAssociationSelection(){
   const current=provider.value,next={...associationCandidates.value}
   delete next[current];associationCandidates.value=next
   cancelledAssociations.add(current)
-  setMetadata(null);url.value='';error.value='';dismissNotice()
+  setMetadata(null);url.value='';error.value='';retryCurrent.value=null;dismissNotice()
 }
-function unlink(){if(!busy.value&&savedLink(provider.value))return commitAssociation({[provider.value]:null})}
-function acceptField(){if(busy.value||!candidateField.value)return;if(associationMode)return commitAssociation({...associationChanges.value});emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
+function unlink(){if(!anyBusy.value&&!busy.value&&savedLink(provider.value))return commitAssociation({[provider.value]:null})}
+function acceptField(){if(busy.value||!candidateField.value||(associationMode&&anyBusy.value))return;if(associationMode)return commitAssociation({...associationChanges.value});emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
 onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
-    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]}}</small></div>
-    <div v-if="providers.length>1" class="org-inline"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]}}<small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
-    <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" @dismiss="dismissNotice"/></div>
+    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
+    <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
+    <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
+    <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 暂不提供 {{fieldLabels[field]}}</p>
     <div v-if="metadata" class="org-card">
       <div class="org-status org-product-head"><strong>{{metadata.artist}} — {{metadata.title}}</strong><div class="org-product-actions"><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button><button v-if="associationMode" type="button" class="icon-btn" title="取消选择" aria-label="取消选择" :disabled="busy" @click="cancelAssociationSelection"><X class="ic"/></button></div></div>
-      <span>{{provider==='mora'?'配信日期':'发行日期'}}：{{metadata.date||'—'}}</span>
-      <template v-if="provider==='mora'"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}} · 匹配：{{metadata.catalogMatches.join(' / ')||'—'}}</small><small class="muted">曲目 ID 匹配 {{metadata.matchedTracks}} / {{metadata.localTracks}} · {{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
+      <span>{{descriptor.dateLabel||'发行日期'}}：{{metadata.date||'—'}}</span>
+      <template v-if="descriptor.audioDetails"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}}</small><small class="muted">{{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
       <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
       <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
-      <template v-if="fieldMode&&!associationMode">
+      <template v-if="fieldMode&&!associationMode&&descriptor.supportsField!==false&&fieldStatus?.status!=='unsupported'">
         <div v-if="trackKey" class="org-meta-preview">
           <div class="org-track-preview-head org-track-preview-row">
             <small class="muted">{{fieldLabels[field]}} · {{selectedCredits.length}} / {{metadata.trackCredits?.length||0}} 首</small>
@@ -185,24 +245,26 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
             <div v-if="field==='track_genre'&&t.matched&&trackValues(t).length" class="org-genre-options org-track-genre-options">
               <UiCheckbox v-for="value in trackValues(t)" :key="value" :model-value="trackGenreSelection(t).includes(value)" :disabled="busy" @update:model-value="checked=>toggleTrackGenre(t,value,checked)">{{value}}</UiCheckbox>
             </div>
-            <span v-else class="org-track-preview-value" :class="{muted:!t.matched||!trackValues(t).length}">{{!t.matched?'未匹配':trackValues(t).join('、')||'未提供 '+fieldLabels[field]}}</span>
+            <span v-else class="org-track-preview-value" :class="{'error-text':t.fieldResult?.status==='unavailable',muted:t.fieldResult?.status!=='unavailable'&&(!t.matched||!trackValues(t).length)}">{{trackValues(t).join('、')||trackStatus(t)}}</span>
           </div>
         </div>
         <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
-        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else class="muted">该商品未提供此字段</p>
-      </template><button v-if="fieldMode||provider==='qobuz'" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
+        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status==='unavailable'?'error-text':'muted'">{{fieldStatus?.status==='unavailable'?(fieldStatus.message||'获取失败'):'该商品暂无此字段'}}</p>
+      </template><button v-if="fieldMode||descriptor.alwaysRefresh" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
       <details><summary>曲目列表</summary><ol><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol></details>
       <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
     </div>
     <div class="org-search"><input class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
-    <label>{{provider==='mora'?'商品链接':'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="provider==='mora'?'https://mora.jp/package/.../.../':provider==='qobuz'?'https://play.qobuz.com/album/…':'https://music.apple.com/jp/album/…'"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
-    <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text">{{error}}</p>
-    <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{provider==='mora'?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="busy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
+    <label>{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
+    <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
+    <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
+    <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
+.org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
+
 .org-product-head{flex-wrap:nowrap}
 .org-product-head>strong{flex:1;min-width:0}
 .org-product-actions{display:flex;align-items:center;gap:4px;flex:none}

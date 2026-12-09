@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, identifiers_for, relocate_meta
-from backend.extensions.metadata_manager.service import MetadataManager, DEFAULT_PROFILE
+from backend.extensions.metadata_manager.service import MetadataManager, POLICY_PRESET
 from backend.metadata_cache import MetadataCache
 
 
@@ -20,35 +20,50 @@ class MetadataManagerTests(unittest.TestCase):
 
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
-        self.assertEqual(info['profile'], DEFAULT_PROFILE)
+        self.assertEqual(info['profile'], POLICY_PRESET)
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['apple','mora','qobuz'])
         profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
         self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
-        for scope, key, invalid in [('track','composer',['apple']),('track','composer',['mora','qobuz']),('track','lyricist',['apple']),('track','genre',['qobuz']),('album','copyright',['mora']),('album','genre',['apple','qobuz'])]:
-            profile = self.svc.get_settings({})['profile']; profile[scope][key] = invalid
-            with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
-        for invalid in ([], ['mora','mora'], ['unknown'], [None], [{}]):
+        self.assertEqual(info['fieldProviders']['track']['composer'], ['apple','mora','qobuz'])
+        self.assertEqual(info['fieldProviders']['track']['lyricist'], ['mora'])
+        self.assertNotIn('defaults', info)
+        self.assertNotIn('capabilities', info)
+        for invalid in ([], ['mora','mora'], ['tag'], ['custom'], [None], [{}], ['bad id']):
             profile = self.svc.get_settings({})['profile']; profile['album']['description'] = invalid
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
-        # A saved preference cannot override fixed policy after upgrading.
+        for old in ({'allowed':POLICY_PRESET,'defaults':POLICY_PRESET}, {'profile':POLICY_PRESET}):
+            with self.assertRaises(ValueError): self.svc.save_settings({'profile':old})
+        # Only the active source-policy file determines preferences.
+        legacy = self.svc.policy_path.with_name('settings.json')
         profile = self.svc.get_settings({})['profile']; profile['track']['composer'] = ['qobuz','mora']
-        self.svc.settings_path.write_text(json.dumps(profile))
+        legacy.write_text(json.dumps(profile))
         self.assertEqual(self.svc.get_settings({})['profile']['track']['composer'], ['mora'])
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
+        policy = json.loads(self.svc.policy_path.read_text())
+        policy['album']['release_date'] = ['mora','apple']
+        self.svc.policy_path.write_text(json.dumps(policy))
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'release_date'})['preferredProvider'],'mora')
+        self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'],['mora','apple'])
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
+        policy['track']['composer'] = ['apple','mora']
+        self.svc.save_settings({'profile':policy})
+        self.assertEqual(json.loads(self.svc.policy_path.read_text()),policy)
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['preferredProvider'],'apple')
+        self.svc.policy_path.write_text(json.dumps({'defaults':policy}))
+        with self.assertRaises(ValueError): self.svc.policy()
 
     def test_manual_search_and_fetch_ignore_profile_for_every_field(self):
         from backend.extensions.catalog import mora
-        from backend.extensions.catalog.identifiers import CATALOG_PROVIDERS
-        from backend.extensions.catalog.track_credits import TRACK_FIELDS, TRACK_VALUE_PROVIDERS
+        from backend.extensions.catalog.track_credits import TRACK_FIELDS
+        providers = self.svc.metadata.registry.ids()
         profile = self.svc.get_settings({})['profile']
         profile['album']['description'] = ['apple']
         profile['album']['release_date'] = ['apple']
         self.svc.save_settings({'profile':profile})
         apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','recordLabel':'Apple label','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','releaseDate':'2022-01-12','isrc':'JPABC2512345','genreNames':['Rock']}}]}}}]}
-        mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','arranger':'mora Arranger','producer':'mora Producer','master':'mora track rights'}]}
-        qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'copyright':'Qobuz track rights','isrc':'USABC2512345'}]}}
+        mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','arranger':'mora Arranger','producer':'mora Producer','master':'mora track rights','startDate':'2022-01-12'}]}
+        qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'copyright':'Qobuz track rights','isrc':'USABC2512345','release_date_original':'2022-01-12'}]}}
         refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
         fields = ('description','release_date','copyright','genre','record_label','release_type',*TRACK_FIELDS,'identifiers')
         with patch.object(self.svc.metadata.apple,'search',return_value=[{'url':'123'}]) as apple_search, \
@@ -58,8 +73,8 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
              patch.object(self.svc.metadata.qobuz.cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
-                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], list(CATALOG_PROVIDERS))
-                for provider in CATALOG_PROVIDERS:
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers)
+                for provider in providers:
                     with self.subTest(field=field,provider=provider):
                         params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}
                         self.assertTrue(self.svc.search_metadata(params))
@@ -70,7 +85,7 @@ class MetadataManagerTests(unittest.TestCase):
                         if field == 'release_type': self.assertEqual(result['meta'].get('release_type'), 'Album' if provider=='apple' else None)
                         if field in TRACK_FIELDS:
                             key = TRACK_FIELDS[field]
-                            supported = provider in TRACK_VALUE_PROVIDERS[key]
+                            supported = self.svc.metadata.registry.supports(provider,"track",key)
                             self.assertEqual(result['trackFieldSupported'],supported)
                             self.assertTrue(result['trackCredits'][0]['matched'])
                             expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else []

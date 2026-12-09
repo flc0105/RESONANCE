@@ -146,7 +146,7 @@ class MetadataTests(unittest.TestCase):
         self.state.set_enabled('qobuz',False)
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             result=self.call('metadata.fetch',self.params)
-            self.assertEqual(result['meta']['genre'],['Rock'])
+            self.assertNotIn('genre',result['meta']);self.assertEqual(result['albumFieldResults']['genre']['status'],'unsupported')
             self.assertEqual(result['cacheOrigin'],'cache')
             self.assertEqual(result['raw'].encode(),raw)
             factory.assert_not_called()

@@ -1,30 +1,23 @@
-"""Canonical platform product references and cache keys."""
-from urllib.parse import urlsplit
-
-CATALOG_PROVIDERS = ('apple', 'mora', 'qobuz')
-
-
-def product_ref(provider, value):
-    if provider == 'apple':
-        from .apple import album_id
-        return album_id(value)
-    if provider == 'qobuz':
-        from ..qobuz.client import album_id
-        return album_id(value)
-    if provider == 'mora':
-        from .mora import product_url
-        path = urlsplit(product_url(value)).path.rstrip('/')
-        return 'https://mora.jp' + path + '/'
-    raise ValueError('无效元数据来源')
+"""Canonical product references and cache identities from provider manifests."""
+import re
+from .registry import preset_registry
+from .handlers import resolve_handler
 
 
-def cache_key(provider, value):
-    ref = product_ref(provider, value)
-    if provider == 'apple':
-        return provider, ref, 'jp', 'ja'
-    if provider == 'mora':
-        from ...library import ident
-        # Stable indexed identity; existing opaque cache keys migrate losslessly.
-        return provider, ident(urlsplit(ref).path.rstrip('/')), '', ''
-    raise ValueError('Qobuz 缓存需要连接范围')
+def product_ref(provider, value, registry=None):
+    cfg=(registry or preset_registry()).get(provider)['identity']
+    if 'handler' in cfg: return resolve_handler(cfg['handler'])(value)
+    if isinstance(value,str) and 'urlPattern' in cfg:
+        matched=re.fullmatch(cfg['urlPattern'],value.strip())
+        if matched: value=matched.group(1)
+    if not isinstance(value,str) or len(value)>512 or not re.fullmatch(cfg.get('pattern',r'[A-Za-z0-9_-]+'),value.strip()):
+        raise ValueError('无效商品 ID')
+    return value.strip()
 
+
+def cache_key(provider, value, registry=None):
+    registry=registry or preset_registry(); cfg=registry.get(provider)['identity']
+    ref=product_ref(provider,value,registry)
+    if cfg.get('managedCache'): raise ValueError('此来源使用独立缓存范围')
+    if 'cacheHandler' in cfg: ref=resolve_handler(cfg['cacheHandler'])(ref)
+    return provider,ref,cfg.get('cacheScope',''),cfg.get('cacheLocale','')

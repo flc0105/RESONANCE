@@ -15,7 +15,7 @@ function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},se
       case 'report':return report
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
       case 'preview':return {id:'plan',ready:!!params.edits.g.year,groups:[],errors:[]}
-      case 'metadata.context':return group
+      case 'metadata.context':return {...group,providers:['apple','mora','qobuz'],providerDetails:[{id:'apple',enabled:true,label:'Apple Music JP'},{id:'mora',enabled:true,label:'mora',nativeSources:['mora'],defaultForUnspecified:true},{id:'qobuz',enabled:true,label:'Qobuz',nativeSources:['qobuz'],nativeLink:'qobuzId'}]}
       case 'metadata.search':return [{url:params.provider==='apple'?'https://music.apple.com/jp/album/test/1':'https://mora.jp/package/1/2/'}]
       case 'metadata.fetch':return params.provider==='apple'?{date:'2020-01-01',raw:'{"data":[]}',format:'json',filename:'1.json'}:{date:'2024-05-06',raw:'moraCallback({"title":"B"});',format:'jsonp',filename:'packageMeta.jsonp'}
       case 'execute':return {id:'job',state:'completed',completed:1,total:1}

@@ -2,19 +2,19 @@
 import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
-from ..catalog.identifiers import CATALOG_PROVIDERS
 from ..catalog.track_credits import TRACK_FIELDS
-from .service import CAPABILITIES
+from ..catalog.results import failure
+from .service import FIELD_KEYS
 
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
 
 
 def selection(params):
-    fields = params.get('fields', {s: list(v) for s, v in CAPABILITIES.items()})
-    if not isinstance(fields, dict) or set(fields) != set(CAPABILITIES):
+    fields = params.get('fields', {s: list(v) for s, v in FIELD_KEYS.items()})
+    if not isinstance(fields, dict) or set(fields) != set(FIELD_KEYS):
         raise ValueError('无效补全范围')
     result = {}
-    for scope, allowed in CAPABILITIES.items():
+    for scope, allowed in FIELD_KEYS.items():
         keys = fields[scope]
         if not isinstance(keys, list) or any(not isinstance(k, str) or k not in allowed for k in keys) or len(set(keys)) != len(keys):
             raise ValueError('无效补全字段')
@@ -41,17 +41,22 @@ def plan_album(service, c, aid, fields, profile):
     overlays = track_meta.overlays_for(c, rows)
     effective_tracks = {r['id']: track_meta.effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected)['meta'] for r in rows}
     missing_album = [k for k in fields['album'] if k not in effective_album]
-    missing_tracks = {r['id']: [k for k in fields['track'] if k not in effective_tracks[r['id']]] for r in rows}
-    status = {p: 'unbound' if not links.get(p) else 'bound' for p in CATALOG_PROVIDERS}
-    candidates = {}
+    # Composer and ISRC tag values are suggestions until an overlay is saved.
+    missing_tracks = {r['id']: [k for k in fields['track']
+                       if k not in (overlays.get(r['id'], {}).get('meta', {})
+                                    if k in ('composer', 'isrc') else effective_tracks[r['id']])]
+                      for r in rows}
+    status = {p: 'unbound' if not links.get(p) else 'bound' for p in service.metadata.registry.ids()}
+    candidates, cache_failures = {}, {}
     if links:
         local = service.metadata_context({'albumId': aid, 'field': 'identifiers'})
         for provider, ref in links.items():
+            if provider not in status: continue
             try:
                 candidates[provider] = service.metadata.candidate({'provider': provider, 'field': 'identifiers', 'url': ref}, local, cache_only=True)
                 status[provider] = 'cached'
-            except ERRORS:
-                pass
+            except ERRORS as exc:
+                cache_failures[provider]=failure(exc)
     writes, skipped = [], []
     actions = {key: action for action, key in TRACK_FIELDS.items()}
     missing_track_keys = {k for keys in missing_tracks.values() for k in keys}
@@ -60,15 +65,24 @@ def plan_album(service, c, aid, fields, profile):
         for scope, needed in (('album', missing_album), ('track', [actions[k] for k in fields['track'] if k in missing_track_keys])):
             if needed:
                 results[scope] = service.batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
-                    cached_candidates=candidates, profile=profile, only_fields=needed)
+                    cached_candidates=candidates, cached_failures=cache_failures, profile=profile, only_fields=needed)
 
     def unavailable(scope, field, action):
         attempts = results.get(scope, {}).get('missingAttempts', {}).get(action)
         if attempts:
             return attempts
-        return [dict(provider=p, reason='未关联商品' if not links.get(p) else
-                     '缺少可用缓存' if p not in candidates else '未提供此字段')
-                for p in profile[scope][field]]
+        attempts=[]
+        for p in profile[scope][field]:
+            registry=service.metadata.registry
+            if p not in registry.ids(): state=('unavailable','provider_disabled','来源已停用或未注册')
+            elif not registry.supports(p,scope,field): state=('unsupported','field_unsupported','平台不提供此字段')
+            elif not links.get(p): state=('unavailable','not_linked','未关联商品')
+            elif p not in candidates:
+                err=cache_failures.get(p) or {'status':'unavailable','reason':'cache_missing','message':'缺少可用缓存'}
+                state=(err['status'],err['reason'],err['message'])
+            else: state=('missing','field_empty','未提供此字段')
+            attempts.append(dict(provider=p,status=state[0],code=state[1],reason=state[2]))
+        return attempts
 
     def skip(scope, field, attempts, row=None):
         item = dict(scope=scope, field=field, attempts=attempts)
@@ -76,8 +90,8 @@ def plan_album(service, c, aid, fields, profile):
             item.update(trackId=row['id'], title=row['title'], disc=row['disc'], track=row['track'])
         skipped.append(item)
 
-    def reason(provider, message):
-        return [dict(provider=provider, reason=message)]
+    def reason(provider, message, status='unavailable', code=None):
+        return [dict(provider=provider, reason=message, status=status, code=code)]
 
     for field in missing_album:
         result = results.get('album', {}).get('results', {}).get(field, {})
@@ -103,10 +117,14 @@ def plan_album(service, c, aid, fields, profile):
             action = actions[field]
             result = track_results.get(action, {})
             candidate = by_field[field].get(row['id'])
-            if not candidate or result.get('source') == 'tag':
+            if not candidate:
                 skip('track', field, unavailable('track', field, action), row)
                 continue
             source = candidate.get('source') or result['source']
+            status_result=candidate.get('fieldResult',{})
+            if status_result.get('status') in ('unsupported','missing','unavailable'):
+                skip('track',field,reason(source,status_result.get('message') or '获取失败',status_result['status'],status_result.get('reason')),row)
+                continue
             if not candidate.get('matched'):
                 skip('track', field, reason(source, '曲目未匹配'), row)
                 continue
@@ -118,7 +136,7 @@ def plan_album(service, c, aid, fields, profile):
             except ERRORS:
                 skip('track', field, reason(source, '无效字段值'), row)
                 continue
-            if not value or source == 'tag':
+            if not value:
                 skip('track', field, reason(source, '未提供此字段'), row)
                 continue
             writes.append(dict(scope='track', field=field, trackId=row['id'], title=row['title'], disc=row['disc'],
@@ -128,12 +146,12 @@ def plan_album(service, c, aid, fields, profile):
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
-                skipped=skipped, fields=fields, writes=writes)
+                skipped=skipped, fields=fields, writes=writes, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
 
 
 def list_albums(service, params):
     fields = selection({})
-    profile = service.get_settings({})['profile']
+    profile = service.policy()
     with service.library.db() as c:
         c.execute('BEGIN')
         ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
@@ -142,7 +160,7 @@ def list_albums(service, params):
             data = plan_album(service, c, aid, fields, profile)
             albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped')})
     return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.roots()],
-            'profile': profile}
+            'profile': profile, 'providerDetails':service.metadata.registry.describe()}
 
 
 def preview(service, params):
@@ -150,7 +168,7 @@ def preview(service, params):
     if not isinstance(aid, str) or not aid:
         raise ValueError('请选择专辑')
     fields = selection(params)
-    profile = service.get_settings({})['profile']
+    profile = service.policy()
     with service.library.db() as c:
         c.execute('BEGIN')
         plan = plan_album(service, c, aid, fields, profile)
@@ -169,7 +187,7 @@ def apply(service, params):
     # cache snapshots between the verification and commit. Catalog reads never write.
     with service.library.lock, service.lock, service.library.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        profile = service.get_settings({})['profile']
+        profile = service.policy()
         plan = plan_album(service, c, aid, fields, profile)
         if signature(plan) != params['signature']:
             raise ValueError('专辑数据或补全结果已变化，请重新预览')

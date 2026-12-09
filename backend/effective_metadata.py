@@ -45,11 +45,7 @@ def resolve(overlay, fallback):
 
 
 def track(row, overlay, protected=()):
-    tags = track_tags(row, protected)
-    result = resolve(overlay, tags)
-    if tags.get('isrc'):
-        result['meta']['isrc'], result['sources']['isrc'] = tags['isrc'], 'tag'
-    return result
+    return resolve(overlay, track_tags(row, protected))
 
 
 def album(c, album_id, rows=None, overlay=None):

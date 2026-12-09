@@ -226,6 +226,9 @@ class AlbumOrganizer:
                 if len(ids)==1:
                     links=links_for(c,next(iter(ids)))
                     if links:local['links']=links
+        local['providers']=self.metadata.registry.ids()
+        local['providerDetails']=self.metadata.registry.describe()
+        local['registrySignature']=self.metadata.registry.signature()
         return local
 
     def search_metadata(self,params):
@@ -237,7 +240,7 @@ class AlbumOrganizer:
         request={k:params.get(k) for k in ('provider','url','refresh')}
         provider=request['provider']
         linked=local.get('links',{}).get(provider)
-        if linked and product_ref(provider,request['url'])==linked:
+        if linked and product_ref(provider,request['url'],self.metadata.registry)==linked:
             request['field']='identifiers'  # Reuse the confirmed product's raw cache.
         return self.metadata.candidate(request,local)
 

@@ -53,23 +53,31 @@ def identifiers_for(c, album_id):
 
 
 def links_for(c, album_id):
-    return {provider: value['url' if provider == 'mora' else 'id']
-            for provider, value in identifiers_for(c, album_id).items()}
+    from .extensions.catalog.registry import registry_for_connection
+    registry = registry_for_connection(c)
+    links={}
+    for provider,value in identifiers_for(c,album_id).items():
+        if provider in registry.configs and isinstance(value,dict):
+            ref=value.get(registry.get(provider)['identity'].get('storageKey','id'))
+            if isinstance(ref,str) and ref: links[provider]=ref
+    return links
 
 
 def updated_identifiers(c, album_id, changes):
     from .extensions.catalog.identifiers import product_ref
+    from .extensions.catalog.registry import registry_for_connection
     result = identifiers_for(c, album_id)
     if changes is None:
         return result
-    if not isinstance(changes, dict) or set(changes) - {'apple', 'mora', 'qobuz'}:
+    registry=registry_for_connection(c)
+    if not isinstance(changes, dict) or set(changes) - set(registry.ids()):
         raise ValueError('无效平台商品关联')
     for provider, value in changes.items():
         if value is None:
             result.pop(provider, None)
             continue
-        ref = product_ref(provider, value)
-        result[provider] = {'url': ref} if provider == 'mora' else {'id': ref, 'storefront': 'jp'} if provider == 'apple' else {'id': ref}
+        cfg=registry.get(provider)['identity']
+        result[provider] = {**cfg.get('extra',{}), cfg.get('storageKey','id'): product_ref(provider,value,registry)}
     return result
 
 

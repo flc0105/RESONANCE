@@ -162,11 +162,11 @@ class OrganizerTests(unittest.TestCase):
         for svc,context in ((self.svc,scope),(manager,album)):
             with patch.object(svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
                 self.assertEqual(svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
-            with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({});'}) as candidate:
+            with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}) as candidate:
                 url='https://mora.jp/package/123/CAT/'
                 origin='online' if svc is self.svc else 'cache'
-                self.assertEqual(svc.fetch_metadata(dict(context,provider='mora',url=url)),{'date':'2020','raw':'moraCallback({});','cacheOrigin':origin})
-                candidate.assert_called_once_with(url,['CAT'],['T1'],**({} if origin=='online' else {'raw':'moraCallback({});'}))
+                result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin)
+                candidate.assert_called_once_with(url,['CAT'],['T1'],**({} if origin=='online' else {'raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}))
         with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
         with self.assertRaises(KeyError):manager.metadata_context({'albumId':'missing','field':'description'})
         self.assertNotIn('qobuz.settings.get',self.svc.actions)

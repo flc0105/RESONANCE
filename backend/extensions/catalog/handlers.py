@@ -1,0 +1,135 @@
+"""Named Python capabilities. Manifests reference registered methods, never imports or eval."""
+import json
+from urllib.parse import urlsplit
+from .results import CatalogError
+
+_HANDLERS = {}
+
+
+def register_handler(name, method):
+    if name in _HANDLERS or not callable(method):
+        raise ValueError('无效或重复 Handler: '+name)
+    _HANDLERS[name] = method
+
+
+def resolve_handler(name):
+    if name not in _HANDLERS:
+        raise ValueError('未注册 Handler: '+str(name))
+    return _HANDLERS[name]
+
+
+def _mora_id(value):
+    from .mora import product_url
+    return 'https://mora.jp'+urlsplit(product_url(value)).path.rstrip('/')+'/'
+
+
+def _mora_cache(ref):
+    from ...library import ident
+    return ident(urlsplit(ref).path.rstrip('/'))
+
+
+def _apple_id(value):
+    from .apple import album_id
+    return album_id(value)
+
+
+def _qobuz_id(value):
+    from ..qobuz.client import album_id
+    return album_id(value)
+
+
+def _mora_decode(raw):
+    from .mora import parse_metadata
+    return parse_metadata(raw)
+
+
+def _release_type(title, compilation):
+    from .apple import AppleMetadata
+    return AppleMetadata.release_type({'name': title, 'isCompilation': compilation})
+
+
+def _qobuz_title(row):
+    from ..qobuz.tagging import display_title
+    return display_title(row)
+
+
+def _qobuz_position(row):
+    from ..qobuz.tagging import track_pos
+    return track_pos(row)
+
+
+def _mora_local(unique, tags, row, catalogs):
+    from ...sources import MORA_PRODUCT, MORA_TRACK
+    return unique(MORA_TRACK) if unique(MORA_PRODUCT) in catalogs else ''
+
+
+def _qobuz_local(unique, tags, row, catalogs):
+    from .context import qobuz_tag_id
+    return unique('trackid') if qobuz_tag_id(tags) in catalogs else ''
+
+
+def _mora_search(service, cfg, keyword):
+    from . import mora
+    return mora.search(keyword)
+
+
+def _mora_metadata(service, cfg, url, local, **kwargs):
+    from . import mora
+    return mora.candidate(url, local['catalogs'], local['trackIds'], **kwargs)
+
+
+def _apple_call(method,*args,**kwargs):
+    from ..apple_catalog import AppleTransportError
+    try: return method(*args,**kwargs)
+    except AppleTransportError as exc:
+        message={'timeout':'Apple Music 请求超时','network_error':'Apple Music 连接失败','auth_required':'无法取得 Apple Music 授权'}.get(exc.code,str(exc))
+        raise CatalogError(exc.code,message) from exc
+
+
+def _apple_search(service, cfg, keyword):
+    return _apple_call(service.apple.search,keyword)
+
+
+def _apple_metadata(service, cfg, url, local, **kwargs):
+    return _apple_call(service.apple.candidate,url,**kwargs)
+
+
+def _qobuz_call(method,*args,**kwargs):
+    from ..qobuz.client import ProviderError
+    try: return method(*args,**kwargs)
+    except ProviderError as exc:
+        code='auth_required' if exc.status in (401,403) else 'product_not_found' if exc.status==404 else 'network_error' if exc.retry or exc.status else 'config_invalid'
+        raise CatalogError(code,str(exc)) from exc
+
+
+def _qobuz_search(service, cfg, keyword):
+    if not service.qobuz:
+        raise CatalogError('auth_required','请完成连接设置')
+    return _qobuz_call(service.qobuz.search,keyword)
+
+
+def _qobuz_metadata(service, cfg, url, local, **kwargs):
+    if not service.qobuz:
+        raise CatalogError('auth_required','请完成连接设置')
+    return _qobuz_call(service.qobuz.candidate,url,**kwargs)
+
+
+def _apple_album_en(service, url, refresh, cache_only):
+    return _apple_call(service.apple.localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
+
+
+def _apple_tracks_en(service, url, refresh, cache_only):
+    return _apple_call(service.apple.localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
+
+
+for _name, _method in {
+    'apple.id': _apple_id, 'mora.id': _mora_id, 'qobuz.id': _qobuz_id,
+    'mora.cache': _mora_cache, 'json.decode': json.loads, 'mora.decode': _mora_decode,
+    'release_type_from_title': _release_type, 'qobuz.title': _qobuz_title, 'qobuz.position': _qobuz_position,
+    'mora.local_track': _mora_local, 'qobuz.local_track': _qobuz_local,
+    'mora.search': _mora_search, 'mora.metadata': _mora_metadata,
+    'apple.search': _apple_search, 'apple.metadata': _apple_metadata,
+    'qobuz.search': _qobuz_search, 'qobuz.metadata': _qobuz_metadata,
+    'apple.album_en': _apple_album_en, 'apple.tracks_en': _apple_tracks_en,
+}.items():
+    register_handler(_name, _method)

@@ -853,3 +853,31 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node: 324/324 passed (`node --test tests/*.mjs frontend/tests/*.test.js`). Python batch fill: 7/7 passed (`python -m unittest discover -s tests -p 'test_metadata_batch_fill.py'`).
 - Chromium: mounted the page Vue template/script and existing checkbox/dialog/editor with simulated API/dispatch, artwork/icons and app shell; used project theme CSS and header layout without test-only title sizing. Light/dark at 320, 390, 430, 740, 800 and 1200 CSS px all passed. Asserted search height and theme color, clear-button centering, header title and actions fit, card metric/action row separation, checkbox selection, search/filter, settings dispatch, diagnostic preview and editor save. Visually reviewed mobile header/cards and desktop screenshots.
 - Vite build attempted: vite not installed. Physical Safari/device and live backend not tested. Backend files unchanged. Official apply_rch_patch.py unavailable.
+
+## v0.1.194 Declarative Metadata Provider
+
+- Python: 329 runnable tests, 293 passed, 36 skipped, zero failures/errors. The baseline `test_metadata_cache_migration.py` cannot import the absent `migrate_metadata_cache.py` and was excluded. Registry tests 2/2; full existing Catalog, Metadata Manager, Organizer, Qobuz and batch-fill tests included. Node: 325/325 passed (`node --test tests/*.mjs frontend/tests/*.test.js`). Python compileall and changed Vue script execution/syntax checks passed.
+- Registry fixtures verify the entire approved fourteen-field matrix, explicit roots, unsupported/missing/unavailable results, fixed date/description mapping, English Genre and release-type handler. A real local HTTP server serves a fourth provider registered only by JSON: search with encoded query, fetch, match, associate, cache-only preview and apply, source policy independence, mapping edits against existing cache, rejection of an outdated plan, retained source identity and atomic rejection of an invalid Handler configuration. Network invocation during cache-only fill is forbidden by assertion. Existing match, protected credit name, tag ISRC and saved-field tests pass.
+- Chromium used the actual Vue runtime-compiled MetadataBatchPage and AlbumMetaDialog with simulated host, dispatch/API and child controls, light/dark 320/390/430/740/800/1200px. MetadataPanel and UiCheckbox were also mounted with simulated four-provider responses, at 320/390/800px in both themes: unsupported prompt, missing per-track field, failed matching, request timeout, disabled adoption, four tabs and no horizontal body overflow. These are component tests, not full backend browser integration.
+- Production build attempted (`npm run build`): vite unavailable. Live external catalog services, full Flask/browser integration and physical devices unverified. The official `apply_rch_patch.py` is unavailable; independent ZIP CRC and overlay verification performed. Existing SQL tables, cache identities and saved fields retained; no audio/sidecar writes or database migration.
+
+
+## v0.1.195 来源规范、设置页签与标签推荐
+
+- Node 325/325 通过；Python 330 项可运行测试中 294 通过、36 跳过；基线缺少 migrate_metadata_cache.py，相关测试单独排除。
+- 验证 source-policy.json 唯一来源顺序、旧 settings.json 不参与读取、有效 profile 更新与预览失效；SQLite 实际持久化带原始标签的 Composer/ISRC 在线覆盖与来源，已保存字段保护及 cache-only 不联网；字段确实缺失可清空，失败与不支持保护原值。
+- Chromium 实际 Vue 设置组件与模拟接口，320/390/800px 深浅主题六组通过；同一 Dialog 的三 Tab、Qobuz 未保存输入保留、保存不退出、键盘切换和无横向溢出。
+- 正式 Vite 构建缺少 Vite；真实平台 API、完整前后端联调、Safari 真机未验证。未提供 apply_rch_patch.py，独立核验 ZIP 与基线叠加。
+
+## v0.1.196 单一来源规范
+
+- Node 全量 325/325；Python 专项 Metadata Manager 3/3、Provider Registry 2/2、批量补全 10/10、Track Meta 26/26。Python 全量运行超时，未取得最终汇总；旧迁移脚本缺失的测试仍排除。修改模块 Python 语法检查通过。
+- 单一扁平配置读写、旧结构拒绝、Provider 能力生成选项、首选平台更新、曲目多来源补全和实际来源保存、Composer/ISRC 标签推荐及数据库持久化测试通过。一次性迁移命令在六种正常配置及一种无效配置上实际验证：保留选择、备份原文件、无效数据时原文件不变。
+- 未执行正式 Vite 构建、实际浏览器/真机或真实平台 API 联调。未提供 apply_rch_patch.py；独立 ZIP CRC 与完整基线叠加核验通过。
+
+## v0.1.197 平台并行获取、超时与来源编辑
+
+- Node 全量 329/329 通过（含 4 个新增专项：跨平台并发、30 秒时限及原请求重试与迟到响应隔离、关闭中止全部请求、共享字段顺序与单来源替换/后备编辑）。Python Metadata Manager、Batch Fill、Track Meta、Provider Registry、Organizer 共 63/63 通过，覆盖 v195 标签推荐及持久化、v196 扁平来源与逐曲目 fallback。
+- Chromium 使用实际 Vue 组件与模拟 dispatch，320/390/800px 深浅主题，平台关联与设置各六组通过。模拟时钟推进 30 秒，验证其他平台同时完成、实际重试按钮、迟到响应、mora 规格和匹配文案、来源替换/添加/排序/保存、Qobuz Tab 草稿及无横向溢出。检查桌面/手机截图，设置头部和底部操作保持可见。
+- mora socket 超时原有 30 秒；新增前台整次查询超时与 AbortSignal，服务端同步网络调用仍按底层请求完成或超时。历史原始响应含 mediaFormatNo、mediaType、productTypeNo，现有样本不足以建立可靠编码映射，保留原规格展示。
+- 未执行完整 Python 回归、真实平台 API 或 Safari 真机联调；正式前端构建因缺少 Vite 未完成。正式 apply_rch_patch.py 未提供，使用独立 ZIP CRC 和完整基线叠加校验。
