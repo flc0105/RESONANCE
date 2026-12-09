@@ -8,7 +8,7 @@ const source=async name=>(await readFile(new URL('../frontend/src/extensions/qob
 async function fixture(name,vars,dispatch,extra={}){
   let mounted,unmounted;const emitted=[]
   const deps={ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
-    defineProps:()=>extra.props||{},defineEmits:()=> (...a)=>emitted.push(a),
+    defineProps:()=>extra.props||{},defineExpose:()=>{},defineEmits:()=> (...a)=>emitted.push(a),
     useLibrary:()=>({start:async()=>{},fail:()=>{}}),useRouter:()=>({push:()=>{}}),setTimeout:()=>0,clearTimeout:()=>{},...extra.deps}
   const state=new Function(...Object.keys(deps),await source(name)+'\nreturn {'+vars+'}')(...Object.values(deps))
   return {state,mounted,unmounted,emitted}

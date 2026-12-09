@@ -1,3 +1,9 @@
+## v0.1.195
+
+- 来源获取规范统一由 `source-policy.json` 的 allowed、defaults、profile 管理；三个获取入口共用生效顺序，旧 settings.json 不再参与来源决策。
+- Metadata Manager 设置采用来源获取规范、Providers 和 Qobuz 连接设置三个持久页签；连接设置复用原表单，切换保留草稿，保存不关闭弹窗。
+- Composer 与 ISRC 均以标签作为初始推荐，外置值优先；自动获取及批量补全按来源规范保存字段，确实缺字段可显式置空，获取失败或不支持保留原值。缓存补全保护已保存字段，不因原始标签而跳过 Composer 或 ISRC。
+
 ## v0.1.194
 
 - 公共 Catalog 使用 Declarative Metadata Provider 注册表及用户可编辑的预制配置；明确专辑/曲目响应根路径与标准字段映射，复杂请求、认证、分页及计算字段复用具名 Python Handler，普通 JSON API 支持单请求配置注册。

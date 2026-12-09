@@ -98,13 +98,14 @@ async function initial(){
     ?providers.value.includes(props.context.initialProvider)?props.context.initialProvider
       :providers.value.includes(native)&&savedLink(native)?native
       :providers.value.find(p=>savedLink(p))||providers.value[0]||''
-    :fieldMode?providers.value.includes(data.preferredProvider)?data.preferredProvider:providers.value[0]||''
+    :fieldMode?providers.value.includes(data.preferredProvider)?data.preferredProvider:''
     :providers.value.includes(native)?native:providers.value.find(p=>savedLink(p))||(!source?providerDetails.value.find(p=>p.enabled&&p.defaultForUnspecified)?.id:undefined)||providers.value[0]||''
   await loadProvider()
   if(associationMode&&preflightMissing?.length&&valid())await showNotice('关联任一可用商品后即可获取：'+preflightMissing.map(p=>providerLabels.value[p]||p).join('、'))
 }
 async function loadProvider(){
   const current=provider.value
+  if(!current)return
   if(associationMode&&cancelledAssociations.has(current)){url.value='';return}
   const selected=associationMode&&associationCandidates.value[current]
   if(selected){url.value=selected.url;setMetadata(selected);return}
@@ -119,7 +120,7 @@ async function switchProvider(value){
   await loadProvider()
 }
 async function search(){
-  if(busy.value||!local.value||!keyword.value.trim())return
+  if(busy.value||!local.value||!provider.value||!keyword.value.trim())return
   candidates.value=[];if(!associationMode)setMetadata(null)
   const data=await request('metadata.search',{provider:provider.value,keyword:keyword.value})
   if(!valid()||!data)return
@@ -142,12 +143,12 @@ function downloadMetadata(){
 function moraSpec(item){return [Number(item.bits)>0?`${item.bits} bit`:'位深未知',Number(item.rate)>0?`${item.rate} Hz`:'采样率未知'].join(' / ')}
 const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
 function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
-const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
-// Existing multi-value fields support explicit empty overlays; scalar fields only adopt valid selections.
-const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.fieldResult?.status==='missing').map(t=>t.id):[])
+const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&(!t.fieldResult||t.fieldResult.status==='available')&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
+// Credits, Genre and ISRC support explicit empty overlays when a matched field is missing.
+const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&t.fieldResult?.status==='missing').map(t=>t.id):[])
 function trackStatus(t){const state=t.fieldResult;return state?.status==='unavailable'?(state.message||'获取失败'):state?.status==='unsupported'?'平台不提供此字段':`暂无${fieldLabels[field]}信息`}
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','isrc','release_date'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','release_date'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
   const data=await request('metadata.associate',{links})
   if(valid()&&data)emit('result',data)
@@ -167,7 +168,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 <template>
   <div ref="top" class="organizer">
     <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
-    <div v-if="providers.length>1" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
+    <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="busy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 暂不提供 {{fieldLabels[field]}}</p>
     <div v-if="metadata" class="org-card">

@@ -74,7 +74,9 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(values[('track','a','arranger')],['A','B'])
         self.assertEqual(values[('track','b','lyricist')],['Remote L2'])
         self.assertEqual(values[('track','b','isrc')],['JPXYZ2512345'])
-        for tid,key in [('a','composer'),('a','lyricist'),('a','isrc'),('b','arranger'),('b','composer'),('a','genre'),('b','genre')]:
+        self.assertEqual(values[('track','a','composer')],['Remote C'])
+        self.assertEqual(values[('track','a','isrc')],['USABC2512345'])
+        for tid,key in [('a','lyricist'),('b','arranger'),('b','composer'),('a','genre'),('b','genre')]:
             self.assertNotIn(('track',tid,key),values)
         self.assertEqual(self.apply(plan,applyFields={'album':['record_label'],'track':['arranger']})['counts'],{'album':1,'track':1})
         with self.lib.db() as c:
@@ -86,6 +88,30 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.apply(plan)
         new = self.preview(); self.apply(new)
         self.assertEqual(self.preview()['writes'],[])
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'a')['meta']['composer'],['Remote C'])
+            self.assertEqual(saved(c,'a')['meta']['isrc'],['USABC2512345'])
+            self.assertEqual(saved(c,'a')['sources']['isrc'],'apple')
+        self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
+        for network in self.network: network.assert_not_called()
+
+    def test_tag_suggestions_do_not_skip_composer_and_isrc_and_are_persisted(self):
+        fields={'album':[],'track':['composer','isrc']}
+        self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
+        plan=self.preview(fields)
+        self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
+            ('a','composer'):(['Remote C'],'mora'),('a','isrc'):(['USABC2512345'],'apple'),
+            ('b','isrc'):(['JPXYZ2512345'],'apple')})
+        self.apply(plan)
+        with self.lib.db() as c:
+            a=saved(c,'a'); b=saved(c,'b')
+            self.assertEqual(a['meta']['isrc'],['USABC2512345'])
+            self.assertEqual(a['sources']['isrc'],'apple')
+            self.assertEqual(a['meta']['composer'],['Remote C'])
+            self.assertEqual(a['sources']['composer'],'mora')
+            self.assertEqual(b['meta']['composer'],['Keep C'])
+        self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(self.preview(fields)['writes'],[])
         for network in self.network: network.assert_not_called()
 
     def test_stale_preview_and_missing_field_scope_are_atomic(self):
@@ -191,7 +217,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(len(plan['skipped'])+len(plan['writes']),sum(plan['missing'].values()))
         save_identifiers(self.lib,'album',{'apple':None})
         plan=self.preview({'album':[],'track':['isrc']})
-        self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[('b',[{'provider':'apple','reason':'未关联商品','status':'unavailable','code':'not_linked'}])])
+        self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[(tid,[{'provider':'apple','reason':'未关联商品','status':'unavailable','code':'not_linked'}]) for tid in ('a','b')])
         # All fallback attempts appear in configured order, without attributing them to a track.
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':{'album':['description'],'track':[]}})
         self.assertEqual(plan['skipped'],[{'scope':'album','field':'description','attempts':[{'provider':p,'reason':'未关联商品','status':'unavailable','code':'not_linked'} for p in ('qobuz','apple','mora')]}])

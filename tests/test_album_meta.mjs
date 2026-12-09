@@ -9,7 +9,7 @@ const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const presets=await Promise.all(['apple','mora','qobuz'].map(async id=>JSON.parse(await readFile(new URL(`../backend/extensions/catalog/presets/${id}.json`,import.meta.url),'utf8'))))
 const details=presets.map(p=>({id:p.id,label:p.label,enabled:true,...p.presentation}))
-function make(text,deps,names){deps={defaultGenres,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=await call(...args);if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+function make(text,deps,names){deps={defaultGenres,computed,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=await call(...args);if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details,preferredProvider:r.preferredProvider??r.providers?.[0]};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata editor uses existing mounts, applies one field, edits source and saves explicitly',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[];let dispose
@@ -222,7 +222,7 @@ test('association confirmation can save while on an empty tab; cancel never save
 test('profile settings edit ordered sources and save the server contract',async()=>{
  const text=await read('extensions/metadata-manager/MetadataSettings.vue'),calls=[];let mount,dispose
  const defaults={album:{description:['qobuz','apple','mora']},track:{composer:['mora']}}
- const vm=make(text,{ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineEmits:()=>()=>{},dispatch:async(id,action,params)=>{calls.push({id,action,params:structuredClone(params)});return {profile:params.profile||defaults,capabilities:{album:{description:['qobuz','apple','mora']},track:{composer:['mora']}},defaults}}},'profile,move,remove,add,options,run')
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineEmits:()=>()=>{},dispatch:async(id,action,params)=>{calls.push({id,action,params:structuredClone(params)});return {profile:params.profile||defaults,capabilities:{album:{description:['qobuz','apple','mora']},track:{composer:['mora']}},defaults}}},'profile,move,remove,add,options,run')
  await mount();const providers=vm.profile.value.album.description;vm.move(providers,1,-1);vm.remove(providers,2);assert.deepEqual(providers,['apple','qobuz']);vm.add(providers,'mora');assert.deepEqual(providers,['apple','qobuz','mora']);assert.deepEqual(vm.options('track','composer'),[]);await vm.run('settings.save',{profile:vm.profile.value});assert.deepEqual(calls.at(-1).params.profile.track.composer,['mora']);assert.equal(calls.at(-1).id,'metadata-manager');dispose()
 })
 
@@ -421,16 +421,16 @@ test('every manual field exposes all platform tabs; unsupported track values can
  }
 })
 
-test('new fields preserve tagged ISRC and missing scalar values, while accepting valid candidates',async()=>{
+test('ISRC overlay and online candidates override tag suggestions, while missing copyright preserves old value',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),calls=[]
  const rows=[{id:'a',title:'A',tag_meta:{isrc:['JPABC2512345']},saved_track_meta:{meta:{isrc:['USXYZ2412345'],copyright:['Keep']},sources:{isrc:'custom',copyright:'custom'}}},{id:'b',title:'B',tag_meta:{},saved_track_meta:{meta:{},sources:{}}}]
  const data={results:{isrc:{source:'apple',productRef:'123',trackCredits:[{id:'a',matched:true,isrc:['USZZZ2512345']},{id:'b',matched:true,isrc:['USXYZ2412345']}]},track_copyright:{source:'mora',trackCredits:[{id:'a',matched:true,copyright:[]},{id:'b',matched:true,copyright:['℗ A & B']}]}}}
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount)}),api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]},dispatch:async()=>data},'loadTracks,trackRows,trackValues,trackSource,fetchAll,save,editTrack')
  await vm.loadTracks();const [a,b]=vm.trackRows.value
- assert.deepEqual(vm.trackValues(a,'isrc'),['JPABC2512345']);assert.equal(vm.trackSource(a,'isrc'),'tag')
- vm.editTrack(a,'isrc',['JPZZZ2512345']);assert.deepEqual(a.meta.isrc,['USXYZ2412345'])
- await vm.fetchAll('track');assert.deepEqual(a.meta.isrc,['USXYZ2412345']);assert.deepEqual(a.meta.copyright,['Keep']);assert.deepEqual(b.meta.isrc,['USXYZ2412345']);assert.deepEqual(b.meta.copyright,['℗ A & B'])
- await vm.save();assert.equal(calls.at(-1)[2].track_changes.some(t=>t.id==='a'),false);assert.deepEqual(a.meta.isrc,['USXYZ2412345'])
+ assert.deepEqual(vm.trackValues(a,'isrc'),['USXYZ2412345']);assert.equal(vm.trackSource(a,'isrc'),'custom')
+ vm.editTrack(a,'isrc',['JPZZZ2512345']);assert.deepEqual(a.meta.isrc,['JPZZZ2512345'])
+ await vm.fetchAll('track');assert.deepEqual(a.meta.isrc,['USZZZ2512345']);assert.deepEqual(a.meta.copyright,['Keep']);assert.deepEqual(b.meta.isrc,['USXYZ2412345']);assert.deepEqual(b.meta.copyright,['℗ A & B'])
+ await vm.save();assert.deepEqual(calls.at(-1)[2].track_changes.find(t=>t.id==='a').meta.isrc,['USZZZ2512345']);assert.equal(calls.at(-1)[2].track_changes.find(t=>t.id==='a').sources.isrc,'apple')
  for(const key of ['record_label','release_type','track_copyright','isrc'])assert.equal(registeredActions(['metadata-manager'],'album.meta.'+key).length,1)
 })
 

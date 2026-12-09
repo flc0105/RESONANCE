@@ -718,7 +718,7 @@ class TrackMetaTests(unittest.TestCase):
         with self.lib.db() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)
 
-    def test_v188_fixed_sources_and_tag_priority_with_cached_products(self):
+    def test_fixed_sources_and_tag_recommendations_with_cached_products(self):
         from backend.sources import MORA_ISRC
         from backend.track_meta import isrc_tags
         from backend.extensions.catalog.identifiers import cache_key
@@ -751,19 +751,20 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(album['release_type']['meta'],{'release_type':'EP'})
             result = svc.batch_metadata({'albumId':'album','scope':'track'})['results']
             self.assertEqual([r['copyright'] for r in result['track_copyright']['trackCredits']],[['℗ A & B / C'],[]])
-            self.assertEqual([r['isrc'] for r in result['isrc']['trackCredits']],[['JPABC2512345'],['USXYZ2412345']])
-            self.assertEqual(result['isrc']['trackCredits'][0]['source'],'tag')
+            self.assertEqual([r['isrc'] for r in result['isrc']['trackCredits']],[['JPZZZ2512345'],['USXYZ2412345']])
+            self.assertEqual(result['isrc']['source'],'apple')
             qobuz.assert_called_once()  # Description only; never a fallback for new fields.
             partial = svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':{'mora':None}})
             self.assertNotIn('record_label',partial['results'])
             partial = svc.batch_metadata({'albumId':'album','scope':'track','pendingLinks':{'apple':None}})
             self.assertEqual(partial['results']['track_copyright']['source'],'mora')
-            self.assertEqual(partial['results']['isrc']['source'],'tag')
-            self.assertEqual(partial['results']['isrc']['trackCredits'][1]['isrc'],[])
+            self.assertNotIn('isrc',partial['results'])
+            self.assertIn('isrc',partial['missing'])
         row=album_tracks(self.lib,'album')[0]
         self.assertEqual(row['saved_track_meta']['meta']['isrc'],['USABC2512345'])
-        self.assertEqual(row['track_meta']['meta']['isrc'],['JPABC2512345'])
-        self.assertEqual(row['track_meta']['sources']['isrc'],'tag')
+        self.assertEqual(row['tag_meta']['isrc'],['JPABC2512345'])
+        self.assertEqual(row['track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(row['track_meta']['sources']['isrc'],'custom')
         with self.lib.db() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Old'})
             self.assertEqual(saved(c,'b')['meta'],{})

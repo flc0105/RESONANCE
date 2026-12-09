@@ -860,3 +860,11 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Registry fixtures verify the entire approved fourteen-field matrix, explicit roots, unsupported/missing/unavailable results, fixed date/description mapping, English Genre and release-type handler. A real local HTTP server serves a fourth provider registered only by JSON: search with encoded query, fetch, match, associate, cache-only preview and apply, source policy independence, mapping edits against existing cache, rejection of an outdated plan, retained source identity and atomic rejection of an invalid Handler configuration. Network invocation during cache-only fill is forbidden by assertion. Existing match, protected credit name, tag ISRC and saved-field tests pass.
 - Chromium used the actual Vue runtime-compiled MetadataBatchPage and AlbumMetaDialog with simulated host, dispatch/API and child controls, light/dark 320/390/430/740/800/1200px. MetadataPanel and UiCheckbox were also mounted with simulated four-provider responses, at 320/390/800px in both themes: unsupported prompt, missing per-track field, failed matching, request timeout, disabled adoption, four tabs and no horizontal body overflow. These are component tests, not full backend browser integration.
 - Production build attempted (`npm run build`): vite unavailable. Live external catalog services, full Flask/browser integration and physical devices unverified. The official `apply_rch_patch.py` is unavailable; independent ZIP CRC and overlay verification performed. Existing SQL tables, cache identities and saved fields retained; no audio/sidecar writes or database migration.
+
+
+## v0.1.195 来源规范、设置页签与标签推荐
+
+- Node 325/325 通过；Python 330 项可运行测试中 294 通过、36 跳过；基线缺少 migrate_metadata_cache.py，相关测试单独排除。
+- 验证 source-policy.json 唯一来源顺序、旧 settings.json 不参与读取、有效 profile 更新与预览失效；SQLite 实际持久化带原始标签的 Composer/ISRC 在线覆盖与来源，已保存字段保护及 cache-only 不联网；字段确实缺失可清空，失败与不支持保护原值。
+- Chromium 实际 Vue 设置组件与模拟接口，320/390/800px 深浅主题六组通过；同一 Dialog 的三 Tab、Qobuz 未保存输入保留、保存不退出、键盘切换和无横向溢出。
+- 正式 Vite 构建缺少 Vite；真实平台 API、完整前后端联调、Safari 真机未验证。未提供 apply_rch_patch.py，独立核验 ZIP 与基线叠加。

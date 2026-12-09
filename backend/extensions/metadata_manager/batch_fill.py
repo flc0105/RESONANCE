@@ -41,7 +41,11 @@ def plan_album(service, c, aid, fields, profile):
     overlays = track_meta.overlays_for(c, rows)
     effective_tracks = {r['id']: track_meta.effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected)['meta'] for r in rows}
     missing_album = [k for k in fields['album'] if k not in effective_album]
-    missing_tracks = {r['id']: [k for k in fields['track'] if k not in effective_tracks[r['id']]] for r in rows}
+    # Composer and ISRC tag values are suggestions until an overlay is saved.
+    missing_tracks = {r['id']: [k for k in fields['track']
+                       if k not in (overlays.get(r['id'], {}).get('meta', {})
+                                    if k in ('composer', 'isrc') else effective_tracks[r['id']])]
+                      for r in rows}
     status = {p: 'unbound' if not links.get(p) else 'bound' for p in service.metadata.registry.ids()}
     candidates, cache_failures = {}, {}
     if links:
@@ -113,7 +117,7 @@ def plan_album(service, c, aid, fields, profile):
             action = actions[field]
             result = track_results.get(action, {})
             candidate = by_field[field].get(row['id'])
-            if not candidate or result.get('source') == 'tag':
+            if not candidate:
                 skip('track', field, unavailable('track', field, action), row)
                 continue
             source = candidate.get('source') or result['source']
@@ -132,7 +136,7 @@ def plan_album(service, c, aid, fields, profile):
             except ERRORS:
                 skip('track', field, reason(source, '无效字段值'), row)
                 continue
-            if not value or source == 'tag':
+            if not value:
                 skip('track', field, reason(source, '未提供此字段'), row)
                 continue
             writes.append(dict(scope='track', field=field, trackId=row['id'], title=row['title'], disc=row['disc'],
@@ -142,7 +146,7 @@ def plan_album(service, c, aid, fields, profile):
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
-                skipped=skipped, fields=fields, writes=writes, registrySignature=signature(service.metadata.registry.configs))
+                skipped=skipped, fields=fields, writes=writes, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
 
 
 def list_albums(service, params):

@@ -31,11 +31,17 @@ class MetadataManagerTests(unittest.TestCase):
         for invalid in ([], ['mora','mora'], ['unknown'], [None], [{}]):
             profile = self.svc.get_settings({})['profile']; profile['album']['description'] = invalid
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
-        # A saved preference cannot override fixed policy after upgrading.
+        # Only the active source-policy file determines preferences.
+        legacy = self.svc.policy_path.with_name('settings.json')
         profile = self.svc.get_settings({})['profile']; profile['track']['composer'] = ['qobuz','mora']
-        self.svc.settings_path.write_text(json.dumps(profile))
+        legacy.write_text(json.dumps(profile))
         self.assertEqual(self.svc.get_settings({})['profile']['track']['composer'], ['mora'])
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
+        policy = json.loads(self.svc.policy_path.read_text())
+        policy['profile']['album']['release_date'] = ['mora','apple']
+        self.svc.policy_path.write_text(json.dumps(policy))
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'release_date'})['preferredProvider'],'mora')
+        self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'],['mora','apple'])
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
 
     def test_manual_search_and_fetch_ignore_profile_for_every_field(self):

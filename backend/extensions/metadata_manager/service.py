@@ -7,7 +7,7 @@ from ..catalog.results import CatalogError, field_result, failure
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...album_meta import links_for, save_identifiers
-from ...track_meta import album_rows, isrc_tags
+from ...track_meta import album_rows
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
@@ -37,12 +37,9 @@ class MetadataManager:
     def __init__(self, library):
         self.library = library
         self.lock = RLock()
-        self.settings_path = library.data / 'extensions' / 'metadata-manager' / 'settings.json'
-        self.policy_path = self.settings_path.with_name('source-policy.json')
+        self.policy_path = library.data / 'extensions' / 'metadata-manager' / 'source-policy.json'
         if not self.policy_path.exists():
             atomic_json(self.policy_path, POLICY_PRESET)
-        if not self.settings_path.exists():
-            atomic_json(self.settings_path, self.policy()['defaults'])
         qobuz = QobuzMetadata(library.data)
         self.metadata = OnlineMetadata(library.data, qobuz)
         self.actions = {'settings.get': self.get_settings, 'settings.save': self.save_settings, 'providers.reload': self.reload_providers,
@@ -60,6 +57,7 @@ class MetadataManager:
         if set(allowed)!=set(CAPABILITIES) or any(set(allowed[s])!=set(CAPABILITIES[s]) for s in CAPABILITIES):
             raise ValueError('无效来源规范字段')
         validate_profile(policy['defaults'],allowed)
+        validate_profile(policy.get('profile',policy['defaults']),allowed)
         return policy
 
     def reload_providers(self, params):
@@ -70,18 +68,15 @@ class MetadataManager:
     def get_settings(self, params):
         with self.lock:
             policy=self.policy(); allowed=policy['allowed']
-            profile = json.loads(self.settings_path.read_text(encoding='utf-8'))
-            for scope, fields in allowed.items():
-                for key, providers in fields.items():
-                    if len(providers)==1: profile[scope][key]=list(providers)
-            validate_profile(profile,allowed)
+            profile = policy.get('profile',policy['defaults'])
         return {'profile':profile,'capabilities':allowed,'defaults':policy['defaults'],
                 'providerDetails':self.metadata.registry.describe(),'providerPath':str(self.metadata.registry.path)}
 
     def save_settings(self, params):
         with self.lock:
-            profile=validate_profile(params.get('profile'),self.policy()['allowed'])
-            atomic_json(self.settings_path,profile)
+            policy=self.policy()
+            policy['profile']=validate_profile(params.get('profile'),policy['allowed'])
+            atomic_json(self.policy_path,policy)
         return self.get_settings({})
 
     def providers(self, params):
@@ -118,7 +113,8 @@ class MetadataManager:
         if params.get('field') != 'identifiers':
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
-            result['preferredProvider'] = self.get_settings({})['profile'][scope][key][0]
+            order = self.get_settings({})['profile'][scope][key]
+            result['preferredProvider'] = next((p for p in order if p in result['providers']), '')
             result['providerDetails']=self.metadata.registry.describe(scope,key)
         else:
             result['providerDetails']=self.metadata.registry.describe()
@@ -194,14 +190,8 @@ class MetadataManager:
         refs = dict(local['links'])
         for provider, value in pending.items():
             refs[provider] = product_ref(provider, value,self.metadata.registry) if value is not None else None
-        tagged_isrc = {}
-        if scope == 'track':
-            with self.library.db() as c:
-                rows = album_rows(c, params['albumId'])
-                tagged_isrc = {r['id']: isrc_tags(r) for r in rows}
         needed = dict.fromkeys(p for field, providers in fields for p in providers
-                               if (field != 'isrc' or not all(tagged_isrc.values()))
-                               and p in self.metadata.registry.ids()
+                               if p in self.metadata.registry.ids()
                                and self.metadata.registry.supports(p,scope,TRACK_FIELDS.get(field,field) if scope=='track' else field))
         unlinked = [p for p in needed if not refs.get(p)]
         if not cache_only and unlinked and len(unlinked) == len(needed):
@@ -236,9 +226,6 @@ class MetadataManager:
                 attempts[field].append(dict(provider=provider, reason=reason, status=status, code=code))
 
         for field, providers in fields:
-            if field == 'isrc' and tagged_isrc and all(tagged_isrc.values()):
-                results[field] = dict(source='tag', trackCredits=[dict(id=tid, matched=True, isrc=values, source='tag') for tid, values in tagged_isrc.items()])
-                continue
             for provider in providers:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
                 registry=self.metadata.registry
@@ -271,8 +258,6 @@ class MetadataManager:
                         continue
                     if key:
                         credits = data['trackCredits']
-                        if key == 'isrc':
-                            credits = [dict(row, matched=True, isrc=tagged_isrc[row['id']], source='tag', fieldResult=field_result('available',tagged_isrc[row['id']])) if tagged_isrc.get(row['id']) else row for row in credits]
                         results[field] = dict(source=provider, productRef=data['url'], trackCredits=credits)
                         missing.pop(field, None)
                         break
@@ -292,8 +277,6 @@ class MetadataManager:
                     break  # Only a confirmed product with an absent field permits fallback.
             else:
                 missing.setdefault(field, '未提供此字段')
-        if scope == 'track' and 'isrc' not in results and any(tagged_isrc.values()):
-            results['isrc'] = dict(source='tag', trackCredits=[dict(id=tid, matched=bool(values), isrc=values, source='tag') for tid, values in tagged_isrc.items()])
         return dict(results=results, missing=missing, **({'missingAttempts': dict(attempts)} if cache_only else {}))
 
     def fill_list(self, params):

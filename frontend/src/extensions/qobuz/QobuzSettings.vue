@@ -4,7 +4,7 @@ import {RefreshCw} from 'lucide-vue-next'
 import UiDialog from '../../components/ui/UiDialog.vue'
 import UiSelect from '../../components/ui/UiSelect.vue'
 import {dispatch} from '../dispatch.js'
-const props=defineProps({target:String,metadataOnly:Boolean})
+const props=defineProps({target:String,metadataOnly:Boolean,embedded:Boolean})
 const emit=defineEmits(['close','saved'])
 const form=ref({app_id:'',app_secret:'',token:'',proxy:'',max_retries:5,retry_delay:2}),saved=ref(null)
 const candidates=ref([]),candidate=ref(''),busy=ref('load'),error=ref(''),status=ref('')
@@ -27,11 +27,12 @@ async function discover(field){await run(field,async()=>{
 })}
 function selectSecret(zone){candidate.value=zone;const item=candidates.value.find(c=>c.label===zone);if(item)form.value.app_secret=item.value}
 async function test(){await run('test',async()=>{const data=await call('settings.test',{...params(),album:props.target||undefined});if(!controller.signal.aborted)status.value=`目录连接成功 · ${data.language||'语言未知'}`})}
-async function save(){await run('save',async()=>{const data=await call('settings.save',params());if(!controller.signal.aborted){emit('saved',data);emit('close')}})}
+async function save(){await run('save',async()=>{const data=await call('settings.save',params());if(!controller.signal.aborted){emit('saved',data);if(props.embedded){saved.value=data;form.value.app_secret='';form.value.token='';status.value='已保存'}else emit('close')}})}
+defineExpose({busy,saved,save})
 onMounted(load);onBeforeUnmount(()=>controller.abort())
 </script>
 <template>
-  <UiDialog :model-value="true" title="Qobuz 设置" :busy="!!busy" @update:model-value="emit('close')">
+  <component :is="embedded?'div':UiDialog" v-bind="embedded?{}:{modelValue:true,title:'Qobuz 设置',busy:!!busy}" @update:model-value="emit('close')">
     <slot name="header" :busy="!!busy"/>
     <form class="qd-settings" @submit.prevent="save">
       <label>App ID<div class="qd-field-row"><input v-model.trim="form.app_id" class="field" :disabled="!!busy" autocomplete="off" inputmode="numeric"/><button type="button" class="btn" :disabled="!!busy" title="获取 Web Player App ID" aria-label="获取 App ID" @click="discover('app_id')"><RefreshCw class="ic" :class="{spinning:busy==='app_id'}"/></button></div></label>
@@ -43,8 +44,8 @@ onMounted(load);onBeforeUnmount(()=>controller.abort())
       <div class="qd-number-fields"><label>最大重试次数<input v-model.number="form.max_retries" class="field" type="number" min="0" max="10" step="1" :disabled="!!busy"/></label><label>重试间隔（秒）<input v-model.number="form.retry_delay" class="field" type="number" min="0" max="60" step="1" :disabled="!!busy"/></label></div>
       <p v-if="error" class="error-text" role="alert">{{error}}</p>
     </form>
-    <template #footer><button class="btn" :disabled="!!busy" @click="emit('close')">关闭</button><button class="btn primary" :disabled="!!busy||!saved" @click="save">{{busy==='save'?'保存中…':'保存'}}</button></template>
-  </UiDialog>
+    <template v-if="!embedded" #footer><button class="btn" :disabled="!!busy" @click="emit('close')">关闭</button><button class="btn primary" :disabled="!!busy||!saved" @click="save">{{busy==='save'?'保存中…':'保存'}}</button></template>
+  </component>
 </template>
 <style scoped>
 .qd-field-row{display:grid;grid-template-columns:minmax(0,1fr) 38px;gap:8px;align-items:center}.qd-field-row .btn{width:38px;height:38px;justify-content:center;padding:0}.qd-setting-status{display:flex;align-items:center;justify-content:space-between;gap:10px}.qd-setting-status span{overflow-wrap:anywhere}.qd-setting-status .btn{flex:none}.qd-number-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:14px;border-top:1px solid var(--line)}.qd-settings p{margin:0}.spinning{animation:qd-spin 1s linear infinite}@keyframes qd-spin{to{transform:rotate(360deg)}}
