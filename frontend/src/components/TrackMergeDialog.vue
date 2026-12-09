@@ -21,7 +21,7 @@ function openRemoval(ids){if(!loading.value&&!busy.value)removal.value={ids}}
 async function removed(ids){selected.value=selected.value.filter(id=>!ids.includes(id));removal.value=null;await list(page.value)}
 const limit=100;let serial=0,controller
 const conflict=computed(()=>source.value?.offset_ms!=null&&target.value?.offset_ms!=null&&source.value.offset_ms!==target.value.offset_ms)
-const metadataLabels={composer:'Composer',lyricist:'Lyricist',genre:'Genre'}
+const metadataLabels={composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',genre:'Genre',release_date:'Release Date'}
 const conflictNames=t=>metadataConflicts.value.map(key=>metadataLabels[key]+': '+(t?.saved_track_meta?.meta?.[key]?.join('、')||'—')).join(' · ')
 const endpoint=id=>'/tracks/'+encodeURIComponent(id)+'/merge'
 async function request(fn){

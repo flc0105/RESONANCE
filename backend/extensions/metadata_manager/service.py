@@ -12,8 +12,8 @@ from ..catalog.qobuz import QobuzMetadata
 from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS, TRACK_VALUE_PROVIDERS
 from ..catalog.identifiers import product_ref, CATALOG_PROVIDERS
 
-CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple'], 'genre': ['apple'], 'record_label': ['mora'], 'release_type': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple'], 'copyright': ['mora'], 'isrc': ['apple']}}
-DEFAULT_PROFILE = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple'], 'copyright': ['apple'], 'genre': ['apple'], 'record_label': ['mora'], 'release_type': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'genre': ['apple'], 'copyright': ['mora'], 'isrc': ['apple']}}
+CAPABILITIES = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple', 'qobuz', 'mora'], 'copyright': ['apple'], 'genre': ['apple'], 'record_label': ['mora'], 'release_type': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'arranger': ['mora'], 'producer': ['mora'], 'release_date': ['apple'], 'genre': ['apple'], 'copyright': ['mora'], 'isrc': ['apple']}}
+DEFAULT_PROFILE = {'album': {'description': ['qobuz', 'apple', 'mora'], 'release_date': ['apple'], 'copyright': ['apple'], 'genre': ['apple'], 'record_label': ['mora'], 'release_type': ['apple']}, 'track': {'composer': ['mora'], 'lyricist': ['mora'], 'arranger': ['mora'], 'producer': ['mora'], 'release_date': ['apple'], 'genre': ['apple'], 'copyright': ['mora'], 'isrc': ['apple']}}
 
 
 def validate_profile(profile):
@@ -41,6 +41,7 @@ class MetadataManager:
         self.metadata = OnlineMetadata(library.data, qobuz)
         self.actions = {'settings.get': self.get_settings, 'settings.save': self.save_settings,
                         'metadata.context': self.metadata_context, 'metadata.associate': self.associate_metadata, 'metadata.search': self.search_metadata, 'metadata.fetch': self.fetch_metadata, 'metadata.batch': self.batch_metadata,
+                        'metadata.fill.list': self.fill_list, 'metadata.fill.preview': self.fill_preview, 'metadata.fill.apply': self.fill_apply,
                         'qobuz.settings.get': qobuz.connection.get_settings, 'qobuz.settings.save': qobuz.connection.save_settings,
                         'qobuz.settings.discover': qobuz.connection.discover, 'qobuz.settings.test': qobuz.connection.test_connection}
 
@@ -95,6 +96,10 @@ class MetadataManager:
                 if norm(key)==TRACK and value: ids.add(value)
             qobuz_ids.append(qobuz_tag_id(fields))
         result=dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=self.providers(params))
+        if params.get('field') != 'identifiers':
+            field = params['field']
+            scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
+            result['preferredProvider'] = self.get_settings({})['profile'][scope][key][0]
         if qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
         return result
 
@@ -117,8 +122,8 @@ class MetadataManager:
         self.check_provider(params)
         return self._fetch(params, self.metadata_context(params))
 
-    def _fetch(self, params, local, candidate=None):
-        result = self.metadata.candidate(params, local) if candidate is None else self.metadata.with_genres(dict(candidate, meta=dict(candidate['meta'])), params)
+    def _fetch(self, params, local, candidate=None, *, cache_only=False):
+        result = self.metadata.candidate(params, local) if candidate is None else self.metadata.with_genres(dict(candidate, meta=dict(candidate['meta'])), params, **({'cache_only': True} if cache_only else {}))
         if params.get('field') == 'identifiers':
             result['productRef'] = product_ref(params['provider'], result['url'])
         field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
@@ -126,7 +131,7 @@ class MetadataManager:
             genres = None
             if field == 'genre' and params['provider'] == 'apple':
                 try:
-                    genres, origin = self.metadata.apple.localized_track_genres(result['url'], self.metadata.cache, params.get('refresh') is True)
+                    genres, origin = self.metadata.apple.localized_track_genres(result['url'], self.metadata.cache, params.get('refresh') is True, **({'cache_only': True} if cache_only else {}))
                     if origin == 'online':
                         result['cacheOrigin'] = 'online'
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
@@ -145,15 +150,17 @@ class MetadataManager:
         return result
 
 
-    def batch_metadata(self, params):
+    def batch_metadata(self, params, *, cache_only=False, cached_candidates=None, profile=None, only_fields=None):
         """Read confirmed products only; return candidates without saving overlays."""
         scope = params.get('scope')
         if scope not in ('album', 'track'):
             raise ValueError('无效元数据获取范围')
         local = self.metadata_context(dict(params, field='identifiers'))
-        profile = self.get_settings({})['profile']
+        profile = profile if profile is not None else self.get_settings({})['profile']
         fields = (list(profile['album'].items()) if scope == 'album' else
                   [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()])
+        if only_fields is not None:
+            fields = [(f, p) for f, p in fields if f in only_fields]
         pending = params.get('pendingLinks', {})
         if not isinstance(pending, dict) or set(pending) - set(CATALOG_PROVIDERS):
             raise ValueError('无效平台商品关联')
@@ -181,7 +188,12 @@ class MetadataManager:
             try:
                 if not refs.get(provider):
                     raise ValueError('未关联平台商品')
-                candidate = self.metadata.candidate(dict(provider=provider, field='identifiers', url=refs[provider]), local)
+                if cache_only:
+                    if provider not in (cached_candidates or {}):
+                        raise ValueError('没有可用的元数据缓存')
+                    candidate = cached_candidates[provider]
+                else:
+                    candidate = self.metadata.candidate(dict(provider=provider, field='identifiers', url=refs[provider]), local)
                 resolved[provider] = candidate
                 return candidate
             except errors as exc:
@@ -198,9 +210,12 @@ class MetadataManager:
                     missing[field] = f'{provider}：未关联平台商品'
                     # Skip unavailable platforms and try the next configured source.
                     continue
+                if cache_only and provider not in (cached_candidates or {}):
+                    missing[field] = f'{provider}：没有可用的元数据缓存'
+                    continue
                 try:
                     candidate = resolve(provider)
-                    data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate)
+                    data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate, **({'cache_only': True} if cache_only else {}))
                     key = TRACK_FIELDS.get(field)
                     if key:
                         credits = data['trackCredits']
@@ -221,3 +236,15 @@ class MetadataManager:
         if scope == 'track' and 'isrc' not in results and any(tagged_isrc.values()):
             results['isrc'] = dict(source='tag', trackCredits=[dict(id=tid, matched=bool(values), isrc=values, source='tag') for tid, values in tagged_isrc.items()])
         return dict(results=results, missing=missing)
+
+    def fill_list(self, params):
+        from .batch_fill import list_albums
+        return list_albums(self, params)
+
+    def fill_preview(self, params):
+        from .batch_fill import preview
+        return preview(self, params)
+
+    def fill_apply(self, params):
+        from .batch_fill import apply
+        return apply(self, params)

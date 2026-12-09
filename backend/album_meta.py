@@ -93,7 +93,7 @@ def save_identifiers(library, album_id, changes):
         return links_for(c, album_id)
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
+def validate_meta(meta, sources):
     if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) - FIELDS:
         raise ValueError('无效专辑元数据')
     cleaned, provenance = {}, {}
@@ -113,6 +113,11 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
             raise ValueError('无效元数据来源')
         cleaned[key] = release_date(value) if key == 'release_date' else value
         provenance[key] = source.strip()
+    return cleaned, provenance
+
+
+def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
+    cleaned, provenance = validate_meta(meta, sources)
     with library.lock, library.db() as c:
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():

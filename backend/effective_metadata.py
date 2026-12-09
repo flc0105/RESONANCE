@@ -20,7 +20,7 @@ def genre_tags(row):
 
 def track_tags(row, protected=()):
     result = {}
-    for field in ('composer', 'lyricist', 'genre'):
+    for field in ('composer', 'lyricist', 'arranger', 'producer', 'genre'):
         values = raw_values(row, field)
         try:
             if field == 'genre':
@@ -80,4 +80,4 @@ def credits(row, track_metadata, album_metadata):
         rights = raw_values(row, 'copyright')
     label = [copyright['record_label']] if copyright.get('record_label') else []
     return {'primary_artist': raw_values(row, 'albumartist', vorbis=False),
-            'composer': meta.get('composer', []), 'lyricist': meta.get('lyricist', []), 'copyright': meta.get('copyright') or rights, 'record_label': label}
+            'composer': meta.get('composer', []), 'lyricist': meta.get('lyricist', []), 'arranger': meta.get('arranger', []), 'producer': meta.get('producer', []), 'copyright': meta.get('copyright') or rights, 'record_label': label}

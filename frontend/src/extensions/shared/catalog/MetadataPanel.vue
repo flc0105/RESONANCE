@@ -8,10 +8,10 @@ import {defaultGenres} from './genre.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
-const fieldLabels={description:'专辑介绍',release_date:'专辑发行日期',copyright:'版权',genre:'Genre',composer:'Composer',lyricist:'Lyricist',track_genre:'Track Genre',record_label:'Record Label',release_type:'Release Type',track_copyright:'Copyright',isrc:'ISRC'}
+const fieldLabels={description:'专辑介绍',release_date:'专辑发行日期',copyright:'版权',genre:'Genre',composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',track_release_date:'Release Date',track_genre:'Track Genre',record_label:'Record Label',release_type:'Release Type',track_copyright:'Copyright',isrc:'ISRC'}
 const associationMode=field==='identifiers'
 const fieldMode=associationMode||Object.hasOwn(fieldLabels,field)
-const trackKey=({composer:'composer',lyricist:'lyricist',track_genre:'genre',track_copyright:'copyright',isrc:'isrc'})[field]
+const trackKey=({composer:'composer',lyricist:'lyricist',arranger:'arranger',producer:'producer',track_release_date:'release_date',track_genre:'genre',track_copyright:'copyright',isrc:'isrc'})[field]
 // Only the ephemeral response cache is shared with the editing session; cancel never edits a field.
 const sessionCandidates=fieldMode&&!associationMode?(props.context.cachedCandidates||{}):{}
 // Keep association selections local to this dialog, independently of field previews.
@@ -96,7 +96,7 @@ async function initial(){
       ?providers.value.includes(props.context.initialProvider)?props.context.initialProvider
         :providers.value.includes(native)&&savedLink(native)?native
         :providers.value.find(p=>savedLink(p))||providers.value[0]
-      :providers.value[0]
+      :providers.value.includes(data.preferredProvider)?data.preferredProvider:providers.value[0]
   }
   await loadProvider()
   if(associationMode&&preflightMissing?.length&&valid())await showNotice('关联任一可用商品后即可获取：'+preflightMissing.map(p=>providerLabels[p]).join('、'))
@@ -143,7 +143,7 @@ function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candi
 const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
 // Existing multi-value fields support explicit empty overlays; scalar fields only adopt valid selections.
 const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>!t.matched||!trackValues(t).length).map(t=>t.id):[])
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','isrc'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','isrc','release_date'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
   const data=await request('metadata.associate',{links})
   if(valid()&&data)emit('result',data)

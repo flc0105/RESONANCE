@@ -259,8 +259,8 @@ test('one-click acquisition applies only the requested album or track draft with
  await vm.fetchAll();assert.equal(requests.length,1);assert.equal(requests[0][1],'metadata.batch');assert.equal(requests[0][2].scope,'album');assert.equal(calls.length,0);assert.equal(vm.trackRows.value.length,0);assert.equal(vm.allNotice.value,'已填充 2/6 项专辑信息，未保存');assert.equal(vm.allMissing.value.length,4)
  await vm.fetchAll('track');assert.equal(requests[1][2].scope,'track');assert.equal(calls.length,1);assert.equal(calls[0][1],'GET')
  assert.deepEqual(vm.draft.value,{copyright:'Keep copyright',description:'Intro',genre:['J-Pop']});assert.equal(vm.sources.value.copyright,'qobuz')
- assert.deepEqual(vm.trackRows.value[0].meta,{composer:['New'],lyricist:[],genre:['Rock']});assert.deepEqual(vm.trackRows.value[1].meta,{genre:[],composer:[],lyricist:['Writer']})
- assert.equal(vm.allMissing.value.length,7);assert.ok(vm.allMissing.value.some(s=>s.includes('Song B')&&s.includes('未匹配')));assert.match(vm.allNotice.value,/未保存/);assert.equal(vm.fetchingAll.value,false)
+ assert.deepEqual(vm.trackRows.value[0].meta,{composer:['New'],lyricist:[],arranger:[],producer:[],genre:['Rock']});assert.deepEqual(vm.trackRows.value[1].meta,{genre:[],composer:[],lyricist:['Writer'],arranger:[],producer:[]})
+ assert.equal(vm.allMissing.value.length,13);assert.ok(vm.allMissing.value.some(s=>s.includes('Song B')&&s.includes('未匹配')));assert.match(vm.allNotice.value,/未保存/);assert.equal(vm.fetchingAll.value,false)
  await vm.save();assert.equal(calls.length,2);assert.equal(calls[1][1],'PUT');assert.equal(calls[1][2].track_changes.length,2);assert.equal(calls[1][2].links.apple,'123')
 })
 
@@ -309,8 +309,8 @@ test('track-tab one-click only fills track fields and preserves scope when resum
  await vm.fetchAll();assert.equal(requests[0][2].scope,'track');assert.deepEqual(opened[0][1].preflightMissing,['mora','apple'])
  opened[0][2]({association:true,links:{qobuz:'q1'}});assert.equal(requests.length,1)
  missing=false;opened[0][2]({association:true,links:{mora:'https://mora.jp/package/123/CAT/'}});await new Promise(resolve=>setImmediate(resolve));assert.equal(requests[1][2].scope,'track')
- assert.deepEqual(vm.draft.value,{description:'Keep'});assert.deepEqual(vm.sources.value,{description:'custom'});assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],genre:['Rock']});assert.equal(vm.allNotice.value,'已填充 3/5 项曲目信息，未保存');assert.equal(vm.allMissing.value.length,2);assert.ok(calls.every(c=>c[1]==='GET'))
- missing=false;vm.switchTab('album');await vm.fetchAll();assert.equal(requests[2][2].scope,'album');assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],genre:['Rock']})
+ assert.deepEqual(vm.draft.value,{description:'Keep'});assert.deepEqual(vm.sources.value,{description:'custom'});assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],arranger:[],producer:[],genre:['Rock']});assert.equal(vm.allNotice.value,'已填充 3/8 项曲目信息，未保存');assert.equal(vm.allMissing.value.length,5);assert.ok(calls.every(c=>c[1]==='GET'))
+ missing=false;vm.switchTab('album');await vm.fetchAll();assert.equal(requests[2][2].scope,'album');assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],arranger:[],producer:[],genre:['Rock']})
 })
 
 test('all track fields preview tags until explicit overlay, without persisting untouched previews',async()=>{
@@ -326,17 +326,17 @@ test('all track fields preview tags until explicit overlay, without persisting u
  for(const key of Object.keys(tag_meta)){vm.resetTrack(t,key);assert.deepEqual(vm.trackValues(t,key),tag_meta[key])}
 })
 
-test('track batch replaces all three fields and explicitly clears missing rows or unavailable providers without autosave',async()=>{
+test('track batch replaces all credit and genre fields and explicitly clears missing rows or unavailable providers without autosave',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),calls=[];let data
- const keys=['composer','lyricist','genre'],tag_meta={composer:['Tag C'],lyricist:['Tag L'],genre:['Tag G']}
- const rows=['a','b','c','d'].map(id=>({id,title:id,tag_meta,track_meta:{meta:id==='b'?{composer:['Old C'],lyricist:['Old L'],genre:['Old G']}:tag_meta,sources:Object.fromEntries(keys.map(k=>[k,id==='b'?'custom':'tag']))}}))
+ const keys=['composer','lyricist','arranger','producer','genre'],tag_meta={composer:['Tag C'],lyricist:['Tag L'],arranger:['Tag A'],producer:['Tag P'],genre:['Tag G']}
+ const rows=['a','b','c','d'].map(id=>({id,title:id,tag_meta,track_meta:{meta:id==='b'?{composer:['Old C'],lyricist:['Old L'],arranger:['Old A'],producer:['Old P'],genre:['Old G']}:tag_meta,sources:Object.fromEntries(keys.map(k=>[k,id==='b'?'custom':'tag']))}}))
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount)}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]},dispatch:async()=>data},'loadTracks,trackRows,trackValues,trackSource,fetchAll,save,allMissing')
  await vm.loadTracks();const [a,b,c,d]=vm.trackRows.value;for(const key of keys)assert.deepEqual(vm.trackValues(a,key),tag_meta[key])
  data={results:Object.fromEntries(keys.map(key=>[key==='genre'?'track_genre':key,{source:key==='genre'?'apple':'mora',trackCredits:[{id:'a',matched:true,[key]:['Online']},{id:'b',matched:false,[key]:['Wrong']},{id:'c',matched:true,[key]:[]}]}]))}
  await vm.fetchAll('track');for(const key of keys){assert.deepEqual(vm.trackValues(a,key),['Online']);for(const t of [b,c,d]){assert.deepEqual(vm.trackValues(t,key),[]);assert.deepEqual(t.meta[key],[]);assert.equal(t.sources[key],'custom')}}
- assert.equal(vm.allMissing.value.length,17);assert.ok(calls.every(c=>c[1]==='GET'))
+ assert.equal(vm.allMissing.value.length,27);assert.ok(calls.every(c=>c[1]==='GET'))
  data={results:{},missing:{composer:'mora：未关联平台商品',lyricist:'mora：未关联平台商品',track_genre:'apple：获取失败'}};await vm.fetchAll('track');for(const t of [a,b,c,d])for(const key of keys)assert.deepEqual(vm.trackValues(t,key),[])
- assert.equal(vm.allMissing.value.length,20);assert.ok(calls.every(c=>c[1]==='GET'));await vm.save();assert.equal(calls.at(-1)[1],'PUT');for(const t of calls.at(-1)[2].track_changes)assert.deepEqual(t.meta,{composer:[],lyricist:[],genre:[]})
+ assert.equal(vm.allMissing.value.length,32);assert.ok(calls.every(c=>c[1]==='GET'));await vm.save();assert.equal(calls.at(-1)[1],'PUT');for(const t of calls.at(-1)[2].track_changes)assert.deepEqual(t.meta,{composer:[],lyricist:[],arranger:[],producer:[],genre:[]})
 })
 
 test('single-field confirmations clear missing rows for every track field and preserve unchecked valid candidates',async()=>{

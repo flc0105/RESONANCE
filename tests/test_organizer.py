@@ -157,7 +157,7 @@ class OrganizerTests(unittest.TestCase):
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id,'field':'description'}
         manager=MetadataManager(self.lib)
         local=self.svc.metadata_context(scope)
-        self.assertEqual(dict(local,links={},providers=['apple','mora','qobuz']),manager.metadata_context(album))
+        self.assertEqual(dict(local,links={},providers=['apple','mora','qobuz'],preferredProvider='qobuz'),manager.metadata_context(album))
         self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
         for svc,context in ((self.svc,scope),(manager,album)):
             with patch.object(svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
