@@ -138,21 +138,54 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
     return {'meta': cleaned, 'sources': provenance}
 
 
-def relocate_meta(c, moves):
+def snapshot(c, album_id):
+    from .collections import Collections
+    return dict(get_meta(c,album_id), identifiers=identifiers_for(c,album_id),
+                favorite=Collections.album_favorite(c,album_id))
+
+
+def merge_plan(c, old, target):
+    a,b=snapshot(c,old),snapshot(c,target)
+    conflicts=sorted(k for k in a['meta'].keys() & b['meta'].keys()
+                     if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
+    identifier_conflicts=sorted(k for k in a['identifiers'].keys() & b['identifiers'].keys()
+                                if a['identifiers'][k]!=b['identifiers'][k])
+    # A newly adopted reference must not silently become evidence for previously
+    # unlinked data from the opposite release.
+    evidence_conflicts=set()
+    for side,other,aid in ((a,b,old),(b,a,target)):
+        providers=set(side['sources'].values())
+        for row in c.execute('SELECT m.sources FROM track_meta m JOIN tracks t ON t.id=m.track_id WHERE t.album_id=?',(aid,)):
+            providers.update(json.loads(row[0]).values())
+        evidence_conflicts.update(p for p in providers if p not in ('custom','tag') and p not in side['identifiers'] and p in other['identifiers'])
+    return dict(source=a,target=b,conflicts=conflicts,identifier_conflicts=identifier_conflicts,evidence_conflicts=sorted(evidence_conflicts))
+
+
+def merge_values(plan, choice=None):
+    if plan['identifier_conflicts'] or plan['evidence_conflicts']:
+        raise ValueError('目标专辑已有不同平台商品关联，请先处理冲突')
+    if plan['conflicts'] and choice not in ('source','target'):
+        raise ValueError('请选择保留的冲突专辑元数据')
+    a,b=plan['source'],plan['target']
+    first,second=(b,a) if choice=='source' else (a,b)
+    meta={**first['meta'],**second['meta']}
+    sources={}
+    for k in meta:
+        source=(second if k in second['meta'] else first)['sources']
+        if k in source:
+            sources[k]=source[k]
+    return dict(meta=meta,sources=sources,identifiers={**first['identifiers'],**second['identifiers']})
+
+
+def relocate_meta(c, moves, choice=None):
     """Transfer metadata for complete album moves and return their old/new IDs."""
     moved = {}
     for old, destinations in moves.items():
         if len(destinations) != 1 or old in destinations or c.execute('SELECT 1 FROM tracks WHERE album_id=? LIMIT 1', (old,)).fetchone():
             continue
         target = next(iter(destinations))
-        original, existing = get_meta(c, old), get_meta(c, target)
-        old_ids, new_ids = identifiers_for(c, old), identifiers_for(c, target)
-        if any(p in new_ids and new_ids[p] != ref for p, ref in old_ids.items()):
-            raise ValueError('目标专辑已有不同平台商品关联，请先处理冲突')
-        if original['meta'] and existing['meta'] and existing != original:
-            raise ValueError('目标专辑已有不同元数据，请先处理冲突')
-        chosen = existing if existing['meta'] else original
-        put(c, target, chosen['meta'], chosen['sources'], {**old_ids, **new_ids})
+        merged=merge_values(merge_plan(c,old,target),choice)
+        put(c,target,merged['meta'],merged['sources'],merged['identifiers'])
         c.execute('DELETE FROM album_meta WHERE album_id=?', (old,))
         moved[old] = target
     return moved

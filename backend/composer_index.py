@@ -30,10 +30,11 @@ def invalidate(c):
     c.execute('INSERT INTO composer_dirty VALUES(1) ON CONFLICT(id) DO NOTHING')
 
 
-def refresh(c, artists):
+def refresh(c, artists, rules=None):
     """Refresh once after changes; explicit empty overrides stay empty."""
     if not c.execute('SELECT 1 FROM composer_dirty').fetchone():
         return
+    rules = rules or artists.rules
     identities = {}
     # Prefer a unique active performer identity with the same normalized name.
     # Exact spelling disambiguates existing distinct artist identities.
@@ -42,6 +43,10 @@ def refresh(c, artists):
         identities.setdefault(track_meta.name_key(row['name']), []).append((row['id'],row['name']))
     resolved = {}
     def identity(name):
+        canonical = rules.canonical(name)
+        if canonical != name or canonical in rules.aliases.values():
+            return artists.ensure(c, canonical)
+        name = canonical
         key = track_meta.name_key(name)
         if key not in resolved:
             candidates = identities.get(key, [])
@@ -60,7 +65,7 @@ def refresh(c, artists):
     c.execute('DELETE FROM track_composers')
     cursor = c.execute('SELECT id,tags,codec FROM tracks WHERE available=1 ORDER BY id')
     while rows := cursor.fetchmany(500):
-        metadata = track_meta.for_rows(c, rows, artists.rules.protected)
+        metadata = track_meta.for_rows(c, rows, rules.protected)
         c.executemany('INSERT INTO track_composers(artist_id,track_id) VALUES(?,?) ON CONFLICT DO NOTHING',
                       ((identity(name), r['id']) for r in rows for name in metadata[r['id']]['meta'].get('composer', [])))
     c.execute('DELETE FROM composer_dirty')

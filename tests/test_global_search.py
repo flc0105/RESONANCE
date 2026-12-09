@@ -130,8 +130,9 @@ class GlobalSearchTests(unittest.TestCase):
         identity=self.lib.facets('artist',q='周杰伦')[0]['id']
         self.assertEqual(set(self.lib.artist_detail(identity)['artist']['aliases']),{'Jay Chou','周杰倫'})
         with self.lib.db() as c: before=[tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')]
-        for bad in [['OtherAlias'],['otheralias'],['other artist'],['Dormant Name'],['周杰伦'],[''],[12],None]:
+        for bad in [['OtherAlias'],['otheralias'],['Dormant Name'],['周杰伦'],[''],[12],None]:
             with self.subTest(bad=bad),self.assertRaises(ValueError): self.lib.set_artist_aliases(identity,bad)
+        self.assertEqual(self.lib.set_artist_aliases(identity,['other artist'])['merge_required'],['Other artist'])
         self.assertEqual(self.lib.config(),cfg)
         result=self.lib.set_artist_aliases(identity,['Jay Chou','J Chou',' J Chou '])
         self.assertEqual(result,{'aliases':['Jay Chou','J Chou'],'active':True})
@@ -163,12 +164,12 @@ class GlobalSearchTests(unittest.TestCase):
         cfg=self.lib.config()
         with self.lib.db() as c: before=[tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')]
         self.assertEqual(self.lib.artist_detail(identity)['artist']['aliases'],[])
-        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那']),{'merge_required':['sana']})
+        preview=self.lib.set_artist_aliases(identity,['sana','锁那']);self.assertEqual(preview['merge_required'],['sana'])
         self.assertEqual(self.lib.config(),cfg)
         self.assertEqual(self.lib.facets('artist',q='sana')[0]['id'],source)
-        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那','Third'],['sana']),{'merge_required':['sana','Third']})
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那','Third'],{'signature':preview['merge_plan']['signature']})['merge_required'],['sana','Third'])
         self.assertEqual(self.lib.config(),cfg)
-        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那'],['sana']),{'aliases':['sana','锁那'],'active':True})
+        self.assertEqual(self.lib.set_artist_aliases(identity,['sana','锁那'],{'signature':preview['merge_plan']['signature']}),{'aliases':['sana','锁那'],'active':True})
         for q in ('sana','SANA','锁那','鎖那'):
             self.assertEqual(self.lib.facets('artist',q=q)[0]['id'],identity)
             self.assertEqual(self.lib.global_search(q,'artists')['total'],1)
@@ -187,8 +188,8 @@ class GlobalSearchTests(unittest.TestCase):
         cfg=self.lib.config();cfg['artist_rules']['aliases']['サナ']='sana';self.lib.set_config(cfg)
         identity=self.lib.facets('artist',q='鎖那')[0]['id']
         with self.assertRaises(ValueError): self.lib.set_artist_aliases(identity,['サナ'],['サナ'])
-        self.assertEqual(self.lib.set_artist_aliases(identity,['sana']),{'merge_required':['sana']})
-        result=self.lib.set_artist_aliases(identity,['sana'],['sana'])
+        preview=self.lib.set_artist_aliases(identity,['sana']);self.assertEqual(preview['merge_required'],['sana'])
+        result=self.lib.set_artist_aliases(identity,['sana'],{'signature':preview['merge_plan']['signature']})
         self.assertEqual(set(result['aliases']),{'sana','サナ'})
         self.assertEqual(self.lib.tracks(q='サナ')['total'],2)
         self.assertEqual(self.lib.config()['artist_rules']['aliases']['サナ'],'鎖那')

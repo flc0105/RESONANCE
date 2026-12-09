@@ -51,10 +51,10 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual({t['id'] for t in self.lib.related_tracks(a)},{b,d})
         preview=self.lib.merge_preview(a,b)
         self.assertEqual(preview['source']['plays'],1);self.assertEqual(preview['target']['offset_ms'],-100)
-        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[200,-100])
-        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[200,0],'source')
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[200,-100],signature=preview['signature'])
+        with self.assertRaises(ValueError):self.lib.merge_tracks(a,b,[200,0],'source',signature=preview['signature'])
         sub=self.lib.events.subscribe();self.addCleanup(sub.close)
-        result=self.lib.merge_tracks(a,b,[200,-100],'source')
+        result=self.lib.merge_tracks(a,b,[200,-100],'source',signature=preview['signature'])
         self.assertEqual(result['id'],b);self.assertEqual(result['plays'],2)
         self.assertEqual(lyric_offset(self.lib,b),200)
         self.assertEqual(self.lib.collections.state()['favorites'],[b])
@@ -91,11 +91,11 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.lib.merge_preview(a,b)
         os.utime(music/'new.flac',ns=(original.st_atime_ns,original.st_mtime_ns))
         with self.lib.db() as c:c.execute("CREATE TRIGGER block_merge BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
-        with self.assertRaises(sqlite3.IntegrityError):self.lib.merge_tracks(a,b,[None,None])
+        with self.assertRaises(sqlite3.IntegrityError):self.lib.merge_tracks(a,b,[None,None],signature=self.lib.merge_preview(a,b)['signature'])
         self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.track(a)['available'],0)
         self.assertFalse(self.lib.lock.locked())
         with self.lib.db() as c:c.execute('DROP TRIGGER block_merge')
-        self.lib.merge_tracks(a,b,[None,None]);self.assertEqual(self.lib.collections.state()['favorites'],[b])
+        self.lib.merge_tracks(a,b,[None,None],signature=self.lib.merge_preview(a,b)['signature']);self.assertEqual(self.lib.collections.state()['favorites'],[b])
 
     def test_manual_merge_same_file_path_alias_after_scan(self):
         from unittest.mock import patch
@@ -119,7 +119,7 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.lib.merge_preview(a,b)
             with self.assertRaises(ValueError):self.lib.merge_tracks(a,d,[135,None])
             self.assertEqual(self.lib.merge_preview(a,new)['target']['id'],new)
-            self.lib.merge_tracks(a,new,[135,None])
+            self.lib.merge_tracks(a,new,[135,None],signature=self.lib.merge_preview(a,new)['signature'])
         self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new)
         self.assertEqual(self.lib.collections.state()['favorites'],[new])
         self.assertEqual(lyric_offset(self.lib,new),135)
@@ -166,7 +166,7 @@ class LibraryTests(unittest.TestCase):
         actual=music/rel
         with patch.object(self.lib,'path',side_effect=lambda t:actual if t['id']==old else original_path(t)):
             self.assertEqual([t['id'] for t in self.lib.merge_preview(old)['same_file_targets']],[new])
-            self.lib.merge_tracks(old,new,[None,None])
+            self.lib.merge_tracks(old,new,[None,None],signature=self.lib.merge_preview(old,new)['signature'])
         self.assertEqual(self.lib.track(new)['available'],1)
         with self.assertRaises(KeyError):self.lib.track(old)
 
@@ -193,7 +193,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lib.merge_preview(a,b)['target']['id'],b)
         self.lib.set_config({'roots':roots[1:]})
         self.assertEqual(self.lib.merge_preview(a,b)['target']['id'],b)
-        self.lib.merge_tracks(a,b,[None,None]);self.assertEqual(self.lib.collections.state()['favorites'],[b])
+        self.lib.merge_tracks(a,b,[None,None],signature=self.lib.merge_preview(a,b)['signature']);self.assertEqual(self.lib.collections.state()['favorites'],[b])
         self.assertEqual((base/'unmounted'/'old.flac').read_bytes(),(newroot/'new.flac').read_bytes())
         with self.assertRaises(KeyError):self.lib.track(a)
 
@@ -207,7 +207,7 @@ class LibraryTests(unittest.TestCase):
             for name in names: shutil.copy2(self.file,root/name)
         roots=[{'name':r.name,'path':str(r)} for r in (live,offline,removed)]
         self.lib.set_config({'roots':roots});self.lib.scan()
-        self.lib.remove_unavailable([self.track['id']],False,0)
+        self.lib.remove_unavailable([self.track['id']],False,0,self.lib.removal_preview([self.track['id']])['signature'])
         ids={t['rel']:t['id'] for t in self.lib.tracks()['items']}
         a,b,p,u,t,o,r=[ids[n+'.flac'] for n in ('missing','empty','present','uncertain','target','offline','removed')]
         for id in (a,t,o,r):self.lib.collections.favorite(id,True)
@@ -230,7 +230,7 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.lib.remove_unavailable([o],True,1)
             with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,0)
             sub=self.lib.events.subscribe();self.addCleanup(sub.close)
-            self.assertEqual(self.lib.remove_unavailable(plan['ids'],True,2),{'removed':3})
+            self.assertEqual(self.lib.remove_unavailable(plan['ids'],True,2,plan['signature']),{'removed':3})
             self.assertTrue(any('collection.changed' in frame for frame in sub.wait(0)))
             self.assertEqual(set(self.lib.collections.state()['favorites']),{t,o})
             self.assertEqual([x['id'] for x in self.lib.playlist(playlist)['items']],[t,o])
@@ -239,7 +239,7 @@ class LibraryTests(unittest.TestCase):
                     self.assertEqual(c.execute(f'SELECT count(*) FROM {table} WHERE track_id IN (?,?,?)',(a,b,r)).fetchone()[0],0)
             # Explicit selection may remove any unavailable record, without touching files.
             manual=self.lib.removal_preview([o,p,u]);self.assertEqual(manual['offline'],1);self.assertEqual(manual['uncertain'],2)
-            self.lib.remove_unavailable(manual['ids'],False,manual['personal'])
+            self.lib.remove_unavailable(manual['ids'],False,manual['personal'],manual['signature'])
         self.assertEqual(self.lib.unavailable_tracks()['total'],0)
         for file in (live/'present.flac',live/'uncertain.flac',live/'target.flac',base/'unmounted'/'offline.flac',removed/'removed.flac'):
             self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),self.digest)
@@ -251,18 +251,18 @@ class LibraryTests(unittest.TestCase):
         (music/'old.flac').unlink();self.lib.scan();plan=self.lib.removal_preview()
         # A reappeared file and a disconnected root both invalidate default cleanup.
         shutil.copy2(self.file,music/'old.flac')
-        with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])
         (music/'old.flac').unlink();moved=music.with_name('unmounted');music.rename(moved)
-        with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])
         moved.rename(music)
         with self.lib.db() as c:c.execute("CREATE TRIGGER stop_cleanup BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
-        with self.assertRaises(sqlite3.IntegrityError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+        with self.assertRaises(sqlite3.IntegrityError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])
         self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.track(a)['available'],0)
         self.assertFalse(self.lib.lock.locked())
         with self.lib.lock:
-            with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'])
+            with self.assertRaises(ValueError):self.lib.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])
         with self.lib.db() as c:c.execute('DROP TRIGGER stop_cleanup')
-        self.lib.remove_unavailable(plan['ids'],True,plan['personal']);self.assertEqual(self.lib.collections.state()['favorites'],[])
+        self.lib.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature']);self.assertEqual(self.lib.collections.state()['favorites'],[])
 
     def test_unavailable_cleanup_personal_types_and_large_selection(self):
         import uuid
@@ -285,9 +285,9 @@ class LibraryTests(unittest.TestCase):
         empty=self.lib.unavailable_tracks(personal='empty',limit=100,offset=500)
         self.assertEqual(len(empty['items']),1);self.assertFalse(empty['items'][0]['has_personal_data'])
         plan=self.lib.removal_preview();self.assertEqual(len(plan['ids']),502);self.assertEqual(plan['protected'],3)
-        self.assertEqual(self.lib.remove_unavailable(plan['ids'],True,plan['personal'])['removed'],502)
+        self.assertEqual(self.lib.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])['removed'],502)
         self.assertEqual(self.lib.unavailable_tracks()['counts'],{'all':3,'personal':3,'empty':0})
-        remaining=self.lib.removal_preview([a,b,d]);self.lib.remove_unavailable(remaining['ids'],False,remaining['personal'])
+        remaining=self.lib.removal_preview([a,b,d]);self.lib.remove_unavailable(remaining['ids'],False,remaining['personal'],remaining['signature'])
         self.assertEqual(self.lib.unavailable_tracks()['total'],0)
         for name in ('old.flac','new.flac','copy.flac'):self.assertEqual(hashlib.sha256((music/name).read_bytes()).hexdigest(),self.digest)
         with self.lib.db() as c:

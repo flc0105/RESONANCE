@@ -18,6 +18,35 @@ class Collections:
         return ' UNION '.join(f'SELECT track_id FROM {table}' for table in cls.TRACK_DATA_TABLES)
 
     @classmethod
+    def unavailable_personal_ids_sql(cls):
+        # Album data also matters for a fully unavailable release.
+        return cls.personal_track_ids_sql()+''' UNION SELECT t.id FROM tracks t
+            WHERE t.available=0 AND NOT EXISTS(SELECT 1 FROM tracks live WHERE live.album_id=t.album_id AND live.available=1)
+            AND (EXISTS(SELECT 1 FROM album_meta a WHERE a.album_id=t.album_id)
+                 OR EXISTS(SELECT 1 FROM album_favorites f WHERE f.album_id=t.album_id))'''
+
+    @classmethod
+    def track_data_snapshot(cls, c, ids):
+        result = []
+        for start in range(0,len(ids),500):
+            batch=ids[start:start+500]; placeholders=','.join('?' for _ in batch)
+            for table in cls.TRACK_DATA_TABLES:
+                rows=[tuple(r) for r in c.execute(f'SELECT * FROM {table} WHERE track_id IN ({placeholders})',batch)]
+                result.append((table,sorted(rows,key=repr)))
+            rows=[tuple(r) for r in c.execute(f'SELECT s.* FROM listening_segments s JOIN play_events e ON e.session_id=s.session_id WHERE e.track_id IN ({placeholders})',batch)]
+            result.append(('listening_segments',sorted(rows,key=repr)))
+        return result
+
+    @staticmethod
+    def album_favorite(c, album_id):
+        row=c.execute('SELECT added FROM album_favorites WHERE album_id=?',(album_id,)).fetchone()
+        return row[0] if row else None
+
+    @staticmethod
+    def remove_album_data(c, album_ids):
+        c.executemany('DELETE FROM album_favorites WHERE album_id=?',((i,) for i in album_ids))
+
+    @classmethod
     def remove_track_data(cls, c, ids):
         for start in range(0,len(ids),500):
             batch=ids[start:start+500]; placeholders=','.join('?' for _ in batch)

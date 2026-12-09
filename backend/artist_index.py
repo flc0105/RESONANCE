@@ -1,5 +1,10 @@
 """Artist identity and derived track membership; never changes source tags."""
 import json
+import unicodedata
+
+
+def name_key(value):
+    return unicodedata.normalize('NFC', value.strip()).casefold()
 
 
 def parse_artist_id(value):
@@ -31,20 +36,34 @@ class ArtistRules:
         if not isinstance(aliases, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in aliases.items()):
             raise ValueError('Invalid artist aliases')
         aliases = {k.strip(): v.strip() for k, v in aliases.items() if k.strip() and v.strip() and k.strip() != v.strip()}
-        # Resolve once when rules are saved; membership always points directly at an identity.
+        # Only explicit aliases are normalized; unrelated identities retain their spelling.
+        by_key = {}
+        for source, target in aliases.items():
+            key = name_key(source)
+            if key in by_key and by_key[key] != target:
+                raise ValueError('同一别名只能归并到一个艺术家')
+            by_key[key] = target
         resolved = {}
         for name in aliases:
             target, seen = name, set()
-            while target in aliases:
-                if target in seen:
+            while name_key(target) in by_key:
+                key = name_key(target)
+                if key in seen:
                     raise ValueError('Artist aliases contain a cycle')
-                seen.add(target)
-                target = aliases[target]
+                seen.add(key)
+                target = by_key[key]
+                # A spelling-only alias names its own canonical identity, not a cycle.
+                if name_key(target) == key:
+                    break
             resolved[name] = target
         self.config = dict(separators=separators, protected_names=protected, aliases=resolved)
         self.separators = sorted(separators, key=len, reverse=True)
         self.protected = sorted(protected, key=len, reverse=True)
         self.aliases = resolved
+        self.normalized_aliases = {name_key(k): v for k, v in resolved.items()}
+
+    def canonical(self, name):
+        return self.normalized_aliases.get(name_key(name), name)
 
     NO_MATCH = 5
 
@@ -119,7 +138,7 @@ class ArtistRules:
         return values
 
     def resolve(self, track, primary=False):
-        names = [self.aliases.get(name, name) for value in self.values(track, primary) for name in self.split(value)]
+        names = [self.canonical(name) for value in self.values(track, primary) for name in self.split(value)]
         return list(dict.fromkeys(names or ['Unknown Artist']))
 
 
@@ -184,7 +203,7 @@ class ArtistIndex:
         for value in displayed:
             for start, end in self.rules.split_spans(value):
                 name = value[start:end]
-                identity = identities.get(self.rules.aliases.get(name, name))
+                identity = identities.get(self.rules.canonical(name))
                 if identity is None:
                     continue
                 start, end = start + offset, end + offset
@@ -250,32 +269,90 @@ class ArtistIndex:
                           (membership for track in c.execute('SELECT id,artist,albumartist,tags FROM tracks')
                            for membership in self.memberships(c, track, rules, identities, primary)))
 
-    def apply_rules(self, c, rules):
-        # Apply personal attributes only for newly changed merges, never during ordinary indexing.
-        # A new display name can reuse an existing identity; existing target identity wins.
+    @staticmethod
+    def merge_identity(c, row):
+        result = dict(row)
+        aid = row['id']
+        result['tracks'] = c.execute('''SELECT count(DISTINCT m.track_id) FROM (
+            SELECT track_id FROM track_artists WHERE artist_id=? UNION
+            SELECT track_id FROM primary_track_artists WHERE artist_id=? UNION
+            SELECT track_id FROM track_composers WHERE artist_id=?) m JOIN tracks t ON t.id=m.track_id
+            WHERE t.available=1''', (aid, aid, aid)).fetchone()[0]
+        result['composer_pinned'] = bool(c.execute('SELECT 1 FROM composer_pins WHERE artist_id=?', (aid,)).fetchone())
+        presentation = c.execute('SELECT * FROM artist_presentation WHERE artist_id=?', (aid,)).fetchone()
+        result['presentation'] = dict(presentation) if presentation else None
+        return result
+
+    def merge_plan(self, c, rules):
+        from .library import ident
+        from .composer_index import refresh
+        refresh(c, self)
+        rows = list(c.execute('SELECT * FROM artists ORDER BY id'))
+        by_name = {r['name']: r for r in rows}
         groups = {}
-        for source, target in rules.aliases.items():
-            if self.rules.aliases.get(source, source) != target:
-                groups.setdefault(target, []).append(source)
+        for row in rows:
+            name = row['name']
+            target = rules.canonical(name)
+            if target != name and self.rules.canonical(name) != target:
+                groups.setdefault(target, []).append(dict(self.merge_identity(c, row), previous_target=self.rules.canonical(name)))
+        result = []
         for target, sources in groups.items():
-            candidates = [row for source in sources if (row := c.execute('SELECT * FROM artists WHERE name=?', (source,)).fetchone())]
-            dst = c.execute('SELECT * FROM artists WHERE name=?', (target,)).fetchone()
-            if dst is None:
-                if not candidates:
-                    continue
-                # Prefer the previous canonical identity when its display name changes.
-                dst = next((row for row in candidates if row['name'] not in self.rules.aliases), candidates[0])
-                c.execute('UPDATE artists SET name=? WHERE id=?', (target, dst['id']))
-            old_name = dst['name']
-            for src in candidates:
-                if src['id'] == dst['id'] or self.rules.aliases.get(src['name']) == old_name:
-                    continue
-                # Keep the source identity dormant so removing the rule can restore it.
-                # Prefer the target's avatar; inherit the source's only when it has none.
-                image = dst if dst['artwork_key'] else src
-                c.execute('UPDATE artists SET pinned=?, artwork_key=?, extension=?, filename=? WHERE id=?',
-                          (bool(src['pinned'] or dst['pinned']), image['artwork_key'], image['extension'], image['filename'], dst['id']))
-                dst = c.execute('SELECT * FROM artists WHERE id=?', (dst['id'],)).fetchone()
+            dst = self.merge_identity(c, by_name[target]) if target in by_name else None
+            source_names = {r['name'] for r in sources}
+            active_sources = [r for r in sources if r['previous_target']==r['name'] or r['previous_target'] not in source_names]
+            candidates = ([dst] if dst else []) + active_sources
+            # Prefer the target and its display settings, then a matching source.
+            image = next((r for r in candidates if r['artwork_key']), None)
+            key = image['artwork_key'] if image else None
+            presentation = next((r for r in candidates if r['presentation'] and r['presentation']['artwork_key'] == key), None)
+            result.append({'target':target,'destination':dst,'sources':sources,
+                           'artwork':image['id'] if image else None,
+                           'presentation':presentation['id'] if presentation else None, 'contributors':[r['id'] for r in candidates]})
+        return {'groups':result, 'signature':ident(self.rules.config, rules.config, result)}
+
+    def confirm_plan(self, c, rules, confirmation):
+        plan = self.merge_plan(c, rules)
+        if not plan['groups']:
+            if confirmation is not None:
+                raise ValueError('艺术家归并状态已变化，请重新保存')
+            return plan, None
+        if not isinstance(confirmation, dict) or confirmation.get('signature') != plan['signature']:
+            return plan, {'merge_required':[r['name'] for g in plan['groups'] for r in g['sources']], 'merge_plan':plan}
+        choices = confirmation.get('choices', {})
+        if not isinstance(choices, dict) or set(choices) - {g['target'] for g in plan['groups']}:
+            raise ValueError('无效艺术家归并选择')
+        for g in plan['groups']:
+            options = {r['id']:r for r in ([g['destination']] if g['destination'] else [])+g['sources']}
+            choice = choices.get(g['target'], {})
+            if not isinstance(choice, dict) or set(choice)-{'artwork','presentation'}:
+                raise ValueError('无效艺术家归并选择')
+            if 'artwork' in choice:
+                if type(choice['artwork']) is not int or choice['artwork'] not in options or not options[choice['artwork']]['artwork_key']:
+                    raise ValueError('无效头像选择')
+                g['artwork'] = choice['artwork']
+            key = options[g['artwork']]['artwork_key'] if g['artwork'] else None
+            matching = [r['id'] for r in options.values() if r['presentation'] and r['presentation']['artwork_key']==key]
+            if 'artwork' in choice:
+                g['presentation'] = next((r for r in matching if r in g['contributors']), matching[0] if matching else None)
+            if 'presentation' in choice:
+                if type(choice['presentation']) is not int or choice['presentation'] not in matching:
+                    raise ValueError('展示设置与头像不匹配')
+                g['presentation'] = choice['presentation']
+        return plan, None
+
+    def apply_rules(self, c, rules, plan):
+        # Preserve the source identity for reversible aliases, including its original artwork.
+        from .artist_artwork import ArtistArtwork
+        for group in plan['groups']:
+            target = self.ensure(c, group['target'])
+            candidates = ([group['destination']] if group['destination'] else []) + group['sources']
+            image = next((r for r in candidates if r['id']==group['artwork']), None)
+            presentation = next((r['presentation'] for r in candidates if r['id']==group['presentation']), None)
+            c.execute('UPDATE artists SET pinned=?,artwork_key=?,extension=?,filename=? WHERE id=?',
+                      (any(r['pinned'] for r in candidates if r['id'] in group['contributors']), *(image[k] if image else None for k in ('artwork_key','extension','filename')), target))
+            if any(r['composer_pinned'] for r in candidates if r['id'] in group['contributors']):
+                c.execute('INSERT INTO composer_pins(artist_id) VALUES(?) ON CONFLICT DO NOTHING',(target,))
+            ArtistArtwork.inherit_presentation(c, target, presentation, image['artwork_key'] if image else None)
         self.rebuild(c, rules)
         from .composer_index import invalidate
         invalidate(c)

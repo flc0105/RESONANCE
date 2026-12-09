@@ -95,9 +95,9 @@ class ApiTests(unittest.TestCase):
         audio=FLAC(other);audio['artist']='sana';audio.save();self.lib.scan()
         cfg=self.lib.config()
         preview=self.c.put(path,headers=h,json={'aliases':['Example Alias','sana']})
-        self.assertEqual(preview.status_code,200);self.assertEqual(preview.json,{'merge_required':['sana']})
+        self.assertEqual(preview.status_code,200);self.assertEqual(preview.json['merge_required'],['sana'])
         self.assertEqual(self.lib.config(),cfg)
-        saved=self.c.put(path,headers=h,json={'aliases':['Example Alias','sana'],'confirmed_merges':['sana']})
+        saved=self.c.put(path,headers=h,json={'aliases':['Example Alias','sana'],'confirmed_merges':{'signature':preview.json['merge_plan']['signature']}})
         self.assertEqual(saved.json,{'aliases':['Example Alias','sana'],'active':True})
         self.assertEqual(self.c.get('/api/search?q=sana',headers=h).json['tracks']['total'],2)
 
@@ -109,7 +109,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api/tracks/unavailable',headers=h).json['items'][0]['id'],old)
         path='/api/tracks/'+old+'/merge';preview=self.c.get(path,query_string={'target':new},headers=h).json
         self.assertEqual(preview['target']['id'],new)
-        self.assertEqual(self.c.post(path,json={'target':new,'offsets':[None,None]},headers=h).status_code,200)
+        self.assertEqual(self.c.post(path,json={'target':new,'offsets':[None,None],'signature':preview['signature']},headers=h).status_code,200)
         self.assertEqual(self.c.get('/api/tracks/'+old,headers=h).status_code,404)
         self.assertEqual(self.c.get('/api/tracks/'+new,headers=h).status_code,200)
 
@@ -121,7 +121,7 @@ class ApiTests(unittest.TestCase):
         plan=self.c.post(path+'/preview',json={'ids':None},headers=h).json
         self.assertEqual(plan['ids'],[id]);self.assertEqual(plan['personal'],1)
         self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':0},headers=h).status_code,400)
-        self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':1},headers=h).json,{'removed':1})
+        self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':1,'signature':plan['signature']},headers=h).json,{'removed':1})
         self.assertEqual(self.c.get('/api/tracks/'+id,headers=h).status_code,404)
         self.assertEqual(self.lib.collections.state()['favorites'],[])
 
@@ -394,9 +394,11 @@ class ApiTests(unittest.TestCase):
         row=self.c.get('/api/artists',headers=h).json[0]
         cfg=self.c.get('/api/settings',headers=h).json
         cfg['artist_rules']={'aliases':{'Artist':'Display'},'separators':[],'protected_names':[]}
+        preview=self.c.put('/api/settings',headers=h,json=cfg).json
+        cfg['artist_merge']={'signature':preview['merge_plan']['signature']}
         self.assertEqual(self.c.put('/api/settings',headers=h,json=cfg).status_code,200)
         result=self.c.get('/api/artists',headers=h).json[0]
-        self.assertEqual((result['id'],result['name']),(row['id'],'Display'))
+        self.assertEqual(result['name'],'Display');self.assertNotEqual(result['id'],row['id'])
         page=self.c.get('/api/tracks?artist_id='+str(result['id']),headers=h).json
         self.assertEqual(page['artist_name'],'Display');self.assertEqual(page['total'],1)
         self.assertEqual(page['items'][0]['artist'],'Artist')

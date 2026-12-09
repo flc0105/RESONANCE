@@ -176,12 +176,12 @@ def create_app(test_config=None):
     def removal_preview(): return jsonify(lib.removal_preview(body().get('ids')))
     @app.post('/api/tracks/unavailable/remove')
     def remove_unavailable():
-        v=body(); return jsonify(lib.remove_unavailable(v.get('ids'),v.get('safe_only'),v.get('personal')))
+        v=body(); return jsonify(lib.remove_unavailable(v.get('ids'),v.get('safe_only'),v.get('personal'),v.get('signature')))
     @app.get('/api/tracks/<id>/merge')
     def merge_preview(id): return jsonify(lib.merge_preview(id,request.args.get('target')))
     @app.post('/api/tracks/<id>/merge')
     def merge_tracks(id):
-        v=body(); return jsonify(lib.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview')))
+        v=body(); return jsonify(lib.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview'),v.get('signature'),v.get('album_choice'),v.get('album_metadata_choice'),v.get('discard_source_fields',False)))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
     @app.get('/api/tracks/<id>/artist-cover')

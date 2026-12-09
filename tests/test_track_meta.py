@@ -140,7 +140,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(saved(c,'b')['meta']['composer'],['A'])
             c.execute("UPDATE tracks SET available=0 WHERE id='b'")
         self.assertEqual(self.lib.removal_preview(['b'])['personal'],1)
-        self.lib.remove_unavailable(['b'],False,1)
+        self.lib.remove_unavailable(['b'],False,1,self.lib.removal_preview(['b'])['signature'])
         with self.lib.db() as c:self.assertEqual(saved(c,'b')['meta'],{})
 
     def test_apple_match_and_shared_cache(self):

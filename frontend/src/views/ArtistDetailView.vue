@@ -1,4 +1,5 @@
 <script setup>
+import ArtistMergePreview from '../components/ArtistMergePreview.vue'
 import ArtistCredit from '../components/ArtistCredit.vue'
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue'
 import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
@@ -73,18 +74,18 @@ async function playArtist(){
   }catch(e){l.fail(e)}finally{playingAll.value=false}
 }
 function playFavorite(i){p.playTrack(favorites.value,i)}
-const aliasOpen=ref(false),aliasDraft=ref([]),aliasInput=ref(''),aliasBusy=ref(false),aliasError=ref(''),aliasMerges=ref([])
-watch(()=>route.params.id,()=>{aliasOpen.value=false;aliasError.value='';aliasInput.value='';aliasDraft.value=[];aliasMerges.value=[]})
+const aliasOpen=ref(false),aliasDraft=ref([]),aliasInput=ref(''),aliasBusy=ref(false),aliasError=ref(''),aliasMerges=ref([]),aliasMergePlan=ref(null),aliasChoices=ref({})
+watch(()=>route.params.id,()=>{aliasOpen.value=false;aliasError.value='';aliasInput.value='';aliasDraft.value=[];aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={}})
 function artistAction(key,select){
   if(key!=='aliases')return select(key)
-  aliasDraft.value=[...(artist.value?.aliases||[])];aliasInput.value='';aliasError.value='';aliasMerges.value=[];aliasOpen.value=true
+  aliasDraft.value=[...(artist.value?.aliases||[])];aliasInput.value='';aliasError.value='';aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={};aliasOpen.value=true
 }
 function addAlias(){
   const value=aliasInput.value.trim()
   if(!value||value===artist.value?.name||aliasDraft.value.includes(value))return
-  aliasDraft.value.push(value);aliasInput.value='';aliasError.value='';aliasMerges.value=[]
+  aliasDraft.value.push(value);aliasInput.value='';aliasError.value='';aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={}
 }
-function removeAlias(i){aliasDraft.value.splice(i,1);aliasMerges.value=[];aliasError.value=''}
+function removeAlias(i){aliasDraft.value.splice(i,1);aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={};aliasError.value=''}
 async function saveAliases(){
   if(aliasBusy.value||l.scan?.running||!artist.value)return
   const id=artist.value.id
@@ -96,14 +97,14 @@ async function saveAliases(){
   aliasBusy.value=true;aliasError.value=''
   try{
     const data={aliases:[...aliasDraft.value]}
-    if(aliasMerges.value.length)data.confirmed_merges=[...aliasMerges.value]
+    if(aliasMergePlan.value)data.confirmed_merges={signature:aliasMergePlan.value.signature,choices:aliasChoices.value}
     const result=await api('/artists/'+encodeURIComponent(id)+'/aliases','PUT',data)
     if(result.merge_required){
-      if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id)aliasMerges.value=result.merge_required
+      if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id){aliasMerges.value=result.merge_required;aliasMergePlan.value=result.merge_plan;aliasChoices.value={}}
       return
     }
     if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id){
-      artist.value.aliases=result.aliases;aliasOpen.value=false;aliasMerges.value=[]
+      artist.value.aliases=result.aliases;aliasOpen.value=false;aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={}
       if(!result.active)await router.replace(listLink.value)
     }
     l.notify('别名已保存')
@@ -117,7 +118,7 @@ async function saveAliases(){
   <div class="breadcrumb"><RouterLink :to="listLink">{{personLabel}}</RouterLink><ChevronRight class="ic"/><span>{{artist?.name||personLabel+'详情'}}</span></div>
   <template v-if="detail">
     <ArtistActions :key="peoplePath+'/'+artist.id" :artist="artist" :role="composer?'composer':'artist'" @changed="l.revision++" v-slot="{actions,select,busy}">
-      <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="composer?actions:[...actions,{key:'aliases',label:'管理别名',icon:Tags,disabled:aliasBusy||l.scan?.running}]" :busy="busy" @select="key=>artistAction(key,select)" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
+      <ArtistHero :artist="artist" :photo="photo" :background="background" :actions="[...actions,{key:'aliases',label:'管理别名',icon:Tags,disabled:aliasBusy||l.scan?.running}]" :busy="busy" @select="key=>artistAction(key,select)" @photo-error="photoFailed=true" @saved="artist.presentation=$event">
       <header class="identity">
         <div class="identity-copy"><div class="eyebrow">{{composer?'COMPOSER':'ARTIST'}}</div><h1>{{artist.name}}</h1><div class="summary"><span>{{primary.length}} 张{{composer?'收录专辑':'主创专辑'}}</span><i/><span>{{artist.count}} 首曲目</span><i/><span>{{detail.favorite_count}} 首收藏</span></div></div>
         <div class="identity-actions">
@@ -147,8 +148,9 @@ async function saveAliases(){
       <div v-if="aliasDraft.length" class="alias-list">
         <div v-for="(alias,i) in aliasDraft" :key="alias" class="alias-chip"><span>{{alias}}</span><button type="button" class="icon-btn" :aria-label="'移除 '+alias" :disabled="aliasBusy" @click="removeAlias(i)"><X class="ic"/></button></div>
       </div>
-      <div class="alias-entry"><input v-model="aliasInput" data-autofocus class="field" aria-label="别名" placeholder="输入别名" :disabled="aliasBusy" @input="aliasMerges=[];aliasError=''" @keydown.enter.prevent="addAlias"><button type="button" class="btn" :disabled="aliasBusy||!aliasInput.trim()||aliasInput.trim()===artist.name||aliasDraft.includes(aliasInput.trim())" @click="addAlias"><Plus class="ic"/>添加</button></div>
+      <div class="alias-entry"><input v-model="aliasInput" data-autofocus class="field" aria-label="别名" placeholder="输入别名" :disabled="aliasBusy" @input="aliasMerges=[];aliasMergePlan=null;aliasChoices={};aliasError=''" @keydown.enter.prevent="addAlias"><button type="button" class="btn" :disabled="aliasBusy||!aliasInput.trim()||aliasInput.trim()===artist.name||aliasDraft.includes(aliasInput.trim())" @click="addAlias"><Plus class="ic"/>添加</button></div>
       <p class="alias-hint">这些名称用于艺术家归类及搜索，不修改原始音乐标签。</p>
+      <ArtistMergePreview v-if="aliasMergePlan" :plan="aliasMergePlan" v-model:choices="aliasChoices" :busy="aliasBusy"/>
       <p v-if="aliasMerges.length" class="alias-hint alias-merge" role="status">{{aliasMerges.join('、')}} 已是独立艺术家。确认后将其归并到 {{artist.name}}，原音乐标签不变。</p>
       <p v-if="aliasError" class="error-text" role="alert">{{aliasError}}</p>
     </div>

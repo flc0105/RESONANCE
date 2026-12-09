@@ -43,6 +43,17 @@ class ArtistArtwork:
             result.update(x=DEFAULT_PRESENTATION['x'], y=DEFAULT_PRESENTATION['y'])
         return result
 
+    @staticmethod
+    def inherit_presentation(c, artist, presentation, key):
+        if presentation is None:
+            # A changed image must not retain another image's crop.
+            c.execute('DELETE FROM artist_presentation WHERE artist_id=? AND artwork_key IS NOT ?', (artist,key))
+            return
+        c.execute('''INSERT INTO artist_presentation(artist_id,mode,x,y,blur,artwork_key)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET mode=excluded.mode,
+            x=excluded.x,y=excluded.y,blur=excluded.blur,artwork_key=excluded.artwork_key''',
+            (artist, *(presentation[k] for k in ('mode','x','y','blur')), key))
+
     def set_presentation(self, artist, values):
         mode = values.get('mode')
         if mode not in ('banner', 'avatar'):

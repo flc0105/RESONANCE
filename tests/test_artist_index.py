@@ -62,7 +62,10 @@ class ArtistIdentityTests(unittest.TestCase):
     def rows(self): return {r['name']:r for r in self.lib.facets('artist')}
 
     def rules(self, **rules):
-        self.lib.set_config(dict(self.lib.config(),artist_rules=rules))
+        config=dict(self.lib.config(),artist_rules=rules)
+        result=self.lib.set_config(config)
+        if "merge_plan" in result:
+            self.lib.set_config(dict(config,artist_merge={"signature":result["merge_plan"]["signature"]}))
 
     def test_rebuild_identity_pagination_and_raw_metadata(self):
         self.add('1','Jay Chou','周杰倫'); self.add('2','周杰伦、Aimer'); self.add('3','MYTH & ROID'); self.add('4','周杰伦')
@@ -103,12 +106,12 @@ class ArtistIdentityTests(unittest.TestCase):
         self.lib.artists.set_pin(b,False)
         self.lib=Library(self.base/'data',self.base/'config.json');self.assertFalse(self.rows()['B']['pinned'])
         self.rules(aliases={'A':'C','B':'C'})
-        self.assertEqual(len(self.rows()),1);self.assertTrue(self.rows()['C']['custom_avatar']);self.assertEqual(self.rows()['C']['id'],b);self.assertFalse(self.rows()['C']['pinned'])
+        self.assertEqual(len(self.rows()),1);self.assertTrue(self.rows()['C']['custom_avatar']);self.assertNotEqual(self.rows()['C']['id'],b);self.assertFalse(self.rows()['C']['pinned'])
         self.rules(); self.assertIn('A',self.rows());self.assertIn('B',self.rows())
-        # A new display name for an unmerged identity keeps its ID and configuration.
+        # A new display identity inherits configuration and keeps the source recoverable.
         self.add('3','D');did=self.rows()['D']['id'];self.lib.artists.set_pin(did,True)
         self.rules(aliases={'D':'Display'})
-        self.assertEqual(self.rows()['Display']['id'],did);self.assertTrue(self.rows()['Display']['pinned'])
+        self.assertNotEqual(self.rows()['Display']['id'],did);self.assertTrue(self.rows()['Display']['pinned'])
 
     def test_bad_rules_and_track_write_are_atomic(self):
         self.add('1','A'); before=self.lib.config(); aid=self.rows()['A']['id']
@@ -175,7 +178,7 @@ class ArtistIdentityTests(unittest.TestCase):
         self.lib=Library(self.base/'data',self.base/'config.json')
         self.assertEqual(self.lib.artist_detail(lead)['artist']['id'],lead);self.assertTrue(self.lib.artist_detail(lead)['artist']['pinned'])
         self.rules(separators=[' & '],aliases={'Lead':'Display','Lead alias':'Display'},protected_names=['MYTH & ROID'])
-        self.assertEqual(self.rows()['Display']['id'],lead)
+        self.assertNotEqual(self.rows()['Display']['id'],lead)
         with self.lib.db() as c:
             c.execute("UPDATE tracks SET available=0 WHERE album_id='Main'")
             self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
