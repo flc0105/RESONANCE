@@ -874,3 +874,10 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node 全量 325/325；Python 专项 Metadata Manager 3/3、Provider Registry 2/2、批量补全 10/10、Track Meta 26/26。Python 全量运行超时，未取得最终汇总；旧迁移脚本缺失的测试仍排除。修改模块 Python 语法检查通过。
 - 单一扁平配置读写、旧结构拒绝、Provider 能力生成选项、首选平台更新、曲目多来源补全和实际来源保存、Composer/ISRC 标签推荐及数据库持久化测试通过。一次性迁移命令在六种正常配置及一种无效配置上实际验证：保留选择、备份原文件、无效数据时原文件不变。
 - 未执行正式 Vite 构建、实际浏览器/真机或真实平台 API 联调。未提供 apply_rch_patch.py；独立 ZIP CRC 与完整基线叠加核验通过。
+
+## v0.1.197 平台并行获取、超时与来源编辑
+
+- Node 全量 329/329 通过（含 4 个新增专项：跨平台并发、30 秒时限及原请求重试与迟到响应隔离、关闭中止全部请求、共享字段顺序与单来源替换/后备编辑）。Python Metadata Manager、Batch Fill、Track Meta、Provider Registry、Organizer 共 63/63 通过，覆盖 v195 标签推荐及持久化、v196 扁平来源与逐曲目 fallback。
+- Chromium 使用实际 Vue 组件与模拟 dispatch，320/390/800px 深浅主题，平台关联与设置各六组通过。模拟时钟推进 30 秒，验证其他平台同时完成、实际重试按钮、迟到响应、mora 规格和匹配文案、来源替换/添加/排序/保存、Qobuz Tab 草稿及无横向溢出。检查桌面/手机截图，设置头部和底部操作保持可见。
+- mora socket 超时原有 30 秒；新增前台整次查询超时与 AbortSignal，服务端同步网络调用仍按底层请求完成或超时。历史原始响应含 mediaFormatNo、mediaType、productTypeNo，现有样本不足以建立可靠编码映射，保留原规格展示。
+- 未执行完整 Python 回归、真实平台 API 或 Safari 真机联调；正式前端构建因缺少 Vite 未完成。正式 apply_rch_patch.py 未提供，使用独立 ZIP CRC 和完整基线叠加校验。

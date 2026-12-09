@@ -8,10 +8,10 @@ import {useExtensions} from '../extensions/host.js'
 import {api} from '../api.js'
 import {dispatch} from '../extensions/dispatch.js'
 import {defaultGenres} from '../extensions/shared/catalog/genre.js'
+import {albumFields as fields,trackFields} from '../extensions/shared/catalog/fields.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
-const fields=[{key:'description',label:'专辑介绍'},{key:'release_date',label:'专辑发行日期'},{key:'copyright',label:'版权'},{key:'genre',label:'Genre'},{key:'record_label',label:'Record Label'},{key:'release_type',label:'Release Type'}]
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
 const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
@@ -19,7 +19,6 @@ const fetchingAll=ref(false),allNotice=ref(''),allMissing=ref([])
 const associationActions=computed(()=>extensions?.actions('album.meta.identifiers')||[])
 const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
-const trackFields=[{key:'composer',label:'Composer',action:'composer'},{key:'lyricist',label:'Lyricist',action:'lyricist'},{key:'arranger',label:'Arranger',action:'arranger'},{key:'producer',label:'Producer',action:'producer'},{key:'genre',label:'Genre',action:'track_genre'},{key:'copyright',label:'Copyright',action:'track_copyright'},{key:'isrc',label:'ISRC',action:'isrc'},{key:'release_date',label:'Release Date',action:'track_release_date'}]
 const trackField=ref('composer')
 const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
 const trackActions=computed(()=>extensions?.actions('album.meta.'+currentField.value.action)||[])
@@ -125,10 +124,10 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
     }
     for(const f of scope==='track'?trackFields:[]){
       const result=results[f.action]
-      if(!trackLoaded.value){missing.push(`${f.action==='track_genre'?'Track Genre':f.label}：${trackError.value||'曲目加载失败'}`);continue}
+      if(!trackLoaded.value){missing.push(`${f.label}：${trackError.value||'曲目加载失败'}`);continue}
       if(!result){
         for(const t of trackRows.value){
-          missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${failures[f.action]||'未提供此字段'}`)
+          missing.push(`${f.label} · ${t.title}：${failures[f.action]||'未提供此字段'}`)
         }
         continue
       }
@@ -139,7 +138,7 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
         if(row?.matched&&(!row.fieldResult||row.fieldResult.status==='available')&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=row.source||result.source;t.dirty=true;trackCount++;const source=row.source||result.source;rememberLink({source,productRef:row.productRef||result.productRef});delete cachedCandidates[source]}
         else {
           if(row?.matched&&row.fieldResult?.status==='missing'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
-          missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${row?.fieldResult?.message||(row?.matched?'未提供此字段':'未匹配')}`)
+          missing.push(`${f.label} · ${t.title}：${row?.fieldResult?.message||(row?.matched?'未提供此字段':'未匹配')}`)
         }
       }
     }
@@ -176,9 +175,9 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
           </div>
         </div>
         <textarea v-if="f.key==='description'" :id="'album-meta-'+f.key" class="field album-meta-value album-meta-description" rows="5" :value="draft[f.key]||''" :disabled="busy" placeholder="输入专辑介绍" @input="edit(f.key,$event.target.value)"/>
-        <UiTokenInput v-else-if="f.key==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft.genre??[]" label="Genre" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
+        <UiTokenInput v-else-if="f.key==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft.genre??[]" label="流派" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
         <UiSelect v-else-if="f.key==='release_type'" :id="'album-meta-'+f.key" :model-value="draft.release_type||''" :options="[{value:'',label:'—'},...['Single','EP','Album','Compilation'].map(value=>({value,label:value}))]" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
-        <input v-else :id="'album-meta-'+f.key" class="field album-meta-value" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD / YYYY':f.key==='record_label'?'Record Label':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
+        <input v-else :id="'album-meta-'+f.key" class="field album-meta-value" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD / YYYY':f.key==='record_label'?'输入唱片公司':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
       </div>
     </template>
     <template v-else>

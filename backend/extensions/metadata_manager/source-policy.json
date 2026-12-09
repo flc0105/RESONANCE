@@ -11,17 +11,26 @@
     "copyright": [
       "apple"
     ],
-    "genre": [
-      "apple"
-    ],
     "record_label": [
       "mora"
+    ],
+    "genre": [
+      "apple"
     ],
     "release_type": [
       "apple"
     ]
   },
   "track": {
+    "release_date": [
+      "apple"
+    ],
+    "isrc": [
+      "apple"
+    ],
+    "copyright": [
+      "mora"
+    ],
     "composer": [
       "mora"
     ],
@@ -34,16 +43,7 @@
     "producer": [
       "mora"
     ],
-    "release_date": [
-      "apple"
-    ],
     "genre": [
-      "apple"
-    ],
-    "copyright": [
-      "mora"
-    ],
-    "isrc": [
       "apple"
     ]
   }

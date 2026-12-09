@@ -5,9 +5,9 @@ import UiDialog from '../../components/ui/UiDialog.vue'
 import UiSelect from '../../components/ui/UiSelect.vue'
 import QobuzSettings from '../qobuz/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
+import {metadataFields} from '../shared/catalog/fields.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
-const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',record_label:'Record Label',release_type:'Release Type',isrc:'ISRC'}
 const providerDetails=ref([]),providerPath=ref('')
 const tabs=[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Providers'},{id:'qobuz',label:'Qobuz 连接设置'}]
 const qobuzSettings=ref(null),qobuzVisited=ref(false)
@@ -30,8 +30,8 @@ async function run(action,params={}){
 function move(values,i,step){const j=i+step;if(j<0||j>=values.length)return;[values[i],values[j]]=[values[j],values[i]];status.value=''}
 function remove(values,i){if(values.length>1){values.splice(i,1);status.value=''}}
 function add(values,value){if(!values.includes(value)){values.push(value);status.value=''}}
-function chipAction(values,i,action){if(action==='up')move(values,i,-1);else if(action==='down')move(values,i,1);else if(action==='remove')remove(values,i)}
-function chipOptions(values,i,provider){return [{value:provider,label:nameOf(provider),disabled:true},{value:'up',label:'提高优先级',disabled:i===0},{value:'down',label:'降低优先级',disabled:i===values.length-1},{value:'remove',label:'移除来源'}]}
+function chipAction(values,i,action,scope,key){if(action==='action:up')move(values,i,-1);else if(action==='action:down')move(values,i,1);else if(action==='action:remove')remove(values,i);else if(action.startsWith('replace:')){const id=action.slice(8);if(options(scope,key).some(p=>p.value===id)){values[i]=id;status.value=''}}}
+function chipOptions(values,i,provider,scope,key){return [{value:provider,label:nameOf(provider),disabled:!fieldProviders.value[scope][key].includes(provider)},...options(scope,key).map(p=>({value:'replace:'+p.value,label:p.label})),{value:'action:up',label:'提高优先级',disabled:i===0},{value:'action:down',label:'降低优先级',disabled:i===values.length-1},{value:'action:remove',label:'移除来源',disabled:values.length===1}]}
 function options(scope,key){return fieldProviders.value[scope][key].filter(p=>!profile.value[scope][key].includes(p)).map(p=>({value:p,label:nameOf(p)}))}
 onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
 </script>
@@ -50,15 +50,14 @@ onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
     <template v-if="profile">
       <section v-for="scope in ['album','track']" :key="scope" class="mm-scope">
         <strong>{{scope==='album'?'Album':'Track'}}</strong>
-        <div v-for="(values,key) in profile[scope]" :key="key" class="mm-row">
-          <span class="mm-label">{{labels[key]}}</span>
+        <div v-for="f in metadataFields[scope]" :key="f.key" class="mm-row">
+          <span class="mm-label">{{f.label}}</span>
           <div class="mm-chain">
-            <template v-for="(provider,i) in values" :key="provider">
+            <template v-for="(provider,i) in profile[scope][f.key]" :key="provider">
               <ChevronRight v-if="i" class="ic mm-arrow"/>
-              <UiSelect v-if="values.length>1" compact class="mm-chip" :model-value="provider" :options="chipOptions(values,i,provider)" :aria-label="nameOf(provider)+' 来源顺序'" :disabled="busy" @update:model-value="v=>chipAction(values,i,v)"/>
-              <span v-else class="mm-chip mm-fixed">{{nameOf(provider)}}</span>
+              <UiSelect compact class="mm-chip" :model-value="provider" :options="chipOptions(profile[scope][f.key],i,provider,scope,f.key)" :aria-label="f.label+' · '+nameOf(provider)+' 来源顺序'" :disabled="busy" @update:model-value="v=>chipAction(profile[scope][f.key],i,v,scope,f.key)"/>
             </template>
-            <UiSelect v-if="options(scope,key).length" compact class="mm-add" :model-value="''" :options="[{value:'',label:'＋',disabled:true},...options(scope,key)]" :disabled="busy" :aria-label="labels[key]+' 添加来源'" @update:model-value="v=>add(values,v)"/>
+            <UiSelect v-if="options(scope,f.key).length" compact class="mm-add" :model-value="''" :options="[{value:'',label:'＋',disabled:true},...options(scope,f.key)]" :disabled="busy" :aria-label="f.label+' 添加来源'" @update:model-value="v=>add(profile[scope][f.key],v)"/>
           </div>
         </div>
       </section>
@@ -70,5 +69,5 @@ onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
   </UiDialog>
 </template>
 <style scoped>
-:global(.ui-dialog.metadata-settings-dialog){width:min(720px,calc(100vw - 32px))}.mm-tabs{display:flex;gap:0;align-items:stretch;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}.mm-tab{flex:1 0 auto;min-height:42px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:13px;white-space:nowrap;cursor:pointer}.mm-tab[aria-selected=true]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}.mm-tab:hover:not(:disabled){color:var(--text)}.mm-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.mm-tab:disabled{opacity:.55;cursor:default}@media(max-width:480px){.mm-tab{padding:0 7px;font-size:12px;min-height:40px}}.mm-scope{display:grid;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.mm-row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;align-items:center}.mm-label{font-size:13px}.mm-chain{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}.mm-chip{display:flex;align-items:center;gap:3px;border:1px solid var(--line2);background:var(--surface2);border-radius:6px;padding:4px 6px;font-size:12px;white-space:nowrap}.mm-chip.mm-fixed{min-height:30px;padding:5px 9px}.mm-chip{min-width:0;width:auto;height:30px}.mm-arrow{width:12px;height:12px}.mm-arrow{color:var(--muted)}.mm-add{width:auto;min-width:0;font-size:12px;height:30px;padding:4px 7px}@media(max-width:480px){.mm-row{grid-template-columns:1fr;gap:5px}}
+:global(.ui-dialog.metadata-settings-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.metadata-settings-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.metadata-settings-dialog .ui-dialog-head),:global(.metadata-settings-dialog .ui-dialog-footer){flex:none}:global(.metadata-settings-dialog .ui-dialog-content){min-height:0;overflow:auto}.mm-tabs{position:sticky;top:0;z-index:2;background:var(--surface);display:flex;gap:0;align-items:stretch;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}.mm-tab{flex:1 0 auto;min-height:42px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:13px;white-space:nowrap;cursor:pointer}.mm-tab[aria-selected=true]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}.mm-tab:hover:not(:disabled){color:var(--text)}.mm-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.mm-tab:disabled{opacity:.55;cursor:default}@media(max-width:480px){.mm-tab{padding:0 7px;font-size:12px;min-height:40px}}.mm-scope{display:grid;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.mm-row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;align-items:center}.mm-label{font-size:13px}.mm-chain{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}.mm-chip{display:flex;align-items:center;gap:3px;border:1px solid var(--line2);background:var(--surface2);border-radius:6px;padding:4px 6px;font-size:12px;white-space:nowrap}.mm-chip{min-width:0;width:auto;height:30px}.mm-arrow{width:12px;height:12px}.mm-arrow{color:var(--muted)}.mm-add{width:auto;min-width:0;font-size:12px;height:30px;padding:4px 7px}@media(max-width:480px){.mm-row{grid-template-columns:1fr;gap:5px}}
 .mm-provider-list{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.mm-provider-list p{margin:4px 0 0}.mm-provider-path{overflow-wrap:anywhere;margin:12px 0}</style>
