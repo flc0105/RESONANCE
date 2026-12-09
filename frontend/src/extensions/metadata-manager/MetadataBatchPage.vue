@@ -27,10 +27,10 @@ const cached=a=>Object.values(a.status).includes('cached')
 const count=a=>a.counts.album+a.counts.track
 const isCompleted=a=>cached(a)&&count(a)===0
 const sum=(a,s)=>a.reduce((n,r)=>n+r.counts[s],0)
-const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'cached',label:'已缓存',n:rows.value.filter(cached).length},{id:'completed',label:'已补全',n:rows.value.filter(isCompleted).length},{id:'all',label:'全部专辑',n:rows.value.length}])
+const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'cached',label:'已缓存',n:rows.value.filter(cached).length},{id:'uncached',label:'未缓存',n:rows.value.filter(a=>!cached(a)).length},{id:'completed',label:'已补全',n:rows.value.filter(isCompleted).length},{id:'all',label:'全部专辑',n:rows.value.length}])
 const rootNames=computed(()=>Object.fromEntries(roots.value.map(r=>[r.id,r.name])))
 const filtered=computed(()=>rows.value.filter(a=>{
-  if(tab.value==='cached'&&!cached(a)||tab.value==='fillable'&&!count(a)||tab.value==='completed'&&!isCompleted(a))return false
+  if(tab.value==='cached'&&!cached(a)||tab.value==='uncached'&&cached(a)||tab.value==='fillable'&&!count(a)||tab.value==='completed'&&!isCompleted(a))return false
   const q=keyword.value.trim().toLocaleLowerCase()
   return !q||`${a.title||''} ${a.artist||''}`.toLocaleLowerCase().includes(q)
 }))
@@ -200,7 +200,7 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
   .batch-header-actions{gap:4px}.batch-header-actions .btn,.batch-header-actions .icon-btn{width:38px;height:38px;min-height:38px;min-width:38px;padding:0}.batch-header-actions .batch-settings{border:0;background:transparent;color:var(--muted)}.batch-header-actions .batch-settings span{display:none}.batch-header-actions .ic{width:19px;height:19px}
   .batch-page{gap:16px}.batch-page .btn{min-height:40px}.batch-mobile-label{display:block}.batch-intro{font-size:13px;line-height:1.55}
   .batch-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-stats>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;min-height:48px}.batch-stats>div:nth-child(2){border-right:0}.batch-stats>div:nth-child(-n+2){border-bottom:1px solid var(--line)}.batch-stats small{font-size:12px;line-height:1.4}.batch-stats strong{font-size:20px;margin:0;overflow-wrap:anywhere;min-width:0}
-  .batch-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}.batch-tab{gap:4px;min-height:44px;font-size:13px;padding:8px 2px;flex-wrap:wrap;white-space:normal;line-height:1.35}.batch-tab small{font-size:11px}
+  .batch-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;align-items:stretch}.batch-tab{gap:4px;min-height:44px;font-size:13px;padding:8px 2px;flex-direction:column;white-space:nowrap;line-height:1.35}.batch-tab small{font-size:11px}
   .batch-filters{display:block}.batch-search{min-width:0}.batch-search input{height:44px;min-height:44px;font-size:16px}.batch-search-clear.icon-btn{height:36px;width:36px}
   .batch-select{display:grid;grid-template-columns:1fr auto auto;gap:8px}.batch-select>.muted{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4}.batch-select .btn{padding:0 10px;min-height:36px;min-width:0;font-size:12px}.batch-select :deep(.ui-checkbox){margin-right:0;gap:6px;font-size:12px;min-height:36px}
   .batch-table{overflow:visible;border:0;border-radius:0;background:transparent}.batch-table table,.batch-table thead,.batch-table tbody{display:block;width:100%;min-width:0}.batch-table thead{display:none}.batch-table th{display:none}.batch-table td{padding:0;border:0;white-space:normal;min-width:0}.batch-table td:first-child{padding:0}
