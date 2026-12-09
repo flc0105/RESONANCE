@@ -9,12 +9,12 @@ import UiCheckbox from '../../components/ui/UiCheckbox.vue'
 import AlbumMetaDialog from '../../components/AlbumMetaDialog.vue'
 import {api,query} from '../../api.js'
 import UiDialog from '../../components/ui/UiDialog.vue'
+import {metadataFields} from '../shared/catalog/fields.js'
 const host=useExtensions(),library=useLibrary(),headerActions=inject('extensionPageActions',null)
 const controller=new AbortController(),alive=()=>!controller.signal.aborted
 const call=(action,params={})=>dispatch('metadata-manager','metadata.fill.'+action,params,controller.signal)
 const providerDetails=ref([]),providers=computed(()=>providerDetails.value.filter(p=>p.enabled).map(p=>p.id)),providerNames=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label])))
 const statusNames={cached:'已缓存',bound:'缺缓存',unbound:'未关联'}
-const labels={description:'Description',release_date:'Release Date',copyright:'Copyright',genre:'Genre',record_label:'Record Label',release_type:'Release Type',composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',isrc:'ISRC'}
 const scopes=['album','track'],scopeNames={album:'Album',track:'Track'}
 const rows=ref([]),roots=ref([]),profile=ref(null),selected=ref([]),loading=ref(false),error=ref('')
 const tab=ref('fillable'),keyword=ref(''),page=ref(0),pageSize=25
@@ -35,19 +35,23 @@ const filtered=computed(()=>rows.value.filter(a=>{
 }))
 const pages=computed(()=>Math.max(1,Math.ceil(filtered.value.length/pageSize)))
 const shown=computed(()=>filtered.value.slice(page.value*pageSize,(page.value+1)*pageSize))
-const chosen=computed(()=>rows.value.filter(a=>selected.value.includes(a.albumId)))
+const selectable=computed(()=>rows.value.filter(a=>count(a)>0))
+const selectableIds=computed(()=>new Set(selectable.value.map(a=>a.albumId)))
+const filteredSelectable=computed(()=>filtered.value.filter(a=>selectableIds.value.has(a.albumId)))
+const shownSelectable=computed(()=>shown.value.filter(a=>selectableIds.value.has(a.albumId)))
+const chosen=computed(()=>selectable.value.filter(a=>selected.value.includes(a.albumId)))
 const hiddenCount=computed(()=>chosen.value.filter(a=>!filtered.value.includes(a)).length)
-const pageAll=computed(()=>shown.value.length>0&&shown.value.every(a=>selected.value.includes(a.albumId)))
-const pageMixed=computed(()=>!pageAll.value&&shown.value.some(a=>selected.value.includes(a.albumId)))
+const pageAll=computed(()=>shownSelectable.value.length>0&&shownSelectable.value.every(a=>selected.value.includes(a.albumId)))
+const pageMixed=computed(()=>!pageAll.value&&shownSelectable.value.some(a=>selected.value.includes(a.albumId)))
 watch([tab,keyword],()=>{page.value=0})
 watch(pages,n=>{page.value=Math.min(page.value,n-1)})
 watch(()=>host.active?.value,(next,previous)=>{if(!next&&previous?.action?.extensionId==='metadata-manager'&&previous.action.id==='settings')reload()})
-function toggle(ids,checked){const next=new Set(selected.value);for(const id of ids)checked?next.add(id):next.delete(id);selected.value=[...next]}
+function toggle(ids,checked){const next=new Set(selected.value.filter(id=>selectableIds.value.has(id)));for(const id of ids)if(checked){if(selectableIds.value.has(id))next.add(id)}else next.delete(id);selected.value=[...next]}
 async function reload(initial=false){
   if(loading.value||!alive())return
   loading.value=true;error.value=''
   try{const data=await call('list');if(!alive())return;rows.value=data.albums;roots.value=data.roots;profile.value=data.profile;providerDetails.value=data.providerDetails||[]
-    selected.value=initial?rows.value.filter(a=>count(a)>0).map(a=>a.albumId):selected.value.filter(id=>rows.value.some(a=>a.albumId===id))
+    selected.value=initial?selectable.value.map(a=>a.albumId):selected.value.filter(id=>selectableIds.value.has(id))
   }catch(e){if(alive())error.value=e.message}finally{if(alive())loading.value=false}
 }
 function association(a,p){
@@ -74,7 +78,7 @@ async function closeEditor(saved=false){
 }
 function settings(){const action=host.actions('extension.settings').find(a=>a.extensionId==='metadata-manager');if(action)host.open(action,{})}
 function copyFields(v){return Object.fromEntries(scopes.map(s=>[s,[...v[s]]]))}
-function fieldName(s,k){return labels[k]||k}
+function fieldName(s,k){return metadataFields[s].find(f=>f.key===k)?.label||k}
 const planned=computed(()=>plans.value.map(p=>{
   const inScope=w=>fields.value[w.scope].includes(w.field)
   const visible=p.writes.filter(inScope),unfilled=p.skipped.filter(inScope)
@@ -89,7 +93,7 @@ function toggleField(s,k,checked){const next=new Set(fields.value[s]);checked?ne
 function toggleScope(s,checked){fields.value={...fields.value,[s]:checked?[...previewFields.value[s]]:[]}}
 async function preview(items=chosen.value){
   if(busy.value||!items.length||!profile.value)return
-  const targets=[...items];previewFields.value=Object.fromEntries(scopes.map(s=>[s,Object.keys(profile.value[s])]))
+  const targets=[...items];previewFields.value=Object.fromEntries(scopes.map(s=>[s,metadataFields[s].map(f=>f.key).filter(k=>Object.hasOwn(profile.value[s],k))]))
   fields.value=copyFields(previewFields.value);scopeExpanded.value={album:false,track:false};plans.value=[];failures.value=[];completed.value=null;stop.value=false
   progress.value={done:0,total:targets.length,title:''};dialogs.value=true;preparing.value=true
   try{for(const a of targets){if(!alive()||stop.value)break;progress.value.title=a.title
@@ -104,7 +108,7 @@ async function execute(){
   stop.value=false;running.value=true;progress.value={done:0,total:targets.length,title:''}
   const result={album:0,track:0,albums:0,failed:0,stopped:false}
   try{for(const p of targets){if(!alive()||stop.value)break;progress.value.title=p.title
-    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;library.revision++}}
+    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
     catch(e){if(alive()){result.failed++;failures.value=[...failures.value,{title:p.title,message:e.message}]}}
     if(alive())progress.value.done++
   }}finally{if(alive()){result.stopped=stop.value;completed.value=result;running.value=false;await reload()}}
@@ -136,11 +140,11 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
     <div class="batch-stats"><div><small>已缓存专辑</small><strong>{{tabs[1].n}}</strong></div><div><small>可补全专辑</small><strong>{{tabs[0].n}}</strong></div><div><small>Album 可补全</small><strong>{{sum(rows,'album')}}</strong></div><div><small>Track 可补全</small><strong>{{sum(rows,'track')}}</strong></div></div>
     <div class="batch-filters"><div class="batch-search"><Search class="ic"/><input v-model="keyword" class="field search-field" placeholder="搜索专辑、艺术家" :disabled="busy" aria-label="搜索专辑、艺术家"/><button v-if="keyword" class="icon-btn batch-search-clear" title="清除搜索" aria-label="清除搜索" :disabled="busy" @click="keyword=''" ><X class="ic"/></button></div></div>
     <div class="batch-tabs" role="group" aria-label="关联状态"><button v-for="t in tabs" :key="t.id" class="batch-tab" :class="{active:tab===t.id}" :aria-pressed="tab===t.id" :disabled="busy" @click="tab=t.id"><span>{{t.label}}</span><small>{{t.n}}</small></button></div>
-    <div class="batch-inline batch-select"><UiCheckbox :model-value="pageAll" :indeterminate="pageMixed" :disabled="busy||!shown.length" aria-label="选择本页" @update:model-value="v=>toggle(shown.map(a=>a.albumId),v)">选择本页</UiCheckbox><button class="btn" :disabled="busy||!filtered.length" @click="toggle(filtered.map(a=>a.albumId),true)">全选结果</button><button class="btn" :disabled="busy||!selected.length" @click="selected=[]">取消选择</button><span class="muted">已选 {{chosen.length}} 张<span v-if="hiddenCount"> · 其他范围 {{hiddenCount}} 张</span></span></div>
+    <div class="batch-inline batch-select"><UiCheckbox :model-value="pageAll" :indeterminate="pageMixed" :disabled="busy||!shownSelectable.length" aria-label="选择本页" @update:model-value="v=>toggle(shownSelectable.map(a=>a.albumId),v)">选择本页</UiCheckbox><button class="btn" :disabled="busy||!filteredSelectable.length" @click="toggle(filteredSelectable.map(a=>a.albumId),true)">全选结果</button><button class="btn" :disabled="busy||!chosen.length" @click="selected=[]">取消选择</button><span class="muted">已选 {{chosen.length}} 张<span v-if="hiddenCount"> · 其他范围 {{hiddenCount}} 张</span></span></div>
     <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="loading||editorLoading" class="muted" role="status">{{editorLoading?'正在打开元数据编辑器…':'正在加载专辑…'}}</p>
     <div class="batch-table" :class="{'batch-many-providers':providers.length>3}"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-label="选择"></th><th role="columnheader">专辑</th><th role="columnheader" v-for="p in providers" :key="p">{{providerNames[p]}}</th><th role="columnheader">Album 缺失</th><th role="columnheader">Track 缺失</th><th role="columnheader">可补全</th><th role="columnheader">操作</th></tr></thead><tbody role="rowgroup">
-      <tr role="row" class="batch-list-row" v-for="a in shown" :key="a.albumId" :class="{selected:selected.includes(a.albumId)}"><td role="cell" class="batch-row-check"><UiCheckbox :model-value="selected.includes(a.albumId)" :disabled="busy" :aria-label="`选择 ${a.title}`" @update:model-value="v=>toggle([a.albumId],v)"/></td><td role="cell" class="batch-row-album"><div class="batch-album"><Cover :cover="a.cover||''"/><div><strong :title="a.title">{{a.title||'—'}}</strong><small :title="a.artist">{{a.artist}} · {{a.tracks}} 首 · {{rootNames[a.root]||a.root}}<span v-if="a.source"> · {{a.source}}</span></small></div></div></td><td role="cell" class="batch-row-provider" v-for="p in providers" :key="p"><button class="batch-status" :class="a.status[p]" :disabled="busy" :title="`${providerNames[p]}：${statusNames[a.status[p]]}${a.links[p]?' · '+a.links[p]:''}`" @click="association(a,p)"><span class="batch-mobile-label">{{providerNames[p]}}</span><span class="batch-status-value"><i/>{{statusNames[a.status[p]]}}</span></button></td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Album 缺失</span>{{a.missing.album}}</td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Track 缺失</span>{{a.missing.track}}</td><td role="cell" class="batch-num batch-fillable batch-row-metric"><span class="batch-mobile-label">可补全</span>{{count(a)||'—'}}</td><td role="cell" class="batch-row-actions"><div class="batch-inline"><button class="icon-btn" title="编辑专辑元数据" :aria-label="`编辑 ${a.title} 元数据`" :disabled="busy" @click="editAlbum(a)"><Pencil class="ic"/><span class="batch-mobile-label">编辑</span></button><button class="icon-btn" title="查看字段明细" :aria-label="`查看 ${a.title} 字段明细`" :disabled="busy" @click="preview([a])"><List class="ic"/><span class="batch-mobile-label">明细</span></button><button class="icon-btn" title="平台商品关联" :aria-label="`关联 ${a.title}`" :disabled="busy" @click="association(a)"><Link2 class="ic"/><span class="batch-mobile-label">关联</span></button></div></td></tr>
-      <tr role="row" v-if="!shown.length&&!loading"><td role="cell" colspan="9" class="batch-empty muted">{{tab==='fillable'&&!keyword?'暂无可补全的专辑':'未找到专辑'}}</td></tr>
+      <tr role="row" class="batch-list-row" v-for="a in shown" :key="a.albumId" :class="{selected:selected.includes(a.albumId)}"><td role="cell" class="batch-row-check"><UiCheckbox :model-value="selected.includes(a.albumId)" :disabled="busy||!selectableIds.has(a.albumId)" :aria-label="`选择 ${a.title}`" @update:model-value="v=>toggle([a.albumId],v)"/></td><td role="cell" class="batch-row-album"><div class="batch-album"><Cover :cover="a.cover||''"/><div><strong :title="a.title">{{a.title||'—'}}</strong><small :title="a.artist">{{a.artist}} · {{a.tracks}} 首 · {{rootNames[a.root]||a.root}}<span v-if="a.source"> · {{a.source}}</span></small></div></div></td><td role="cell" class="batch-row-provider" v-for="p in providers" :key="p"><button class="batch-status" :class="a.status[p]" :disabled="busy" :title="`${providerNames[p]}：${statusNames[a.status[p]]}${a.links[p]?' · '+a.links[p]:''}`" @click="association(a,p)"><span class="batch-mobile-label">{{providerNames[p]}}</span><span class="batch-status-value"><i/>{{statusNames[a.status[p]]}}</span></button></td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Album 缺失</span>{{a.missing.album}}</td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Track 缺失</span>{{a.missing.track}}</td><td role="cell" class="batch-num batch-fillable batch-row-metric"><span class="batch-mobile-label">可补全</span>{{count(a)||'—'}}</td><td role="cell" class="batch-row-actions"><div class="batch-inline"><button class="icon-btn" title="编辑专辑元数据" :aria-label="`编辑 ${a.title} 元数据`" :disabled="busy" @click="editAlbum(a)"><Pencil class="ic"/><span class="batch-mobile-label">编辑</span></button><button class="icon-btn" title="查看字段明细" :aria-label="`查看 ${a.title} 字段明细`" :disabled="busy" @click="preview([a])"><List class="ic"/><span class="batch-mobile-label">明细</span></button><button class="icon-btn" title="平台商品关联" :aria-label="`关联 ${a.title}`" :disabled="busy" @click="association(a)"><Link2 class="ic"/><span class="batch-mobile-label">关联</span></button></div></td></tr>
+      <tr role="row" v-if="!shown.length&&!loading"><td role="cell" :colspan="6+providers.length" class="batch-empty muted">{{tab==='fillable'&&!keyword?'暂无可补全的专辑':'未找到专辑'}}</td></tr>
     </tbody></table></div>
     <div class="batch-inline batch-pagination"><small class="muted">{{filtered.length}} 张专辑<span v-if="shown.length"> · {{page*pageSize+1}}–{{page*pageSize+shown.length}}</span></small><div class="batch-inline"><button class="icon-btn" title="上一页" aria-label="上一页" :disabled="busy||page===0" @click="page--"><ChevronLeft class="ic"/></button><small>{{page+1}} / {{pages}}</small><button class="icon-btn" title="下一页" aria-label="下一页" :disabled="busy||page>=pages-1" @click="page++"><ChevronRight class="ic"/></button></div></div>
     <div class="batch-bottom"><div><strong>已选 {{chosen.length}} 张专辑</strong><small class="muted">可补全 · Album {{sum(chosen,'album')}} / Track {{sum(chosen,'track')}}</small></div><button class="btn primary" :disabled="busy||!chosen.some(a=>count(a)>0)" @click="preview()">预览补全</button></div>

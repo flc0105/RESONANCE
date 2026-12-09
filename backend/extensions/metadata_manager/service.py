@@ -177,8 +177,8 @@ class MetadataManager:
             raise ValueError('无效元数据获取范围')
         local = self.metadata_context(dict(params, field='identifiers'))
         profile = profile if profile is not None else self.policy()
-        fields = (list(profile['album'].items()) if scope == 'album' else
-                  [(action, profile['track'][key]) for action, key in TRACK_FIELDS.items()])
+        actions = {key: action for action, key in TRACK_FIELDS.items()} if scope == 'track' else {}
+        fields = [(actions.get(key, key), profile[scope][key]) for key in FIELD_KEYS[scope]]
         if only_fields is not None:
             fields = [(f, p) for f, p in fields if f in only_fields]
         pending = params.get('pendingLinks', {})

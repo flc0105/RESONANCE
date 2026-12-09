@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {albumFields,trackFields,metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {registeredPages,registeredActions} from '../frontend/src/extensions/registry.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const src=file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-function state(text,deps,names){return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+function state(text,deps,names){deps={albumFields,trackFields,metadataFields,...deps};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata batch page is a navigable extension page and hidden when disabled',()=>{
  const [page]=registeredPages(['metadata-manager']);assert.equal(page.path,'/extensions/metadata-manager/batch');assert.equal(page.navigation,true);assert.deepEqual(registeredPages(['organizer']),[])
@@ -25,7 +26,7 @@ test('batch page filters without dropping selection, reuses association, preview
  await vm.preview();assert.equal(vm.totalWrites.value,4);assert.deepEqual(vm.scopeExpanded.value,{album:false,track:false})
  vm.toggleScopeExpanded('track');assert.equal(vm.scopeExpanded.value.track,true);assert.equal(vm.totalWrites.value,4)
  vm.toggleScope('album',false);assert.equal(vm.totalWrites.value,2);vm.toggleScopeExpanded('track');assert.equal(vm.scopeExpanded.value.track,false);assert.equal(vm.totalWrites.value,2)
- await vm.execute();const apply=calls.filter(c=>c.action.endsWith('.apply'));assert.equal(apply.length,1);assert.deepEqual(apply[0].params.applyFields,{album:[],track:['arranger']});assert.equal(apply[0].params.signature,'a-signed');assert.equal(vm.completed.value.stopped,true);assert.equal(vm.completed.value.track,1);assert.equal(library.revision,1);dispose()
+ await vm.execute();const apply=calls.filter(c=>c.action.endsWith('.apply'));assert.equal(apply.length,1);assert.deepEqual(apply[0].params.applyFields,{album:[],track:['arranger']});assert.equal(apply[0].params.signature,'a-signed');assert.equal(vm.completed.value.stopped,true);assert.equal(vm.completed.value.track,1);assert.equal(library.revision,1);assert.deepEqual(vm.selected.value,['b']);dispose()
 })
 
 test('single field defaults to first configured provider without disabling other platforms',async()=>{
@@ -63,4 +64,26 @@ test('album editor loads saved overlay and refreshes counts on save or close',as
  await vm.closeEditor(true);assert.equal(vm.editing.value,null);assert.equal(library.revision,1);assert.equal(calls.length,1)
  await vm.editAlbum({albumId:'a'});await vm.closeEditor();assert.equal(library.revision,1);assert.equal(calls.length,2)
  assert.match(text,/<AlbumMetaDialog v-if="editing"/);assert.doesNotMatch(text,/<UiSelect/)
+})
+
+test('successful batch writes consume selection; refresh prunes ineligible albums without reselecting and failures remain retryable',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount,dispose,vm
+ const makeAlbum=(id,n)=>({albumId:id,title:id,artist:'A',root:'r',status:{fixture:'cached'},links:{},tracks:1,missing:{album:n,track:0},counts:{album:n,track:0}})
+ let albums=Array.from({length:7},(_,i)=>makeAlbum(String(i+1),1));albums.push(makeAlbum('empty',0))
+ const profile={album:{copyright:['fixture'],description:['fixture']},track:{}}
+ let failure=false,refreshFails=false,applyCalls=[]
+ const dispatch=async(_,action,params)=>{
+  if(action.endsWith('.list')){if(refreshFails)throw Error('refresh failed');return {albums,roots:[],profile,providerDetails:[{id:'fixture',label:'Custom',enabled:true}]}}
+  if(action.endsWith('.preview'))return {...albums.find(a=>a.albumId===params.albumId),fields:params.fields,signature:'signed',writes:[{scope:'album',field:'copyright',value:'Rights',source:'fixture'}],skipped:[]}
+  if(action.endsWith('.apply')){applyCalls.push(params.albumId);if(failure&&params.albumId==='7')throw Error('failed');albums=albums.map(a=>a.albumId===params.albumId?makeAlbum(a.albumId,0):a);return {counts:{album:1,track:0}}}
+ }
+ vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({revision:0}),dispatch},'selected,chosen,tab,keyword,shownSelectable,pageAll,pageMixed,toggle,preview,execute,closePreview,reload,completed,previewFields')
+ await mount();vm.toggle(['7'],false);assert.equal(vm.chosen.value.length,6)
+ await vm.preview();assert.deepEqual(vm.previewFields.value.album,['description','copyright']);await vm.execute();vm.closePreview();assert.equal(vm.chosen.value.length,0);assert.deepEqual(vm.selected.value,[]);assert.equal(applyCalls.length,6)
+ vm.tab.value='all';vm.toggle(['1','7','empty'],true);assert.deepEqual(vm.selected.value,['7']);assert.equal(vm.pageAll.value,true)
+ failure=true;await vm.preview();await vm.execute();vm.closePreview();assert.deepEqual(vm.selected.value,['7']);assert.equal(vm.completed.value.failed,1)
+ failure=false;refreshFails=true;await vm.preview();await vm.execute();vm.closePreview();assert.deepEqual(vm.selected.value,[])
+ refreshFails=false;await vm.reload();assert.deepEqual(vm.selected.value,[]);assert.equal(vm.shownSelectable.value.length,0);assert.equal(vm.pageAll.value,false)
+ // External edits or a changed source policy can remove eligibility during reload.
+ albums=[makeAlbum('8',1),makeAlbum('9',1)];await vm.reload();vm.toggle(['8','9'],true);albums=[makeAlbum('8',0)];await vm.reload();assert.deepEqual(vm.selected.value,[]);dispose()
 })

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {albumFields,trackFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
 const root='../frontend/src/extensions/organizer/'
 const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
@@ -10,7 +11,7 @@ const ref=value=>({value})
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
 function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
-  const deps={ref,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
+  const deps={ref,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
       case 'report':return report
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
