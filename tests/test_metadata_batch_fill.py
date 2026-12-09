@@ -175,4 +175,26 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('b',True)['credits']['producer'],['Local producer'])
         for network in self.network: network.assert_not_called()
 
+    def test_missing_field_details_identify_scope_track_and_actual_providers(self):
+        # Check empty fields, unavailable localized cache, and mixed tag ISRC.
+        self.mora_data['trackList'][0].pop('producer', None)
+        self.cache_mora()
+        fields={'album':['genre'],'track':['producer','genre','isrc','release_date']}
+        plan=self.preview(fields)
+        skipped={(w['scope'],w.get('trackId'),w['field']):w for w in plan['skipped']}
+        self.assertEqual(skipped[('track','a','producer')]['attempts'],[{'provider':'mora','reason':'未提供此字段'}])
+        self.assertEqual(skipped[('track','a','producer')]['title'],'A')
+        self.assertEqual(skipped[('track','a','producer')]['track'],1)
+        for key in [('album',None,'genre'),('track','a','genre'),('track','b','genre')]:
+            self.assertEqual(skipped[key]['attempts'][0]['provider'],'apple')
+        self.assertNotIn(('track','a','isrc'),skipped)
+        self.assertEqual(len(plan['skipped'])+len(plan['writes']),sum(plan['missing'].values()))
+        save_identifiers(self.lib,'album',{'apple':None})
+        plan=self.preview({'album':[],'track':['isrc']})
+        self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[('b',[{'provider':'apple','reason':'未关联商品'}])])
+        # All fallback attempts appear in configured order, without attributing them to a track.
+        plan=self.svc.fill_preview({'albumId':'unlinked','fields':{'album':['description'],'track':[]}})
+        self.assertEqual(plan['skipped'],[{'scope':'album','field':'description','attempts':[{'provider':p,'reason':'未关联商品'} for p in ('qobuz','apple','mora')]}])
+        for network in self.network: network.assert_not_called()
+
 if __name__=='__main__': unittest.main()
