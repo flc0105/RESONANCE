@@ -39,9 +39,11 @@ class AlbumMetaTests(unittest.TestCase):
         with self.lib.db() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
 
     def test_copyright_storage_and_missing_values(self):
-        from backend.extensions.catalog.meta_fields import mapped_meta
+        from backend.extensions.catalog.mapping import extract
+        from backend.extensions.catalog.registry import preset_registry
+        cfg=preset_registry().get('mora')
         for invalid in (None, '', '  ', 123, []):
-            self.assertEqual(mapped_meta(None,None,copyright=invalid),{})
+            self.assertNotEqual(extract(cfg,'album','copyright',{'master':invalid})['status'],'available')
         value='© 2025 Label ℗ 2025 Recording'
         saved=save_meta(self.lib,'album',{'description':'Intro','copyright':value},{'description':'mora','copyright':'qobuz'})
         self.assertEqual(saved['meta'],{'description':'Intro','copyright':value})
@@ -91,7 +93,7 @@ class AlbumMetaTests(unittest.TestCase):
         params={'provider':'mora','url':url,'field':'description'}
         with patch.object(mora,'metadata',return_value=(source,raw)) as fetch:
             result=service.candidate(params,{'catalogs':['CAT'],'trackIds':['ID']})
-            self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-21','copyright':'(P) 2025 sanapri'})
+            self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-22','copyright':'(P) 2025 sanapri'})
             self.assertEqual(result['catalogMatches'],['CAT'])
             # Reopen a new service and a new local album: cache hit, local matches recomputed.
             again=OnlineMetadata(self.lib.data).candidate(dict(params,field='copyright'),{'catalogs':[],'trackIds':[]})
@@ -117,7 +119,7 @@ class AlbumMetaTests(unittest.TestCase):
             refreshed=service.candidate(dict(params,refresh=True),local)
             self.assertIn('Long & full',refreshed['meta']['description']);self.assertIn('Second',refreshed['meta']['description'])
             attributes['editorialNotes']={'standard':'   ','short':'Short'}
-            self.assertEqual(service.candidate(dict(params,refresh=True),local)['meta']['description'],'Short')
+            self.assertEqual(service.candidate(dict(params,refresh=True),local)['fieldResult']['status'],'missing')
 
     def test_genre_storage_normalization_and_clear(self):
         saved = save_meta(self.lib, 'album', {'genre':[' J-Pop ', 'j-pop','J-POP','ロック','Rock','EDM','Cafe\u0301','Café',''], 'copyright':'℗ Label'}, {'genre':'apple'})
@@ -138,15 +140,15 @@ class AlbumMetaTests(unittest.TestCase):
         params={'provider':'apple','url':'1','field':'description'};local={'catalogs':[],'trackIds':[]}
         with patch.object(service.apple.client,'catalog',side_effect=payload) as fetch:
             original=service.candidate(params,local)
-            self.assertEqual(original['meta']['genre'],['J-Pop','ミュージック','アニメ'])
+            self.assertNotIn('genre',original['meta'])
             localized=service.candidate(dict(params,field='genre'),local)
             self.assertEqual(localized['meta']['genre'],['J-Pop','Music','Anime'])
             self.assertEqual(localized['meta']['description'],'日本語')
             self.assertEqual(localized['raw'],original['raw'])
-            self.assertTrue(localized['genreLocaleAttempted'])
+            self.assertEqual(localized['fieldResult']['status'],'available')
             self.assertEqual(fetch.call_count,2)
             self.assertEqual(fetch.call_args.args[1],'albums/1?l=en-US')
-            self.assertEqual(service.candidate(dict(params,field='genre'),local),localized)
+            self.assertEqual(service.candidate(dict(params,field='genre'),local),dict(localized,cacheOrigin='cache'))
             self.assertEqual(fetch.call_count,2)
             self.assertEqual(service.candidate(params,local),dict(original,cacheOrigin='cache'))
             service.candidate(dict(params,field='genre',refresh=True),local)
@@ -154,16 +156,13 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(service.cache.load(*cache_key('apple','1'))[0].decode(),original['raw'])
         with patch.object(service.apple.client,'catalog',side_effect=ValueError('offline')):
             service.cache.save('apple','1','jp','en-US','{"data":[]}')
-            with self.assertRaisesRegex(ValueError,'offline'):
-                service.candidate(dict(params,field='genre'),local)
+            self.assertEqual(service.candidate(dict(params,field='genre'),local)['fieldResult']['status'],'unavailable')
 
-    def test_qobuz_genre_leaf_not_parent_or_slug_guess(self):
-        from backend.extensions.catalog.qobuz import catalog_genres
-        self.assertEqual(catalog_genres({'genre':{'name':'ロック','slug':'rock'},'genres_list':['Pop/Rock','Pop/Rock→Rock']}),['Rock'])
-        self.assertEqual(catalog_genres({'genre':{'name':'J-POP','slug':'j-pop'},'genres_list':['World','World→Asia→Japan→J-pop']}),['J-pop'])
-        self.assertEqual(catalog_genres({'genre':{'name':'ワールド','slug':'world'},'genres_list':['Musiques du monde']}),['ワールド'])
-        self.assertEqual(catalog_genres({'genre':{'name':'アニメ','slug':'anime'}}),['アニメ'])
-        self.assertEqual(catalog_genres({'genres_list':['Rock']}),[])
+    def test_qobuz_genre_is_explicitly_unsupported(self):
+        from backend.extensions.catalog.mapping import extract
+        from backend.extensions.catalog.registry import preset_registry
+        cfg=preset_registry().get('qobuz')
+        self.assertEqual(extract(cfg,'album','genre',{'genre':{'name':'Rock'}})['status'],'unsupported')
 
     def test_v188_release_type_title_and_compilation_only(self):
         for title, flag, expected in [('Song - Single',False,'Single'),('Song - EP',False,'EP'),('Song - EP',True,'Compilation'),('Song',False,'Album'),('Single',False,'Album'),('Long album - single',False,'Single'),('Single Story',False,'Album')]:

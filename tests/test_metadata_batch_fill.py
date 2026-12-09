@@ -130,8 +130,8 @@ class MetadataBatchFillTests(unittest.TestCase):
         from backend.extensions.catalog.track_credits import remote_rows
         q={'raw':json.dumps({'tracks':{'items':[{'id':1,'title':'A','performers':'X, Arranger - Y, Lyricist - Z, Producer','composer':{'name':'Z'}}]}})}
         for field in ('lyricist','arranger','producer','release_date'):
-            self.assertEqual(list(remote_rows('qobuz',q,[],field,{}))[0]['values'],[])
-        self.assertEqual(list(remote_rows('qobuz',q,[],'composer',{}))[0]['values'],['Z'])
+            self.assertEqual(list(remote_rows(self.svc.metadata.registry.get('qobuz'),q,[],field))[0]['values'],[])
+        self.assertEqual(list(remote_rows(self.svc.metadata.registry.get('qobuz'),q,[],'composer'))[0]['values'],['Z'])
         for network in self.network: network.assert_not_called()
 
     def test_preferred_provider_from_profile_and_fixed_arranger(self):
@@ -182,7 +182,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         fields={'album':['genre'],'track':['producer','genre','isrc','release_date']}
         plan=self.preview(fields)
         skipped={(w['scope'],w.get('trackId'),w['field']):w for w in plan['skipped']}
-        self.assertEqual(skipped[('track','a','producer')]['attempts'],[{'provider':'mora','reason':'未提供此字段'}])
+        self.assertEqual(skipped[('track','a','producer')]['attempts'],[{'provider':'mora','reason':'该商品暂无此字段','status':'missing','code':'field_empty'}])
         self.assertEqual(skipped[('track','a','producer')]['title'],'A')
         self.assertEqual(skipped[('track','a','producer')]['track'],1)
         for key in [('album',None,'genre'),('track','a','genre'),('track','b','genre')]:
@@ -191,10 +191,10 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(len(plan['skipped'])+len(plan['writes']),sum(plan['missing'].values()))
         save_identifiers(self.lib,'album',{'apple':None})
         plan=self.preview({'album':[],'track':['isrc']})
-        self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[('b',[{'provider':'apple','reason':'未关联商品'}])])
+        self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[('b',[{'provider':'apple','reason':'未关联商品','status':'unavailable','code':'not_linked'}])])
         # All fallback attempts appear in configured order, without attributing them to a track.
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':{'album':['description'],'track':[]}})
-        self.assertEqual(plan['skipped'],[{'scope':'album','field':'description','attempts':[{'provider':p,'reason':'未关联商品'} for p in ('qobuz','apple','mora')]}])
+        self.assertEqual(plan['skipped'],[{'scope':'album','field':'description','attempts':[{'provider':p,'reason':'未关联商品','status':'unavailable','code':'not_linked'} for p in ('qobuz','apple','mora')]}])
         for network in self.network: network.assert_not_called()
 
 if __name__=='__main__': unittest.main()

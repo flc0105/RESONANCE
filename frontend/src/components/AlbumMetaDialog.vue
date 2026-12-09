@@ -1,5 +1,5 @@
 <script setup>
-import {ref,computed,onBeforeUnmount} from 'vue'
+import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Puzzle,RotateCcw} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
 import UiTokenInput from './ui/UiTokenInput.vue'
@@ -80,9 +80,16 @@ function editAssociation(action,initialProvider,preflightMissing,batchScope){
 }
 const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
 const controller=new AbortController()
-const sourceOptions=[{value:'mora',label:'mora'},{value:'apple',label:'Apple Music'},{value:'qobuz',label:'Qobuz'},{value:'custom',label:'自定义'}]
-function sourceValue(value){return sourceOptions.some(option=>option.value===value)?value:'custom'}
-function sourceLabel(value){return value==='tag'?'标签':value?sourceOptions.find(option=>option.value===sourceValue(value)).label:''}
+const providerDetails=ref([])
+const sourceOptions=computed(()=>{
+  const saved=[...Object.values(sources.value),...trackRows.value.flatMap(t=>Object.values(t.sources))]
+  const values=new Map(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label]))
+  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value))values.set(value,value)
+  return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
+})
+function sourceValue(value){return value&&value!=='tag'?value:'custom'}
+function sourceLabel(value){return value==='tag'?'标签':value?sourceOptions.value.find(option=>option.value===value)?.label||value:''}
+onMounted(async()=>{if(!associationActions.value.length)return;try{const data=await dispatch('metadata-manager','settings.get',{},controller.signal);if(alive)providerDetails.value=data.providerDetails||[]}catch(e){/* Saved source identities remain available even if the registry is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
   commitTokens()
@@ -124,7 +131,6 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
       if(!result){
         for(const t of trackRows.value){
           if(hasTagISRC(t,f.key)){trackCount++;continue}
-          if(f.key!=='isrc'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
           missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${failures[f.action]||'未提供此字段'}`)
         }
         continue
@@ -137,8 +143,8 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
         const values=Array.isArray(raw)?(f.key==='genre'?defaultGenres(raw):raw):[]
         if(row?.matched&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=result.source;t.dirty=true;filled++;trackCount++}
         else {
-          if(f.key!=='isrc'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
-          missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${row?.matched?'未提供此字段':'未匹配'}`)
+          if(row?.fieldResult?.status==='missing'&&f.key!=='isrc'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
+          missing.push(`${f.action==='track_genre'?'Track Genre':f.label} · ${t.title}：${row?.fieldResult?.message||(row?.matched?'未提供此字段':'未匹配')}`)
         }
       }
       if(filled&&result.source!=='tag'){rememberLink(result);delete cachedCandidates[result.source]}

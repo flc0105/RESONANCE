@@ -3,7 +3,6 @@ import json
 import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
-from .meta_fields import mapped_meta, mapped_genres
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
 
 
@@ -82,52 +81,40 @@ class AppleMetadata:
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
         return self.summarize(aid, data, raw)
 
-    def localized_genres(self, value, cache=None, refresh=False, *, cache_only=False):
-        """English attributes for the same JP catalog album, separate from full Japanese data."""
+    def localized_resource(self, value, cache=None, refresh=False, *, cache_only=False, tracks=False):
+        """Validated English resource; full track responses also satisfy album reads."""
         aid = album_id(value)
-
-        def extract(data):
-            albums = data['data']
-            if len(albums) != 1 or str(albums[0]['id']) != aid or albums[0]['type'] != 'albums':
+        def validate(raw):
+            data=json.loads(raw)
+            albums=data['data']
+            if len(albums)!=1 or str(albums[0]['id'])!=aid or albums[0]['type']!='albums':
                 raise ValueError('Apple Music 专辑身份不匹配')
-            return mapped_genres(albums[0]['attributes'].get('genreNames'))
-
-        if cache is not None and not refresh:
-            try:
-                return extract(json.loads(cache.load('apple', aid, 'jp', 'en-US', META_LIMIT)[0]))
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-                pass
-        if cache_only:
-            raise FileNotFoundError('缺少 Apple 英文专辑分类缓存')
-        data = self.client.catalog('jp', f'albums/{aid}?l=en-US', time.monotonic()+45)
-        genres = extract(data)
-        if genres and cache is not None:
-            cache.save('apple', aid, 'jp', 'en-US', json.dumps(data, ensure_ascii=False))
-        return genres
-
-    def localized_track_genres(self, value, cache=None, refresh=False, *, cache_only=False):
-        """Return English song categories keyed by catalog song ID, not translated title."""
-        aid = album_id(value)
-        def extract(raw):
-            data = json.loads(raw)
-            self.summarize(aid, data, raw)
-            songs = data['data'][0]['relationships']['tracks']['data']
-            ids = [str(t['id']) for t in songs]
-            if len(set(ids)) != len(ids):
-                raise ValueError('Apple Music 曲目身份重复')
-            return {str(t['id']): mapped_genres(t['attributes'].get('genreNames')) for t in songs}
-        if cache is not None and not refresh:
-            try:
-                return extract(cache.load('apple', aid, 'jp', 'en-US', META_LIMIT)[0].decode('utf-8')), 'cache'
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-                pass
-        if cache_only:
-            raise FileNotFoundError('缺少完整 Apple 英文曲目分类缓存')
-        raw = self.candidate(aid, locale='en-US')['raw']
-        result = extract(raw)
+            if tracks:
+                self.summarize(aid,data,raw)
+                ids=[str(t['id']) for t in albums[0]['relationships']['tracks']['data']]
+                if len(ids)!=len(set(ids)): raise ValueError('Apple Music 曲目身份重复')
+            return data
+        old=None
         if cache is not None:
-            cache.save('apple', aid, 'jp', 'en-US', raw)
-        return result, 'online'
+            try:
+                old=cache.load('apple',aid,'jp','en-US',META_LIMIT)[0].decode('utf-8')
+                if not refresh: return validate(old),'cache'
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError): pass
+        if cache_only:
+            raise FileNotFoundError('缺少完整 Apple 英文曲目分类缓存' if tracks else '缺少 Apple 英文专辑分类缓存')
+        if tracks:
+            raw=self.candidate(aid,locale='en-US')['raw']
+        else:
+            # When a complete resource is already cached, refresh the complete resource
+            # rather than replacing its tracks with an album-only response.
+            full=False
+            if old:
+                try: self.summarize(aid,json.loads(old),old); full=True
+                except (ValueError,KeyError,TypeError,IndexError,AttributeError): pass
+            raw=self.candidate(aid,locale='en-US')['raw'] if full else json.dumps(self.client.catalog('jp',f'albums/{aid}?l=en-US',time.monotonic()+45),ensure_ascii=False)
+        data=validate(raw)
+        if cache is not None: cache.save('apple',aid,'jp','en-US',raw)
+        return data,'online'
 
     @staticmethod
     def release_type(attributes):
@@ -153,14 +140,6 @@ class AppleMetadata:
             raise ValueError('Apple Music 曲目数据不完整')
         if len(raw.encode('utf-8')) > META_LIMIT:
             raise ValueError('Apple Music 元数据超过 16 MiB')
-        notes = a.get('editorialNotes') or {}
-        if not isinstance(notes, dict): notes = {}
-        meta = mapped_meta(notes.get('standard'), a.get('releaseDate'), notes.get('short'), copyright=a.get('copyright'), record_label=a.get('recordLabel'))
-        if (release_type := AppleMetadata.release_type(a)):
-            meta['release_type'] = release_type
-        genres = mapped_genres(a.get('genreNames'))
-        if genres:
-            meta['genre'] = genres
-        return dict(meta=meta, url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
+        return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
                     catalogs=[aid], trackTitles=[t.get('attributes', {}).get('name') or '' for t in tracks],
                     raw=raw, filename=aid+'.json', format='json')

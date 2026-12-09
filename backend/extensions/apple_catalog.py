@@ -15,6 +15,11 @@ API = 'https://amp-api.music.apple.com'
 JWT = re.compile(r'eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')
 META_LIMIT = 16 * 1024**2
 
+class AppleTransportError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code=code
+
 def country_code(value):
     if not isinstance(value, str) or not re.fullmatch('[a-z]{2}', value):
         raise ValueError('Invalid storefront')
@@ -37,7 +42,7 @@ def fetch(url, *, limit=META_LIMIT, headers=None, redirect=False, deadline=None)
     end = deadline if deadline is not None else time.monotonic() + 90
     remaining = end - time.monotonic()
     if remaining <= 0:
-        raise ValueError('Apple Music request timed out')
+        raise AppleTransportError('timeout','Apple Music request timed out')
     req = Request(url, headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
                                'Referer': BASE + '/', **(headers or {})})
     try:
@@ -48,7 +53,7 @@ def fetch(url, *, limit=META_LIMIT, headers=None, redirect=False, deadline=None)
             raw = bytearray()
             while True:
                 if time.monotonic() >= end:
-                    raise ValueError('Apple Music request timed out')
+                    raise AppleTransportError('timeout','Apple Music request timed out')
                 chunk = response.read1(min(65536, limit + 1 - len(raw)))
                 if not chunk:
                     break
@@ -60,7 +65,7 @@ def fetch(url, *, limit=META_LIMIT, headers=None, redirect=False, deadline=None)
         e.close()
         raise
     except (URLError, OSError) as e:
-        raise ValueError('Apple Music network request failed') from e
+        raise AppleTransportError('timeout' if isinstance(e,TimeoutError) or isinstance(getattr(e,'reason',None),TimeoutError) else 'network_error','Apple Music network request failed') from e
 
 
 class Page(HTMLParser):
@@ -139,7 +144,7 @@ class AppleCatalog:
                     with self.lock:
                         self.token = token
                     return token
-        raise ValueError('Apple Music web token unavailable')
+        raise AppleTransportError('auth_required','Apple Music web token unavailable')
 
     def catalog(self, country, path, deadline):
         for attempt in range(2):

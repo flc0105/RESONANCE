@@ -9,9 +9,19 @@ from backend.library import Library
 from backend.track_meta import album_tracks, credit_values, split_credit_names, saved, transfer
 from backend.effective_metadata import track_tags
 from backend.extensions.metadata_manager.service import MetadataManager
-from backend.extensions.catalog.track_credits import match
+from backend.extensions.catalog.track_credits import match as _match
 from backend.extensions.qobuz.tagging import values as qobuz_tag_values
 from backend.sources import MORA_TRACK, MORA_PRODUCT
+
+
+def match(provider,result,rows,protected=(),*,localized_genres=None,**kwargs):
+    # Build the actual English response, not a legacy production genre-map API.
+    if localized_genres is not None:
+        data=json.loads(result['raw'])
+        for t in data['data'][0]['relationships']['tracks']['data']:
+            t['attributes']['genreNames']=localized_genres.get(str(t['id']),[])
+        kwargs['resource']=data
+    return _match(provider,result,rows,protected,**kwargs)
 
 
 def change(tid, values, source='apple'):
@@ -224,7 +234,7 @@ class TrackMetaTests(unittest.TestCase):
                 result=match('qobuz',{'raw':json.dumps(album),'catalogs':['album']},[row])[0]
                 self.assertTrue(result['matched'])
                 self.assertEqual(result['composer'],expected)
-                self.assertEqual(set(result),{'id','title','disc','track','matched','composer'})
+                self.assertEqual(set(result),{'id','title','disc','track','matched','composer','fieldResult'})
                 if expected:
                     self.assertEqual(result['composer'],split_credit_names(qobuz_tag_values(album,track)['COMPOSER']))
         # Even when role-like local tags exist, they are not Composer tags.
@@ -287,14 +297,14 @@ class TrackMetaTests(unittest.TestCase):
             second=svc.fetch_metadata(params)
             self.assertEqual(fetch.call_count,2)
             self.assertEqual(first['cacheOrigin'],'online');self.assertEqual(second['cacheOrigin'],'cache')
-            self.assertEqual(second['meta']['genre'],['J-Pop','ミュージック'])
+            self.assertNotIn('genre',second['meta'])
             self.assertEqual([r['genre'] for r in second['trackCredits']],[['J-Pop','Music','Anime'],['Rock','Music']])
             self.assertTrue(all(r['matched'] for r in second['trackCredits']))
             # Album genre can reuse the same full English response.
             album=svc.fetch_metadata(dict(params,field='genre'))
             self.assertEqual(fetch.call_count,2);self.assertEqual(album['meta']['genre'],['J-Pop','Music'])
         mora_data={'title':'Album','artistName':'Artist','packageId':'CAT','trackList':[dict(musicId='a',title='A',trackNo=1,duration=100,composer='Not Genre')]}
-        with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), patch.object(svc.metadata.apple,'localized_track_genres') as localized:
+        with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), patch.object(svc.metadata.apple,'localized_resource') as localized:
             preview=svc.fetch_metadata(dict(params,provider='mora',url='https://mora.jp/package/123/CAT/'))
             localized.assert_not_called()
         self.assertFalse(preview['trackFieldSupported'])
@@ -308,7 +318,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(fetch.call_count,1)
         with patch.object(svc.metadata.apple.client,'catalog',side_effect=ValueError('offline')):
             svc.metadata.cache.save('apple','123','jp','en-US',json.dumps({'data':[]}))
-            with self.assertRaisesRegex(ValueError,'英文曲目分类获取失败'):svc.fetch_metadata(params)
+            self.assertEqual(svc.fetch_metadata(params)['fieldResult']['status'],'unavailable')
 
     def test_multi_field_overlay_tags_and_merge(self):
         a={'id':'a','meta':{'lyricist':['A; B','C & D'],'genre':['Rock','rock']},'sources':{'lyricist':'manual','genre':'apple'}}
@@ -342,7 +352,7 @@ class TrackMetaTests(unittest.TestCase):
         pending={'mora':url}
         with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')) as mora_fetch, \
              patch.object(svc.metadata.apple.client,'catalog',side_effect=lambda region,path,deadline:en if 'l=en-US' in path else ja) as apple_fetch, \
-             patch.object(svc.metadata.qobuz,'candidate',return_value={'url':'https://play.qobuz.com/album/oldq','meta':{}}) as qobuz_fetch:
+             patch.object(svc.metadata.qobuz,'candidate',return_value={'url':'https://play.qobuz.com/album/oldq','raw':json.dumps({'id':'oldq','tracks':{'items':[]}}),'meta':{}}) as qobuz_fetch:
             album_result=svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':pending})
             result=svc.batch_metadata({'albumId':'album','scope':'track','pendingLinks':pending})
             self.assertEqual(set(album_result['results']),{'description','release_date','copyright','genre','release_type'})
