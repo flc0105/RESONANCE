@@ -23,13 +23,14 @@ const dialogs=ref(false),preparing=ref(false),running=ref(false),stop=ref(false)
 const scopeExpanded=ref({album:false,track:false})
 function toggleScopeExpanded(s){scopeExpanded.value={...scopeExpanded.value,[s]:!scopeExpanded.value[s]}}
 const busy=computed(()=>loading.value||preparing.value||running.value||editorLoading.value||!!editing.value)
-const cached=a=>Object.values(a.status).includes('cached'),bound=a=>Object.values(a.status).some(s=>s!=='unbound')
+const cached=a=>Object.values(a.status).includes('cached')
 const count=a=>a.counts.album+a.counts.track
+const isCompleted=a=>cached(a)&&count(a)===0
 const sum=(a,s)=>a.reduce((n,r)=>n+r.counts[s],0)
-const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'cached',label:'已缓存',n:rows.value.filter(cached).length},{id:'bound',label:'已关联',n:rows.value.filter(bound).length},{id:'all',label:'全部专辑',n:rows.value.length}])
+const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'cached',label:'已缓存',n:rows.value.filter(cached).length},{id:'uncached',label:'未缓存',n:rows.value.filter(a=>!cached(a)).length},{id:'completed',label:'已补全',n:rows.value.filter(isCompleted).length},{id:'all',label:'全部专辑',n:rows.value.length}])
 const rootNames=computed(()=>Object.fromEntries(roots.value.map(r=>[r.id,r.name])))
 const filtered=computed(()=>rows.value.filter(a=>{
-  if(tab.value==='cached'&&!cached(a)||tab.value==='fillable'&&!count(a)||tab.value==='bound'&&!bound(a))return false
+  if(tab.value==='cached'&&!cached(a)||tab.value==='uncached'&&cached(a)||tab.value==='fillable'&&!count(a)||tab.value==='completed'&&!isCompleted(a))return false
   const q=keyword.value.trim().toLocaleLowerCase()
   return !q||`${a.title||''} ${a.artist||''}`.toLocaleLowerCase().includes(q)
 }))
@@ -139,7 +140,7 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
     <p class="muted batch-intro">从已关联的元数据缓存补全专辑和曲目信息。</p>
     <div class="batch-stats"><div><small>已缓存专辑</small><strong>{{tabs[1].n}}</strong></div><div><small>可补全专辑</small><strong>{{tabs[0].n}}</strong></div><div><small>Album 可补全</small><strong>{{sum(rows,'album')}}</strong></div><div><small>Track 可补全</small><strong>{{sum(rows,'track')}}</strong></div></div>
     <div class="batch-filters"><div class="batch-search"><Search class="ic"/><input v-model="keyword" class="field search-field" placeholder="搜索专辑、艺术家" :disabled="busy" aria-label="搜索专辑、艺术家"/><button v-if="keyword" class="icon-btn batch-search-clear" title="清除搜索" aria-label="清除搜索" :disabled="busy" @click="keyword=''" ><X class="ic"/></button></div></div>
-    <div class="batch-tabs" role="group" aria-label="关联状态"><button v-for="t in tabs" :key="t.id" class="batch-tab" :class="{active:tab===t.id}" :aria-pressed="tab===t.id" :disabled="busy" @click="tab=t.id"><span>{{t.label}}</span><small>{{t.n}}</small></button></div>
+    <div class="batch-tabs" role="group" aria-label="专辑筛选"><button v-for="t in tabs" :key="t.id" class="batch-tab" :class="{active:tab===t.id}" :aria-pressed="tab===t.id" :disabled="busy" @click="tab=t.id"><span>{{t.label}}</span><small>{{t.n}}</small></button></div>
     <div class="batch-inline batch-select"><UiCheckbox :model-value="pageAll" :indeterminate="pageMixed" :disabled="busy||!shownSelectable.length" aria-label="选择本页" @update:model-value="v=>toggle(shownSelectable.map(a=>a.albumId),v)">选择本页</UiCheckbox><button class="btn" :disabled="busy||!filteredSelectable.length" @click="toggle(filteredSelectable.map(a=>a.albumId),true)">全选结果</button><button class="btn" :disabled="busy||!chosen.length" @click="selected=[]">取消选择</button><span class="muted">已选 {{chosen.length}} 张<span v-if="hiddenCount"> · 其他范围 {{hiddenCount}} 张</span></span></div>
     <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="loading||editorLoading" class="muted" role="status">{{editorLoading?'正在打开元数据编辑器…':'正在加载专辑…'}}</p>
     <div class="batch-table" :class="{'batch-many-providers':providers.length>3}"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-label="选择"></th><th role="columnheader">专辑</th><th role="columnheader" v-for="p in providers" :key="p">{{providerNames[p]}}</th><th role="columnheader">Album 缺失</th><th role="columnheader">Track 缺失</th><th role="columnheader">可补全</th><th role="columnheader">操作</th></tr></thead><tbody role="rowgroup">
@@ -199,7 +200,7 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
   .batch-header-actions{gap:4px}.batch-header-actions .btn,.batch-header-actions .icon-btn{width:38px;height:38px;min-height:38px;min-width:38px;padding:0}.batch-header-actions .batch-settings{border:0;background:transparent;color:var(--muted)}.batch-header-actions .batch-settings span{display:none}.batch-header-actions .ic{width:19px;height:19px}
   .batch-page{gap:16px}.batch-page .btn{min-height:40px}.batch-mobile-label{display:block}.batch-intro{font-size:13px;line-height:1.55}
   .batch-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-stats>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;min-height:48px}.batch-stats>div:nth-child(2){border-right:0}.batch-stats>div:nth-child(-n+2){border-bottom:1px solid var(--line)}.batch-stats small{font-size:12px;line-height:1.4}.batch-stats strong{font-size:20px;margin:0;overflow-wrap:anywhere;min-width:0}
-  .batch-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}.batch-tab{gap:4px;min-height:44px;font-size:13px;padding:8px 2px;flex-wrap:wrap;white-space:normal;line-height:1.35}.batch-tab small{font-size:11px}
+  .batch-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;align-items:stretch}.batch-tab{gap:4px;min-height:44px;font-size:13px;padding:8px 2px;flex-direction:column;white-space:nowrap;line-height:1.35}.batch-tab small{font-size:11px}
   .batch-filters{display:block}.batch-search{min-width:0}.batch-search input{height:44px;min-height:44px;font-size:16px}.batch-search-clear.icon-btn{height:36px;width:36px}
   .batch-select{display:grid;grid-template-columns:1fr auto auto;gap:8px}.batch-select>.muted{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4}.batch-select .btn{padding:0 10px;min-height:36px;min-width:0;font-size:12px}.batch-select :deep(.ui-checkbox){margin-right:0;gap:6px;font-size:12px;min-height:36px}
   .batch-table{overflow:visible;border:0;border-radius:0;background:transparent}.batch-table table,.batch-table thead,.batch-table tbody{display:block;width:100%;min-width:0}.batch-table thead{display:none}.batch-table th{display:none}.batch-table td{padding:0;border:0;white-space:normal;min-width:0}.batch-table td:first-child{padding:0}

@@ -165,7 +165,7 @@ class OrganizerTests(unittest.TestCase):
             with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}) as candidate:
                 url='https://mora.jp/package/123/CAT/'
                 origin='online' if svc is self.svc else 'cache'
-                result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin)
+                result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin);self.assertNotIn('release_date',result['meta']);self.assertEqual(result['albumFieldResults']['release_date']['reason'],'value_invalid')
                 candidate.assert_called_once_with(url,['CAT'],['T1'],**({} if origin=='online' else {'raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}))
         with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
         with self.assertRaises(KeyError):manager.metadata_context({'albumId':'missing','field':'description'})

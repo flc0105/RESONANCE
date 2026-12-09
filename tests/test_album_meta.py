@@ -53,12 +53,12 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(save_meta(self.lib,'album',{'description':'Intro','copyright':' '},{'copyright':'qobuz'})['meta'],{'description':'Intro'})
 
     def test_validation_and_atomicity(self):
-        save_meta(self.lib,'album',{'release_date':'2025'}, {})
-        for invalid in ['2025-02-29','0000','2025-13-01','2025-11','2025/11-21',123]:
+        save_meta(self.lib,'album',{'release_date':'2025-11-21'}, {})
+        for invalid in ['2025','2025-02-29','0000','2025-13-01','2025-11','2025/11-21',123]:
             with self.assertRaises(ValueError): save_meta(self.lib,'album',{'description':'bad','release_date':invalid},{})
         with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':'Pop'}, {})
         with self.assertRaises(KeyError): save_meta(self.lib,'missing',{'description':'no'}, {})
-        self.assertEqual(self.lib.tracks(album='album')['album_meta']['meta'],{'release_date':'2025'})
+        self.assertEqual(self.lib.tracks(album='album')['album_meta']['meta'],{'release_date':'2025-11-21'})
         self.assertEqual(release_date('2024.02.29'),'2024-02-29')
 
     def test_move_only_complete_album_and_conflict(self):

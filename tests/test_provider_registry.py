@@ -45,6 +45,18 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(extract(apple,'album','release_type',{'name':'Foo - EP','isCompilation':False})['value'],'EP')
         with self.assertRaises(CatalogError): album_fields(apple,{'bad':{}})
 
+    def test_release_date_requires_complete_calendar_date_for_all_providers(self):
+        registry=preset_registry()
+        for provider,album_key,track_key in (('apple','releaseDate','releaseDate'),('mora','dispStartDate','startDate'),('qobuz','release_date_original','release_date_original')):
+            cfg=registry.get(provider)
+            for scope,key in (('album',album_key),('track',track_key)):
+                for invalid in ('2024','2024-02','2023-02-29','0000-01-01'):
+                    with self.subTest(provider=provider,scope=scope,value=invalid):
+                        self.assertEqual(extract(cfg,scope,'release_date',{key:invalid})['reason'],'value_invalid')
+                result=extract(cfg,scope,'release_date',{key:'2024-02-29'})
+                self.assertEqual(result['status'],'available')
+                self.assertEqual(result['value'],'2024-02-29' if scope=='album' else ['2024-02-29'])
+
     def test_custom_http_registry_end_to_end(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json'); svc=MetadataManager(lib)

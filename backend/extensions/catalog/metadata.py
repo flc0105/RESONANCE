@@ -1,5 +1,6 @@
 """Registry-driven catalog service shared by Metadata Manager and Organizer."""
 import json
+import re
 from urllib.parse import urlsplit, urljoin, urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
@@ -120,8 +121,10 @@ class OnlineMetadata:
         status.update(errors)
         result.update(meta=meta,albumFieldResults=status)
         if field in cfg['mapping']['album']: result['fieldResult']=status[field]
-        # Organizer and metadata editor use the same configured release-date mapping.
-        result['date']=meta.get('release_date') or ''
+        # A product summary may expose a year for Organizer; editable release dates require a full date.
+        summary_date=result.get('date')
+        year=summary_date.strip() if isinstance(summary_date,str) else ''
+        result['date']=meta.get('release_date') or (year if re.fullmatch(r'[0-9]{4}',year) and year!='0000' else '')
         result['requestedField']=field
         return result
 

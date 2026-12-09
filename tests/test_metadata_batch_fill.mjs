@@ -41,7 +41,7 @@ test('preview groups writes by scope, disc and stable track ID without changing 
  const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'groupWrites,plans,fields,planned,totalWrites,totalSkipped,toggleField')
  const writes=[{scope:'album',field:'record_label',value:'Label',source:'mora'},
  {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',value:['P'],source:'mora'},
- {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'release_date',value:['2020'],source:'apple'},
+ {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'release_date',value:['2020-01-01'],source:'apple'},
  {scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'producer',value:['Q'],source:'mora'}]
  const original=JSON.stringify(writes)
  vm.plans.value=[{albumId:'a',signature:'unchanged',writes,skipped:[{scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'release_date',attempts:[{provider:'apple',reason:'未提供此字段'}]},{scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',attempts:[{provider:'mora',reason:'未提供此字段'}]}]}];vm.fields.value={album:['record_label'],track:['producer','release_date']}
@@ -86,4 +86,29 @@ test('successful batch writes consume selection; refresh prunes ineligible album
  refreshFails=false;await vm.reload();assert.deepEqual(vm.selected.value,[]);assert.equal(vm.shownSelectable.value.length,0);assert.equal(vm.pageAll.value,false)
  // External edits or a changed source policy can remove eligibility during reload.
  albums=[makeAlbum('8',1),makeAlbum('9',1)];await vm.reload();vm.toggle(['8','9'],true);albums=[makeAlbum('8',0)];await vm.reload();assert.deepEqual(vm.selected.value,[]);dispose()
+})
+
+test('completed tab requires usable cache and zero fillable counts; reload updates membership',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount
+ const album=(id,status,albumCount,trackCount,missing=3)=>({albumId:id,title:id,artist:'Artist',root:'r',status:typeof status==='string'?{apple:status}:status,counts:{album:albumCount,track:trackCount},missing:{album:missing,track:missing},links:{},tracks:1})
+ let albums=[album('album-only','cached',1,0),album('track-only','cached',0,2),album('both','cached',1,2),album('zero-cached','cached',0,0,0),album('zero-missing','cached',0,0),album('zero-bound','bound',0,0),album('zero-unbound','unbound',0,0),album('mixed-cached',{apple:'bound',mora:'cached',qobuz:'unbound'},0,0),album('mixed-no-cache',{apple:'bound',mora:'unbound',qobuz:'bound'},0,0),album('no-provider',{},0,0),album('unbound-no-missing','unbound',0,0,0)]
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{album:{},track:{}}})},'tab,tabs,filtered,keyword,chosen,selected,shownSelectable,filteredSelectable,toggle,reload')
+ const ids=()=>vm.filtered.value.map(a=>a.albumId)
+ await mount()
+ assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',3],['cached','已缓存',6],['uncached','未缓存',5],['completed','已补全',3],['all','全部专辑',11]])
+ assert.deepEqual(ids(),['album-only','track-only','both'])
+ vm.tab.value='completed';assert.deepEqual(ids(),['zero-cached','zero-missing','mixed-cached']);assert.equal(vm.shownSelectable.value.length,0);assert.equal(vm.filteredSelectable.value.length,0)
+ vm.toggle(ids(),true);assert.deepEqual(vm.selected.value,['album-only','track-only','both'])
+ vm.keyword.value='zero-bound';assert.deepEqual(ids(),[]);vm.keyword.value='zero-cached';assert.deepEqual(ids(),['zero-cached']);vm.keyword.value=''
+ vm.tab.value='cached';assert.deepEqual(ids(),['album-only','track-only','both','zero-cached','zero-missing','mixed-cached'])
+ vm.tab.value='uncached';assert.deepEqual(ids(),['zero-bound','zero-unbound','mixed-no-cache','no-provider','unbound-no-missing']);assert.equal(vm.filteredSelectable.value.length,0);assert.equal(vm.shownSelectable.value.length,0)
+ vm.keyword.value='zero-bound';assert.deepEqual(ids(),['zero-bound']);vm.keyword.value='zero-cached';assert.deepEqual(ids(),[]);vm.keyword.value=''
+ vm.toggle(ids(),true);assert.deepEqual(vm.selected.value,['album-only','track-only','both'])
+ assert.equal(vm.tabs.value.find(t=>t.id==='cached').n+vm.tabs.value.find(t=>t.id==='uncached').n,albums.length)
+ vm.tab.value='all';assert.equal(ids().length,11)
+ albums=albums.map(a=>a.albumId==='album-only'?album('album-only','cached',0,0,0):a.albumId==='zero-bound'?album('zero-bound','cached',0,1):a.albumId==='zero-unbound'?album('zero-unbound','cached',0,0):a.albumId==='zero-cached'?album('zero-cached','bound',0,0):a)
+ await vm.reload();vm.tab.value='completed';assert.deepEqual(ids(),['album-only','zero-missing','zero-unbound','mixed-cached']);assert.deepEqual(vm.selected.value,['track-only','both']);assert.equal(vm.tabs.value.find(t=>t.id==='completed').n,4)
+ vm.tab.value='uncached';assert.deepEqual(ids(),['zero-cached','mixed-no-cache','no-provider','unbound-no-missing']);assert.equal(vm.tabs.value.find(t=>t.id==='uncached').n,4);assert.equal(vm.tabs.value.find(t=>t.id==='cached').n,7)
+ assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/)
+ assert.match(text,/aria-label="专辑筛选"/);assert.doesNotMatch(text,/label:'已关联'|tab.value==='bound'/)
 })

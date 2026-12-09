@@ -18,6 +18,16 @@ class MetadataManagerTests(unittest.TestCase):
             self.lib.index_track(c, dict(id='t', root='r', rel='t.flac', album_id='a', artist='A', albumartist='A', album='Album', title='T', disc=1, track=1, available=1, duration=1, tags='[]', search='T'))
         self.svc = MetadataManager(self.lib)
 
+    def test_association_search_context_preserves_album_identity(self):
+        with self.lib.db() as c:
+            self.lib.index_track(c, dict(id='earlier', root='r', rel='earlier.flac', album_id='a', artist='Guest', albumartist='A', album='Album', title='Opening', disc=1, track=0, available=1, duration=1, tags='[]', search='Opening'))
+            self.lib.index_track(c, dict(id='offline', root='r', rel='offline.flac', album_id='a', artist='Other', albumartist='A', album='Album', title='Offline', disc=0, track=0, available=0, duration=1, tags='[]', search='Offline'))
+        result = self.svc.metadata_context({'albumId':'a','field':'identifiers'})
+        self.assertEqual((result['album'], result['artist']), ('Album', 'A'))
+        self.assertNotIn('trackTitle', result)
+        self.assertNotIn('trackArtist', result)
+        self.assertNotIn('trackTitle', self.svc.metadata_context({'albumId':'a','field':'description'}))
+
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
         self.assertEqual(info['profile'], POLICY_PRESET)
