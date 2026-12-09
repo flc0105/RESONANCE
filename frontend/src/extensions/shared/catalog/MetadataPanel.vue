@@ -29,8 +29,12 @@ const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.valu
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
-const tabStates=new Map(),pending=ref({}),globalBusy=ref(false)
+const tabStates=new Map(),loadedProviders=new Set(),pending=ref({}),globalBusy=ref(false)
 const anyBusy=computed(()=>globalBusy.value||Object.keys(pending.value).length>0)
+const searchOptions=computed(()=>{
+  const title=(local.value?.album||'').trim(),artist=(local.value?.artist||'').trim()
+  return [{label:'专辑名',term:title},{label:'专辑艺人',term:artist},{label:'专辑艺人 + 专辑名',term:[artist,title].filter(Boolean).join(' ')}]
+})
 const controller=new AbortController();let noticeTimer=null,noticeVersion=0
 const valid=()=>!controller.signal.aborted
 const call=(action,params={},signal=controller.signal)=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},signal)
@@ -49,6 +53,7 @@ function patchTab(p,patch){
     if(Object.hasOwn(patch,'metadata'))setMetadata(patch.metadata)
     if(Object.hasOwn(patch,'candidates'))candidates.value=patch.candidates
     if(Object.hasOwn(patch,'url'))url.value=patch.url
+    if(Object.hasOwn(patch,'keyword'))keyword.value=patch.keyword
     if(Object.hasOwn(patch,'error'))error.value=patch.error
     if(Object.hasOwn(patch,'retry'))retryCurrent.value=patch.retry
   }else tabStates.set(p,{...tabStates.get(p),...patch})
@@ -134,7 +139,7 @@ function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value)
 async function initial(){
   const data=await request('metadata.context',{})
   if(!valid()||!data)return
-  local.value=data;keyword.value=`${data.artist} ${data.album}`
+  local.value=data;keyword.value=associationMode?searchOptions.value[0].term:`${data.artist} ${data.album}`
   providerDetails.value=data.providerDetails||[]
   providers.value=data.providers||[]
   const source=String(props.context.source||'').toLowerCase()
@@ -154,30 +159,46 @@ async function initial(){
 async function loadProvider(){
   const current=provider.value
   if(!current)return
+  loadedProviders.add(current)
   if(associationMode&&cancelledAssociations.has(current)){url.value='';return}
   const selected=associationMode&&associationCandidates.value[current]
   if(selected){url.value=selected.url;setMetadata(selected);return}
   const ref=linkedProduct(current);url.value=ref
-  if(await useCached(current,ref))return
-  if(ref&&provider.value===current)await fetchMetadata(ref)
+  if(!associationMode&&await useCached(current,ref))return
+  if(ref&&provider.value===current){
+    const searchError=associationMode?error.value:'',searchRetry=retryCurrent.value
+    await fetchMetadata(ref)
+    if(valid()&&searchError)patchTab(current,{error:searchError,retry:searchRetry})
+  }
 }
 async function switchProvider(value){
   if(globalBusy.value||!valid()||!providers.value.includes(value)||provider.value===value)return
   if(provider.value)tabStates.set(provider.value,{metadata:metadata.value,url:url.value,keyword:keyword.value,candidates:candidates.value,error:error.value,retry:retryCurrent.value})
   provider.value=value;const saved=tabStates.get(value)
-  setMetadata(saved?.metadata||null);keyword.value=saved?.keyword??keyword.value;url.value=saved?.url??linkedProduct(value);candidates.value=saved?.candidates||[];error.value=saved?.error||'';retryCurrent.value=saved?.retry||null;dismissNotice();updateBusy()
-  if(!saved&&!Object.hasOwn(pending.value,value))await loadProvider()
+  setMetadata(saved?.metadata||null);keyword.value=saved?.keyword??(associationMode?searchOptions.value[0].term:keyword.value);url.value=saved?.url??linkedProduct(value);candidates.value=saved?.candidates||[];error.value=saved?.error||'';retryCurrent.value=saved?.retry||null;dismissNotice();updateBusy()
+  if((!saved||(associationMode&&!loadedProviders.has(value)))&&!Object.hasOwn(pending.value,value))await loadProvider()
 }
 async function search(value=keyword.value){
-  const p=provider.value,term=typeof value==='string'?value:keyword.value
-  if(busy.value||!local.value||!p||!term.trim())return
-  keyword.value=term;candidates.value=[];if(!associationMode)setMetadata(null)
+  return searchProvider(provider.value,typeof value==='string'?value:keyword.value)
+}
+async function searchProvider(p,term){
+  if(!valid()||globalBusy.value||Object.hasOwn(pending.value,p)||!local.value||!p||!term.trim())return
+  patchTab(p,{keyword:term,candidates:[]});if(!associationMode)setMetadata(null)
   const params={provider:p,keyword:term}
   const data=await request('metadata.search',params,retryLookup(p,'metadata.search',params))
-  if(!valid()||!data)return
-  const message=data.length?'':'没有找到商品，请更换关键词或输入商品链接'
-  patchTab(p,{candidates:data,error:message})
-  if(provider.value===p)await showNotice(data.length?`找到 ${data.length} 个商品`:message,!data.length)
+  if(!valid())return
+  if(data){
+    const message=data.length?'':'没有找到商品，请更换关键词或输入商品链接'
+    patchTab(p,{candidates:data,error:message})
+    if(provider.value===p)await showNotice(data.length?`找到 ${data.length} 个商品`:message,!data.length)
+  }
+  // A tab first opened during a batch search still needs its saved product preview.
+  if(associationMode&&provider.value===p&&!loadedProviders.has(p)&&!Object.hasOwn(pending.value,p))await loadProvider()
+}
+async function searchAll(){
+  if(!associationMode||anyBusy.value||!local.value||!keyword.value.trim())return
+  const term=keyword.value
+  await Promise.all(providers.value.map(p=>searchProvider(p,term)))
 }
 async function fetchMetadata(value,refresh=false){
   const p=provider.value
@@ -225,7 +246,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
-    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
+    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small><button v-if="associationMode" type="button" class="org-association-search-all" :disabled="anyBusy||!providers.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/>一键搜索</button></div>
     <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 暂不提供 {{fieldLabels[field]}}</p>
@@ -258,7 +279,15 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
       <details><summary>曲目列表</summary><ol><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol></details>
       <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
     </div>
-    <div class="org-search"><input class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
+    <div class="org-keyword-field">
+      <div v-if="associationMode&&local" class="org-search-caption">
+        <label for="association-search-keyword">搜索关键词</label>
+        <span class="org-search-links">
+          <button v-for="(option,i) in searchOptions" :key="i" type="button" class="org-search-link" :disabled="busy||!option.term" @click="keyword=option.term">{{option.label}}</button>
+        </span>
+      </div>
+      <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
+    </div>
     <label>{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
@@ -267,7 +296,20 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
+.org-association-search-all{appearance:none;display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;padding:0 4px;background:none;border:0;border-radius:4px;font:inherit;font-size:13px;font-weight:550;line-height:1.5;color:var(--accent);white-space:nowrap;cursor:pointer}
+.org-association-search-all .ic{width:14px;height:14px;flex:none}
+.org-association-search-all:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
+.org-association-search-all:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.org-association-search-all:disabled{opacity:.5;cursor:default}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
+
+.org-keyword-field{display:grid;gap:7px;min-width:0}
+.org-search-caption{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;font-size:13px}
+.org-search-links{display:inline-flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;min-width:0}
+.org-search-link{appearance:none;background:none;border:0;padding:0;font:inherit;font-size:12px;line-height:1.8;color:var(--accent);cursor:pointer;white-space:nowrap}
+.org-search-link:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
+.org-search-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.org-search-link:disabled{opacity:.5;cursor:default}
 
 .org-product-head{flex-wrap:nowrap}
 .org-product-head>strong{flex:1;min-width:0}

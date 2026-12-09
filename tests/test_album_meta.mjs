@@ -455,7 +455,7 @@ test('parallel association requests keep per-provider results and commit only co
   waits.get('apple')({url:'apple-id',productRef:'apple-id'});await apple;assert.equal(vm.provider.value,'qobuz');assert.equal(vm.metadata.value,null)
   waits.get('qobuz')([{url:'q-id'}]);await q;assert.deepEqual(vm.candidates.value,[{url:'q-id'}]);assert.equal(vm.anyBusy.value,true)
   await vm.acceptField();assert.equal(calls.some(c=>c.action==='metadata.associate'),false)
-  await vm.switchProvider('apple');assert.equal(vm.metadata.value.url,'apple-id');assert.equal(vm.keyword.value,'A B');assert.equal(vm.busy.value,false)
+  await vm.switchProvider('apple');assert.equal(vm.metadata.value.url,'apple-id');assert.equal(vm.keyword.value,'B');assert.equal(vm.busy.value,false)
   waits.get('mora')({url:'mora-id',productRef:'mora-id'});await mora;assert.equal(vm.metadata.value.url,'apple-id');assert.equal(vm.anyBusy.value,false)
   await vm.switchProvider('mora');assert.equal(vm.metadata.value.url,'mora-id');await vm.switchProvider('qobuz');assert.deepEqual(vm.candidates.value,[{url:'q-id'}]);assert.equal(vm.keyword.value,'Q query')
   await vm.acceptField();assert.deepEqual(calls.at(-1).p.links,{apple:'apple-id',mora:'mora-id'})
@@ -496,4 +496,67 @@ test('association preflight uses current configured candidates and live provider
  const custom={id:'fixture',label:'External Demo',enabled:true}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'fixture',preflightMissing:['fixture','apple','disabled','fixture']}}),defineEmits:()=>()=>{},dispatch:async()=>({artist:'A',album:'B',providers:['fixture','apple','mora'],providerDetails:[custom,{id:'apple',label:'Renamed Apple',enabled:true},{id:'mora',label:'mora',enabled:true},{id:'disabled',label:'Disabled',enabled:false}],links:{}})},'provider,notice,providers')
  await mount();assert.equal(vm.provider.value,'fixture');assert.deepEqual(vm.providers.value,['fixture','apple','mora']);assert.match(vm.notice.value,/当前来源规范/);assert.match(vm.notice.value,/External Demo、Renamed Apple/);assert.doesNotMatch(vm.notice.value,/Disabled|mora/);dispose()
+})
+
+
+test('association search shortcuts and one-click search share the current keyword across enabled providers only',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[],waiting=new Map();let mount,dispose
+ const ids=['apple','mora','qobuz','fixture']
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'apple'}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,p)=>{
+   calls.push({action,p});if(action==='metadata.context')return {artist:' Album Artist ',album:' Album ',providers:ids,links:{qobuz:'saved'}}
+   if(action==='metadata.search')return new Promise((resolve,reject)=>waiting.set(p.provider,{resolve,reject}))
+   if(action==='metadata.fetch')return {url:p.url,productRef:p.url}
+   throw Error('unexpected action '+action)
+ }},'keyword,searchOptions,searchAll,search,switchProvider,provider,candidates,metadata,anyBusy,busy,associationChanges,error,retryCurrent,acceptField,fetchMetadata')
+ await mount();assert.equal(vm.keyword.value,'Album');assert.deepEqual(vm.searchOptions.value.map(o=>o.term),['Album','Album Artist','Album Artist Album'])
+ vm.keyword.value=vm.searchOptions.value[1].term;assert.equal(vm.keyword.value,'Album Artist');vm.keyword.value=vm.searchOptions.value[2].term;assert.equal(vm.keyword.value,'Album Artist Album')
+ vm.keyword.value='manual'
+ // Existing chosen product remains intact while searching.
+ await vm.fetchMetadata('chosen');const batch=vm.searchAll();assert.equal(waiting.size,4);assert.equal(vm.anyBusy.value,true)
+ assert.deepEqual(calls.filter(c=>c.action==='metadata.search').map(c=>[c.p.provider,c.p.keyword]),ids.map(p=>[p,'manual']))
+ await vm.searchAll();assert.equal(calls.filter(c=>c.action==='metadata.search').length,4)
+ await vm.switchProvider('qobuz');assert.equal(vm.keyword.value,'manual');assert.equal(vm.busy.value,true)
+ waiting.get('apple').resolve([{url:'apple-result'}]);waiting.get('fixture').resolve([{url:'fixture-result'}]);waiting.get('mora').reject(Error('offline'));waiting.get('qobuz').resolve([{url:'qobuz-result'}]);await batch
+ assert.equal(vm.anyBusy.value,false);assert.deepEqual(vm.candidates.value,[{url:'qobuz-result'}]);assert.equal(vm.metadata.value.url,'saved')
+ assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,2);assert.deepEqual(vm.associationChanges.value,{apple:'chosen'})
+ await vm.switchProvider('apple');assert.equal(vm.metadata.value.url,'chosen');assert.deepEqual(vm.candidates.value,[{url:'apple-result'}])
+ await vm.switchProvider('mora');assert.equal(vm.error.value,'offline');assert.equal(typeof vm.retryCurrent.value,'function')
+ const retry=vm.retryCurrent.value();waiting.get('mora').resolve([{url:'mora-result'}]);await retry;assert.deepEqual(vm.candidates.value,[{url:'mora-result'}]);assert.equal(vm.error.value,'')
+ await vm.switchProvider('fixture');assert.deepEqual(vm.candidates.value,[{url:'fixture-result'}]);assert.equal(vm.keyword.value,'manual')
+ vm.keyword.value=' ';await vm.searchAll();assert.equal(calls.filter(c=>c.action==='metadata.search').length,5)
+ assert.equal(calls.some(c=>c.action==='metadata.associate'),false);assert.equal(events.some(e=>e[0]==='result'),false);dispose()
+})
+
+test('association batch aborts all searches on close and preserves original single-field default',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose;const signals=[]
+ function panel(field){return make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field}}),defineEmits:()=>()=>{},dispatch:async(ext,action,p,signal)=>{if(action==='metadata.context')return {artist:'A',album:'B',providers:['apple','mora'],links:{}};signals.push(signal);return new Promise(()=>{})}},'keyword,searchAll,candidates,associationChanges')}
+ let vm=panel('description');await mount();assert.equal(vm.keyword.value,'A B');await vm.searchAll();assert.equal(signals.length,0);dispose()
+ vm=panel('identifiers');await mount();assert.equal(vm.keyword.value,'B');const batch=vm.searchAll();assert.equal(signals.length,2);dispose();await batch;assert.ok(signals.every(s=>s.aborted));assert.deepEqual(vm.candidates.value,[]);assert.deepEqual(vm.associationChanges.value,{})
+})
+
+
+test('association keyword shortcuts are inline label links without a selected or tab state',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue')
+ const caption=text.match(/<div v-if="associationMode&&local" class="org-search-caption">([\s\S]*?)<\/div>/)?.[1]
+ assert.ok(caption);assert.match(caption,/<label for="association-search-keyword">搜索关键词<\/label>/)
+ assert.match(caption,/<span class="org-search-links">[\s\S]*class="org-search-link"[\s\S]*@click="keyword=option.term"/)
+ assert.doesNotMatch(caption,/aria-pressed|aria-selected|role="tab|class="btn|searchAll/)
+ assert.doesNotMatch(text,/activeSearchOption|org-search-options|org-search-tools/)
+ const style=text.match(/\.org-search-link\{([^}]+)\}/)?.[1]
+ assert.ok(style);assert.match(style,/background:none/);assert.match(style,/border:0/);assert.match(style,/padding:0/)
+ const header=text.match(/<div v-if="local" class="org-status">([^\n]*?)<\/div>/)?.[1]
+ assert.ok(header);assert.match(header,/@click="searchAll"><Search class="ic" aria-hidden="true"\/>一键搜索<\/button>/)
+ assert.ok(text.indexOf('class="org-status"')<text.indexOf('class="org-inline org-provider-tabs"'))
+ const searchRow=text.match(/<div class="org-search"><input :id="associationMode\?'association-search-keyword':undefined"([^\n]*?)<\/div>/)?.[1]
+ assert.ok(searchRow);assert.match(searchRow,/@click="search"><Search class="ic"\/>搜索<\/button>$/)
+ assert.doesNotMatch(searchRow,/searchAll|一键搜索/)
+ assert.equal((text.match(/@click="searchAll"/g)||[]).length,1)
+ assert.match(header,/<button v-if="associationMode" type="button" class="org-association-search-all" :disabled="anyBusy\|\|!providers.length\|\|!keyword.trim\(\)" @click="searchAll"/)
+ const action=text.match(/\.org-association-search-all\{([^}]+)\}/)?.[1]
+ assert.ok(action);assert.match(action,/background:none/);assert.match(action,/border:0/);assert.match(action,/line-height:1\.5/);assert.match(action,/margin-left:auto/)
+ assert.doesNotMatch(action,/(?:^|;)(?:min-|max-)?height:/)
+ assert.match(text,/\.org-association-search-all:focus-visible\{[^}]*outline:/)
+ assert.match(text,/\.org-association-search-all:disabled\{[^}]*opacity:/)
+ assert.match(text,/<label>\{\{descriptor.inputLabel\|\|'专辑链接或 ID'\}\}/)
+ assert.match(text,/class="org-inline org-provider-tabs"/)
 })
