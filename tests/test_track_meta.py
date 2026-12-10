@@ -259,7 +259,6 @@ class TrackMetaTests(unittest.TestCase):
 
     def test_product_isrc_preview_compares_only_valid_unambiguous_matched_tags(self):
         from backend.extensions.catalog.track_credits import isrc_preview
-        from backend.extensions.catalog.registry import preset_registry
         from backend.sources import MORA_ISRC
         rows = [local('a','A',1,[(MORA_ISRC,'jp-abc-25-12345'),('ISRC','USABC2512345')]),
                 local('b','B',2,[('ISRC','JPABC2512346')]),
@@ -270,11 +269,47 @@ class TrackMetaTests(unittest.TestCase):
         songs = [apple_song(str(i),r['title'],r['track'],isrc=v) for i,(r,v) in enumerate(zip(rows,['USABC2512345','jp-abc-25-12346','USABC2512346',None,'USABC2512347','USABC2512348','USABC2512349',None]),1)]
         songs[5]['attributes']['durationInMillis']=200000  # different recording; no match
         result={'raw':json.dumps(apple_response(songs)), 'catalogs':['123']}
-        registry=preset_registry()
-        preview=isrc_preview(registry.get('apple'),result,rows)
+        from backend.extensions.catalog.metadata import OnlineMetadata
+        metadata=OnlineMetadata()
+        preview=isrc_preview(metadata,'apple',result,rows)
         self.assertEqual(preview['isrcConflicts'],[dict(id='a',title='A',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
         self.assertEqual([t['isrc'] for t in preview['productTracks']],['USABC2512345','JPABC2512346','USABC2512346','','USABC2512347','USABC2512348','USABC2512349',''])
-        self.assertEqual(isrc_preview(registry.get('mora'),result,rows),{})
+        self.assertEqual(isrc_preview(metadata,'mora',result,rows),{})
+
+    def test_isrc_preview_uses_mapping_not_matching_path_for_registered_provider(self):
+        from copy import deepcopy
+        from backend.extensions.catalog.track_credits import isrc_preview, cached_isrc_values
+        from backend.extensions.catalog.registry import validate
+        from backend.extensions.catalog.metadata import OnlineMetadata
+        from backend.extensions.catalog.handlers import register_handler
+        metadata=OnlineMetadata()
+        cfg=deepcopy(metadata.registry.get('apple'))
+        cfg['id']='example-isrc'
+        cfg['matching']['remoteTrack'].pop('isrc')
+        cfg['mapping']['track']['isrc']={'handler':'test.isrc219','inputs':{'code':'recordingCode'}}
+        register_handler('test.isrc219',lambda code:code)
+        cfg=validate(cfg)
+        rows=[local('a','A',1,[('ISRC','JPABC2512345')]),local('b','B',2)]
+        data=apple_response([apple_song('1','A',1,recordingCode='US-ABC-25-12345'),apple_song('2','B',2,recordingCode='bad')])
+        result={'raw':json.dumps(data),'catalogs':['123'],'url':'123'}
+        with patch.dict(metadata.registry.configs,{'example-isrc':cfg}):
+            self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['productTracks'],[{'title':'A','isrc':'USABC2512345'},{'title':'B','isrc':''}])
+            self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['isrcConflicts'][0]['remoteIsrc'],'USABC2512345')
+            self.assertEqual(cached_isrc_values(metadata,{'example-isrc':result},rows),{'a':{'example-isrc':'USABC2512345'}})
+            cfg['mapping']['track']['isrc']={'path':'recordingCode','resource':'tracks_en','joinBy':'track_id'}
+            with patch.object(metadata,'resource',return_value=(data,'cache')) as resource:
+                self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['productTracks'][0]['isrc'],'USABC2512345')
+                resource.assert_called_once_with('example-isrc','tracks_en','123',cache_only=True)
+            with patch.object(metadata,'resource',side_effect=FileNotFoundError('missing')):
+                self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['isrcConflicts'],[])
+
+    def test_provider_diagnostic_matching_does_not_follow_local_isrc(self):
+        from backend.extensions.catalog.track_credits import cached_isrc_values
+        from backend.extensions.catalog.metadata import OnlineMetadata
+        metadata=OnlineMetadata()
+        rows=[local('a','A',1,[('ISRC','USABC2512346')]),local('b','B',2,[('ISRC','USABC2512345')])]
+        result={'raw':json.dumps(apple_response([apple_song('1','A',1,isrc='USABC2512345'),apple_song('2','B',2,isrc='USABC2512346')])), 'catalogs':['123']}
+        self.assertEqual(cached_isrc_values(metadata,{'apple':result},rows),{'a':{'apple':'USABC2512345'},'b':{'apple':'USABC2512346'}})
 
     def test_unique_isrc_and_version(self):
         row=local('a','A',4,[('ISRC','JP123')]); remote=apple_response([apple_song('1','A',2,'X',isrc='JP123')])

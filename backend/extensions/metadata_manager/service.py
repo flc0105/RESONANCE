@@ -146,7 +146,7 @@ class MetadataManager:
         self.check_provider(params)
         result = self._fetch(params, self.metadata_context(params))
         with self.library.db() as c:
-            result.update(isrc_preview(self.metadata.registry.get(params['provider']), result,
+            result.update(isrc_preview(self.metadata, params['provider'], result,
                                        album_rows(c, params['albumId'])))
         return result
 
@@ -324,7 +324,7 @@ class MetadataManager:
                 rows = album_rows(c, params['albumId'])
             for provider, candidate in resolved.items():
                 if provider in used:
-                    preview = isrc_preview(self.metadata.registry.get(provider), candidate, rows)
+                    preview = isrc_preview(self.metadata, provider, candidate, rows)
                     conflicts.extend(dict(row, provider=provider) for row in preview.get('isrcConflicts', []))
         return dict(results=results, missing=missing, isrcConflicts=conflicts)
 

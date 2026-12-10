@@ -2,7 +2,7 @@
 import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
-from ..catalog.track_credits import TRACK_FIELDS, isrc_preview
+from ..catalog.track_credits import TRACK_FIELDS, isrc_preview, cached_isrc_values
 from ..catalog.results import failure
 from .service import FIELD_KEYS
 
@@ -32,13 +32,22 @@ def signature(plan):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def isrc_mismatch(row, overlay):
-    """Compare original tag evidence with an actually saved ISRC, never a fallback."""
-    saved = overlay.get('meta', {}).get('isrc', [])
-    if len(saved) != 1 or not (value := track_meta.isrc_value(saved[0])):
-        return False
-    tags = track_meta.isrc_tags(row)
-    return bool(tags and tags[0] != value)
+def isrc_diagnostics(rows, overlays, provider_values):
+    """Report both independent comparisons with original and saved evidence."""
+    details = []
+    for row in rows:
+        overlay = overlays.get(row['id'], {})
+        saved = overlay.get('meta', {}).get('isrc', [])
+        saved = track_meta.isrc_value(saved[0]) if len(saved) == 1 else ''
+        original = next(iter(track_meta.isrc_tags(row)), '')
+        providers = provider_values.get(row['id'], {})
+        tag_mismatch = bool(original and saved and original != saved)
+        provider_mismatch = len(set(providers.values())) > 1
+        if tag_mismatch or provider_mismatch:
+            details.append(dict(id=row['id'], title=row['title'], disc=row['disc'], track=row['track'],
+                                tagIsrc=original, savedIsrc=saved, savedSource=overlay.get('sources', {}).get('isrc'),
+                                providers=providers, tagMismatch=tag_mismatch, providerMismatch=provider_mismatch))
+    return details
 
 
 def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
@@ -161,12 +170,14 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     # Compare each actually used product once; field selections filter these conflicts at apply time.
     used = {w['source'] for w in writes}
     conflicts = [dict(row, provider=p) for p, candidate in candidates.items() if compare_isrc and p in used
-                 for row in isrc_preview(service.metadata.registry.get(p), candidate, rows).get('isrcConflicts', [])]
+                 for row in isrc_preview(service.metadata, p, candidate, rows).get('isrcConflicts', [])]
+    diagnostics = isrc_diagnostics(rows, overlays, cached_isrc_values(service.metadata, candidates, rows))
     first = rows[0]
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
-                isrcMismatchCount=sum(isrc_mismatch(r, overlays.get(r['id'], {})) for r in rows),
+                isrcMismatchCount=len(diagnostics), tagIsrcMismatchCount=sum(r['tagMismatch'] for r in diagnostics),
+                providerIsrcMismatchCount=sum(r['providerMismatch'] for r in diagnostics), isrcDiagnostics=diagnostics,
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
                 skipped=skipped, fields=fields, writes=writes, isrcConflicts=conflicts, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
 
@@ -180,7 +191,7 @@ def list_albums(service, params):
         albums = []
         for aid in ids:
             data = plan_album(service, c, aid, fields, profile, compare_isrc=False)
-            albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped', 'isrcConflicts')})
+            albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped', 'isrcConflicts', 'isrcDiagnostics')})
     return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.roots()],
             'profile': profile, 'providerDetails':service.metadata.registry.describe()}
 

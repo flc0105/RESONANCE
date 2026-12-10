@@ -996,3 +996,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Node 全量 345/345 通过，包括标准编辑器在无扩展时编辑、按当前页签清空、保留另一页签草稿及待保存关联；实际扩展 Host 执行、确认、取消、加载失败重试、关闭、Abort 与退出会话；单项、批量获取及现有 ISRC/Partial 筛选回归。
 - Python 专项 93/93 通过，包括专辑与曲目外置元数据独立清空、事务回滚和商品关联保留；本轮未改变后端生产代码。
 - 修改后的 JS 与 Vue script 语法检查通过。Vite 正式构建执行时报 `vite: not found`，未完成真实应用浏览器联调。
+
+## v0.1.219
+
+- Python 相关专项 97/97 通过：标准映射 Handler、无 matching ISRC 路径、缓存附加资源、自由注册 Provider 及角色隔离；平台间检查独立于本地标签、已保存值和来源优先级；两类冲突去重、无效值、时长不匹配及诊断只读。包含 v217 批量确认及 v218 清空作用域回归。
+- Node 全量 346/346 通过：二级筛选及专辑去重统计、现有明细入口、共享确认及标准编辑器边界回归。Python 与修改后的 Vue script 语法检查通过。
+- Chromium 独立渲染新筛选和诊断明细结构与实际组件 CSS（320/360/390/540/768/1200px），列对齐、无重叠及无横向溢出。正式 Vite 构建执行失败（vite not found），未进行完整应用浏览器联调；未执行 Python 全量测试。

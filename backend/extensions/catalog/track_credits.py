@@ -26,7 +26,6 @@ def positive(value):
 def remote_rows(cfg, result, protected, field, resource=None):
     data=decode(cfg,result['raw'])
     spec=cfg['matching']['remoteTrack']
-    rule=cfg['mapping']['track'][field]
     joined={}
     if resource is not None:
         for t in track_roots(cfg,resource):
@@ -79,7 +78,7 @@ def disc_positions(rows):
     return positions
 
 
-def matched_rows(cfg, result, rows, remote):
+def matched_rows(cfg, result, rows, remote, *, use_isrc=True):
     local = [local_row(r, cfg, result['catalogs']) for r in rows]
     # mora omits disc numbers on single-disc releases. Keep unknown discs
     # unmatched by position when either release indicates multiple discs.
@@ -103,7 +102,7 @@ def matched_rows(cfg, result, rows, remote):
         return bool(l['duration'] and r['duration'] and compatible(l, r))
 
     def identity_conflict(l, r):
-        return bool(l['isrc'] and r['isrc'] and l['isrc'] != r['isrc'])
+        return bool(use_isrc and l['isrc'] and r['isrc'] and l['isrc'] != r['isrc'])
 
     def same_title(l, r):
         return bool(text(l['title']) and text(l['title']) == text(r['title']))
@@ -130,7 +129,7 @@ def matched_rows(cfg, result, rows, remote):
 
     for l in local:
         candidates = [i for i,r in enumerate(remote) if l['provider_id'] and l['provider_id']==r['id']]
-        if not candidates:
+        if not candidates and use_isrc:
             candidates = [i for i,r in enumerate(remote) if l['isrc'] and l['isrc']==r['isrc']]
         if not candidates:
             positions = [i for i,r in enumerate(remote) if same_position(l,r) or
@@ -169,17 +168,51 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
     return out
 
 
-def isrc_preview(cfg, result, rows):
-    """Shared product preview: compare original tags only for one-to-one matched tracks."""
-    if cfg['mapping']['track']['isrc'] is None or not cfg['matching']['remoteTrack'].get('isrc'):
+def product_isrc_rows(metadata, provider, result):
+    """Extract ISRC via the standard mapping, including already cached resources."""
+    cfg = metadata.registry.get(provider)
+    rule = cfg['mapping']['track']['isrc']
+    if rule is None:
+        return []
+    if isinstance(rule, dict) and 'resource' in rule:
+        try:
+            resource, _ = metadata.resource(provider, rule['resource'], result['url'], cache_only=True)
+            return list(remote_rows(cfg, result, (), 'isrc', resource))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            # An unavailable optional resource must not block the product preview.
+            pass
+    return list(remote_rows(cfg, result, (), 'isrc'))
+
+
+def mapped_isrc(row):
+    values = row['fieldResult']['value'] if row and row['fieldResult']['status'] == 'available' else None
+    return isrc_value(values[0]) if isinstance(values, list) and len(values) == 1 else ''
+
+
+def isrc_preview(metadata, provider, result, rows):
+    """Compare original tags only for one-to-one matched tracks."""
+    remote = product_isrc_rows(metadata, provider, result)
+    if not remote:
         return {}
-    remote = list(remote_rows(cfg, result, (), 'isrc'))
-    tracks = [dict(title=r['title'], isrc=isrc_value(r['isrc'])) for r in remote]
+    tracks = [dict(title=r['title'], isrc=mapped_isrc(r)) for r in remote]
     tags = {r['id']: next(iter(isrc_tags(r)), '') for r in rows}
     conflicts = []
-    for l, r in matched_rows(cfg, result, rows, remote):
-        original, online = tags[l['id']], isrc_value(r['isrc']) if r else ''
+    for l, r in matched_rows(metadata.registry.get(provider), result, rows, remote):
+        original, online = tags[l['id']], mapped_isrc(r)
         if original and online and original != online:
             conflicts.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'],
                                   tagIsrc=original, remoteIsrc=online))
     return dict(productTracks=tracks, isrcConflicts=conflicts)
+
+
+def cached_isrc_values(metadata, candidates, rows):
+    """Compare matched recordings independently of the ISRC being audited."""
+    values = {}
+    for provider, result in candidates.items():
+        remote = product_isrc_rows(metadata, provider, result)
+        if not remote:
+            continue
+        for local, matched in matched_rows(metadata.registry.get(provider), result, rows, remote, use_isrc=False):
+            if value := mapped_isrc(matched):
+                values.setdefault(local['id'], {})[provider] = value
+    return values
