@@ -86,7 +86,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             self.assertEqual(links_for(c,'album'),{'apple':'123','mora':self.mora,'qobuz':AID})
         self.assertEqual(self.db_state()[2:],before[2:])
         with self.assertRaises(ValueError): self.apply(plan)
-        new = self.preview(); self.apply(new)
+        new = self.preview(); self.apply(new, confirmIsrc=True)
         self.assertEqual(self.preview()['writes'],[])
         with self.lib.db() as c:
             self.assertEqual(saved(c,'a')['meta']['composer'],['Remote C'])
@@ -189,6 +189,53 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.db_state(),before)
         for network in self.network: network.assert_not_called()
 
+    def test_preview_conflicts_require_confirmation_only_for_selected_sources(self):
+        from backend.sources import MORA_ISRC
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'jp-abc-25-12345'),('ISRC','USABC2512345')]), 'a'))
+        before = self.db_state()
+        plan = self.preview({'album':['description','record_label'],'track':['isrc']})
+        self.assertEqual([(t['id'],t['provider'],t['tagIsrc'],t['remoteIsrc']) for t in plan['isrcConflicts']], [('a','apple','JPABC2512345','USABC2512345')])
+        self.assertEqual(self.db_state(),before)
+        for invalid in (None,False,1,'true'):
+            with self.assertRaisesRegex(ValueError,'ISRC 不一致'):
+                self.apply(plan, confirmIsrc=invalid)
+            self.assertEqual(self.db_state(),before)
+        # A selected field sourced only from mora does not adopt Apple.
+        self.assertEqual(self.apply(plan,applyFields={'album':['record_label'],'track':[]})['counts'],{'album':1,'track':0})
+        plan=self.preview({'album':[],'track':['isrc']})
+        self.apply(plan,confirmIsrc=True)
+        with self.lib.db() as c: self.assertEqual(saved(c,'a')['meta']['isrc'],['USABC2512345'])
+        for network in self.network: network.assert_not_called()
+
+    def test_qobuz_album_only_preview_checks_isrc_and_signature(self):
+        import hashlib
+        data,raw,ctx=response('Qobuz intro')
+        data['tracks']['items'][0].update(title='A', duration=100, isrc='GBABC2512345')
+        raw=json.dumps(data).encode();ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest()
+        self.svc.metadata.qobuz.connection.save_settings(CFG)
+        self.svc.metadata.qobuz.cache.save(CFG,AID,raw,ctx)
+        plan=self.preview({'album':['description'],'track':[]})
+        self.assertEqual([w['source'] for w in plan['writes']],['qobuz'])
+        self.assertEqual([(t['provider'],t['remoteIsrc']) for t in plan['isrcConflicts']],[('qobuz','GBABC2512345')])
+        before=self.db_state()
+        with self.assertRaisesRegex(ValueError,'ISRC 不一致'): self.apply(plan)
+        self.assertEqual(self.db_state(),before)
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ISRC','GBABC2512345')]),'a'))
+        with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan,confirmIsrc=True)
+        plan=self.preview({'album':['description'],'track':[]})
+        self.assertEqual(plan['isrcConflicts'],[])
+        self.apply(plan)
+        for network in self.network: network.assert_not_called()
+
+    def test_preview_no_conflict_for_equal_or_missing_original_isrc(self):
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([('ISRC','us-abc-25-12345')]),'a'))
+        plan=self.preview({'album':[],'track':['isrc']})
+        self.assertEqual(plan['isrcConflicts'],[])
+        self.apply(plan)
+
     def test_tag_suggestions_do_not_skip_composer_and_isrc_and_are_persisted(self):
         fields={'album':[],'track':['composer','isrc']}
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
@@ -196,7 +243,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
             ('a','composer'):(['Remote C'],'mora'),('a','isrc'):(['USABC2512345'],'apple'),
             ('b','isrc'):(['JPXYZ2512345'],'apple')})
-        self.apply(plan)
+        self.apply(plan, confirmIsrc=True)
         with self.lib.db() as c:
             a=saved(c,'a'); b=saved(c,'b')
             self.assertEqual(a['meta']['isrc'],['USABC2512345'])
@@ -233,7 +280,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.db_state(),before)
         next_plan=self.preview()
         self.assertFalse(any(w['field']=='record_label' for w in next_plan['writes']))
-        self.apply(next_plan)
+        self.apply(next_plan, confirmIsrc=True)
         with self.lib.db() as c:
             self.assertEqual(get_meta(c,'album')['meta']['record_label'],'Manual label')
 
@@ -277,7 +324,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.cache_mora()
         plan=self.preview({'album':[],'track':['composer']})
         self.assertEqual([(w['trackId'],w['value'],w['source']) for w in plan['writes']], [('a',['Apple C'],'apple')])
-        self.apply(plan)
+        self.apply(plan, confirmIsrc=True)
         with self.lib.db() as c:
             self.assertEqual(saved(c,'a')['meta']['composer'],['Apple C'])
             self.assertEqual(saved(c,'a')['sources']['composer'],'apple')
@@ -293,7 +340,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         fields={'album':[],'track':['composer']}
         plan=self.preview(fields)
         self.assertEqual([(w['trackId'],w['value'],w['source']) for w in plan['writes']], [('a',['Apple C'],'apple')])
-        self.apply(plan)
+        self.apply(plan, confirmIsrc=True)
         with self.lib.db() as c:
             self.assertEqual(saved(c,'a')['sources']['composer'],'apple')
             self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])

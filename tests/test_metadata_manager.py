@@ -74,6 +74,9 @@ class MetadataManagerTests(unittest.TestCase):
         apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','recordLabel':'Apple label','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','releaseDate':'2022-01-12','isrc':'JPABC2512345','genreNames':['Rock']}}]}}}]}
         mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','arranger':'mora Arranger','producer':'mora Producer','master':'mora track rights','startDate':'2022-01-12'}]}
         qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'copyright':'Qobuz track rights','isrc':'USABC2512345','release_date_original':'2022-01-12'}]}}
+        from backend.sources import MORA_ISRC
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'JP-ABC-25-12345'),('ISRC','USABC2512345')]),'t'))
         refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
         fields = ('description','release_date','copyright','genre','record_label','release_type',*TRACK_FIELDS,'identifiers')
         with patch.object(self.svc.metadata.apple,'search',return_value=[{'url':'123'}]) as apple_search, \
@@ -90,6 +93,13 @@ class MetadataManagerTests(unittest.TestCase):
                         self.assertTrue(self.svc.search_metadata(params))
                         result = self.svc.fetch_metadata(params)
                         self.assertTrue(result['raw'])
+                        if provider == 'mora':
+                            self.assertNotIn('productTracks',result)
+                            self.assertNotIn('isrcConflicts',result)
+                        else:
+                            online = 'JPABC2512345' if provider == 'apple' else 'USABC2512345'
+                            self.assertEqual(result['productTracks'],[{'title':'T','isrc':online}])
+                            self.assertEqual(result['isrcConflicts'],[] if provider == 'apple' else [dict(id='t',title='T',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc=online)])
                         if field == 'copyright': self.assertEqual(result['meta']['copyright'], {'apple':'Apple rights','mora':'mora rights','qobuz':'Qobuz rights'}[provider])
                         if field == 'record_label': self.assertEqual(result['meta']['record_label'], {'apple':'Apple label','mora':'mora label','qobuz':'Qobuz label'}[provider])
                         if field == 'release_type': self.assertEqual(result['meta'].get('release_type'), 'Album' if provider=='apple' else None)
@@ -103,6 +113,26 @@ class MetadataManagerTests(unittest.TestCase):
             for search in (apple_search,mora_search,qobuz_search):
                 self.assertEqual(search.call_count,len(fields))
                 search.assert_called_with('A Album')
+            # One-click acquisition checks actual adopted providers in both scopes.
+            for scope, field in (('album','copyright'), ('track','isrc')):
+                for order in (['qobuz','apple'], ['apple','qobuz']):
+                    policy = self.svc.get_settings({})['profile']
+                    policy[scope][field] = order
+                    batch = self.svc.batch_metadata({'albumId':'a','scope':scope,'pendingLinks':refs},
+                                                     profile=policy, only_fields=[field])
+                    self.assertEqual(batch['results'][field]['source'],order[0])
+                    expected = [dict(id='t',title='T',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345',provider='qobuz')] if order[0]=='qobuz' else []
+                    self.assertEqual(batch['isrcConflicts'],expected)
+            with self.lib.db() as c:
+                c.execute("UPDATE tracks SET tags='[]' WHERE id='t'")
+            policy['track']['isrc']=['qobuz']
+            batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':refs},profile=policy,only_fields=['isrc'])
+            self.assertEqual(batch['isrcConflicts'],[])
+            with self.lib.db() as c:
+                c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([('ISRC','USABC2512345')]),'t'))
+            policy['track']['isrc']=['apple']
+            batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':refs},profile=policy,only_fields=['isrc'])
+            self.assertEqual(batch['isrcConflicts'],[dict(id='t',title='T',disc=1,track=1,tagIsrc='USABC2512345',remoteIsrc='JPABC2512345',provider='apple')])
         for params in ({'field':'unknown','provider':'apple'},{'field':'copyright','provider':'unknown'}):
             with self.assertRaises(ValueError): self.svc.search_metadata(dict(params,albumId='a',keyword='A'))
             with self.assertRaises(ValueError): self.svc.fetch_metadata(dict(params,albumId='a',url='123'))

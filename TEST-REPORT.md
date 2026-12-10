@@ -967,3 +967,32 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python Batch Fill / Provider Registry / Metadata Manager / Organizer / Track Meta 专项 74/74；Node 项目 310/310、frontend/tests 29/29，共 339/339 通过。覆盖普通标签、mora UUID 优先、大小写及连字符归一化、缺失/无效/歧义值、已保存值而非远程候选、无关联专辑、多个冲突曲目、修改后刷新及原 Partial/Provider Role 行为；数据库快照比较及网络 mock 确认列表只读且不新增请求。
 - Python AST、Vue script 语法检查通过。Chromium 独立页签布局使用实际 CSS，在 320/360/390/740/741/900/1200px 下验证七个页签同排、数量对齐及无溢出；不是完整应用联调。Vite 构建因缺 Vite 未完成。未找到 apply_rch_patch.py，采用完整基线和增量覆盖比对及 ZIP CRC 验证。
+
+## v0.1.214
+
+- Python: 76/76 passed (`PYTHONPATH=.:tests python3 -m unittest test_track_meta test_metadata_manager test_metadata_batch_fill test_organizer test_provider_registry`). Tests cover Apple/Qobuz product previews across fields, mora UUID precedence, valid/absent/ambiguous ISRC, unmatched recordings, Organizer unindexed FLAC, Partial and stored ISRC mismatch regressions.
+- Node: 340/340 passed (`node --test tests/*.mjs frontend/tests/*.test.js`), including shared product acceptance, multi-provider association confirmation, cancellation and Organizer year selection. Python and Vue script syntax passed.
+- Production Vite build blocked by missing Vite; no live provider or browser integration test performed.
+
+## v0.1.215
+
+- Node full suite 341/341 passed; shared product preview and confirmation, Partial and ISRC mismatch regression tests included. Vue script syntax passed.
+- Chromium isolated layout test with actual shared component CSS and sample tracks: 320/360/390/540/541/768/1200px, right-aligned ISRC, row/column spacing, ordered numbering, long title wrapping and no horizontal overflow. Production Vite build blocked by missing Vite. No full application browser test.
+
+## v0.1.216
+
+- Python targeted suite: 78/78 passed (`PYTHONPATH=.:tests python3 -m unittest test_track_meta test_metadata_manager test_metadata_batch_fill test_organizer test_provider_registry test_metadata_associations`). Apple/Qobuz conflict, matching values, missing local tag, mora UUID precedence, both interactive scopes and cache-only regressions covered; non-fatal socket ResourceWarning observed.
+- Node full suite: 342/342 passed (`node --test tests/*.mjs frontend/tests/*.test.js`). Both one-click scopes wait for the shared confirmation; cancel preserves draft, confirm adopts, no conflict proceeds. Manual association, field and Organizer acceptance and aligned track list regressions pass.
+- Python and Vue script/JS syntax passed. Vite unavailable (`vite: not found`); application browser integration not run.
+
+## v0.1.217
+
+- Python targeted suite: 92/92 passed (`PYTHONPATH=.:tests python3 -m unittest test_metadata_batch_fill test_album_meta test_metadata_manager test_track_meta test_organizer test_provider_registry test_metadata_associations`). Covers Apple Music and Qobuz cached product conflicts, mora UUID precedence, equal/missing values, selected provider filtering, signed preview invalidation, unconfirmed write rejection, atomic album/track overlay deletion including unavailable tracks, and preservation of unrelated albums and saved associations. Non-fatal socket ResourceWarning observed.
+- Node full suite: 344/344 passed (`node --test tests/*.mjs frontend/tests/*.test.js`). Batch preview/confirm/cancel and deferred clear/save, shared product acceptance and previous ISRC layout/confirmation regressions pass.
+- Python and changed Vue script/JS syntax checks passed. Chromium isolated toolbar markup with project CSS verified at 320/360/390/540/768/1200px: acquisition and clear controls remain side by side with no toolbar overflow. Production Vite build and full app browser integration not performed; Vite not installed. Full Python suite not run.
+
+## v0.1.218
+
+- Node 全量 345/345 通过，包括标准编辑器在无扩展时编辑、按当前页签清空、保留另一页签草稿及待保存关联；实际扩展 Host 执行、确认、取消、加载失败重试、关闭、Abort 与退出会话；单项、批量获取及现有 ISRC/Partial 筛选回归。
+- Python 专项 93/93 通过，包括专辑与曲目外置元数据独立清空、事务回滚和商品关联保留；本轮未改变后端生产代码。
+- 修改后的 JS 与 Vue script 语法检查通过。Vite 正式构建执行时报 `vite: not found`，未完成真实应用浏览器联调。

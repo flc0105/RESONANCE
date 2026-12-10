@@ -158,7 +158,7 @@ def create_app(test_config=None):
     def album_favorite(album_id): return jsonify(lib.collections.favorite_album(album_id,body().get('favorite')))
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
-        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),v.get('links')))
+        v=body(); return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),v.get('links'),clear_tracks=v.get('clear_tracks',False)))
     @app.get('/api/albums/<album_id>/track-meta')
     def album_track_metadata(album_id): return jsonify(album_tracks(lib,album_id))
     @app.get('/api/tracks')

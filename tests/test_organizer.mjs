@@ -1,17 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {albumFields,trackFields} from '../frontend/src/extensions/shared/catalog/fields.js'
+import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
 const root='../frontend/src/extensions/organizer/'
 const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
 const panel=await readFile(new URL(root+'../shared/catalog/MetadataPanel.vue',import.meta.url),'utf8')
 const css=await readFile(new URL(root+'../shared/catalog/organizer.css',import.meta.url),'utf8')
 const ref=value=>({value})
+const confirmationSource=await readFile(new URL('../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
+const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
 function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
-  const deps={ref,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
+  const deps={ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
       case 'report':return report
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}

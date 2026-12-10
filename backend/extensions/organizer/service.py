@@ -11,7 +11,7 @@ from mutagen.flac import FLAC
 from ...artwork import NAMES as COVER_NAMES
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...file_locations import file_stamp, validate_locations, relocate_files
-from ...library import EXT, atomic_json, norm, ident
+from ...library import EXT, atomic_json, norm, ident, number
 from ...album_meta import links_for
 from ..catalog.identifiers import product_ref
 from ...media_paths import hidden_media_path
@@ -20,6 +20,7 @@ from ...sources import first
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
 from ..catalog.context import qobuz_tag_id
+from ..catalog.track_credits import isrc_preview
 from .rules import source_for, source_label, validate_rules, year_for, year_of
 
 
@@ -137,7 +138,7 @@ class AlbumOrganizer:
                         key=(groupbase,artist,album)
                         if key not in grouped:
                             grouped[key]=dict(id=uuid.uuid4().hex,artist=artist,album=album,base=groupbase,
-                                              sources=set(),years=set(),specs=set(),catalogs=set(),trackIds=set(),qobuzIds=set(),files=[],warnings=[])
+                                              sources=set(),years=set(),specs=set(),catalogs=set(),trackIds=set(),qobuzIds=set(),files=[],warnings=[],trackRows=[])
                         g=grouped[key]; owners[path.parent].add(g['id'])
                         g['sources'].add(source)
                         year=year_for(fields,source)
@@ -149,6 +150,12 @@ class AlbumOrganizer:
                         if first(fields,TRACK):g['trackIds'].add(first(fields,TRACK))
                         g['qobuzIds'].add(qobuz_tag_id(fields))
                         g['files'].append(dict(rel=rel,stamp=stamp,subpath=path.relative_to(groupbase).as_posix(),audio=True,copy=False))
+                        # Preserve scan-time tag evidence even for files not yet indexed by Library.
+                        g['trackRows'].append(dict(id=ident(root_id,rel), title=first(fields,'title') or path.stem,
+                            disc=number(first(fields,'discnumber') or first(fields,'disc')),
+                            track=number(first(fields,'tracknumber') or first(fields,'track')),
+                            duration=info.length, source=source,
+                            tags=json.dumps(list(audio.tags or []),ensure_ascii=False)))
                     except Exception as exc: errors.append(f'{path.relative_to(base)}：{exc}')
             # Companion files are explicitly represented in the preview. Copy shared cover art;
             # move only unambiguous, same-stem LRC. Other files and source directories are left alone.
@@ -196,7 +203,7 @@ class AlbumOrganizer:
             destination={'rootId':root_id,'rel':str(Path(relative).parent) if relative else ''}
             if destination['rel']=='.':destination['rel']=''
             self.snapshot={'id':sid,'root':root_id,'path':relative,'groups':groups,'errors':errors}
-            return {'id':sid,'groups':[{k:v for k,v in g.items() if k!='files'} for g in groups], 'errors':errors,
+            return {'id':sid,'groups':[{k:v for k,v in g.items() if k not in ('files','trackRows')} for g in groups], 'errors':errors,
                     'roots':self.library.roots(),'destination':destination}
 
     def _snapshot(self,params):
@@ -237,13 +244,17 @@ class AlbumOrganizer:
         return self.metadata.search({'provider':params.get('provider'),'keyword':params.get('keyword')})
 
     def fetch_metadata(self,params):
-        local=self.metadata_context(params)
+        with self.lock:
+            local=self.metadata_context(params)
+            rows=self._group(params)['trackRows']
         request={k:params.get(k) for k in ('provider','url','refresh')}
         provider=request['provider']
         linked=local.get('links',{}).get(provider)
         if linked and product_ref(provider,request['url'],self.metadata.registry)==linked:
             request['field']='identifiers'  # Reuse the confirmed product's raw cache.
-        return self.metadata.candidate(request,local)
+        result=self.metadata.candidate(request,local)
+        result.update(isrc_preview(self.metadata.registry.get(provider), result, rows))
+        return result
 
     def preview(self,params):
         with self.lock:

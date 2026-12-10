@@ -9,6 +9,8 @@ import UiCheckbox from '../../components/ui/UiCheckbox.vue'
 import AlbumMetaDialog from '../../components/AlbumMetaDialog.vue'
 import {api,query} from '../../api.js'
 import UiDialog from '../../components/ui/UiDialog.vue'
+import IsrcConfirmDialog from '../shared/catalog/IsrcConfirmDialog.vue'
+import {useIsrcConfirmation} from '../shared/catalog/isrc-confirmation.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 const host=useExtensions(),library=useLibrary(),headerActions=inject('extensionPageActions',null)
 const controller=new AbortController(),alive=()=>!controller.signal.aborted
@@ -20,9 +22,11 @@ const rows=ref([]),roots=ref([]),profile=ref(null),selected=ref([]),loading=ref(
 const tab=ref('fillable'),keyword=ref(''),page=ref(0),pageSize=25
 const editing=ref(null),editorLoading=ref(false)
 const dialogs=ref(false),preparing=ref(false),running=ref(false),stop=ref(false),plans=ref([]),fields=ref({album:[],track:[]}),previewFields=ref({album:[],track:[]}),failures=ref([]),progress=ref({done:0,total:0,title:''}),completed=ref(null)
+const {conflicts:isrcConflicts,run:confirmIsrc,settle:finishIsrcConfirmation}=useIsrcConfirmation()
+const confirming=ref(false)
 const scopeExpanded=ref({album:false,track:false})
 function toggleScopeExpanded(s){scopeExpanded.value={...scopeExpanded.value,[s]:!scopeExpanded.value[s]}}
-const busy=computed(()=>loading.value||preparing.value||running.value||editorLoading.value||!!editing.value)
+const busy=computed(()=>loading.value||preparing.value||running.value||confirming.value||editorLoading.value||!!editing.value)
 const cached=a=>Object.values(a.status).includes('cached')
 const count=a=>a.counts.album+a.counts.track
 const isCompleted=a=>cached(a)&&count(a)===0
@@ -88,6 +92,10 @@ const planned=computed(()=>plans.value.map(p=>{
   return {...p,visible,unfilled,groups:groupWrites(visible),missingGroups:groupWrites(unfilled)}
 }))
 const activePlans=computed(()=>planned.value.filter(p=>p.visible.length))
+const previewConflicts=computed(()=>activePlans.value.flatMap(p=>{
+  const used=new Set(p.visible.map(w=>w.source))
+  return (p.isrcConflicts||[]).filter(t=>used.has(t.provider)).map(t=>({...t,albumTitle:p.title,albumId:p.albumId,providerLabel:providerNames.value[t.provider]||t.provider}))
+}))
 const previewCounts=computed(()=>Object.fromEntries(scopes.map(s=>[s,planned.value.reduce((n,p)=>n+p.visible.filter(w=>w.scope===s).length,0)])))
 const totalWrites=computed(()=>previewCounts.value.album+previewCounts.value.track)
 const totalSkipped=computed(()=>planned.value.reduce((n,p)=>n+p.unfilled.length,0))
@@ -107,16 +115,20 @@ async function preview(items=chosen.value){
 }
 async function execute(){
   if(busy.value||!totalWrites.value||completed.value)return
-  const targets=activePlans.value.map(p=>({albumId:p.albumId,title:p.title,signature:p.signature,fields:p.fields})),applyFields=copyFields(fields.value)
+  const conflicts=previewConflicts.value,applyFields=copyFields(fields.value)
+  const confirmedAlbums=new Set(conflicts.map(t=>t.albumId))
+  const targets=activePlans.value.map(p=>({albumId:p.albumId,title:p.title,signature:p.signature,fields:p.fields}))
+  confirming.value=true
+  try{if(!await confirmIsrc(conflicts,()=>true)||!alive())return}finally{confirming.value=false}
   stop.value=false;running.value=true;progress.value={done:0,total:targets.length,title:''}
   const result={album:0,track:0,albums:0,failed:0,stopped:false}
   try{for(const p of targets){if(!alive()||stop.value)break;progress.value.title=p.title
-    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
+    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields,...(confirmedAlbums.has(p.albumId)?{confirmIsrc:true}:{})});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
     catch(e){if(alive()){result.failed++;failures.value=[...failures.value,{title:p.title,message:e.message}]}}
     if(alive())progress.value.done++
   }}finally{if(alive()){result.stopped=stop.value;completed.value=result;running.value=false;await reload()}}
 }
-function closePreview(){if(!preparing.value&&!running.value)dialogs.value=false}
+function closePreview(){if(!preparing.value&&!running.value&&!confirming.value)dialogs.value=false}
 function displayValue(value){return Array.isArray(value)?value.join('、'):value}
 // Group only the presentation of the selected writes; the signed plan is unchanged.
 function groupWrites(writes){
@@ -134,7 +146,7 @@ function groupWrites(writes){
   }
   return {album,discs:[...discs.values()],trackCount:tracks.size,writeCount:writes.length-album.length}
 }
-onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abort()})
+onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfirmation(false);controller.abort()})
 </script>
 <template>
   <Teleport v-if="headerActions" :to="headerActions"><div class="batch-inline batch-header-actions"><button class="btn batch-settings" title="来源获取规范" aria-label="来源获取规范" :disabled="busy" @click="settings"><Settings class="ic"/><span>来源获取规范</span></button><button class="icon-btn" title="刷新列表" aria-label="刷新列表" :disabled="busy" @click="reload()"><RefreshCw class="ic"/></button></div></Teleport>
@@ -153,12 +165,13 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
     <div class="batch-bottom"><div><strong>已选 {{chosen.length}} 张专辑</strong><small class="muted">可补全 · Album {{sum(chosen,'album')}} / Track {{sum(chosen,'track')}}</small></div><button class="btn primary" :disabled="busy||!chosen.some(a=>count(a)>0)" @click="preview()">预览补全</button></div>
   </div>
   <AlbumMetaDialog v-if="editing" :key="editing.album_id" :album="editing" @close="closeEditor()" @saved="closeEditor(true)"/>
-  <UiDialog :model-value="dialogs" title="补全预览" description="补齐缺失字段，保留已有信息。" dialog-class="metadata-fill-dialog" :busy="preparing||running" @update:model-value="v=>{if(!v)closePreview()}">
+  <UiDialog :model-value="dialogs" title="补全预览" description="补齐缺失字段，保留已有信息。" dialog-class="metadata-fill-dialog" :busy="preparing||running||confirming" @update:model-value="v=>{if(!v)closePreview()}">
     <div v-if="preparing||running" class="batch-progress" role="status"><strong>{{running?'正在写入':'正在预览'}} · {{progress.done}} / {{progress.total}}</strong><progress :max="Math.max(1,progress.total)" :value="progress.done"/><small>{{progress.title}}</small></div>
     <template v-else-if="completed"><h2>{{completed.stopped?'已停止':'补全结束'}}</h2><p>已处理 {{completed.albums}} 张专辑，写入 Album {{completed.album}} 项、Track {{completed.track}} 项；失败 {{completed.failed}} 张。</p><p v-if="completed.stopped" class="muted">已保存本次完成的补全结果。</p></template>
     <template v-else>
       <div class="batch-scopes"><section v-for="s in scopes" :key="s" :class="{'batch-scope-open':scopeExpanded[s]}"><div class="batch-scope-head"><UiCheckbox :model-value="previewFields[s].length>0&&fields[s].length===previewFields[s].length" :indeterminate="fields[s].length>0&&fields[s].length<previewFields[s].length" @update:model-value="v=>toggleScope(s,v)"><strong>{{scopeNames[s]}}</strong></UiCheckbox><button class="batch-scope-toggle icon-btn" type="button" :aria-expanded="scopeExpanded[s]" :aria-label="`${scopeExpanded[s]?'收起':'展开'} ${scopeNames[s]} 字段`" @click="toggleScopeExpanded(s)"><small>{{fields[s].length}} / {{previewFields[s].length}}</small><ChevronDown class="ic"/></button></div><div class="batch-fields"><UiCheckbox v-for="k in previewFields[s]" :key="k" :model-value="fields[s].includes(k)" @update:model-value="v=>toggleField(s,k,v)"><span class="batch-choice-name">{{fieldName(s,k)}}</span><small class="muted batch-choice-count">{{fieldCount(s,k)}}</small></UiCheckbox></div></section></div>
       <p class="batch-preview-total"><strong>{{activePlans.length}} 张专辑 · {{totalWrites}} 个字段</strong> <span class="muted">Album {{previewCounts.album}} · Track {{previewCounts.track}}<template v-if="totalSkipped"> · 未补全 {{totalSkipped}} 项</template></span></p>
+      <p v-if="previewConflicts.length" class="error-text" role="status">ISRC 不一致（{{previewConflicts.length}} 项），写入前需确认。</p>
       <details v-for="p in planned" :key="p.albumId" class="batch-detail batch-album-detail" :open="planned.length===1">
         <summary class="batch-album-summary"><span class="batch-summary-title"><strong>{{p.title}}</strong><small class="muted">{{p.artist}}</small></span><span class="batch-summary-count"><small>{{p.visible.length}} 项可补全</small><small v-if="p.unfilled.length">{{p.unfilled.length}} 项未补全</small></span></summary>
         <div v-if="p.visible.length||p.unfilled.length" class="batch-preview-groups">
@@ -187,8 +200,9 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
       </details>
     </template>
     <div v-if="failures.length" class="batch-errors"><strong>未完成的专辑</strong><p v-for="(f,i) in failures" :key="i" class="error-text">{{f.title}}：{{f.message}}</p></div>
-    <template #footer><button v-if="preparing||running" class="btn" :disabled="stop" @click="stop=true">{{stop?'正在停止…':'停止'}}</button><template v-else><button class="btn" @click="closePreview">{{completed?'关闭':'取消'}}</button><button v-if="!completed" class="btn primary" :disabled="!totalWrites" @click="execute">确认写入 {{totalWrites}} 项</button></template></template>
+    <template #footer><button v-if="preparing||running" class="btn" :disabled="stop" @click="stop=true">{{stop?'正在停止…':'停止'}}</button><template v-else><button class="btn" @click="closePreview">{{completed?'关闭':'取消'}}</button><button v-if="!completed" class="btn primary" :disabled="!totalWrites||confirming" @click="execute">确认写入 {{totalWrites}} 项</button></template></template>
   </UiDialog>
+  <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
 </template>
 <style scoped>
 :global(.ui-dialog.metadata-fill-dialog){width:min(850px,calc(100vw - 32px));overflow:hidden}:global(.metadata-fill-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.metadata-fill-dialog .ui-dialog-head),:global(.metadata-fill-dialog .ui-dialog-footer){flex:none}:global(.metadata-fill-dialog .ui-dialog-content){min-height:0;overflow:auto}

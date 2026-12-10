@@ -38,6 +38,49 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(save_meta(self.lib,'album',{'description':'','release_date':' '},{}),{'meta':{},'sources':{}})
         with self.lib.db() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
 
+    def test_clear_all_overlays_on_save_keeps_associations_and_other_album(self):
+        from backend.track_meta import saved
+        save_meta(self.lib,'album',{'description':'Intro'},{'description':'apple'},[
+            {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}},
+            {'id':'two','meta':{'composer':[]},'sources':{'composer':'custom'}}],links={'apple':'123'})
+        save_meta(self.lib,'other',{'description':'Other'},{},[
+            {'id':'three','meta':{'composer':['Other']},'sources':{'composer':'custom'}}])
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET available=0 WHERE id='two'")
+        with self.assertRaises(ValueError):
+            save_meta(self.lib,'album',{}, {}, [{'id':'three','meta':{},'sources':{}}],clear_tracks=True)
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'one')['meta']['isrc'],['JPABC2512345'])
+            self.assertEqual(saved(c,'two')['meta'],{'composer':[]})
+            self.assertEqual(get_meta(c,'album')['meta'],{'description':'Intro'})
+        save_meta(self.lib,'album',{}, {},clear_tracks=True)
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'album'),{'meta':{},'sources':{}})
+            self.assertEqual(links_for(c,'album'),{'apple':'123'})
+            for tid in ('one','two'): self.assertEqual(saved(c,tid),{'meta':{},'sources':{}})
+            self.assertEqual(saved(c,'three')['meta'],{'composer':['Other']})
+            self.assertEqual(get_meta(c,'other')['meta'],{'description':'Other'})
+            self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
+        save_meta(self.lib,'album',{'description':'New'},{},[{'id':'one','meta':{'composer':['New']},'sources':{'composer':'custom'}}],clear_tracks=True)
+        with self.lib.db() as c: self.assertEqual(saved(c,'one')['meta'],{'composer':['New']})
+
+    def test_clear_scopes_independently(self):
+        from backend.track_meta import saved
+        track = {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}}
+        album = {'description':'Intro'}
+        sources = {'description':'apple'}
+        save_meta(self.lib,'album',album,sources,[track],links={'apple':'123'})
+        save_meta(self.lib,'album',{}, {})
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'album')['meta'],{})
+            self.assertEqual(saved(c,'one')['meta'],track['meta'])
+            self.assertEqual(links_for(c,'album'),{'apple':'123'})
+        save_meta(self.lib,'album',album,sources,clear_tracks=True)
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'album'),{'meta':album,'sources':sources})
+            self.assertEqual(saved(c,'one')['meta'],{})
+            self.assertEqual(links_for(c,'album'),{'apple':'123'})
+
     def test_copyright_storage_and_missing_values(self):
         from backend.extensions.catalog.mapping import extract
         from backend.extensions.catalog.registry import preset_registry

@@ -1,5 +1,6 @@
 import {inject,provide,shallowRef,watch} from 'vue'
 import {api} from '../api.js'
+import {dispatch} from './dispatch.js'
 import {registeredActions,registeredPages,pageContext} from './registry.js'
 
 const extensionHost=Symbol('extensionHost')
@@ -9,7 +10,7 @@ export function provideExtensions(enabled,router){
   const available=shallowRef([]),active=shallowRef(null),status=shallowRef('idle')
   const management=shallowRef(null),managing=shallowRef(false),managementError=shallowRef('')
   let session=null
-  function close(){active.value=null}
+  function close(){const previous=active.value;active.value=null;previous?.onDismiss?.()}
   function updateAvailable(ids){
     if(active.value&&!ids.includes(active.value.action.extensionId))close()
     if(ids.length!==available.value.length||ids.some((id,i)=>id!==available.value[i]))available.value=ids
@@ -39,9 +40,9 @@ export function provideExtensions(enabled,router){
   }
   function actions(mount){return registeredActions(available.value,mount)}
   function pages(){return registeredPages(available.value)}
-  async function open(action,context,onResult){
+  async function open(action,context,onResult,onDismiss){
     const registered=enabled()&&actions(action.mount).find(item=>item.key===action.key)
-    if(!registered)return
+    if(!registered){onDismiss?.();return}
     if(registered.page){
       const page=pages().find(p=>p.extensionId===registered.extensionId&&p.id===registered.page)
       const query=page&&pageContext(page,context)
@@ -49,17 +50,45 @@ export function provideExtensions(enabled,router){
       close()
       return router.push({path:page.path,query})
     }
+    close()
     const token=Symbol('extension-dialog')
-    const request={action:registered,context,component:null,error:'',token,onResult,
+    const request={action:registered,context,component:null,error:'',token,onResult,onDismiss,
       dismiss:()=>{if(active.value?.token===token)close()},
-      acceptResult:data=>{if(active.value?.token!==token)return;close();onResult?.(data)}}
+      acceptResult:data=>{if(active.value?.token!==token)return;active.value=null;onResult?.(data)}}
     active.value=request
+    await load(request)
+  }
+  async function load(request){
+    const registered=request.action
     try{
       const module=await registered.component()
       if(active.value===request)active.value={...request,component:module.default}
     }catch(e){
       if(active.value===request)active.value={...request,error:e.message||'无法打开扩展'}
     }
+  }
+  function retry(){
+    if(!active.value)return
+    const request={...active.value,error:'',component:null}
+    active.value=request
+    return load(request)
+  }
+  async function invoke(action,context,signal){
+    const registered=enabled()&&actions(action.mount).find(item=>item.key===action.key)
+    if(!registered?.execute||signal?.aborted)return
+    const owner=session
+    const stillAvailable=()=>session===owner&&enabled()&&!signal?.aborted&&available.value.includes(registered.extensionId)
+    const call=(name,params)=>dispatch(registered.extensionId,name,params,signal)
+    const request=(mount,dialogContext)=>new Promise(resolve=>{
+      const dialog=stillAvailable()&&actions(mount).find(a=>a.extensionId===registered.extensionId&&a.component)
+      if(!dialog){resolve();return}
+      const finish=value=>{signal?.removeEventListener('abort',abort);resolve(value)}
+      const abort=()=>{if(active.value?.context===dialogContext)close();else finish()}
+      signal?.addEventListener('abort',abort,{once:true})
+      open(dialog,dialogContext,finish,()=>finish())
+    })
+    const result=await registered.execute(context,{call,request})
+    return stillAvailable()?result:undefined
   }
   watch(enabled,(allowed,_,onCleanup)=>{
     available.value=[];close();status.value=allowed?'loading':'idle'
@@ -73,7 +102,7 @@ export function provideExtensions(enabled,router){
       if(!controller.signal.aborted&&!management.value)updateAvailable(Array.isArray(ids)?ids:[])
     }).catch(e=>{if(!controller.signal.aborted&&!management.value){status.value='error';console.warn('Extensions unavailable:',e.message)}})
   },{immediate:true,flush:'sync'})
-  const host={active,status,actions,pages,open,close,management,managing,managementError,manage}
+  const host={active,status,actions,pages,open,close,retry,invoke,management,managing,managementError,manage}
   provide(extensionHost,host)
   return host
 }

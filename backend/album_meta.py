@@ -122,13 +122,17 @@ def validate_meta(meta, sources):
     return cleaned, provenance
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None, links=None):
+def save_meta(library, album_id, meta, sources, track_changes=None, links=None, *, clear_tracks=False):
+    if type(clear_tracks) is not bool:
+        raise ValueError('无效清空操作')
     cleaned, provenance = validate_meta(meta, sources)
     with library.lock, library.db() as c:
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
         identifiers = updated_identifiers(c, album_id, links)
+        if clear_tracks:
+            c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
         if track_changes is not None:
             from .track_meta import save_changes
             save_changes(c, album_id, track_changes)

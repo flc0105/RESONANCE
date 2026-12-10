@@ -17,7 +17,7 @@ test('only mutually registered actions appear at their own mount',()=>{
 })
 
 // Exercise the actual host source with controlled Vue lifecycle and network adapters.
-async function hostFixture(){
+async function hostFixture(dispatch=async()=>{}){
   let allowed=false,cleanup,callback,provided
   const calls=[],loads=[],navigated=[]
   const source=(await src('host.js')).replace(/^import .*\n/gm,'').replace(/export function /g,'function ')
@@ -25,7 +25,7 @@ async function hostFixture(){
     inject:()=>provided,provide:(_,value)=>provided=value,shallowRef:ref,
     watch:(get,fn)=>{callback=()=>{cleanup?.();cleanup=undefined;fn(get(),undefined,f=>cleanup=f)};callback()},
     api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise},
-    registeredPages,pageContext,
+    registeredPages,pageContext,dispatch,
     registeredActions:(ids,mount)=>registeredActions(ids,mount).map(a=>({...a,component:()=>{const d=deferred();loads.push(d);return d.promise}}))
   }
   const {provideExtensions,useExtensions}=new Function(...Object.keys(dependencies),source+'\nreturn {provideExtensions,useExtensions}')(...Object.values(dependencies))
@@ -451,4 +451,25 @@ test('Metadata Manager contributes settings only at plugin management, independe
   assert.match(host,/<component v-if="active\?\.action.ownsDialog&&active.component"/);assert.match(host,/<UiDialog v-else/)
   assert.match(wrapper,/<QobuzSettings[^>]*metadata-only/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
   const f=await hostFixture();f.access(true);f.calls[0].resolve(['metadata-manager']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
+})
+
+// Run the actual extension action and host, including dismissal, retry and abort.
+test('extension invocation owns confirmation and cancellation without returning unconfirmed metadata',async()=>{
+  const conflict={provider:'apple',title:'Song',tagIsrc:'JPABC2512345',remoteIsrc:'USABC2512345'}
+  const data={results:{description:{meta:{description:'New'},source:'apple'}},isrcConflicts:[conflict]}
+  const dispatched=[]
+  const {host,calls,loads,access,dispose}=await hostFixture(async(...args)=>{dispatched.push(args);return data})
+  access(true);calls[0].resolve(['metadata-manager']);await flush()
+  const action=host.actions('album.meta.batch')[0],context={albumId:'a',scope:'album',sourceLabels:{apple:'Apple Music'}}
+  const invoke=(signal)=>host.invoke(action,context,signal)
+  let pending=invoke();await flush();assert.equal(host.active.value.action.mount,'metadata-manager.batch.confirm');assert.equal(host.active.value.context.conflicts[0].providerLabel,'Apple Music')
+  assert.deepEqual(dispatched[0].slice(0,3),['metadata-manager','metadata.batch',{albumId:'a',scope:'album'}])
+  loads[0].reject(new Error('load failed'));await flush();assert.equal(host.active.value.error,'load failed')
+  const retry=host.retry();loads[1].resolve({default:'confirmation'});await retry;assert.equal(host.active.value.component,'confirmation')
+  host.active.value.acceptResult(false);assert.equal(await pending,undefined);assert.equal(host.active.value,null)
+  pending=invoke();await flush();loads[2].resolve({default:'confirmation'});await flush();host.active.value.acceptResult(true);assert.deepEqual((await pending).results,data.results)
+  pending=invoke();await flush();host.close();assert.equal(await pending,undefined);loads[3].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
+  const controller=new AbortController();pending=invoke(controller.signal);await flush();controller.abort();assert.equal(await pending,undefined);loads[4].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
+  pending=invoke();await flush();access(false);assert.equal(await pending,undefined);loads[5].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
+  assert.equal(await invoke(),undefined);dispose()
 })

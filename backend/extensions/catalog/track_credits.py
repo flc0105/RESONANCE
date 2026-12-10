@@ -79,11 +79,7 @@ def disc_positions(rows):
     return positions
 
 
-def match(provider, result, rows, protected=(), field='composer', registry=None, resource=None):
-    cfg=(registry or preset_registry()).get(provider)
-    if field not in cfg['mapping']['track']:
-        raise ValueError('无效曲目元数据来源')
-    remote = list(remote_rows(cfg, result, protected, field, resource))
+def matched_rows(cfg, result, rows, remote):
     local = [local_row(r, cfg, result['catalogs']) for r in rows]
     # mora omits disc numbers on single-disc releases. Keep unknown discs
     # unmatched by position when either release indicates multiple discs.
@@ -157,10 +153,33 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
         if len(candidates)==1 and compatible(l,remote[candidates[0]]):
             pending[l['id']]=candidates[0]
     counts = Counter(pending.values())
+    return [(l, remote[i] if (i := pending.get(l['id'])) is not None and counts[i] == 1 else None)
+            for l in local]
+
+
+def match(provider, result, rows, protected=(), field='composer', registry=None, resource=None):
+    cfg=(registry or preset_registry()).get(provider)
+    if field not in cfg['mapping']['track']:
+        raise ValueError('无效曲目元数据来源')
+    remote = list(remote_rows(cfg, result, protected, field, resource))
     out = []
-    for l in local:
-        i = pending.get(l['id'])
-        r = remote[i] if i is not None and counts[i]==1 else None
+    for l, r in matched_rows(cfg, result, rows, remote):
         status=(field_result('unsupported',reason='field_unsupported',message='平台不提供此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result('unavailable',reason='track_unmatched',message='曲目未匹配'))
         out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, fieldResult=status, **{field: r['values'] if r else []}))
     return out
+
+
+def isrc_preview(cfg, result, rows):
+    """Shared product preview: compare original tags only for one-to-one matched tracks."""
+    if cfg['mapping']['track']['isrc'] is None or not cfg['matching']['remoteTrack'].get('isrc'):
+        return {}
+    remote = list(remote_rows(cfg, result, (), 'isrc'))
+    tracks = [dict(title=r['title'], isrc=isrc_value(r['isrc'])) for r in remote]
+    tags = {r['id']: next(iter(isrc_tags(r)), '') for r in rows}
+    conflicts = []
+    for l, r in matched_rows(cfg, result, rows, remote):
+        original, online = tags[l['id']], isrc_value(r['isrc']) if r else ''
+        if original and online and original != online:
+            conflicts.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'],
+                                  tagIsrc=original, remoteIsrc=online))
+    return dict(productTracks=tracks, isrcConflicts=conflicts)
