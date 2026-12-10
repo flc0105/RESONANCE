@@ -15,6 +15,8 @@ import {getWorkspace} from '../workspace'
 import {useExtensions} from '../extensions/host.js'
 const extensions=useExtensions()
 const folderExtensionActions=computed(()=>extensions?.actions(Mount.FOLDER_ACTIONS)||[])
+const primaryContext=computed(()=>menu.value?.track?{trackId:menu.value.track.id,track:menu.value.track}:{rootId:menu.value?.root,path:menu.value?.path,name:menu.value?.name})
+const primaryActions=computed(()=>menu.value?(extensions?.actions(menu.value.track?Mount.TRACK_ACTIONS:Mount.FOLDER_ACTIONS,primaryContext.value)||[]).filter(a=>a.placement==='primary'):[])
 const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)
@@ -261,8 +263,8 @@ onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventL
     <DownloadMenuItem v-if="menu.track&&DownloadMenuItem" :track="menu.track" @close="closeMenu"/><button v-else-if="!menu.track&&downloads" @click="action('download')"><Download class="ic"/>缓存到浏览器</button>
     <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>下载</a>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
-    <RouterLink v-if="!menu.track||menu.track.codec==='FLAC'" :to="{path:'/flac-manager',query:menu.track?{scope:'track',id:menu.track.id}:{scope:'folder',root:menu.root,folder:menu.path}}" @click="closeMenu"><FileAudio class="ic"/>管理 FLAC</RouterLink>
-    <template v-if="!menu.track"><button v-for="a in folderExtensionActions" :key="a.key" @click="extensionAction(a)"><Puzzle class="ic"/>{{a.label}}</button></template>
+    <RouterLink v-for="a in primaryActions" :key="a.key" :to="extensions.location(a,primaryContext)" @click="closeMenu"><component :is="a.icon==='file-audio'?FileAudio:Puzzle" class="ic"/>{{a.label}}</RouterLink>
+    <template v-if="!menu.track"><button v-for="a in folderExtensionActions.filter(a=>a.placement!=='primary')" :key="a.key" @click="extensionAction(a)"><Puzzle class="ic"/>{{a.label}}</button></template>
     </template>
   </div></Teleport>
   <FileOperationDialog v-if="fileOperation" :operation="fileOperation" :roots="l.stats.roots" @close="fileOperation=null" @done="fileOperationDone"/>

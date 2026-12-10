@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from ...flac_manager.reader import read, streaminfo, stat_key, Conflict
+from ...flac.reader import read, streaminfo, stat_key, Conflict
 from ..scan import Scanner
 
 BATCH_SIZE = 64

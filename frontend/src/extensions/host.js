@@ -38,17 +38,23 @@ export function provideExtensions(enabled,router){
     }
     finally{if(!controller.signal.aborted)managing.value=false}
   }
-  function actions(mount){return registeredActions(available.value,mount)}
+  function actions(mount,context){return registeredActions(available.value,mount,context)}
   function pages(){return registeredPages(available.value)}
+  function location(action,context){
+    const registered=enabled()&&actions(action.mount,context).find(item=>item.key===action.key)
+    if(!registered?.page)return null
+    const page=pages().find(p=>p.extensionId===registered.extensionId&&p.id===registered.page)
+    const query=page&&pageContext(page,registered.pageContext?registered.pageContext(context):context)
+    return query?{path:page.path,query}:null
+  }
   async function open(action,context,onResult,onDismiss){
-    const registered=enabled()&&actions(action.mount).find(item=>item.key===action.key)
+    const registered=enabled()&&actions(action.mount,context).find(item=>item.key===action.key)
     if(!registered){onDismiss?.();return}
     if(registered.page){
-      const page=pages().find(p=>p.extensionId===registered.extensionId&&p.id===registered.page)
-      const query=page&&pageContext(page,context)
-      if(!query)return
+      const target=location(registered,context)
+      if(!target)return
       close()
-      return router.push({path:page.path,query})
+      return router.push(target)
     }
     close()
     const token=Symbol('extension-dialog')
@@ -102,7 +108,7 @@ export function provideExtensions(enabled,router){
       if(!controller.signal.aborted&&!management.value)updateAvailable(Array.isArray(ids)?ids:[])
     }).catch(e=>{if(!controller.signal.aborted&&!management.value){status.value='error';console.warn('Extensions unavailable:',e.message)}})
   },{immediate:true,flush:'sync'})
-  const host={active,status,actions,pages,open,close,retry,invoke,management,managing,managementError,manage}
+  const host={active,status,actions,pages,location,open,close,retry,invoke,management,managing,managementError,manage}
   provide(extensionHost,host)
   return host
 }

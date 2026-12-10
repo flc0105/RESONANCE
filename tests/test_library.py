@@ -403,7 +403,7 @@ class LibraryTests(unittest.TestCase):
         finally:link.unlink()
 
     def test_detail_stored_flac_metadata(self):
-        from backend.flac_manager.reader import read, streaminfo, tags
+        from backend.flac.reader import read, streaminfo, tags
         snapshot=read(self.file); vendor, raw=tags(snapshot)
         detail=self.lib.track(self.track['id'],True)
         self.assertEqual(detail['audio_md5'],streaminfo(snapshot.blocks[0])['audio_md5'])

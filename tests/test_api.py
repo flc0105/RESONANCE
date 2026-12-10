@@ -229,7 +229,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora','apple-artist-artwork','qobuz','organizer','metadata-manager','online-lyrics'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora','apple-artist-artwork','qobuz','organizer','metadata-manager','online-lyrics','flac-manager'])
         with patch.object(self.lib,'track',wraps=self.lib.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])
@@ -301,15 +301,17 @@ class ApiTests(unittest.TestCase):
 
     def test_mora_structure_validation_dispatch(self):
         h={'Authorization':'Bearer '+self.token};id=self.track['id']
-        path='/api/flac-manager/'+id
-        snap=self.c.get(path,headers=h).json
+        snap=self.dispatch('flac-manager','inspect',{'id':id},h).json['data']
         self.assertNotIn('mora',snap);params={'trackId':id,'token':snap['token']}
         self.assertEqual(self.dispatch('mora','structure.validate',params).status_code,401)
         self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
         self.assertEqual(self.c.put('/api/extensions/manage/mora',headers=h,json={'enabled':False}).status_code,200)
         self.assertEqual(self.dispatch('mora','structure.validate',params,h).status_code,404)
-        self.assertEqual(self.c.get(path,headers=h).json,snap)
+        self.assertEqual(self.dispatch('flac-manager','inspect',{'id':id},h).json['data'],snap)
         self.assertEqual(self.c.put('/api/extensions/manage/mora',headers=h,json={'enabled':True}).status_code,200)
+        self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
+        self.assertEqual(self.c.put('/api/extensions/manage/flac-manager',headers=h,json={'enabled':False}).status_code,200)
+        self.assertEqual(self.dispatch('flac-manager','inspect',{'id':id},h).status_code,404)
         self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
 
     def test_extension_registration_can_be_removed(self):

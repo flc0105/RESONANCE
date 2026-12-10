@@ -15,7 +15,7 @@ provide('extensionPageActions',headerActions)
 watch([()=>host.status.value,()=>route.fullPath,()=>!!page.value,retry],async ([status],_,onCleanup)=>{
   let current=true;onCleanup(()=>{current=false})
   component.value=null;error.value=''
-  if(route.name!=='extension-page')return
+  if(route.name!=='extension-page'&&!route.meta?.extensionPage)return
   if(!getWorkspace().online){router.replace(getWorkspace().homePath());return}
   if(status!=='ready')return
   const selected=page.value
@@ -28,7 +28,8 @@ watch([()=>host.status.value,()=>route.fullPath,()=>!!page.value,retry],async ([
 },{immediate:true,flush:'sync'})
 </script>
 <template>
-  <section class="view runtime-view extension-page">
+  <component v-if="page?.layout==='full'&&component&&context" :is="component" :key="route.fullPath"/>
+  <section v-else class="view runtime-view extension-page">
     <div class="section-head"><div class="extension-page-title"><div class="eyebrow">EXTENSIONS</div><h1>{{page?.label||'扩展页面'}}</h1></div><div ref="headerActions" class="extension-page-actions"/></div>
     <p v-if="host.status.value==='error'" class="error-text" role="alert">无法读取扩展列表，请刷新页面后重试。</p>
     <div v-else-if="error"><p class="error-text" role="alert">{{error}}</p><button v-if="context" class="btn" type="button" @click="retry++">重试</button></div>

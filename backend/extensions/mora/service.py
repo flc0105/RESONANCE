@@ -1,7 +1,7 @@
 """Read-only mora profile scan; no audio decoding or image payload reads."""
 from ..scan import Scanner
-from ...flac_manager.reader import Conflict, read_metadata
-from ...flac_manager.service import track_snapshot
+from ...flac.reader import Conflict, read_metadata
+from ...flac.reader import track_snapshot
 from .validators import validate_mora
 
 

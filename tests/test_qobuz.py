@@ -25,7 +25,7 @@ from backend.extensions.qobuz_provider.client import Client, Cancelled, Provider
 from backend.extensions.qobuz.service import QobuzDownloader
 from backend.extensions.qobuz_provider.settings import DEFAULTS, settings
 from backend.extensions.qobuz.tagging import TAG_ORDER, inspect_audio
-from backend.flac_manager.reader import read
+from backend.flac.reader import read
 
 
 def fixture_album():

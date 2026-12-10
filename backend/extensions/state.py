@@ -36,6 +36,17 @@ class ExtensionState:
                          state='enabled' if i not in self.disabled else
                          'stopping' if i in self.services else 'disabled') for i in self.factories]
 
+    def request_limit(self, extension_id, action, default):
+        if not isinstance(extension_id, str) or not extension_id or not isinstance(action, str) or not action:
+            raise ValueError('extension and action must be non-empty strings')
+        with self.condition:
+            if extension_id not in self.services or extension_id in self.disabled:
+                raise KeyError('Extension unavailable')
+            service = self.services[extension_id]
+            if action not in service.actions:
+                raise KeyError('Extension action not found')
+            return getattr(service, 'action_limits', {}).get(action, default)
+
     def dispatch(self, extension_id, action, params):
         if not isinstance(extension_id, str) or not extension_id or not isinstance(action, str) or not action:
             raise ValueError('extension and action must be non-empty strings')
