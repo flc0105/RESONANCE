@@ -1,0 +1,26 @@
+{
+  "id": "ototoy",
+  "label": "OTOTOY",
+  "enabled": true,
+  "role": "supplemental",
+  "order": 40,
+  "handlers": {
+    "search": "ototoy.search",
+    "metadata": "ototoy.metadata"
+  },
+  "identity": {
+    "pattern": "[0-9]+",
+    "urlPattern": "https://ototoy\\.jp/_/default/p/([0-9]+)/?(?:[?#].*)?"
+  },
+  "response": {
+    "albumRoot": "$.album",
+    "tracksRoot": "$.track_response.tracks",
+    "trackAttributes": "$"
+  },
+  "mapping": {
+    "album": {"description": {"handler": "ototoy.description"}},
+    "track": {}
+  },
+  "matching": {"remoteTrack": {"id": "code", "title": "title", "disc": "disc_num", "track": "track_num", "duration": "duration"}},
+  "presentation": {"placeholder": "https://ototoy.jp/_/default/p/...", "sourceLabel": "OTOTOY", "audioDetails": true}
+}
