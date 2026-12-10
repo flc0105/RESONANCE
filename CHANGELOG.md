@@ -1,3 +1,13 @@
+## v0.1.229
+
+- Apple Music JP、Qobuz 搜索分阶段判断 Best Guess，摘要匹配无需额外详情请求，已有完整缓存和部分曲目冲突优先于摘要推测；Exact Match 保持完整原生身份验证。
+- 完整预览更新对应搜索卡片已有匹配标记，保留独立页签及用户手动关联。
+
+## v0.1.228
+
+- Apple Music JP 与 Qobuz 商品预览显示已有音质、UPC 与首曲 ISRC；搜索仅消费原响应已有字段，不增加详情请求。复用公共原始标签 ISRC、曲目位置和平台身份匹配，Qobuz 使用逐曲规格，标题同行保留绿色 Exact Match / 灰色 Best Guess。
+- Qobuz 平台关联页签复用已验证的 Comment / ALBUMID 商品身份直接获取预览；已保存和待提交关联优先，保留手动搜索及明确保存关联。
+
 ## v0.1.227
 
 - mora 精确匹配以原始曲目 materialNo 为身份，保留音频规格、时长与一对一验证，不因 distPartNo 或曲名变化而漏判。

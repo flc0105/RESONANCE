@@ -103,7 +103,7 @@ class MetadataManager:
             raise ValueError('请选择专辑')
         with self.library.db() as c:
             links=links_for(c,album_id,self.metadata.registry)
-            rows=c.execute('SELECT albumartist,album,title,codec,bits,rate,channels,duration,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
+            rows=c.execute('SELECT id,albumartist,album,title,disc,track,source,codec,bits,rate,channels,duration,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
         if not rows: raise KeyError('专辑不存在')
         catalogs,ids=set(),set()
         qobuz_ids=[]

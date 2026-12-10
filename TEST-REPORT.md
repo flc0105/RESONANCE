@@ -1,3 +1,15 @@
+## v0.1.229 — Apple/Qobuz staged search matching
+
+- Python targeted: 120/120 passed (nine product-details/matching tests, including three new cases; Apple/Qobuz transport and cache, Metadata Manager, Organizer, Track Metadata, mora Catalog, batch fill and Provider Registry). Tests exercise summary-only and reference-only candidates, mixed Qobuz maxima, partial ISRC/format conflicts, complete-response conflicts, real SQLite cache validation and scope isolation, UPC tie-breaking, no detail requests, and unchanged preview/native matching.
+- Node full suite: 329/329 passed. Added preview reconciliation test covering conflict removal from the search card while another tab is active, no promotion of unmarked candidates, and no automatic association. Python compileall and changed Vue script/Node syntax passed. Vite build attempted: vite not found. Full Python discovery, live network and browser visual/HTTP integration not run.
+- No schema, Provider manifest, raw cache format, external API, UI wording or dependency changes. Cache lookup reads existing matching product only and does not add cache-only fields to search cards.
+
+## v0.1.228 — Apple/Qobuz product details and native Qobuz lookup
+
+- Python targeted regression: 124/124 passed, including six new product details/matching tests (first track position, audio traits, optional fields, preserved UPC, kHz conversion, ISRC conflicts, native partial albums, ambiguous candidates and no extra network calls). Metadata Manager Qobuz identity context tested in association mode; prior mora matching tests passed. Node full suite: 328/328 passed, including direct Qobuz preview on tab entry, saved/pending precedence, no search or automatic association, cancellation and optional summary fields. Python compileall and modified JS/Vue script syntax passed.
+- Actual read-only replay of uploaded SQLite: 150 linked Apple cached products expose UPC, first ISRC and audio traits; 101 qualify as Best Guess. 132 linked Qobuz cached products expose UPC, first ISRC and maximum specs; 19 qualify as Exact Match, 60 as Best Guess. 21 local albums (178 tracks) have unanimous native Qobuz IDs, one not linked. These are selected cached products, not live search precision estimates. No source tags, user database, schema or Provider manifests changed.
+- Vite build attempted: vite not found. Full Python suite, live Apple/Qobuz network requests and browser rendering not run this round. No extra routes or dependencies.
+
 ## v0.1.227 — mora native matching and catalog display regression
 
 - Python targeted: 76/76 passed (mora catalog 11, Track Metadata 30, Metadata Manager 4, Organizer 24, mora extension 7). Tests include title/distPartNo changes, missing and duplicate material IDs, ambiguous products, packageId fallback and preservation of unknown track count. Python compilation and modified Vue script/JS syntax passed.

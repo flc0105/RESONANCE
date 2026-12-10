@@ -186,7 +186,9 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
         for svc,context in ((self.svc,scope),(manager,album)):
             with patch.object(svc.metadata.adapter('apple'),'search',return_value=[{'title':'Album'}]) as search:
-                self.assertEqual(svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
+                self.assertEqual(svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once()
+                self.assertEqual(search.call_args.args,('Artist Album',))
+                self.assertEqual(len(search.call_args.kwargs['local']['trackRows']),1)
             with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}) as candidate:
                 url='https://mora.jp/package/123/CAT/'
                 origin='online' if svc is self.svc else 'cache'

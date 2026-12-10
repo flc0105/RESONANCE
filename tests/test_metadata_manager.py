@@ -115,7 +115,8 @@ class MetadataManagerTests(unittest.TestCase):
             for search in (apple_search,mora_search,qobuz_search):
                 self.assertEqual(search.call_count,len(fields))
             for search in (apple_search,qobuz_search):
-                search.assert_called_with('A Album')
+                self.assertEqual(search.call_args.args,('A Album',))
+                self.assertEqual(search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
             self.assertEqual(mora_search.call_args.args,('A Album',))
             self.assertEqual(mora_search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
             # One-click acquisition checks actual adopted providers in both scopes.

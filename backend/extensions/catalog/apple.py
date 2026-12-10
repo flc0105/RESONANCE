@@ -5,6 +5,7 @@ import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
+from .track_credits import first_track_isrc, product_upc, search_product_match, unique_product_matches, positive, text
 
 
 def album_id(value):
@@ -28,11 +29,33 @@ def album_url(item):
     return url
 
 
+def match_title(value):
+    # Apple appends release-type suffixes that are absent in local tags.
+    return text(re.sub(r'\s[-–—]\s*(Single|EP)\s*$', '', value, flags=re.I)) if isinstance(value, str) else ''
+
+
+def summary_details(attributes, tracks=()):
+    details = {}
+    traits = attributes.get('audioTraits')
+    if isinstance(traits, list):
+        quality = next((label for trait, label in (('hi-res-lossless', 'Hi-Res Lossless'),
+                        ('lossless', 'Lossless'), ('lossy-stereo', 'AAC')) if trait in traits), None)
+        labels = ([quality] if quality else []) + (['Dolby Atmos'] if 'atmos' in traits else [])
+        if labels:
+            details['audioQuality'] = labels
+    if upc := product_upc(attributes.get('upc')):
+        details['upc'] = upc
+    attrs = [t['attributes'] for t in tracks if isinstance(t, dict) and t.get('type') == 'songs' and isinstance(t.get('attributes'), dict)]
+    if isrc := first_track_isrc(attrs, lambda t: (positive(t.get('discNumber')), positive(t.get('trackNumber'))), lambda t: t.get('isrc')):
+        details['firstIsrc'] = isrc
+    return details
+
+
 class AppleMetadata:
     def __init__(self):
         self.client = AppleCatalog()
 
-    def search(self, keyword):
+    def search(self, keyword, *, local=None, cfg=None, cache=None):
         data = self.client.catalog('jp', 'search?' + urlencode({'term': keyword, 'types': 'albums', 'limit': 25, 'l': 'ja'}), time.monotonic()+45)
         hits = []
         seen = set()
@@ -43,10 +66,32 @@ class AppleMetadata:
                 if item['id'] in seen:
                     continue
                 seen.add(item['id'])
-                hits.append(dict(url=url, title=a.get('name'), artist=a.get('artistName'), tracks=a.get('trackCount'), date=a.get('releaseDate'), catalog=item['id']))
+                relationships = item.get('relationships')
+                rel = relationships.get('tracks') if isinstance(relationships, dict) else None
+                rel = rel if isinstance(rel, dict) else {}
+                songs = rel.get('data') if isinstance(rel.get('data'), list) else []
+                hit = dict(url=url, title=a.get('name'), artist=a.get('artistName'), tracks=a.get('trackCount'), date=a.get('releaseDate'), catalog=item['id'], **summary_details(a, songs))
+                if cfg and local and local.get('trackRows'):
+                    # Some search relationships contain only song references.
+                    detailed = [t for t in songs if isinstance(t, dict) and t.get('type') == 'songs' and isinstance(t.get('attributes'), dict)]
+                    complete = bool(detailed and len(detailed) == len(songs) == a.get('trackCount') and not rel.get('next'))
+                    evidence = dict(hit, catalogs=[str(item['id'])])
+                    if detailed:
+                        evidence['raw'] = json.dumps({'data':[dict(item, relationships={'tracks':{'data':detailed}})]})
+                    cached = None
+                    if cache is not None and not complete:
+                        try:
+                            identity = cfg['identity']
+                            raw = cache.load('apple', str(item['id']), identity.get('cacheScope', ''), identity.get('cacheLocale', ''), META_LIMIT)[0].decode('utf-8')
+                            cached = self.candidate(str(item['id']), raw=raw)
+                        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                            pass
+                    if match := search_product_match(cfg, evidence, local, complete=complete, cached=cached, title_key=match_title):
+                        hit['match'] = match
+                hits.append(hit)
             except (KeyError, TypeError, ValueError):
                 continue
-        return hits
+        return unique_product_matches(hits, local)
 
     def candidate(self, value, *, raw=None, locale='ja'):
         aid = album_id(value)
@@ -143,4 +188,4 @@ class AppleMetadata:
             raise ValueError('Apple Music 元数据超过 16 MiB')
         return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
                     catalogs=[aid], trackTitles=[t.get('attributes', {}).get('name') or '' for t in tracks],
-                    raw=raw, filename=aid+'.json', format='json')
+                    raw=raw, filename=aid+'.json', format='json', **summary_details(a, tracks))

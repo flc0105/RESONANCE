@@ -740,3 +740,64 @@ test('committed association survives cancelling a subsequent batch ISRC confirma
  const result=await acquireBatch({albumId:'a',scope:'album',pendingLinks,editorSession:session},{call:async(name,params)=>{calls.push([name,structuredClone(params)]);return calls.length===1?{missingProviders:['apple']}:{isrcConflicts:[{provider:'apple'}],results:{description:{source:'apple',productRef:'new',meta:{description:'new'}}}}},request:async(mount,context)=>{requests.push(mount);return mount===Mount.ALBUM_META_IDENTIFIERS?{committedLinks:{apple:'new'}}:false}})
  assert.deepEqual(result,{committedLinks:{apple:'new'}});assert.deepEqual(requests,[Mount.ALBUM_META_IDENTIFIERS,Mount.METADATA_BATCH_CONFIRM]);assert.deepEqual(calls[1][1].pendingLinks,{});assert.deepEqual(pendingLinks,{apple:'old'})
 })
+
+test('native Qobuz association opens the known album without search or automatic save',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue')
+ for(const variant of ['native','saved','pending-unlink','unverified']){
+  let mount,dispose;const calls=[],events=[];const id='q-native',saved='q-saved'
+  const context={albumId:'a',field:'identifiers',initialProvider:'apple',...(variant==='pending-unlink'?{pendingLinks:{qobuz:null}}:{})}
+  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,p)=>{
+   calls.push({action,p});if(action==='metadata.context')return {artist:'A',album:'B',providers:['apple','qobuz'],links:variant==='saved'?{qobuz:saved}:{},...(variant==='unverified'?{}:{qobuzId:id})}
+   if(action==='metadata.fetch')return {url:'https://play.qobuz.com/album/'+p.url,productRef:p.url,meta:{}}
+   if(action==='metadata.associate')return {association:true,links:p.links}
+   throw new Error('unexpected action '+action)
+  }},'metadata,switchProvider,associationChanges,cancelAssociationSelection,acceptField,catalogAudioSpec')
+  try{
+   await mount();await vm.switchProvider('qobuz')
+   assert.equal(calls.filter(c=>c.action==='metadata.search').length,0)
+   assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0)
+   if(variant==='native'||variant==='saved'){
+    const expected=variant==='native'?id:saved
+    assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,1)
+    assert.equal(calls.at(-1).p.url,expected)
+    assert.equal(vm.metadata.value.productRef,expected)
+    assert.deepEqual(vm.associationChanges.value,variant==='native'?{qobuz:id}:{})
+    if(variant==='native'){
+     await vm.switchProvider('apple');await vm.switchProvider('qobuz')
+     assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,1)
+     vm.cancelAssociationSelection();assert.deepEqual(vm.associationChanges.value,{})
+     await vm.switchProvider('apple');await vm.switchProvider('qobuz')
+     assert.equal(vm.metadata.value,null);assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,1)
+    }
+   }else{assert.equal(vm.metadata.value,null);assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,0)}
+   assert.equal(vm.catalogAudioSpec({audioQuality:['Hi-Res Lossless','Dolby Atmos']}),'Hi-Res Lossless · Dolby Atmos')
+   assert.equal(vm.catalogAudioSpec({codec:'FLAC',bits:24,rate:96000}),'FLAC 24 bit / 96000 Hz')
+   assert.equal(vm.catalogAudioSpec({rate:44100}),'44100 Hz');assert.equal(vm.catalogAudioSpec({}),'')
+  }finally{dispose()}
+ }
+ assert.match(text,/v-if="metadata.upc"[^>]*>UPC：\{\{metadata.upc\}\}/)
+ assert.match(text,/v-if="metadata.firstIsrc"[^>]*>首曲 ISRC：\{\{metadata.firstIsrc\}\}/)
+ assert.match(text,/v-if="c.upc"[^>]*>UPC：\{\{c.upc\}\}/)
+ assert.match(text,/v-if="c.firstIsrc"[^>]*>首曲 ISRC：\{\{c.firstIsrc\}\}/)
+})
+
+
+test('completed preview reconciles an existing search match without labelling tied results or changing another tab',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[];let mount,dispose,finish
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'apple'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,p)=>{
+  calls.push({action,p})
+  if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:['apple','qobuz'],links:{}}
+  if(action==='metadata.search')return p.provider==='apple'?[{url:'a1',match:'best_guess'},{url:'a2'}]:[{url:'q1',match:'best_guess'}]
+  if(p.url==='a1')return new Promise(resolve=>finish=resolve)
+  return {url:p.url,productRef:p.url,match:'best_guess'}
+ }},'provider,candidates,metadata,fetchMetadata,search,switchProvider')
+ try{
+  await mount();await vm.search();assert.equal(vm.candidates.value[0].match,'best_guess')
+  const fetch=vm.fetchMetadata('a1');await vm.switchProvider('qobuz');await vm.search()
+  finish({url:'a1',productRef:'a1',isrcConflicts:[{}]});await fetch
+  assert.equal(vm.candidates.value[0].match,'best_guess')
+  await vm.switchProvider('apple');assert.equal(vm.metadata.value.match,undefined);assert.equal(vm.candidates.value[0].match,undefined)
+  await vm.fetchMetadata('a2');assert.equal(vm.metadata.value.match,'best_guess');assert.equal(vm.candidates.value[1].match,undefined)
+  assert.equal(calls.some(c=>c.action==='metadata.associate'),false)
+ }finally{dispose()}
+})

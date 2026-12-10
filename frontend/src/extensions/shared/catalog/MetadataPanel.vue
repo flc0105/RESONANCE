@@ -140,7 +140,7 @@ async function useCached(value,ref){
   setMetadata(data);return true
 }
 function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]}
-function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||(!associationMode?local.value?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||'':'')}
+function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||local.value?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||''}
 async function initial(){
   const data=await request(MetadataAction.CONTEXT,{})
   if(!valid()||!data)return
@@ -212,7 +212,15 @@ async function fetchMetadata(value,refresh=false){
   const params={provider:p,url:value,...(refresh?{refresh:true}:{})}
   const data=await request(MetadataAction.FETCH,params,retryLookup(p,MetadataAction.FETCH,params))
   if(valid()&&data){
-    patchTab(p,{metadata:data})
+    // A completed preview supersedes the existing search hint for this product.
+    // Do not add a new hint to an unmarked candidate: search uniqueness is separate.
+    const results=provider.value===p?candidates.value:tabStates.get(p)?.candidates||[]
+    const revised=results.map(c=>{
+      if(!c.match||(c.url!==value&&c.url!==data.url)||c.match===data.match)return c
+      const {match,...rest}=c
+      return data.match?{...rest,match:data.match}:rest
+    })
+    patchTab(p,{metadata:data,candidates:revised})
     if(associationMode){cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:data}}
     else if(fieldMode)sessionCandidates[p]={...data,requestedRef:value}
     if(provider.value===p)await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)
@@ -230,6 +238,11 @@ function moraSpec(item){
   const bits=Number(item.bits)>0?`${item.bits} bit`:'位深未知'
   const codec=Object.hasOwn(item,'codec')?(item.codec||'格式未知')+' ':''
   return [codec+bits,rate].join(' / ')
+}
+function catalogAudioSpec(item){
+  if(Array.isArray(item.audioQuality)&&item.audioQuality.length)return item.audioQuality.join(' · ')
+  const parts=[Number(item.bits)>0?`${item.bits} bit`:'',Number(item.rate)>0?`${item.rate} Hz`:''].filter(Boolean)
+  return [item.codec||'',parts.join(' / ')].filter(Boolean).join(' ')
 }
 function matchLabel(item){return item.match===ProductMatch.EXACT?'Exact Match':item.match===ProductMatch.BEST_GUESS?'Best Guess':''}
 const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
@@ -281,6 +294,9 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
       <span>{{descriptor.dateLabel||'发行日期'}}：{{metadata.date||'—'}}</span>
       <template v-if="descriptor.audioDetails"><small class="muted">Catalog：{{(metadata.catalog??metadata.catalogs.join(' / '))||'—'}}</small><small class="muted">{{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
       <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
+      <small v-if="!descriptor.audioDetails&&catalogAudioSpec(metadata)" class="muted">{{catalogAudioSpec(metadata)}}</small>
+      <small v-if="metadata.upc" class="muted">UPC：{{metadata.upc}}</small>
+      <small v-if="metadata.firstIsrc" class="muted">首曲 ISRC：{{metadata.firstIsrc}}</small>
       <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
       <template v-if="fieldMode&&!associationMode&&descriptor.supportsField!==false&&fieldStatus?.status!==FieldStatus.UNSUPPORTED">
         <div v-if="trackKey" class="org-meta-preview">
@@ -327,7 +343,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     </div>
     <label>{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
-    <div v-for="c in candidates" :key="c.url" class="org-card"><strong class="org-product-title"><span>{{c.title}} · {{c.artist}}</span><small v-if="matchLabel(c)" class="pill org-match-tag" :class="{'org-match-exact':c.match===ProductMatch.EXACT}">{{matchLabel(c)}}</small></strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
+    <div v-for="c in candidates" :key="c.url" class="org-card"><strong class="org-product-title"><span>{{c.title}} · {{c.artist}}</span><small v-if="matchLabel(c)" class="pill org-match-tag" :class="{'org-match-exact':c.match===ProductMatch.EXACT}">{{matchLabel(c)}}</small></strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><small v-if="!descriptor.audioDetails&&catalogAudioSpec(c)" class="muted">{{catalogAudioSpec(c)}}</small><small v-if="c.upc" class="muted">UPC：{{c.upc}}</small><small v-if="c.firstIsrc" class="muted">首曲 ISRC：{{c.firstIsrc}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
     <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
     <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>

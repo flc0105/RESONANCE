@@ -102,11 +102,16 @@ def _apple_call(method,*args,**kwargs):
 
 
 def _apple_search(service, cfg, keyword, *, local=None):
-    return _apple_call(service.adapter('apple').search,keyword)
+    return _apple_call(service.adapter('apple').search,keyword,local=local,cfg=cfg,cache=service.cache)
 
 
 def _apple_metadata(service, cfg, url, local, **kwargs):
-    return _apple_call(service.adapter('apple').candidate,url,**kwargs)
+    from .apple import match_title
+    from .track_credits import product_match
+    result = _apple_call(service.adapter('apple').candidate,url,**kwargs)
+    if match := product_match(cfg, result, local, title_key=match_title):
+        result['match'] = match
+    return result
 
 
 def _qobuz_call(method,*args,**kwargs):
@@ -121,14 +126,19 @@ def _qobuz_search(service, cfg, keyword, *, local=None):
     adapter = service.adapter('qobuz')
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(adapter.search,keyword)
+    return _qobuz_call(adapter.search,keyword,local=local,cfg=cfg)
 
 
 def _qobuz_metadata(service, cfg, url, local, **kwargs):
     adapter = service.adapter('qobuz')
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(adapter.candidate,url,**kwargs)
+    from .qobuz import audio_spec
+    from .track_credits import product_match
+    result = _qobuz_call(adapter.candidate,url,**kwargs)
+    if match := product_match(cfg, result, local, audio_spec=audio_spec):
+        result['match'] = match
+    return result
 
 
 def _apple_album_en(service, url, refresh, cache_only):
