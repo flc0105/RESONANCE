@@ -4,6 +4,16 @@ from urllib.parse import urlsplit
 from .results import CatalogError
 
 _HANDLERS = {}
+_ADAPTERS = {}
+
+def register_adapter(name, factory):
+    if name in _ADAPTERS or not callable(factory):
+        raise ValueError('无效或重复 Adapter: '+name)
+    _ADAPTERS[name] = factory
+
+def create_adapter(name, data_dir):
+    return _ADAPTERS[name](data_dir)
+
 
 
 def register_handler(name, method):
@@ -34,7 +44,7 @@ def _apple_id(value):
 
 
 def _qobuz_id(value):
-    from ..qobuz.client import album_id
+    from ..qobuz_provider.client import album_id
     return album_id(value)
 
 
@@ -49,12 +59,12 @@ def _release_type(title, compilation):
 
 
 def _qobuz_title(row):
-    from ..qobuz.tagging import display_title
+    from ..qobuz_provider.product import display_title
     return display_title(row)
 
 
 def _qobuz_position(row):
-    from ..qobuz.tagging import track_pos
+    from ..qobuz_provider.product import track_pos
     return track_pos(row)
 
 
@@ -87,15 +97,15 @@ def _apple_call(method,*args,**kwargs):
 
 
 def _apple_search(service, cfg, keyword):
-    return _apple_call(service.apple.search,keyword)
+    return _apple_call(service.adapter('apple').search,keyword)
 
 
 def _apple_metadata(service, cfg, url, local, **kwargs):
-    return _apple_call(service.apple.candidate,url,**kwargs)
+    return _apple_call(service.adapter('apple').candidate,url,**kwargs)
 
 
 def _qobuz_call(method,*args,**kwargs):
-    from ..qobuz.client import ProviderError
+    from ..qobuz_provider.client import ProviderError
     try: return method(*args,**kwargs)
     except ProviderError as exc:
         code='auth_required' if exc.status in (401,403) else 'product_not_found' if exc.status==404 else 'network_error' if exc.retry or exc.status else 'config_invalid'
@@ -103,24 +113,39 @@ def _qobuz_call(method,*args,**kwargs):
 
 
 def _qobuz_search(service, cfg, keyword):
-    if not service.qobuz:
+    adapter = service.adapter('qobuz')
+    if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(service.qobuz.search,keyword)
+    return _qobuz_call(adapter.search,keyword)
 
 
 def _qobuz_metadata(service, cfg, url, local, **kwargs):
-    if not service.qobuz:
+    adapter = service.adapter('qobuz')
+    if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(service.qobuz.candidate,url,**kwargs)
+    return _qobuz_call(adapter.candidate,url,**kwargs)
 
 
 def _apple_album_en(service, url, refresh, cache_only):
-    return _apple_call(service.apple.localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
+    return _apple_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
 
 
 def _apple_tracks_en(service, url, refresh, cache_only):
-    return _apple_call(service.apple.localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
+    return _apple_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
 
+
+def _apple_adapter(data_dir):
+    from .apple import AppleMetadata
+    return AppleMetadata()
+
+
+def _qobuz_adapter(data_dir):
+    from .qobuz import QobuzMetadata
+    return QobuzMetadata(data_dir) if data_dir is not None else None
+
+
+register_adapter('apple', _apple_adapter)
+register_adapter('qobuz', _qobuz_adapter)
 
 for _name, _method in {
     'apple.id': _apple_id, 'mora.id': _mora_id, 'qobuz.id': _qobuz_id,

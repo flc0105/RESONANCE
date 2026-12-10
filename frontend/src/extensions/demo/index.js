@@ -1,15 +1,16 @@
+import {Mount} from '../../extension-contracts.js'
 const trackInfo=()=>import('./DemoDialog.vue')
 export default {
   id:'demo',
   name:'Demo',
   actions:[{
     id:'track-info',
-    mount:'track.actions',
+    mount:Mount.TRACK_ACTIONS,
     label:'Demo · 曲目信息',
     component:trackInfo
   },{
     id:'track-page',
-    mount:'track.actions',
+    mount:Mount.TRACK_ACTIONS,
     label:'Demo · 曲目信息页面',
     page:'track-info'
   }],

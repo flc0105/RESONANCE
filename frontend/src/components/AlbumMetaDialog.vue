@@ -6,23 +6,25 @@ import UiTokenInput from './ui/UiTokenInput.vue'
 import UiSelect from './ui/UiSelect.vue'
 import {useExtensions} from '../extensions/host.js'
 import {api} from '../api.js'
-import {albumFields as fields,trackFields} from '../metadata-fields.js'
+import {albumFields as fields,trackFields,releaseTypes} from '../metadata-fields.js'
+import {Mount} from '../extension-contracts.js'
+import {EditOperation} from '../metadata-editor.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
-const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
+const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions(f.mount)||[]])))
 const clearTracks=ref(false)
 const fetchingAll=ref(false),allNotice=ref(''),allMissing=ref([])
-const batchActions=computed(()=>extensions?.actions('album.meta.batch')||[])
-const associationActions=computed(()=>extensions?.actions('album.meta.identifiers')||[])
+const batchActions=computed(()=>extensions?.actions(Mount.ALBUM_META_BATCH)||[])
+const associationActions=computed(()=>extensions?.actions(Mount.ALBUM_META_IDENTIFIERS)||[])
 const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
 const trackField=ref(trackFields[0].key)
 const tagRecommendations=new Set(['composer','isrc'])
 const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
-const trackActions=computed(()=>extensions?.actions('album.meta.'+currentField.value.action)||[])
+const trackActions=computed(()=>extensions?.actions(currentField.value.mount)||[])
 const trackChanges=computed(()=>trackRows.value.filter(t=>t.dirty).map(t=>({id:t.id,meta:{...t.meta},sources:{...t.sources}})))
 async function loadTracks(){
   if(trackLoaded.value||trackLoading.value)return
@@ -44,7 +46,7 @@ function switchTrackField(value){commitTokens();trackField.value=value;batchNoti
 function trackValues(t,key){return t.meta[key]??(t.tag_meta?.[key]||[])}
 function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
 function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
-function clearMissingTrack(t,key){t.meta[key]=[];t.sources[key]='custom';t.dirty=true}
+function clearTrackValue(t,key){t.meta[key]=[];t.sources[key]='custom';t.dirty=true}
 function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.removedFields.add(key);t.dirty=true}
 function hasTagRecommendation(t,key){return tagRecommendations.has(key)&&!!t.tag_meta?.[key]?.length}
 function adoptTag(t,key){
@@ -65,34 +67,45 @@ function adoptDisplayedTags(){
   const key=trackField.value
   for(const t of trackRows.value)if(!Object.hasOwn(t.meta,key)&&!t.removedFields.has(key))adoptTag(t,key)
 }
+let alive=true
+const editorSession={},links={}
+function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession,pendingLinks:links}}
+function applyCommittedLinks(result){for(const key of Object.keys(result?.committedLinks||{}))delete links[key]}
+function applyEdits(result,scope,onlyField){
+  applyCommittedLinks(result)
+  const applied=[]
+  let changed=false
+  const allowed=scope==='album'?fields:trackFields
+  const rows=new Map(trackRows.value.map(t=>[t.id,t]))
+  for(const change of result?.edits||[]){
+    const {field,operation,value,source,trackId}=change
+    if(change.scope!==scope||!allowed.some(f=>f.key===field)||(onlyField&&field!==onlyField))continue
+    if(operation===EditOperation.SET&&(typeof source!=='string'||!source.trim()))continue
+    if(scope==='album'){
+      if(operation!==EditOperation.SET||(field==='genre'?(!Array.isArray(value)||!value.length||value.some(v=>typeof v!=='string'||!v.trim())):(typeof value!=='string'||!value.trim())))continue
+      draft.value[field]=Array.isArray(value)?[...value]:value;sources.value[field]=source;applied.push(change);changed=true
+    }else{
+      const t=rows.get(trackId);if(!t)continue
+      if(operation===EditOperation.CLEAR){clearTrackValue(t,field);changed=true}
+      else if(operation===EditOperation.SET&&Array.isArray(value)&&value.length&&value.every(v=>typeof v==='string'&&v.trim())){t.meta[field]=[...value];t.sources[field]=source;t.dirty=true;applied.push(change);changed=true}
+    }
+  }
+  if(changed)Object.assign(links,result.links||{})
+  return applied
+}
 function fetchTrackField(action){
   commitTokens()
-  const f=currentField.value,key=f.key
-  extensions.open(action,{albumId,field:f.action,name:props.album.album,source:props.album.source,cachedCandidates,pendingLinks:links},result=>{
-    if(!alive||busy.value||!Array.isArray(result?.trackCredits))return
-    const candidates=new Map(result.trackCredits.filter(r=>r.matched&&(!r.fieldResult||r.fieldResult.status==='available')&&Array.isArray(r[key])&&r[key].length).map(r=>[r.id,r[key]]))
-    const missingIds=new Set(result.missingTrackIds||[])
-    let filled=0
-    for(const t of trackRows.value){
-      if(!candidates.has(t.id)){if(missingIds.has(t.id)&&key!=='copyright'&&key!=='release_date')clearMissingTrack(t,key);continue}
-      t.meta[key]=[...candidates.get(t.id)];t.sources[key]=result.source;t.dirty=true;filled++
-    }
-    rememberLink(result);Object.assign(cachedCandidates,result.candidates||{})
+  const f=currentField.value
+  extensions.open(action,{...editorContext(),field:f.action},result=>{
+    if(!alive||busy.value||!result)return
+    const filled=applyEdits(result,'track',f.key).length
     batchNotice.value=`${f.label}：已更新 ${filled} 首`
   })
 }
-let alive=true
-const cachedCandidates={},links={}
-let lastAssociationProvider
-function rememberLink(result){if(result.productRef||result.association){links[result.source]=result.productRef;if(result.productRef===null)delete cachedCandidates[result.source]}}
-function editAssociation(action,initialProvider,preflightMissing,batchScope){
-  extensions.open(action,{albumId,field:'identifiers',name:props.album.album,source:props.album.source,cachedCandidates,pendingLinks:links,initialProvider:initialProvider||lastAssociationProvider,preflightMissing},result=>{
+function editAssociation(action){
+  extensions.open(action,{...editorContext(),field:'identifiers'},result=>{
     if(!alive||busy.value)return
-    if(!result?.association)return
-    // Explicit association was committed by the association panel; do not let an older draft override it.
-    for(const provider of Object.keys(result.links)){delete links[provider];delete cachedCandidates[provider]}
-    lastAssociationProvider=Object.keys(result.links).at(-1)
-    if(batchScope&&preflightMissing?.some(p=>result.links[p]))fetchAll(batchScope)
+    applyCommittedLinks(result)
   })
 }
 const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
@@ -109,66 +122,42 @@ function sourceValue(value){return value&&value!=='tag'?value:'custom'}
 function sourceLabel(value){return value==='tag'?'标签':value?suppliedSources.value.find(p=>p.value===value)?.label||sourceOptions.value.find(option=>option.value===value)?.label||value:''}
 // A source may be visible only for its already adopted field.
 function fieldSourceOptions(value){return suppliedSources.value.some(p=>p.value===value&&!p.selectable)?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
-onMounted(async()=>{const action=extensions?.actions('album.meta.sources')[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
+onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
   commitTokens()
-  extensions.open(action,{albumId,field,name:props.album.album,source:props.album.source,cachedCandidates,pendingLinks:links},result=>{
-    const value=result?.meta?.[field]
+  extensions.open(action,{...editorContext(),field},result=>{
     if(!alive||busy.value)return
-    if(field==='genre'?(!Array.isArray(value)||!value.length||value.some(v=>typeof v!=='string'||!v.trim())):(typeof value!=='string'||!value.trim()))return
-    draft.value[field]=field==='genre'?[...value]:value;sources.value[field]=result.source
-    rememberLink(result)
-    Object.assign(cachedCandidates,result.candidates||{})
+    applyEdits(result,'album',field)
   })
 }
 async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
   const action=batchActions.value[0]
   if(!action||busy.value||trackLoading.value)return
   commitTokens();busy.value=true;fetchingAll.value=true;error.value='';allNotice.value='';allMissing.value=[]
-  let missingProviders
   try{
-    const data=await extensions.invoke(action,{albumId,scope,pendingLinks:{...links},sourceLabels:Object.fromEntries(suppliedSources.value.map(p=>[p.value,p.label]))},controller.signal)
+    const data=await extensions.invoke(action,{...editorContext(),scope,sourceLabels:Object.fromEntries(suppliedSources.value.map(p=>[p.value,p.label]))},controller.signal)
     if(!alive||!data)return
-    if(data.missingProviders?.length){
-      missingProviders=data.missingProviders
-      return
-    }
+    applyCommittedLinks(data)
+    if(data.error){error.value=data.error;return}
+    if(!data.edits)return
     if(scope==='track')await loadTracks()
     if(!alive)return
-    const missing=[],results=data.results||{},failures=data.missing||{}
-    let albumCount=0,trackCount=0
-    for(const f of scope==='album'?fields:[]){
-      const result=results[f.key],raw=result?.meta?.[f.key]
-      const value=f.key==='genre'?(Array.isArray(raw)?raw:[]):raw
-      if(f.key==='genre'?value.length:typeof value==='string'&&value.trim()){
-        draft.value[f.key]=value;sources.value[f.key]=result.source;rememberLink(result);delete cachedCandidates[result.source];albumCount++
-      }else missing.push(`${f.label}：${failures[f.key]||'未提供此字段'}`)
-    }
-    for(const f of scope==='track'?trackFields:[]){
-      const result=results[f.action]
-      if(!trackLoaded.value){missing.push(`${f.label}：${trackError.value||'曲目加载失败'}`);continue}
-      if(!result){
-        for(const t of trackRows.value){
-          missing.push(`${f.label} · ${t.title}：${failures[f.action]||'未提供此字段'}`)
-        }
-        continue
-      }
-      const byId=new Map((result.trackCredits||[]).map(t=>[t.id,t]))
-      for(const t of trackRows.value){
-        const row=byId.get(t.id),raw=row?.[f.key]
-        const values=Array.isArray(raw)?raw:[]
-        if(row?.matched&&(!row.fieldResult||row.fieldResult.status==='available')&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=row.source||result.source;t.dirty=true;trackCount++;const source=row.source||result.source;rememberLink({source,productRef:row.productRef||result.productRef});delete cachedCandidates[source]}
-        else {
-          if(row?.matched&&row.fieldResult?.status==='missing'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
-          missing.push(`${f.label} · ${t.title}：${row?.fieldResult?.message||(row?.matched?'未提供此字段':'未匹配')}`)
-        }
+    const applied=applyEdits(data,scope),missing=[]
+    for(const f of scope==='album'?fields:trackFields){
+      const issue=data.issues?.[f.key]
+      if(scope==='album'){
+        if(!applied.some(c=>c.field===f.key))missing.push(`${f.label}：${issue?.message||'未提供此字段'}`)
+      }else{
+        if(!trackLoaded.value){missing.push(`${f.label}：${trackError.value||'曲目加载失败'}`);continue}
+        const filled=new Set(applied.filter(c=>c.field===f.key).map(c=>c.trackId))
+        for(const t of trackRows.value)if(!filled.has(t.id))missing.push(`${f.label} · ${t.title}：${issue?.tracks?.[t.id]||issue?.message||'未提供此字段'}`)
       }
     }
-    allNotice.value=scope==='album'?`已填充 ${albumCount}/${fields.length} 项专辑信息，未保存`:`已填充 ${trackCount}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
+    allNotice.value=scope==='album'?`已填充 ${applied.length}/${fields.length} 项专辑信息，未保存`:`已填充 ${applied.length}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
     allMissing.value=missing
   }catch(e){if(alive)error.value=e.message}
-  finally{if(alive){busy.value=false;fetchingAll.value=false;if(missingProviders?.length&&associationActions.value[0])editAssociation(associationActions.value[0],missingProviders[0],missingProviders,scope)}}
+  finally{if(alive){busy.value=false;fetchingAll.value=false}}
 }
 function clearAll(){
   if(busy.value||trackLoading.value||(tab.value==='tracks'&&!trackLoaded.value))return
@@ -191,7 +180,7 @@ async function save(){
   }catch(e){if(alive)error.value=e.message}
   finally{if(alive)busy.value=false}
 }
-onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value?.context?.cachedCandidates===cachedCandidates)extensions.close()})
+onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value?.context?.editorSession===editorSession)extensions.close()})
 </script>
 <template>
   <UiDialog :model-value="true" title="编辑专辑元数据" dialog-class="album-meta-dialog" :description="album.album+' · '+(album.albumartist||album.artist||'')" :busy="busy" @update:model-value="v=>{if(!v)emit('close')}">
@@ -211,7 +200,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         </div>
         <textarea v-if="f.key==='description'" :id="'album-meta-'+f.key" class="field album-meta-value album-meta-description" rows="5" :value="draft[f.key]||''" :disabled="busy" placeholder="输入专辑介绍" @input="edit(f.key,$event.target.value)"/>
         <UiTokenInput v-else-if="f.key==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft.genre??[]" label="流派" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
-        <UiSelect v-else-if="f.key==='release_type'" :id="'album-meta-'+f.key" :model-value="draft.release_type||''" :options="[{value:'',label:'—'},...['Single','EP','Album','Compilation'].map(value=>({value,label:value}))]" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
+        <UiSelect v-else-if="f.key==='release_type'" :id="'album-meta-'+f.key" :model-value="draft.release_type||''" :options="[{value:'',label:'—'},...releaseTypes.map(value=>({value,label:value}))]" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
         <input v-else :id="'album-meta-'+f.key" class="field album-meta-value" :value="draft[f.key]||''" :disabled="busy" :placeholder="f.key==='release_date'?'YYYY-MM-DD':f.key==='record_label'?'输入唱片公司':'输入版权信息'" @input="edit(f.key,$event.target.value)"/>
       </div>
     </template>

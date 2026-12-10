@@ -4,7 +4,7 @@ import re
 from .artist_index import ArtistRules, name_key
 from .album_meta import genre_values, release_date
 
-FIELDS = frozenset(('composer', 'lyricist', 'arranger', 'producer', 'genre', 'copyright', 'isrc', 'release_date'))
+from .metadata_contract import TRACK_FIELDS as FIELDS
 
 
 def isrc_value(value):

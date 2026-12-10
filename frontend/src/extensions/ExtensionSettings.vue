@@ -1,11 +1,12 @@
 <script setup>
+import {Mount} from '../extension-contracts.js'
 import {computed,onMounted} from 'vue'
 import {Puzzle,Settings} from 'lucide-vue-next'
 import SettingsPanel from '../components/ui/SettingsPanel.vue'
 import {useExtensions} from './host.js'
 import {extensionName} from './registry.js'
 const {management,managing,managementError,manage,actions,open}=useExtensions()
-const settingsActions=computed(()=>actions('extension.settings'))
+const settingsActions=computed(()=>actions(Mount.EXTENSION_SETTINGS))
 onMounted(()=>manage())
 function stateLabel(item){
   return item.state==='stopping'?'停用中':item.state==='enabled'?'已启用':'已停用'

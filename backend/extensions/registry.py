@@ -5,6 +5,8 @@ from .apple_artist_artwork import AppleArtistArtwork
 from .integrity.service import IntegrityScanner
 from .mora.service import MoraScanner
 from .state import ExtensionState
+from .catalog.identifiers import normalize_links
+from .catalog.registry import registry_for
 from .qobuz.service import QobuzDownloader
 from .organizer.service import AlbumOrganizer
 from .metadata_manager.service import MetadataManager
@@ -21,6 +23,9 @@ EXTENSIONS = {
 
 
 def register_extensions(app, library):
+    # The standard metadata route accepts opaque identifier records. Only the
+    # extension boundary interprets the external product-reference payload.
+    app.extensions['album_identifier_normalizer'] = lambda changes: normalize_links(changes, registry_for(library.data))
     state = ExtensionState(library.data / 'extensions.json', EXTENSIONS, library)
 
     @app.get('/api/extensions')

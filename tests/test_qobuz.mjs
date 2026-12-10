@@ -1,14 +1,25 @@
+import {SettingsAction} from '../frontend/src/extension-contracts.js'
+import {MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {registeredPages,registeredActions,extensionName,pageContext} from '../frontend/src/extensions/registry.js'
 import {activeStates,writeStates,publishStates,stepFor,queueRows} from '../frontend/src/extensions/qobuz/workspace.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
-const source=async name=>(await readFile(new URL('../frontend/src/extensions/qobuz/'+name+'.vue',import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const source=async name=>(await readFile(new URL('../frontend/src/extensions/'+(name==='QobuzSettings'?'shared/':'qobuz/')+name+'.vue',import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 async function fixture(name,vars,dispatch,extra={}){
   let mounted,unmounted;const emitted=[]
-  const deps={ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
-    defineProps:()=>extra.props||{},defineExpose:()=>{},defineEmits:()=> (...a)=>emitted.push(a),
+  const props={...extra.props}
+  if(name==='QobuzSettings'){
+    const path=props.metadataOnly?'metadata-manager/MetadataSettings.vue':'qobuz/QobuzPage.vue'
+    const text=await readFile(new URL('../frontend/src/extensions/'+path,import.meta.url),'utf8')
+    const name=props.metadataOnly?'qobuzRequest':'call'
+    const definition=text.split('\n').find(line=>line.startsWith('const '+name+'='))
+    assert.ok(definition);assert.match(text,new RegExp(':request="'+name+'"'))
+    props.request=new Function('dispatch','controller','SettingsAction','MetadataAction',definition+';return '+name)(dispatch,new AbortController(),SettingsAction,MetadataAction)
+  }
+  const deps={SettingsAction,MetadataAction,ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
+    defineProps:()=>props,defineExpose:()=>{},defineEmits:()=> (...a)=>emitted.push(a),
     useLibrary:()=>({start:async()=>{},fail:()=>{}}),useRouter:()=>({push:()=>{}}),setTimeout:()=>0,clearTimeout:()=>{},...extra.deps}
   const state=new Function(...Object.keys(deps),await source(name)+'\nreturn {'+vars+'}')(...Object.values(deps))
   return {state,mounted,unmounted,emitted}

@@ -1,33 +1,33 @@
 <script setup>
 import {ref,onMounted,onBeforeUnmount} from 'vue'
+import {SettingsAction} from '../../extension-contracts.js'
 import {RefreshCw} from 'lucide-vue-next'
 import UiDialog from '../../components/ui/UiDialog.vue'
 import UiSelect from '../../components/ui/UiSelect.vue'
-import {dispatch} from '../dispatch.js'
-const props=defineProps({target:String,metadataOnly:Boolean,embedded:Boolean})
+const props=defineProps({target:String,metadataOnly:Boolean,embedded:Boolean,request:{type:Function,required:true}})
 const emit=defineEmits(['close','saved'])
 const form=ref({app_id:'',app_secret:'',token:'',proxy:'',max_retries:5,retry_delay:2}),saved=ref(null)
 const candidates=ref([]),candidate=ref(''),busy=ref('load'),error=ref(''),status=ref('')
 const controller=new AbortController()
-const call=(action,params={})=>dispatch(props.metadataOnly?'metadata-manager':'qobuz',props.metadataOnly?'qobuz.'+action:action,params,controller.signal)
+const call=(action,params={})=>props.request(action,params,controller.signal)
 async function run(kind,fn){
   busy.value=kind;error.value='';status.value=''
   try{await fn()}catch(e){if(!controller.signal.aborted)error.value=e.message}
   finally{if(!controller.signal.aborted)busy.value=''}
 }
-async function load(){await run('load',async()=>{const data=await call('settings.get');if(controller.signal.aborted)return;saved.value=data;error.value=data.error||'';Object.assign(form.value,{app_id:data.app_id,proxy:data.proxy||'',max_retries:data.max_retries,retry_delay:data.retry_delay})})}
+async function load(){await run('load',async()=>{const data=await call(SettingsAction.GET);if(controller.signal.aborted)return;saved.value=data;error.value=data.error||'';Object.assign(form.value,{app_id:data.app_id,proxy:data.proxy||'',max_retries:data.max_retries,retry_delay:data.retry_delay})})}
 function params(){const f=form.value;return {app_id:f.app_id,proxy:f.proxy,max_retries:f.max_retries,retry_delay:f.retry_delay,...(f.app_secret?{app_secret:f.app_secret}:{}),...(f.token?{token:f.token}:{})}}
 async function discover(field){await run(field,async()=>{
   candidates.value=[];candidate.value=''
-  const data=await call('settings.discover',{field,app_id:form.value.app_id,proxy:form.value.proxy,refresh:field==='app_id'})
+  const data=await call(SettingsAction.DISCOVER,{field,app_id:form.value.app_id,proxy:form.value.proxy,refresh:field==='app_id'})
   if(controller.signal.aborted)return
   if(field==='app_id'){form.value.app_id=data.app_id;status.value='App ID 已获取'}
   else if(data.candidates.length===1){form.value.app_secret=data.candidates[0].value;status.value='App Secret 已获取'}
   else candidates.value=data.candidates
 })}
 function selectSecret(zone){candidate.value=zone;const item=candidates.value.find(c=>c.label===zone);if(item)form.value.app_secret=item.value}
-async function test(){await run('test',async()=>{const data=await call('settings.test',{...params(),album:props.target||undefined});if(!controller.signal.aborted)status.value=`目录连接成功 · ${data.language||'语言未知'}`})}
-async function save(){await run('save',async()=>{const data=await call('settings.save',params());if(!controller.signal.aborted){emit('saved',data);if(props.embedded){saved.value=data;form.value.app_secret='';form.value.token='';status.value='已保存'}else emit('close')}})}
+async function test(){await run('test',async()=>{const data=await call(SettingsAction.TEST,{...params(),album:props.target||undefined});if(!controller.signal.aborted)status.value=`目录连接成功 · ${data.language||'语言未知'}`})}
+async function save(){await run('save',async()=>{const data=await call(SettingsAction.SAVE,params());if(!controller.signal.aborted){emit('saved',data);if(props.embedded){saved.value=data;form.value.app_secret='';form.value.token='';status.value='已保存'}else emit('close')}})}
 defineExpose({busy,saved,save})
 onMounted(load);onBeforeUnmount(()=>controller.abort())
 </script>

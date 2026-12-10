@@ -1,4 +1,5 @@
 """Apple Music JP album metadata, using the shared catalog client."""
+from ...metadata_contract import ReleaseType
 import json
 import re
 import time
@@ -119,12 +120,12 @@ class AppleMetadata:
     @staticmethod
     def release_type(attributes):
         if attributes.get('isCompilation') is True:
-            return 'Compilation'
+            return ReleaseType.COMPILATION.value
         title = attributes.get('name')
         if not isinstance(title, str) or not title.strip():
             return None
         suffix = re.search(r'\s[-–—]\s*(Single|EP)\s*$', title, re.IGNORECASE)
-        return {'single': 'Single', 'ep': 'EP'}[suffix.group(1).lower()] if suffix else 'Album'
+        return {'single': ReleaseType.SINGLE.value, 'ep': ReleaseType.EP.value}[suffix.group(1).lower()] if suffix else ReleaseType.ALBUM.value
 
     @staticmethod
     def summarize(aid, data, raw):

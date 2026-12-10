@@ -18,6 +18,8 @@ import UiSelect from '../components/ui/UiSelect.vue'
 import UiDialog from '../components/ui/UiDialog.vue'
 import TrackCollectionActions from '../components/TrackCollectionActions.vue'
 
+import {ReleaseType} from '../metadata-fields.js'
+
 const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
 const view=ref(null),detail=ref(null),error=ref(''),loading=ref(false),playingAll=ref(false),sort=ref('desc'),photoFailed=ref(false)
 const storage=browserStorage()
@@ -44,7 +46,7 @@ const primary=computed(()=>sortAlbums(detail.value?.primary)),appearances=comput
 const groupByReleaseType=ref(false)
 const releaseGroups=computed(()=>{
   if(composer.value)return []
-  const groups=new Map(['Album','EP','Single','Compilation',''].map(type=>[type,[]]))
+  const groups=new Map([ReleaseType.ALBUM,ReleaseType.EP,ReleaseType.SINGLE,ReleaseType.COMPILATION,''].map(type=>[type,[]]))
   for(const album of primary.value)(groups.get(album.release_type)||groups.get('')).push(album)
   return [...groups].filter(([,albums])=>albums.length).map(([type,albums])=>({type,albums}))
 })

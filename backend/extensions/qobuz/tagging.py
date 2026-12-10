@@ -4,12 +4,7 @@ import unicodedata
 from pathlib import Path
 from PIL import Image
 from mutagen.flac import FLAC, Picture
-
-def number(v, default=None):
-    try:
-        return int(str(v).split('/')[0])
-    except (ValueError,TypeError):
-        return default
+from ..qobuz_provider.product import number, display_title, tracks, track_pos, name
 
 
 def safe_title(title):
@@ -20,21 +15,6 @@ def safe_title(title):
 def track_path(disc,track,title,multi=False):
     name = f'{track:02d}-{safe_title(title)}.flac'
     return Path(f'CD{disc}',name) if multi else Path(name)
-
-
-def display_title(obj):
-    t=obj.get('title'); v=obj.get('version')
-    if not isinstance(t,str): return None
-    if not isinstance(v,str) or not v.strip(): return t
-    v=v.strip()
-    if t.strip()==v or t.rstrip().endswith((f'({v})',f'[{v}]',f' - {v}',f' – {v}')): return t
-    return f'{t} ({v})'
-
-
-def tracks(d): return (d.get('tracks') or {}).get('items') or []
-
-
-def track_pos(t): return number(t.get('media_number'),1),number(t.get('track_number'))
 
 
 def relative_path(d,t):
@@ -91,9 +71,6 @@ def write_tags(path, entries, art=None):
     if art is not None: f.add_picture(art)
     f.save(padding=lambda _: PADDING)
 
-
-def name(obj,key):
-    return (obj.get(key) or {}).get('name') if isinstance(obj.get(key),dict) else None
 
 def values(d,t):
     disc,track=track_pos(t); performers=t.get('performers')

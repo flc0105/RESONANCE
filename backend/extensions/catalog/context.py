@@ -1,4 +1,4 @@
-from ..qobuz.client import album_id as qobuz_album_id
+from ..qobuz_provider.client import album_id as qobuz_album_id
 
 
 def qobuz_tag_id(fields):

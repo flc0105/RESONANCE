@@ -21,9 +21,9 @@ from PIL import Image
 from mutagen.flac import FLAC, Padding
 from backend.library import Library
 from backend.extensions.state import ExtensionState
-from backend.extensions.qobuz.client import Client, Cancelled, ProviderError, album_id, bundle_url, parse_app_id, parse_secrets, proxy_url
+from backend.extensions.qobuz_provider.client import Client, Cancelled, ProviderError, album_id, bundle_url, parse_app_id, parse_secrets, proxy_url
 from backend.extensions.qobuz.service import QobuzDownloader
-from backend.extensions.qobuz.settings import DEFAULTS, settings
+from backend.extensions.qobuz_provider.settings import DEFAULTS, settings
 from backend.extensions.qobuz.tagging import TAG_ORDER, inspect_audio
 from backend.flac_manager.reader import read
 
@@ -58,7 +58,7 @@ sys.meta_path.insert(0, blocker)
 from backend.library import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.qobuz.service import QobuzDownloader
-from backend.extensions.qobuz.client import ProviderError
+from backend.extensions.qobuz_provider.client import ProviderError
 from backend.extensions.demo import DemoService
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -156,7 +156,7 @@ class ProxyTests(unittest.TestCase):
                 first='http://127.0.0.1:7890';second='socks5h://127.0.0.1:7891'
                 service.connection.save_settings({'proxy':first,'app_id':'798273057','token':'token'})
                 self.assertEqual(service.connection.get_settings({})['proxy'],first)
-                with patch('backend.extensions.qobuz.settings.Client') as factory:
+                with patch('backend.extensions.qobuz_provider.settings.Client') as factory:
                     client=factory.return_value.__enter__.return_value
                     client.web_bundle.return_value='production:{api:{appId:"798273057"}}'
                     client.catalog.return_value=({'title':'Album'},b'',{'x_language_code':'ja'})
@@ -190,7 +190,7 @@ class TransferTests(unittest.TestCase):
                 except (BrokenPipeError,ConnectionResetError):pass
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler);thread=Thread(target=server.serve_forever,daemon=True);thread.start()
         self.addCleanup(server.server_close);self.addCleanup(thread.join,2);self.addCleanup(server.shutdown)
-        with tempfile.TemporaryDirectory() as tmp, Client(dict(max_retries=0,retry_delay=0)) as client, patch('backend.extensions.qobuz.client.public_https',side_effect=lambda url:url):
+        with tempfile.TemporaryDirectory() as tmp, Client(dict(max_retries=0,retry_delay=0)) as client, patch('backend.extensions.qobuz_provider.client.public_https',side_effect=lambda url:url):
             part=Path(tmp)/'x.downloading';url=f'http://127.0.0.1:{server.server_port}'
             for endpoint in ('/range','/ignore'):
                 part.write_bytes(body[:1234]);progress=[];client.transfer(url+endpoint,part,lambda *args:progress.append(args))
@@ -226,7 +226,7 @@ class WorkflowTests(unittest.TestCase):
                 path.write_bytes(outer.original);progress(len(outer.original),len(outer.original),1000);return inspect(path)
         self.FakeClient=FakeClient
         self.mock=patch('backend.extensions.qobuz.service.Client',FakeClient);self.mock.start();self.addCleanup(self.mock.stop)
-        shared_mock=patch('backend.extensions.qobuz.settings.Client',FakeClient);shared_mock.start();self.addCleanup(shared_mock.stop)
+        shared_mock=patch('backend.extensions.qobuz_provider.settings.Client',FakeClient);shared_mock.start();self.addCleanup(shared_mock.stop)
 
     def wait(self,job_id,state):
         for _ in range(300):

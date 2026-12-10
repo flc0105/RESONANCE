@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import normalize_links
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, identifiers_for, relocate_meta
 from backend.extensions.metadata_manager.service import MetadataManager, POLICY_PRESET
@@ -79,12 +81,12 @@ class MetadataManagerTests(unittest.TestCase):
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'JP-ABC-25-12345'),('ISRC','USABC2512345')]),'t'))
         refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
         fields = ('description','release_date','copyright','genre','record_label','release_type',*TRACK_FIELDS,'identifiers')
-        with patch.object(self.svc.metadata.apple,'search',return_value=[{'url':'123'}]) as apple_search, \
+        with patch.object(self.svc.metadata.adapter('apple'),'search',return_value=[{'url':'123'}]) as apple_search, \
              patch.object(mora,'search',return_value=[{'url':refs['mora']}]) as mora_search, \
-             patch.object(self.svc.metadata.qobuz,'search',return_value=[{'url':'qid'}]) as qobuz_search, \
-             patch.object(self.svc.metadata.apple.client,'catalog',return_value=apple), \
+             patch.object(self.svc.metadata.adapter('qobuz'),'search',return_value=[{'url':'qid'}]) as qobuz_search, \
+             patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=apple), \
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
-             patch.object(self.svc.metadata.qobuz.cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
+             patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
                 self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers+(['ototoy'] if field=='description' else []))
                 for provider in providers:
@@ -142,21 +144,21 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertEqual(identifiers_for(c,'a'),{})
 
     def test_identifiers_only_and_cache_independence(self):
-        save_meta(self.lib, 'a', {}, {}, links={'apple':'123','mora':'https://mora.jp/package/123/CAT/'})
+        save_meta(self.lib, 'a', {}, {}, identifier_changes=normalize_links({'apple':'123','mora':'https://mora.jp/package/123/CAT/'}, registry_for(self.lib.data)))
         with self.lib.db() as c:
             self.assertEqual(identifiers_for(c,'a'), {'apple':{'id':'123','storefront':'jp'},'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a'), {'meta':{},'sources':{}})
             self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='album_metadata_links'").fetchone())
         payload = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'℗ Label'},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T'}}]}}}]}
         params = {'albumId':'a','field':'copyright','provider':'apple','url':self.svc.metadata_context({'albumId':'a','field':'copyright'})['links']['apple']}
-        with patch.object(self.svc.metadata.apple.client,'catalog',return_value=payload) as network:
+        with patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=payload) as network:
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'cache')
             network.assert_called_once()
             with self.lib.db() as c:c.execute('DELETE FROM metadata_cache')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(network.call_count,2)
-        save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},links={'apple':None})
+        save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':None}, registry_for(self.lib.data)))
         with self.lib.db() as c:
             self.assertEqual(identifiers_for(c,'a'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a')['sources'],{'copyright':'apple'})
@@ -166,5 +168,5 @@ class MetadataManagerTests(unittest.TestCase):
             relocate_meta(c,{'a':{'b'}})
             self.assertEqual(identifiers_for(c,'a'),{})
             self.assertEqual(identifiers_for(c,'b'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
-        save_meta(self.lib,'b',{}, {},links={'mora':None})
+        save_meta(self.lib,'b',{}, {},identifier_changes=normalize_links({'mora':None}, registry_for(self.lib.data)))
         with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)

@@ -1,3 +1,5 @@
+import {Mount} from '../frontend/src/extension-contracts.js'
+import {ReleaseType} from '../frontend/src/metadata-fields.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -7,7 +9,7 @@ import {trackSortOptions,favoriteSortOption} from '../frontend/src/track-sort.js
 import {readListFilters,saveListFilters,initialListFilters,canSaveListFilters} from '../frontend/src/session-state.js'
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-const instantiate=(text,args,result)=>new Function(...Object.keys(args),script(text)+'\nreturn '+result)(...Object.values(args))
+const instantiate=(text,args,result)=>new Function('Mount','ReleaseType',...Object.keys(args),script(text)+'\nreturn '+result)(Mount,ReleaseType,...Object.values(args))
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const response=id=>({artist:{id,name:'Artist '+id,count:3,photo:'artist-photo-hero',cover:'artist-photo'},primary:[{id:'a',album:'Beta',year:'2020'},{id:'b',album:'Alpha',year:'2024'},{id:'c',album:'Zeta',year:''}],appearances:[{id:'d',album:'Guest',year:'2023'}],favorites:[{id:'x'},{id:'y'}],favorite_count:2})
 

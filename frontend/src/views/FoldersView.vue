@@ -1,4 +1,5 @@
 <script setup>
+import {Mount} from '../extension-contracts.js'
 import {ref,computed,watch,onMounted,onUnmounted,nextTick,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {Folder,FileAudio,File,ChevronRight,ChevronDown,ArrowUp,Play,ListStart,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X,FolderPlus,Pencil,FolderInput} from 'lucide-vue-next'
@@ -13,7 +14,7 @@ import {createFolderLoader,createFolderSearch,folderSearchScopes,folderSearchSco
 import {getWorkspace} from '../workspace'
 import {useExtensions} from '../extensions/host.js'
 const extensions=useExtensions()
-const folderExtensionActions=computed(()=>extensions?.actions('folder.actions')||[])
+const folderExtensionActions=computed(()=>extensions?.actions(Mount.FOLDER_ACTIONS)||[])
 const extension=getWorkspace().downloads,DownloadMenuItem=extension?.MenuItem
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),downloads=extension?.useActions()
 const items=ref([]),err=ref(''),busy=ref(false),layout=ref(null),menu=ref(null),menuBox=ref(null),fileList=ref(null)

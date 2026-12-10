@@ -1,0 +1,26 @@
+{
+  "releaseTypes": {
+    "SINGLE": "Single",
+    "EP": "EP",
+    "ALBUM": "Album",
+    "COMPILATION": "Compilation"
+  },
+  "albumFields": [
+    "description",
+    "release_date",
+    "copyright",
+    "record_label",
+    "genre",
+    "release_type"
+  ],
+  "trackFields": {
+    "release_date": "track_release_date",
+    "isrc": "isrc",
+    "copyright": "track_copyright",
+    "composer": "composer",
+    "lyricist": "lyricist",
+    "arranger": "arranger",
+    "producer": "producer",
+    "genre": "track_genre"
+  }
+}

@@ -6,9 +6,11 @@ from ...track_meta import name_key, isrc_value, isrc_tags
 from .registry import preset_registry
 from .handlers import resolve_handler
 from .mapping import decode, track_roots, track_attrs, resolve, extract
-from .results import field_result
+from .results import field_result, FieldStatus
 
-TRACK_FIELDS = {'composer': 'composer', 'lyricist': 'lyricist', 'arranger': 'arranger', 'producer': 'producer', 'track_release_date': 'release_date', 'track_genre': 'genre', 'track_copyright': 'copyright', 'isrc': 'isrc'}
+from ...metadata_contract import TRACK_ACTIONS
+
+TRACK_FIELDS = {action: key for key, action in TRACK_ACTIONS.items()}
 
 
 def text(value):
@@ -42,7 +44,7 @@ def remote_rows(cfg, result, protected, field, resource=None):
         extra=joined.get(tid)
         status=extract(cfg,'track',field,track_attrs(cfg,t),protected,resource_obj=extra)
         yield dict(id=tid,title=get('title'),disc=disc,track=number,isrc=text(isrc_value(get('isrc')) or get('isrc')),
-                   duration=dur,values=status['value'] or [],fieldResult=status)
+                   duration=dur,values=status.value or [],fieldResult=status)
 
 
 def local_row(row, cfg, catalogs):
@@ -163,7 +165,7 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
     remote = list(remote_rows(cfg, result, protected, field, resource))
     out = []
     for l, r in matched_rows(cfg, result, rows, remote):
-        status=(field_result('unsupported',reason='field_unsupported',message='平台不提供此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result('unavailable',reason='track_unmatched',message='曲目未匹配'))
+        status=(field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result(FieldStatus.UNAVAILABLE,reason='track_unmatched',message='曲目未匹配'))
         out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, fieldResult=status, **{field: r['values'] if r else []}))
     return out
 
@@ -185,7 +187,7 @@ def product_isrc_rows(metadata, provider, result):
 
 
 def mapped_isrc(row):
-    values = row['fieldResult']['value'] if row and row['fieldResult']['status'] == 'available' else None
+    values = row['fieldResult'].value if row and row['fieldResult'].status is FieldStatus.AVAILABLE else None
     return isrc_value(values[0]) if isinstance(values, list) and len(values) == 1 else ''
 
 

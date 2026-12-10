@@ -9,6 +9,7 @@ import tempfile
 import time
 import unicodedata
 import uuid
+from ..contracts import SettingsAction
 from collections import OrderedDict
 from pathlib import Path
 from threading import Event, RLock, Thread
@@ -17,11 +18,12 @@ from urllib.parse import urlsplit
 from mutagen.flac import FLAC
 
 from ...library import atomic_json, safe_path
-from .client import Client, Cancelled, ProviderError, album_id
-from .settings import ConnectionSettings, require_credentials
-from .catalog_cache import CatalogCache
-from .tagging import (TAG_ORDER, default_folder, display_title, inspect_audio, name, number,
-                      PADDING, vendor_for, pairs, picture, relative_path, safe_title, track_pos, tracks, values, write_tags)
+from ..qobuz_provider.client import Client, Cancelled, ProviderError, album_id
+from ..qobuz_provider.settings import ConnectionSettings, require_credentials
+from ..qobuz_provider.catalog_cache import CatalogCache
+from ..qobuz_provider.product import display_title, name, number, track_pos, tracks
+from .tagging import (TAG_ORDER, default_folder, inspect_audio, PADDING, vendor_for, pairs,
+                      picture, relative_path, safe_title, values, write_tags)
 
 FORMATS = (6, 7, 27)
 
@@ -94,8 +96,8 @@ class QobuzDownloader:
                 # Unreadable task manifests are preserved, never deleted or reused.
                 continue
         self.actions={
-            'settings.get': self.connection.get_settings, 'settings.save':self.connection.save_settings,
-            'settings.discover':self.connection.discover, 'settings.test':self.connection.test_connection,
+            SettingsAction.GET: self.connection.get_settings, SettingsAction.SAVE:self.connection.save_settings,
+            SettingsAction.DISCOVER:self.connection.discover, SettingsAction.TEST:self.connection.test_connection,
             'album.preview':self.preview,
             'task.start':self.start, 'task.list':self.list_tasks, 'task.detail':self.detail,
             'task.pause':self.pause, 'task.resume':self.resume, 'task.publish':self.publish,

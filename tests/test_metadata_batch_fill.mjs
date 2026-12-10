@@ -1,3 +1,8 @@
+import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
+import {EditOperation} from '../frontend/src/metadata-editor.js'
+import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
+import {FieldStatus,MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
+import * as editorResult from '../frontend/src/extensions/shared/catalog/editor-result.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -9,7 +14,7 @@ const confirmationSource=await readFile(new URL('../frontend/src/extensions/shar
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const src=file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-function state(text,deps,names){deps={useIsrcConfirmation,albumFields,trackFields,metadataFields,...deps};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+function state(text,deps,names){deps={Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,...editorResult,useIsrcConfirmation,albumFields,trackFields,metadataFields,...deps};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata batch page is a navigable extension page and hidden when disabled',()=>{
  const [page]=registeredPages(['metadata-manager']);assert.equal(page.path,'/extensions/metadata-manager/batch');assert.equal(page.navigation,true);assert.deepEqual(registeredPages(['organizer']),[])

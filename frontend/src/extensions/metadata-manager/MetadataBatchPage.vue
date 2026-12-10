@@ -1,4 +1,6 @@
 <script setup>
+import {MetadataAction} from '../shared/catalog/contracts.js'
+import {Mount} from '../../extension-contracts.js'
 import {ref,computed,watch,onMounted,onBeforeUnmount,inject} from 'vue'
 import {Search,Link2,List,RefreshCw,ChevronLeft,ChevronRight,Settings,X,ChevronDown,Pencil} from 'lucide-vue-next'
 import {dispatch} from '../dispatch.js'
@@ -14,7 +16,7 @@ import {useIsrcConfirmation} from '../shared/catalog/isrc-confirmation.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 const host=useExtensions(),library=useLibrary(),headerActions=inject('extensionPageActions',null)
 const controller=new AbortController(),alive=()=>!controller.signal.aborted
-const call=(action,params={})=>dispatch('metadata-manager','metadata.fill.'+action,params,controller.signal)
+const call=(action,params={})=>dispatch('metadata-manager',action,params,controller.signal)
 const providerDetails=ref([]),providers=computed(()=>providerDetails.value.filter(p=>p.enabled).map(p=>p.id)),providerNames=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label])))
 const statusNames={cached:'已缓存',bound:'缺缓存',unbound:'未关联'}
 const scopes=['album','track'],scopeNames={album:'Album',track:'Track'}
@@ -69,13 +71,13 @@ function toggle(ids,checked){const next=new Set(selected.value.filter(id=>select
 async function reload(initial=false){
   if(loading.value||!alive())return
   loading.value=true;error.value=''
-  try{const data=await call('list');if(!alive())return;rows.value=data.albums;roots.value=data.roots;profile.value=data.profile;providerDetails.value=data.providerDetails||[]
+  try{const data=await call(MetadataAction.FILL_LIST);if(!alive())return;rows.value=data.albums;roots.value=data.roots;profile.value=data.profile;providerDetails.value=data.providerDetails||[]
     selected.value=initial?selectable.value.map(a=>a.albumId):selected.value.filter(id=>selectableIds.value.has(id))
   }catch(e){if(alive())error.value=e.message}finally{if(alive())loading.value=false}
 }
 function association(a,p){
   if(busy.value||dialogs.value)return
-  const action=host.actions('album.meta.identifiers')[0]
+  const action=host.actions(Mount.ALBUM_META_IDENTIFIERS)[0]
   if(action)host.open(action,{albumId:a.albumId,field:'identifiers',name:a.title,source:a.source,initialProvider:p},async()=>{if(alive())await reload()})
 }
 async function editAlbum(a){
@@ -95,7 +97,7 @@ async function closeEditor(saved=false){
   // Association changes can be saved independently inside the editor.
   await reload()
 }
-function settings(){const action=host.actions('extension.settings').find(a=>a.extensionId==='metadata-manager');if(action)host.open(action,{})}
+function settings(){const action=host.actions(Mount.EXTENSION_SETTINGS).find(a=>a.extensionId==='metadata-manager');if(action)host.open(action,{})}
 function copyFields(v){return Object.fromEntries(scopes.map(s=>[s,[...v[s]]]))}
 function fieldName(s,k){return metadataFields[s].find(f=>f.key===k)?.label||k}
 const planned=computed(()=>plans.value.map(p=>{
@@ -120,7 +122,7 @@ async function preview(items=chosen.value){
   fields.value=copyFields(previewFields.value);scopeExpanded.value={album:false,track:false};plans.value=[];failures.value=[];completed.value=null;stop.value=false
   progress.value={done:0,total:targets.length,title:''};dialogs.value=true;preparing.value=true
   try{for(const a of targets){if(!alive()||stop.value)break;progress.value.title=a.title
-    try{const p=await call('preview',{albumId:a.albumId,fields:previewFields.value});if(alive())plans.value=[...plans.value,p]}
+    try{const p=await call(MetadataAction.FILL_PREVIEW,{albumId:a.albumId,fields:previewFields.value});if(alive())plans.value=[...plans.value,p]}
     catch(e){if(alive())failures.value=[...failures.value,{title:a.title,message:e.message}]}
     if(alive())progress.value.done++
   }}finally{if(alive())preparing.value=false}
@@ -135,7 +137,7 @@ async function execute(){
   stop.value=false;running.value=true;progress.value={done:0,total:targets.length,title:''}
   const result={album:0,track:0,albums:0,failed:0,stopped:false}
   try{for(const p of targets){if(!alive()||stop.value)break;progress.value.title=p.title
-    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields,...(confirmedAlbums.has(p.albumId)?{confirmIsrc:true}:{})});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
+    try{const response=await call(MetadataAction.FILL_APPLY,{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields,...(confirmedAlbums.has(p.albumId)?{confirmIsrc:true}:{})});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
     catch(e){if(alive()){result.failed++;failures.value=[...failures.value,{title:p.title,message:e.message}]}}
     if(alive())progress.value.done++
   }}finally{if(alive()){result.stopped=stop.value;completed.value=result;running.value=false;await reload()}}

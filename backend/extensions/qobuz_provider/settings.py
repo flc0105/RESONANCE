@@ -5,7 +5,7 @@ import time
 from threading import RLock
 from ...library import atomic_json
 from .client import Client, album_id, parse_app_id, parse_secrets, proxy_url
-from .tagging import display_title
+from .product import display_title
 
 DEFAULTS = dict(app_id='', app_secret='', token='', proxy='', max_retries=5, retry_delay=2)
 # Catalog resource from the owner's earlier ja/en comparison.

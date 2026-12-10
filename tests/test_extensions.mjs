@@ -1,3 +1,4 @@
+import {Mount} from '../frontend/src/extension-contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -57,7 +58,7 @@ test('host opens selected context, ignores stale imports and retries errors',asy
 test('Demo requests selected ID, renders returned data and cancels stale requests',async()=>{
   const source=(await src('demo/DemoDialog.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'selected / B'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'selected / B'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {track,loading,error,load}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].extension,'demo');assert.equal(calls[0].action,'track.info');assert.deepEqual(calls[0].params,{trackId:'selected / B'});assert.equal(state.loading.value,true)
   calls[0].reject(new Error('not found'));await first;assert.equal(state.error.value,'not found');assert.equal(state.loading.value,false)
@@ -71,7 +72,7 @@ test('TrackTable mount forwards the clicked row without changing the playing tra
   const text=await readFile(new URL('../frontend/src/components/TrackTable.vue',import.meta.url),'utf8')
   const source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const opened=[],calls=[],action=registeredActions(['demo'],'track.actions')[0]
-  const deps={ref,computed:fn=>({get value(){return fn()}}),watch:()=>{},onMounted:()=>{},onUnmounted:()=>{},nextTick:async()=>{},
+  const deps={Mount,ref,computed:fn=>({get value(){return fn()}}),watch:()=>{},onMounted:()=>{},onUnmounted:()=>{},nextTick:async()=>{},
     getWorkspace:()=>({}),useExtensions:()=>({actions:mount=>registeredActions(['demo'],mount),open:(...args)=>opened.push(args)}),
     defineProps:()=>({items:[{id:'A'},{id:'B'}]}),defineEmits:()=> (...args)=>calls.push(args),
     usePlayer:()=>({current:{id:'A'},add:(...args)=>calls.push(args)}),useLibrary:()=>({notify:(...args)=>calls.push(args)})}
@@ -97,7 +98,7 @@ test('album and folder menus forward the selected scope to the common host',asyn
   const albumText=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
   const section=albumText.slice(albumText.indexOf('const albumActions='),albumText.indexOf('async function action(kind)'))
   const action=registeredActions(['integrity'],'album.actions')[0],opened=[]
-  const deps={computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',Pencil:'Pencil',editingAlbum:ref(''),albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
+  const deps={Mount,computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',Pencil:'Pencil',editingAlbum:ref(''),albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
   const albumState=new Function(...Object.keys(deps),section+'return {albumActions,albumAction}')(...Object.values(deps))
   assert.equal(albumState.albumActions.value.at(-1).key,action.key);albumState.albumAction(action.key)
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])
@@ -115,7 +116,7 @@ async function integrityFixture(extensionId='integrity'){
   const text=await src('shared/ScanReport.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let dispose;const calls=[],timers=[]
   const watchers=new Map(),observedRef=value=>({get value(){return value},set value(next){value=next;watchers.get(this)?.()}})
-  const deps={ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},extensionId,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},setTimeout:(fn,ms)=>{assert.equal(ms,900);timers.push(fn);return timers.length},clearTimeout:()=>{},dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={Mount,ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},extensionId,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},setTimeout:(fn,ms)=>{assert.equal(ms,900);timers.push(fn);return timers.length},clearTimeout:()=>{},dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,page,goPage,currentPage,pageCount,pageNumbers,running,percent,keyword,filtering}')(...Object.values(deps))
   return {state,calls,timers,dispose:()=>dispose()}
 }
@@ -170,7 +171,7 @@ test('mora registers album, folder and FLAC validation actions',async()=>{
 test('registered FLAC validator dispatches the selected original snapshot and discards closed requests',async()=>{
   const source=(await src('mora/StructureValidation.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'T',token:'snapshot',rel:'file.flac'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'T',token:'snapshot',rel:'file.flac'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {result,loading,error,load}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].extension,'mora');assert.equal(calls[0].action,'structure.validate');assert.deepEqual(calls[0].params,{trackId:'T',token:'snapshot'})
   calls[0].reject(new Error('reload'));await first;assert.equal(state.error.value,'reload')
@@ -239,7 +240,7 @@ async function pageFixture(){
   const route={name:'extension-page',path:'/extensions/demo/track-info',fullPath:'/extensions/demo/track-info?trackId=A',query:{trackId:'A'}}
   const status=ref('loading'),loads=[],redirects=[];let online=true,ids=['demo'],callback,cleanup
   const host={status,pages:()=>registeredPages(ids).map(p=>({...p,component:()=>{const d=deferred();loads.push({...d,id:p.id});return d.promise}}))}
-  const deps={ref,shallowRef:ref,provide:(key,value)=>{assert.equal(key,'extensionPageActions');assert.equal(value.value,null)},computed:fn=>({get value(){return fn()}}),useRoute:()=>route,useRouter:()=>({replace:p=>redirects.push(p)}),useExtensions:()=>host,pageContext,getWorkspace:()=>({online,homePath:()=>online?'/albums':'/downloads'}),watch:(sources,fn)=>{callback=()=>{cleanup?.();return fn(sources.map(x=>typeof x==='function'?x():x.value),undefined,f=>cleanup=f)};callback()}}
+  const deps={Mount,ref,shallowRef:ref,provide:(key,value)=>{assert.equal(key,'extensionPageActions');assert.equal(value.value,null)},computed:fn=>({get value(){return fn()}}),useRoute:()=>route,useRouter:()=>({replace:p=>redirects.push(p)}),useExtensions:()=>host,pageContext,getWorkspace:()=>({online,homePath:()=>online?'/albums':'/downloads'}),watch:(sources,fn)=>{callback=()=>{cleanup?.();return fn(sources.map(x=>typeof x==='function'?x():x.value),undefined,f=>cleanup=f)};callback()}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {component,context,error,page}')(...Object.values(deps))
   return {state,route,status,loads,redirects,change:()=>callback(),dispose:()=>cleanup?.(),setIds:v=>ids=v,setOnline:v=>online=v}
 }
@@ -266,7 +267,7 @@ test('page host denies unregistered and offline pages without importing them',as
 test('context-free demo reads configured roots and only their first-level directories; aborts on exit',async()=>{
   const source=(await src('demo/DemoLibraryPage.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {roots,loading,error,load}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].action,'library.list')
   calls[0].resolve([{id:'R / A',name:'Online',online:true},{id:'off',name:'Offline',online:false},{id:'broken',name:'Error',online:true}]);await flush()
@@ -325,7 +326,7 @@ test('manager handles immediate enable, errors, session invalidation and empty r
 })
 test('management labels describe the actual lifecycle states, and management remains available outside the plugin registry',async()=>{
   const source=(await src('ExtensionSettings.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-  const deps={computed:fn=>({get value(){return fn()}}),onMounted:()=>{},useExtensions:()=>({actions:()=>[]}),extensionName}
+  const deps={Mount,computed:fn=>({get value(){return fn()}}),onMounted:()=>{},useExtensions:()=>({actions:()=>[]}),extensionName}
   const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
   assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
   assert.equal(extensionName('mora'),'mora 标准标签检查');assert.equal(extensionName('other'),'other')
@@ -366,7 +367,7 @@ test('Apple artwork is independent, artist-only and hidden when disabled',async(
   const text=await readFile(new URL('../frontend/src/components/ArtistActions.vue',import.meta.url),'utf8')
   const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const opened=[],props={artist:{id:123,name:'Local artist',custom_avatar:true}}
-  const deps={ref,computed:f=>({get value(){return f()}}),defineProps:()=>props,defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>({actions:mount=>registeredActions([id],mount),open:(...args)=>opened.push(args)}),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'staroff',Puzzle:'puzzle'}
+  const deps={Mount,ref,computed:f=>({get value(){return f()}}),defineProps:()=>props,defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>({actions:mount=>registeredActions([id],mount),open:(...args)=>opened.push(args)}),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'staroff',Puzzle:'puzzle'}
   const state=new Function(...Object.keys(deps),code+'\nreturn {actions,select}')(...Object.values(deps))
   assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload',actions[0].key,'original','delete'])
   state.select(actions[0].key);assert.deepEqual(opened,[[actions[0],{artistId:123,name:'Local artist'}]])
@@ -376,7 +377,7 @@ test('Apple dialog auto search, direct URL bypass, stale preview and confirmed a
   const text=await src('apple-artist-artwork/AppleArtworkDialog.vue')
   const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[],events=[],library={revision:0,notify:s=>events.push(s),fail:e=>events.push(e.message)}
-  const deps={ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{artistId:5,name:'Local artist'}}),defineEmits:()=>s=>events.push(s),useLibrary:()=>library,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{artistId:5,name:'Local artist'}}),defineEmits:()=>s=>events.push(s),useLibrary:()=>library,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),code+'\nreturn {term,country,hits,preview,search,loadPreview,apply,imageReady,imageFailed,loaded,failed,error,saving}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].action,'artist.search');assert.deepEqual(calls[0].params,{term:'Local artist',country:'jp'})
   calls[0].resolve([{id:'1',url:'https://music.apple.com/jp/artist/-/1'}]);await first
@@ -447,7 +448,7 @@ test('Metadata Manager contributes settings only at plugin management, independe
   const [action]=registeredActions(['metadata-manager'],'extension.settings')
   assert.equal(action.label,'Metadata Manager 设置');assert.equal(action.extensionId,'metadata-manager');assert.equal(action.ownsDialog,true)
   const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('shared/catalog/MetadataPanel.vue'),wrapper=await src('metadata-manager/MetadataSettings.vue')
-  assert.match(management,/actions\('extension.settings'\)/);assert.match(management,/a.extensionId===item.id&&item.state==='enabled'/);assert.match(management,/@click="open\(action,\{\}\)"/)
+  assert.match(management,/actions\(Mount.EXTENSION_SETTINGS\)/);assert.match(management,/a.extensionId===item.id&&item.state==='enabled'/);assert.match(management,/@click="open\(action,\{\}\)"/)
   assert.match(host,/<component v-if="active\?\.action.ownsDialog&&active.component"/);assert.match(host,/<UiDialog v-else/)
   assert.match(wrapper,/<QobuzSettings[^>]*metadata-only/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
   const f=await hostFixture();f.access(true);f.calls[0].resolve(['metadata-manager']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
@@ -467,7 +468,7 @@ test('extension invocation owns confirmation and cancellation without returning 
   loads[0].reject(new Error('load failed'));await flush();assert.equal(host.active.value.error,'load failed')
   const retry=host.retry();loads[1].resolve({default:'confirmation'});await retry;assert.equal(host.active.value.component,'confirmation')
   host.active.value.acceptResult(false);assert.equal(await pending,undefined);assert.equal(host.active.value,null)
-  pending=invoke();await flush();loads[2].resolve({default:'confirmation'});await flush();host.active.value.acceptResult(true);assert.deepEqual((await pending).results,data.results)
+  pending=invoke();await flush();loads[2].resolve({default:'confirmation'});await flush();host.active.value.acceptResult(true);assert.deepEqual((await pending).edits,[{operation:'set',scope:'album',field:'description',value:'New',source:'apple'}])
   pending=invoke();await flush();host.close();assert.equal(await pending,undefined);loads[3].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
   const controller=new AbortController();pending=invoke(controller.signal);await flush();controller.abort();assert.equal(await pending,undefined);loads[4].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
   pending=invoke();await flush();access(false);assert.equal(await pending,undefined);loads[5].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)

@@ -180,7 +180,7 @@ test('FLAC validation displays failure details only and aligns PCM results',asyn
  const view=await src('extensions/mora/StructureValidation.vue'),info=await src('features/flac-manager/FileInformation.vue'),css=await src('features/flac-manager/manager.css')
  const manager=await src('features/flac-manager/FlacManagerView.vue'),host=await src('extensions/ExtensionHost.vue')
  assert.match(manager,/v-for="action in validationActions"[^>]+@click="openValidation\(action\)"/)
- assert.match(manager,/extensions\?\.actions\('flac-manager.validation'\)/);assert.doesNotMatch(manager,/Structure Validation|snapshot\.mora|validationOpen/)
+ assert.match(manager,/extensions\?\.actions\(Mount.FLAC_VALIDATION\)/);assert.doesNotMatch(manager,/Structure Validation|snapshot\.mora|validationOpen/)
  assert.match(host,/descriptionKey/)
  const section=view.slice(view.indexOf('<ul class="fm-validation">'),view.indexOf('</ul>',view.indexOf('<ul class="fm-validation">')))
  assert.match(section,/<li v-for="c in result.checks"/);assert.match(section,/class="fm-validation-heading"[\s\S]*c.passed===true\?'PASS':c.passed===false\?'FAIL':'N\/A'/)
