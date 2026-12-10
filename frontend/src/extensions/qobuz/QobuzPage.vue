@@ -8,13 +8,13 @@ import {folderSize} from '../../folder-data.js'
 import {useLibrary} from '../../stores/library.js'
 import UiSelect from '../../components/ui/UiSelect.vue'
 import UiCheckbox from '../../components/ui/UiCheckbox.vue'
-import QobuzSettings from './QobuzSettings.vue'
+import QobuzSettings from '../shared/QobuzSettings.vue'
 import QobuzPublish from './QobuzPublish.vue'
 import UiStepper from '../../components/ui/UiStepper.vue'
 import {activeStates,writeStates,publishStates,stepFor,queueRows} from './workspace.js'
 const l=useLibrary(),router=useRouter(),controller=new AbortController()
 const headerActions=inject('extensionPageActions')
-const call=(action,params={})=>dispatch('qobuz',action,params,controller.signal)
+const call=(action,params={},signal=controller.signal)=>dispatch('qobuz',action,params,signal)
 const focusId=ref(null),othersOpen=ref(false),historyOpen=ref(false),target=ref(''),preview=ref(null),selected=ref([]),format=ref(27),settingsOpen=ref(false),config=ref(null),busy=ref(false),error=ref(''),taskError=ref(''),pollError=ref(''),jobs=ref([]),taskBusy=ref(''),loadingJobs=ref(true)
 const viewedStep=ref(null),drafts=ref({}),submitting=ref(false)
 let pollTimer=null,requestGeneration=0
@@ -121,7 +121,7 @@ onBeforeUnmount(()=>{controller.abort();clearTimeout(pollTimer)})
       <button v-else-if="!isNew&&pollError" class="btn" @click="refreshTasks"><RefreshCw class="ic"/>重试</button><p v-else-if="loadingJobs||busy||!isNew" class="muted small" role="status">正在加载…</p><p v-else-if="!error" class="muted small qd-hint">输入专辑链接或 ID</p>
     </section>
     <section v-for="group in taskGroups" :key="group.id" class="qd-history"><button class="plain-button qd-history-toggle" :aria-expanded="group.open" @click="toggleGroup(group.id)"><ChevronDown class="ic" :style="{transform:group.open?'none':'rotate(-90deg)'}"/><span>{{group.label}}</span><small class="muted">{{group.items.length}}</small></button><div v-if="group.open" class="qd-history-list qd-scroll"><button v-for="item in group.items" :key="item.id" class="plain-button qd-history-row" :disabled="!canNavigate" @click="selectTask(item.id)"><span>{{item.album.title}} <small class="muted">· {{item.album.artist}}</small></span><span class="muted small">{{states[item.state]}}<template v-if="['downloading','publishing','pausing'].includes(item.state)"> · {{item.completed}} / {{item.total}}</template></span></button></div></section>
-    <QobuzSettings v-if="settingsOpen" :target="target" @close="settingsOpen=false" @saved="settingsSaved"/>
+    <QobuzSettings v-if="settingsOpen" :request="call" :target="target" @close="settingsOpen=false" @saved="settingsSaved"/>
   </div>
 </template>
 <style scoped>

@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library import Library
-from backend.album_meta import save_meta, relocate_meta, links_for
+from backend.album_meta import save_meta, relocate_meta, identifiers_for, save_identifiers
 from backend.extensions.metadata_manager.service import MetadataManager
 
 MORA_URL = 'https://mora.jp/package/43000074/TCJPR0000393903/'
@@ -33,23 +35,23 @@ class MetadataAssociationTests(unittest.TestCase):
             candidate=svc.fetch_metadata(params);network.assert_called_once()
         self.assertEqual(svc.metadata_context(params)['links'],{})
         self.assertEqual(svc.fetch_metadata(dict(params,field='identifiers'))['productRef'],'123')
-        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},links={'apple':candidate['url'],'mora':MORA_URL+'?test=1'})
+        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
         with patch.object(svc2.metadata.apple.client,'catalog',side_effect=AssertionError('network forbidden')):
             again=svc2.fetch_metadata(dict(params,url=links['apple']))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['meta']['copyright'],'℗ 2025 Label')
-        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},links={'apple':'456','mora':'https://evil.test/package/a/b/'})
-        with self.lib.db() as c:self.assertEqual(links_for(c,'local'),links)
+        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))
+        with self.lib.db() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
         save_meta(self.lib,'local',{}, {}) # clear metadata but not links
         with self.lib.db() as c:
             c.execute("UPDATE tracks SET album_id='new' WHERE id='song'");relocate_meta(c,{'local':{'new'}})
-            self.assertEqual(links_for(c,'local'),{});self.assertEqual(links_for(c,'new'),links)
+            self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)
 
     def test_explicit_associations_persist_independently_and_preflight_recognizes_all_three(self):
         from backend.album_meta import get_meta
         svc=MetadataManager(self.lib)
-        save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},links={'apple':'123'})
+        save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':MORA_URL,'qobuz':'https://play.qobuz.com/album/q1'}})
         self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'}})
         # Closing the editor without saving, then reopening or restarting.
@@ -66,9 +68,9 @@ class MetadataAssociationTests(unittest.TestCase):
         with svc.library.db() as c:
             self.assertEqual(get_meta(c,'local'),{'meta':{'copyright':'Keep'},'sources':{'copyright':'apple'}})
         save_meta(svc.library,'local',{'copyright':'Edited'},{'copyright':'apple'})
-        with svc.library.db() as c:self.assertEqual(links_for(c,'local'),expected)
+        with svc.library.db() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),expected)
         with self.assertRaises(ValueError):svc.associate_metadata({'albumId':'local','links':{'apple':'456','mora':'https://evil.test/package/a/b/'}})
-        with svc.library.db() as c:self.assertEqual(links_for(c,'local'),expected)
+        with svc.library.db() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),expected)
         svc.associate_metadata({'albumId':'local','links':{'mora':None}})
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as fetch:
             partial=svc.batch_metadata({'albumId':'local','scope':'track'})
@@ -76,5 +78,39 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertIn('未关联',partial['missing']['composer'])
             self.assertEqual({call.args[0]['provider'] for call in fetch.call_args_list},{'apple'})
         with svc.library.db() as c:
-            self.assertEqual(links_for(c,'local'),{'apple':'123','qobuz':'q1'})
+            self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{'apple':'123','qobuz':'q1'})
             self.assertEqual(get_meta(c,'local')['meta'],{'copyright':'Edited'})
+
+    def test_standard_storage_ignores_invalid_provider_config(self):
+        # Storage is usable with no Catalog setup, then with a broken manifest.
+        saved = {'unknown-provider': {'opaque_key': 'release', 'extra': {'market': 'JP'}}}
+        save_meta(self.lib,'local',{'copyright':'Initial'},{},identifier_changes=saved)
+        path=self.data/'extensions/catalog/providers'
+        self.assertFalse(path.exists())
+        path.mkdir(parents=True)
+        (path/'broken.json').write_text('{')
+        with patch('backend.extensions.catalog.registry.registry_for',side_effect=AssertionError('registry forbidden')):
+            save_meta(self.lib,'local',{'copyright':'Manual'},{},identifier_changes={})
+            save_identifiers(self.lib,'local',{'another':{'key':'value'}})
+            with self.lib.db() as c:
+                self.assertEqual(identifiers_for(c,'local'),{**saved,'another':{'key':'value'}})
+            with self.assertRaises(ValueError): save_meta(self.lib,'local',{}, {},identifier_changes={'unknown-provider':'raw reference'})
+            with self.lib.db() as c:
+                self.assertEqual(identifiers_for(c,'local'),{**saved,'another':{'key':'value'}})
+                self.assertEqual(c.execute("SELECT json_extract(meta, '$.copyright') FROM album_meta WHERE album_id=?",('local',)).fetchone()[0],'Manual')
+
+    def test_link_lookup_uses_explicit_registry_even_for_memory_database(self):
+        import sqlite3
+        from backend.extensions.catalog.registry import ProviderRegistry
+        registry=ProviderRegistry(self.data)
+        path=registry.path/'mora.json'
+        cfg=json.loads(path.read_text());cfg['identity']['storageKey']='fixture_key';path.write_text(json.dumps(cfg));registry.reload()
+        c=sqlite3.connect(':memory:')
+        self.addCleanup(c.close)
+        c.execute('CREATE TABLE album_meta(album_id TEXT,identifiers TEXT)')
+        records=normalize_links({'mora':MORA_URL},registry)
+        self.assertEqual(records,{'mora':{'fixture_key':MORA_URL}})
+        c.execute('INSERT INTO album_meta VALUES(?,?)',('local',json.dumps(records)))
+        statements=[];c.set_trace_callback(statements.append)
+        self.assertEqual(links_for(c,'local',registry),{'mora':MORA_URL})
+        self.assertFalse(any('PRAGMA' in statement.upper() for statement in statements))

@@ -3,7 +3,7 @@ import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {ChevronRight} from 'lucide-vue-next'
 import UiDialog from '../../components/ui/UiDialog.vue'
 import UiSelect from '../../components/ui/UiSelect.vue'
-import QobuzSettings from '../qobuz/QobuzSettings.vue'
+import QobuzSettings from '../shared/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 const emit=defineEmits(['close'])
@@ -22,6 +22,7 @@ function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.sourceLabel
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))
 const call=(action,params={})=>dispatch('metadata-manager',action,params,controller.signal)
+const qobuzRequest=(action,params,signal)=>dispatch('metadata-manager','qobuz.'+action,params,signal)
 async function run(action,params={}){
   busy.value=true;error.value='';status.value=''
   try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';if(action==='settings.save')status.value='已保存';else if(action==='providers.reload')status.value='已重新加载'}
@@ -40,7 +41,7 @@ onMounted(()=>run('settings.get'));onBeforeUnmount(()=>controller.abort())
     <div class="mm-tabs" role="tablist" aria-label="Metadata Manager 设置">
       <button v-for="(item,index) in tabs" :key="item.id" :id="'mm-tab-'+item.id" type="button" class="mm-tab" role="tab" :aria-selected="tab===item.id" :aria-controls="'mm-panel-'+item.id" :tabindex="tab===item.id?0:-1" :disabled="dialogBusy" @click="selectTab(item.id)" @keydown="tabKey($event,index)">{{item.label}}</button>
     </div>
-    <section v-show="tab==='qobuz'" id="mm-panel-qobuz" role="tabpanel" aria-labelledby="mm-tab-qobuz"><QobuzSettings v-if="qobuzVisited" ref="qobuzSettings" metadata-only embedded/></section>
+    <section v-show="tab==='qobuz'" id="mm-panel-qobuz" role="tabpanel" aria-labelledby="mm-tab-qobuz"><QobuzSettings v-if="qobuzVisited" ref="qobuzSettings" :request="qobuzRequest" metadata-only embedded/></section>
     <section v-show="tab==='providers'" id="mm-panel-providers" role="tabpanel" aria-labelledby="mm-tab-providers">
       <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p></div><span class="muted small">{{p.enabled?'已启用':'已停用'}}</span></section>
       <p class="muted small mm-provider-path">{{providerPath}}</p>

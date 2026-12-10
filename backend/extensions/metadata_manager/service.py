@@ -6,13 +6,13 @@ from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
-from ...album_meta import links_for, save_identifiers, FIELDS as ALBUM_FIELDS
+from ...album_meta import save_identifiers, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
 from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
-from ..catalog.identifiers import product_ref
+from ..catalog.identifiers import product_ref, links_for, links_from_identifiers, normalize_links
 from ..catalog.registry import ID
 
 POLICY_PRESET = json.loads(Path(__file__).with_name('source-policy.json').read_text(encoding='utf-8'))
@@ -101,7 +101,7 @@ class MetadataManager:
         if not isinstance(album_id,str) or not album_id:
             raise ValueError('请选择专辑')
         with self.library.db() as c:
-            links=links_for(c,album_id)
+            links=links_for(c,album_id,self.metadata.registry)
             rows=c.execute('SELECT albumartist,album,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
         if not rows: raise KeyError('专辑不存在')
         catalogs,ids=set(),set()
@@ -134,7 +134,9 @@ class MetadataManager:
         album_id = params.get('albumId')
         if not isinstance(album_id, str) or not album_id:
             raise ValueError('请选择专辑')
-        links = save_identifiers(self.library, album_id, changes)
+        registry = self.metadata.registry
+        identifiers = save_identifiers(self.library, album_id, normalize_links(changes, registry))
+        links = links_from_identifiers(identifiers, registry)
         return {'association': True, 'links': {provider: links.get(provider) for provider in changes}}
 
     def search_metadata(self,params):

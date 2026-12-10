@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import normalize_links
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, identifiers_for, relocate_meta
 from backend.extensions.metadata_manager.service import MetadataManager, POLICY_PRESET
@@ -142,7 +144,7 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertEqual(identifiers_for(c,'a'),{})
 
     def test_identifiers_only_and_cache_independence(self):
-        save_meta(self.lib, 'a', {}, {}, links={'apple':'123','mora':'https://mora.jp/package/123/CAT/'})
+        save_meta(self.lib, 'a', {}, {}, identifier_changes=normalize_links({'apple':'123','mora':'https://mora.jp/package/123/CAT/'}, registry_for(self.lib.data)))
         with self.lib.db() as c:
             self.assertEqual(identifiers_for(c,'a'), {'apple':{'id':'123','storefront':'jp'},'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a'), {'meta':{},'sources':{}})
@@ -156,7 +158,7 @@ class MetadataManagerTests(unittest.TestCase):
             with self.lib.db() as c:c.execute('DELETE FROM metadata_cache')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(network.call_count,2)
-        save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},links={'apple':None})
+        save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':None}, registry_for(self.lib.data)))
         with self.lib.db() as c:
             self.assertEqual(identifiers_for(c,'a'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a')['sources'],{'copyright':'apple'})
@@ -166,5 +168,5 @@ class MetadataManagerTests(unittest.TestCase):
             relocate_meta(c,{'a':{'b'}})
             self.assertEqual(identifiers_for(c,'a'),{})
             self.assertEqual(identifiers_for(c,'b'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
-        save_meta(self.lib,'b',{}, {},links={'mora':None})
+        save_meta(self.lib,'b',{}, {},identifier_changes=normalize_links({'mora':None}, registry_for(self.lib.data)))
         with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)

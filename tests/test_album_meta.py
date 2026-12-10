@@ -3,13 +3,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, relocate_meta, release_date
 from backend.extensions.catalog import mora
 from backend.extensions.catalog.apple import AppleMetadata
 from backend.extensions.catalog.metadata import OnlineMetadata
 from backend.extensions.catalog.identifiers import cache_key
-from backend.album_meta import links_for
+
 
 
 class AlbumMetaTests(unittest.TestCase):
@@ -42,7 +44,7 @@ class AlbumMetaTests(unittest.TestCase):
         from backend.track_meta import saved
         save_meta(self.lib,'album',{'description':'Intro'},{'description':'apple'},[
             {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}},
-            {'id':'two','meta':{'composer':[]},'sources':{'composer':'custom'}}],links={'apple':'123'})
+            {'id':'two','meta':{'composer':[]},'sources':{'composer':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         save_meta(self.lib,'other',{'description':'Other'},{},[
             {'id':'three','meta':{'composer':['Other']},'sources':{'composer':'custom'}}])
         with self.lib.db() as c:
@@ -56,7 +58,7 @@ class AlbumMetaTests(unittest.TestCase):
         save_meta(self.lib,'album',{}, {},clear_tracks=True)
         with self.lib.db() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':{},'sources':{}})
-            self.assertEqual(links_for(c,'album'),{'apple':'123'})
+            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
             for tid in ('one','two'): self.assertEqual(saved(c,tid),{'meta':{},'sources':{}})
             self.assertEqual(saved(c,'three')['meta'],{'composer':['Other']})
             self.assertEqual(get_meta(c,'other')['meta'],{'description':'Other'})
@@ -69,17 +71,17 @@ class AlbumMetaTests(unittest.TestCase):
         track = {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}}
         album = {'description':'Intro'}
         sources = {'description':'apple'}
-        save_meta(self.lib,'album',album,sources,[track],links={'apple':'123'})
+        save_meta(self.lib,'album',album,sources,[track],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         save_meta(self.lib,'album',{}, {})
         with self.lib.db() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{})
             self.assertEqual(saved(c,'one')['meta'],track['meta'])
-            self.assertEqual(links_for(c,'album'),{'apple':'123'})
+            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
         save_meta(self.lib,'album',album,sources,clear_tracks=True)
         with self.lib.db() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':album,'sources':sources})
             self.assertEqual(saved(c,'one')['meta'],{})
-            self.assertEqual(links_for(c,'album'),{'apple':'123'})
+            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
 
     def test_copyright_storage_and_missing_values(self):
         from backend.extensions.catalog.mapping import extract

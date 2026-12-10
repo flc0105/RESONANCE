@@ -6,13 +6,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library import Library
 from backend.album_meta import save_meta, relocate_meta
 from backend.metadata_cache import MetadataCache
 from backend.extensions.catalog.identifiers import cache_key
-from backend.album_meta import links_for
+
 from backend.extensions.metadata_manager.service import MetadataManager
-from backend.extensions.qobuz.catalog_cache import CatalogCache
+from backend.extensions.qobuz_provider.catalog_cache import CatalogCache
 from migrate_metadata_cache import migrate
 
 
@@ -84,16 +86,16 @@ class MigrationTests(unittest.TestCase):
         with patch.object(svc.metadata.apple.client,'catalog',return_value=json.loads(raw)) as network:
             candidate=svc.fetch_metadata(params);network.assert_called_once()
         self.assertEqual(svc.metadata_context(params)['links'],{})
-        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},links={'apple':candidate['url'],'mora':MORA_URL+'?test=1'})
+        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
         profile=svc2.get_settings({})['profile'];profile['track']['composer']=['apple'];svc2.save_settings({'profile':profile})
         with patch.object(svc2.metadata.apple.client,'catalog',side_effect=AssertionError('network forbidden')):
             again=svc2.fetch_metadata(dict(params,url=links['apple'],field='composer'))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['trackCredits'][0]['composer'],['鎖那','岸田勇気'])
-        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},links={'apple':'456','mora':'https://evil.test/package/a/b/'})
-        with self.lib.db() as c:self.assertEqual(links_for(c,'local'),links)
+        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))
+        with self.lib.db() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
         save_meta(self.lib,'local',{}, {}) # clear metadata but not links
         with self.lib.db() as c:
             c.execute("UPDATE tracks SET album_id='new' WHERE id='song'");relocate_meta(c,{'local':{'new'}})
-            self.assertEqual(links_for(c,'local'),{});self.assertEqual(links_for(c,'new'),links)
+            self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)

@@ -34,7 +34,7 @@ def _apple_id(value):
 
 
 def _qobuz_id(value):
-    from ..qobuz.client import album_id
+    from ..qobuz_provider.client import album_id
     return album_id(value)
 
 
@@ -49,12 +49,12 @@ def _release_type(title, compilation):
 
 
 def _qobuz_title(row):
-    from ..qobuz.tagging import display_title
+    from ..qobuz_provider.product import display_title
     return display_title(row)
 
 
 def _qobuz_position(row):
-    from ..qobuz.tagging import track_pos
+    from ..qobuz_provider.product import track_pos
     return track_pos(row)
 
 
@@ -95,7 +95,7 @@ def _apple_metadata(service, cfg, url, local, **kwargs):
 
 
 def _qobuz_call(method,*args,**kwargs):
-    from ..qobuz.client import ProviderError
+    from ..qobuz_provider.client import ProviderError
     try: return method(*args,**kwargs)
     except ProviderError as exc:
         code='auth_required' if exc.status in (401,403) else 'product_not_found' if exc.status==404 else 'network_error' if exc.retry or exc.status else 'config_invalid'

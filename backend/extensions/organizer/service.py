@@ -12,8 +12,7 @@ from ...artwork import NAMES as COVER_NAMES
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...file_locations import file_stamp, validate_locations, relocate_files
 from ...library import EXT, atomic_json, norm, ident, number
-from ...album_meta import links_for
-from ..catalog.identifiers import product_ref
+from ..catalog.identifiers import product_ref, links_for
 from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
@@ -231,7 +230,7 @@ class AlbumOrganizer:
             if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
                 ids={r['album_id'] for r in rows}
                 if len(ids)==1:
-                    links={p:ref for p,ref in links_for(c,next(iter(ids))).items()
+                    links={p:ref for p,ref in links_for(c,next(iter(ids)),self.metadata.registry).items()
                            if not self.metadata.registry.is_supplemental(p)}
                     if links:local['links']=links
         local['providers']=self.metadata.registry.ids()

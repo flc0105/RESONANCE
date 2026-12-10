@@ -18,21 +18,6 @@ class ProviderRole(str, Enum):
     SUPPLEMENTAL = 'supplemental'
 
 
-def _upgrade_role_manifest(cfg):
-    """Convert an installed legacy manifest once, before registry validation."""
-    if not isinstance(cfg, dict) or 'manualOnly' not in cfg:
-        return False
-    legacy = cfg['manualOnly']
-    if not isinstance(legacy, bool):
-        raise ValueError('无效 Provider 角色')
-    role = ProviderRole.SUPPLEMENTAL if legacy else ProviderRole.CORE
-    if 'role' in cfg and cfg['role'] != role.value:
-        raise ValueError('Provider 角色声明冲突')
-    cfg['role'] = role.value
-    del cfg['manualOnly']
-    return True
-
-
 def validate(cfg):
     if not isinstance(cfg, dict) or not ID.fullmatch(str(cfg.get('id',''))) or cfg['id'] in ('tag','custom'):
         raise ValueError('无效 Provider ID')
@@ -133,23 +118,14 @@ class ProviderRegistry:
         self.reload()
 
     def reload(self):
-        configs, upgrades = {}, []
+        configs = {}
         for path in sorted(self.path.glob('*.json')):
             try:
-                raw = json.loads(path.read_text(encoding='utf-8'))
-                if _upgrade_role_manifest(raw):
-                    # Preserve the sparse on-disk mapping; validation normalizes runtime data.
-                    upgrades.append((path, json.dumps(raw, ensure_ascii=False)))
-                cfg = validate(raw)
+                cfg = validate(json.loads(path.read_text(encoding='utf-8')))
                 if cfg['id'] in configs: raise ValueError('重复 Provider ID')
                 configs[cfg['id']] = cfg
             except (ValueError,TypeError,KeyError,OSError,AttributeError,re.error) as exc:
                 raise ValueError(f'{path.name}: {exc}') from exc
-        # Validate the entire registry before updating any installed manifest.
-        if upgrades:
-            from ...library import atomic_json
-            for path, raw in upgrades:
-                atomic_json(path, json.loads(raw))
         self.configs = dict(sorted(configs.items(), key=lambda item: (item[1].get('order',100),item[0])))
 
     def signature(self):
@@ -190,10 +166,6 @@ class ProviderRegistry:
 def preset_registry():
     return ProviderRegistry()
 
-
-def registry_for_connection(c):
-    db = c.execute('PRAGMA database_list').fetchone()[2]
-    return registry_for(Path(db).parent) if db else preset_registry()
 
 from threading import RLock
 from weakref import WeakValueDictionary

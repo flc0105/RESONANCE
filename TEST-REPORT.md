@@ -1,3 +1,10 @@
+## v0.1.222 — Catalog / metadata / Qobuz boundary cleanup
+
+- Full Python discovery: 370 collected, 332 passed, 37 skipped, 1 import error (`tests/test_metadata_cache_migration.py` imports the absent `migrate_metadata_cache.py`; reproduced unchanged on v0.1.221). No other failures. Flask missing, so HTTP integration tests including the new atomic link-save test were skipped; installing Flask into a temporary target failed because the package index returned no matching distribution.
+- Node full suite: 350/350 passed. Shared Qobuz settings tests exercise the actual two caller request adapters. Existing artist release grouping and tag recommendation adoption tests remain in the suites.
+- Actual isolated process: remove the Downloader implementation directory from a temporary backend copy; Metadata Manager and Organizer construct and share Qobuz configuration, mocked catalog search and registered identity parsing run. Existing tests also exercise shared cache, settings, downloader disable/enable, historical evidence, publishing, and custom Provider storage keys. Core storage tests exercise invalid manifest, opaque identifiers, rollback and explicit registry with an in-memory DB (no PRAGMA discovery). Old role manifest rejection does not write back or replace the live registry.
+- Vite build attempted, unavailable (`vite: not found`); no full browser/HTTP deployment test. No schema or runtime data file changes. Four relocated source paths must be removed when applying the incremental patch.
+
 # 0.1.0 test report
 
 Delivery type: source distribution. npm/PyPI access unavailable in build environment; no generated node_modules, frontend/dist, lockfile, or virtualenv. setup.sh generates them on the target host.

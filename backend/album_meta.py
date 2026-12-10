@@ -50,32 +50,22 @@ def identifiers_for(c, album_id):
     return json.loads(row[0]) if row else {}
 
 
-def links_for(c, album_id):
-    from .extensions.catalog.registry import registry_for_connection
-    registry = registry_for_connection(c)
-    links={}
-    for provider,value in identifiers_for(c,album_id).items():
-        if provider in registry.configs and isinstance(value,dict):
-            ref=value.get(registry.get(provider)['identity'].get('storageKey','id'))
-            if isinstance(ref,str) and ref: links[provider]=ref
-    return links
-
-
 def updated_identifiers(c, album_id, changes):
-    from .extensions.catalog.identifiers import product_ref
-    from .extensions.catalog.registry import registry_for_connection
+    """Merge already-normalized identifier records; None removes a record."""
     result = identifiers_for(c, album_id)
     if changes is None:
         return result
-    registry=registry_for_connection(c)
-    if not isinstance(changes, dict) or set(changes) - set(registry.ids(role=None)):
+    if not isinstance(changes, dict) or any(
+        not isinstance(key, str) or not key or
+        (value is not None and (not isinstance(value, dict) or not value))
+        for key, value in changes.items()
+    ):
         raise ValueError('无效平台商品关联')
-    for provider, value in changes.items():
+    for key, value in changes.items():
         if value is None:
-            result.pop(provider, None)
-            continue
-        cfg=registry.get(provider)['identity']
-        result[provider] = {**cfg.get('extra',{}), cfg.get('storageKey','id'): product_ref(provider,value,registry)}
+            result.pop(key, None)
+        else:
+            result[key] = value
     return result
 
 
@@ -96,7 +86,7 @@ def save_identifiers(library, album_id, changes):
         identifiers = updated_identifiers(c, album_id, changes)
         current = get_meta(c, album_id)
         put(c, album_id, current['meta'], current['sources'], identifiers)
-        return links_for(c, album_id)
+        return identifiers
 
 
 def validate_meta(meta, sources):
@@ -122,7 +112,7 @@ def validate_meta(meta, sources):
     return cleaned, provenance
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None, links=None, *, clear_tracks=False):
+def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False):
     if type(clear_tracks) is not bool:
         raise ValueError('无效清空操作')
     cleaned, provenance = validate_meta(meta, sources)
@@ -130,7 +120,7 @@ def save_meta(library, album_id, meta, sources, track_changes=None, links=None, 
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
-        identifiers = updated_identifiers(c, album_id, links)
+        identifiers = updated_identifiers(c, album_id, identifier_changes)
         if clear_tracks:
             c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
         if track_changes is not None:

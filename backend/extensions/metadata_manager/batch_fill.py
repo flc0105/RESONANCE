@@ -4,6 +4,7 @@ import json
 from ... import album_meta, track_meta, effective_metadata
 from ..catalog.track_credits import TRACK_FIELDS, isrc_preview, cached_isrc_values
 from ..catalog.results import failure
+from ..catalog.identifiers import links_for
 from .service import FIELD_KEYS
 
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
@@ -53,7 +54,7 @@ def isrc_diagnostics(rows, overlays, provider_values):
 def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     rows = track_meta.album_rows(c, aid)
     album = album_meta.get_meta(c, aid)
-    links = {p:ref for p,ref in album_meta.links_for(c, aid).items()
+    links = {p:ref for p,ref in links_for(c, aid, service.metadata.registry).items()
              if not service.metadata.registry.is_supplemental(p)}
     effective_album = effective_metadata.album(c, aid, rows, album)['meta']
     protected = service.library.artists.rules.protected

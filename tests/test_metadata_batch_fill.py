@@ -5,8 +5,10 @@ from pathlib import Path
 from unittest.mock import patch
 from contextlib import ExitStack
 
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library import Library
-from backend.album_meta import save_meta, get_meta, links_for, save_identifiers
+from backend.album_meta import save_meta, get_meta, save_identifiers
 from backend.track_meta import saved
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.metadata_manager.service import MetadataManager
@@ -31,7 +33,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
                   [{'id':'a','meta':{'lyricist':[]},'sources':{'lyricist':'custom'}},
                    {'id':'b','meta':{'composer':['Keep C']},'sources':{'composer':'custom'}}],
-                  links={'apple':'123','mora':self.mora,'qobuz':AID})
+                  identifier_changes=normalize_links({'apple':'123','mora':self.mora,'qobuz':AID}, registry_for(self.lib.data)))
         self.mora_data = {'title':'Album','artistName':'Artist','packageId':'CAT','labelcompanyname':'Mora Label','packageComment':'Mora description','trackList':[
             dict(musicId='1',title='A',trackNo=1,duration=100,composer='Remote C',lyrics='Remote L',arranger='A/B',producer='P/Q',master='Rights A'),
             dict(musicId='2',title='B',trackNo=2,duration=100,composer='Remote C2',lyrics='Remote L2',arranger='Remote A2',producer='Remote P2',master='Rights B')]}
@@ -83,7 +85,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep','record_label':'Mora Label'})
             self.assertEqual(saved(c,'a')['meta'],{'lyricist':[],'arranger':['A','B']})
             self.assertEqual(saved(c,'b')['meta'],{'composer':['Keep C']})
-            self.assertEqual(links_for(c,'album'),{'apple':'123','mora':self.mora,'qobuz':AID})
+            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123','mora':self.mora,'qobuz':AID})
         self.assertEqual(self.db_state()[2:],before[2:])
         with self.assertRaises(ValueError): self.apply(plan)
         new = self.preview(); self.apply(new, confirmIsrc=True)
@@ -200,7 +202,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         cfg['mapping']['track']['isrc']='recordingCode'
         path=registry.path/'another-catalog.json'
         atomic_json(path,cfg);registry.reload()
-        save_identifiers(self.lib,'album',{'another-catalog':'123'})
+        save_identifiers(self.lib,'album',normalize_links({'another-catalog':'123'}, registry_for(self.lib.data)))
         data=apple_response([apple_song('1','A',1,recordingCode='GBABC2512345'),apple_song('2','B',2,recordingCode='JPXYZ2512345')])
         self.cache.save(*cache_key('another-catalog','123',registry),json.dumps(data))
         def listed(): return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
@@ -229,7 +231,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.mora_data['trackList'].append(dict(musicId='3', title='C', trackNo=3, duration=100))
         self.cache_mora()
         self.assertEqual((row()['partial'], row()['remoteTrackCount']), (False, None))
-        save_identifiers(self.lib,'album',{'apple':None})
+        save_identifiers(self.lib,'album',normalize_links({'apple':None}, registry_for(self.lib.data)))
         before = self.db_state()
         result = row()
         self.assertEqual((result['partial'], result['tracks'], result['remoteTrackCount']), (True, 2, 3))
@@ -242,12 +244,12 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.lib.db() as c:
             self.lib.index_track(c,local('e','E',4))
         self.assertFalse(row()['partial'])
-        save_identifiers(self.lib,'album',{'mora':None})
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
         self.assertEqual((row()['partial'],row()['remoteTrackCount']), (False,None))
         for network in self.network: network.assert_not_called()
 
     def test_partial_ignores_incomplete_and_supplemental_candidates(self):
-        save_identifiers(self.lib,'album',{'mora':None})
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
         broken = apple_response([apple_song('1','A',1)])
         broken['data'][0]['attributes']['trackCount'] = 4
         broken['data'][0]['relationships']['tracks']['next'] = '/next'
@@ -259,7 +261,7 @@ class MetadataBatchFillTests(unittest.TestCase):
                 'track_response':{'result':'OK','count':3,'tracks':[
                     dict(pcode=pid,code=str(i),title=f'Song {i}',ptitle='Album',aname='Artist',track_num=str(i)) for i in range(1,4)]}}
         self.cache.save(*cache_key('ototoy',pid),json.dumps(data))
-        save_meta(self.lib,'album',{}, {},links={'ototoy':pid})
+        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'ototoy':pid}, registry_for(self.lib.data)))
         # Confirm this is a usable supplemental cache with a larger count.
         manual = self.svc.fetch_metadata({'albumId':'album','provider':'ototoy','field':'description','url':pid})
         self.assertEqual((manual['tracks'],manual['cacheOrigin']),(3,'cache'))
@@ -348,7 +350,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.apply(plan,applyFields={'album':['release_date'],'track':[]})
         self.assertEqual(self.db_state(),before)
         self.assertTrue(any(w['field']=='genre' and w['value']==['Rock'] for w in plan['writes']))
-        save_identifiers(self.lib,'album',{'mora':None})
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
         before = self.db_state()
         with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan)
         self.assertEqual(self.db_state(),before)
@@ -374,7 +376,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         plan=self.preview()
         self.assertEqual(plan['status']['qobuz'],'cached')
         self.assertEqual(next(w['value'] for w in plan['writes'] if w['field']=='description'),'Qobuz intro')
-        save_identifiers(self.lib,'album',{'mora':None})
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
         plan=self.preview()
         self.assertFalse(any(w['field'] in ('composer','lyricist','arranger','record_label') for w in plan['writes']))
         from backend.extensions.catalog.track_credits import remote_rows
@@ -471,7 +473,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             self.assertEqual(skipped[key]['attempts'][0]['provider'],'apple')
         self.assertNotIn(('track','a','isrc'),skipped)
         self.assertEqual(len(plan['skipped'])+len(plan['writes']),sum(plan['missing'].values()))
-        save_identifiers(self.lib,'album',{'apple':None})
+        save_identifiers(self.lib,'album',normalize_links({'apple':None}, registry_for(self.lib.data)))
         plan=self.preview({'album':[],'track':['isrc']})
         self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[(tid,[{'provider':'apple','reason':'未关联商品','status':'unavailable','code':'not_linked'}]) for tid in ('a','b')])
         # All fallback attempts appear in configured order, without attributing them to a track.

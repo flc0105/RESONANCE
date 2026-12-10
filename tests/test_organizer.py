@@ -13,6 +13,8 @@ from pathlib import Path
 from unittest.mock import patch
 from mutagen.flac import FLAC
 from PIL import Image
+from backend.extensions.catalog.registry import registry_for
+from backend.extensions.catalog.identifiers import normalize_links
 from backend.library import Library, ident
 from backend.file_locations import relocate_files, same_location
 from backend.lyrics import save_lyric_offset, resolve
@@ -178,7 +180,7 @@ class OrganizerTests(unittest.TestCase):
                                (self.svc.fetch_metadata,dict(scope,provider='ototoy',url='1266083'))):
             with self.assertRaises(ValueError): action(params)
         from backend.album_meta import save_meta
-        save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},links={'ototoy':'1266083'})
+        save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':'1266083'}, registry_for(self.lib.data)))
         self.assertNotIn('ototoy',self.svc.metadata_context(scope).get('links',{}))
         self.assertEqual(manager.metadata_context(album)['links']['ototoy'],'1266083')
         self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
@@ -199,7 +201,7 @@ class OrganizerTests(unittest.TestCase):
         from backend.album_meta import save_meta
         album_id=self.lib.track(self.old)['album_id']
         url='https://mora.jp/package/43000188/AICL04124B00Z/'
-        save_meta(self.lib,album_id,{}, {},links={'mora':url})
+        save_meta(self.lib,album_id,{}, {},identifier_changes=normalize_links({'mora':url}, registry_for(self.lib.data)))
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
         self.assertEqual(self.svc.metadata_context(scope)['links'],{'mora':url})
         data={'title':'Album','artistName':'Artist','trackList':[{'title':'Song'}]}

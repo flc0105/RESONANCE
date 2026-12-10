@@ -17,11 +17,12 @@ from urllib.parse import urlsplit
 from mutagen.flac import FLAC
 
 from ...library import atomic_json, safe_path
-from .client import Client, Cancelled, ProviderError, album_id
-from .settings import ConnectionSettings, require_credentials
-from .catalog_cache import CatalogCache
-from .tagging import (TAG_ORDER, default_folder, display_title, inspect_audio, name, number,
-                      PADDING, vendor_for, pairs, picture, relative_path, safe_title, track_pos, tracks, values, write_tags)
+from ..qobuz_provider.client import Client, Cancelled, ProviderError, album_id
+from ..qobuz_provider.settings import ConnectionSettings, require_credentials
+from ..qobuz_provider.catalog_cache import CatalogCache
+from ..qobuz_provider.product import display_title, name, number, track_pos, tracks
+from .tagging import (TAG_ORDER, default_folder, inspect_audio, PADDING, vendor_for, pairs,
+                      picture, relative_path, safe_title, values, write_tags)
 
 FORMATS = (6, 7, 27)
 

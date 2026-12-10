@@ -8,8 +8,8 @@ from backend.library import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.qobuz.service import QobuzDownloader
-from backend.extensions.qobuz.client import Client, validate_catalog
-from backend.extensions.qobuz.catalog_cache import CatalogCache, scope
+from backend.extensions.qobuz_provider.client import Client, validate_catalog
+from backend.extensions.qobuz_provider.catalog_cache import CatalogCache, scope
 from backend.extensions.catalog.qobuz import QobuzMetadata
 from backend.album_meta import save_meta
 
@@ -150,3 +150,43 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(result['cacheOrigin'],'cache')
             self.assertEqual(result['raw'].encode(),raw)
             factory.assert_not_called()
+
+
+class QobuzProviderIsolationTests(unittest.TestCase):
+    def test_catalog_runs_without_downloader_code(self):
+        import os
+        import shutil
+        import subprocess
+        import sys
+        # Fresh process and actual missing directory: cannot pass by cached imports.
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            shutil.rmtree(target/'backend/extensions/qobuz')
+            code = """
+import importlib.util
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from backend.library import Library
+from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.organizer.service import AlbumOrganizer
+from backend.extensions.catalog.identifiers import product_ref
+from backend.extensions.qobuz_provider.client import album_id
+assert importlib.util.find_spec('backend.extensions.qobuz') is None
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)
+    library=Library(path/'data',path/'config.json')
+    service=MetadataManager(library)
+    organizer=AlbumOrganizer(library)
+    qobuz=service.metadata.qobuz
+    qobuz.connection.save_settings({'app_id':'123456789','token':'fixture-token'})
+    with patch('backend.extensions.catalog.qobuz.Client') as factory:
+        factory.return_value.__enter__.return_value.search.return_value=[{'id':'abc','title':'Album','artist':{'name':'Artist'}}]
+        assert qobuz.search('Album')[0]['catalog']=='abc'
+    assert organizer.metadata.qobuz.connection.snapshot()['token']=='fixture-token'
+    assert product_ref('qobuz','https://play.qobuz.com/album/abc',service.metadata.registry)==album_id('abc')
+"""
+            run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr)

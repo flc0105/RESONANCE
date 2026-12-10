@@ -1,8 +1,8 @@
 """Map Qobuz catalog responses into the existing metadata panel contract."""
-from ..qobuz.client import Client, album_id
-from ..qobuz.settings import ConnectionSettings, require_credentials
-from ..qobuz.catalog_cache import CatalogCache
-from ..qobuz.tagging import display_title, name, tracks
+from ..qobuz_provider.client import Client, album_id
+from ..qobuz_provider.settings import ConnectionSettings, require_credentials
+from ..qobuz_provider.catalog_cache import CatalogCache
+from ..qobuz_provider.product import display_title, name, tracks
 from .results import CatalogError
 
 
