@@ -95,7 +95,7 @@ class SearchParser(HTMLParser):
                     self.items.append(item)
 
 
-def search(service, cfg, keyword):
+def search(service, cfg, keyword, *, local=None):
     params = urlencode(dict(q=keyword, page=1, type='album', limit=10))
     headers = {'Referer': BASE+'/find/?q='+quote(keyword),
                'X-Requested-With': 'XMLHttpRequest', 'Accept-Encoding': 'gzip'}

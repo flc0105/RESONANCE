@@ -11,4 +11,6 @@ class FieldStatus(str, Enum):
     UNSUPPORTED = _CONTRACT['fieldStatus']['UNSUPPORTED']
     UNAVAILABLE = _CONTRACT['fieldStatus']['UNAVAILABLE']
 
+ProductMatch = Enum('ProductMatch', _CONTRACT['productMatch'], type=str)
+
 MetadataAction = Enum('MetadataAction', _CONTRACT['actions'], type=str)

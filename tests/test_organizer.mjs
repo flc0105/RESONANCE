@@ -1,7 +1,7 @@
 import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
 import {EditOperation} from '../frontend/src/metadata-editor.js'
 import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
-import {FieldStatus,MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
+import {FieldStatus,MetadataAction,ProductMatch} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import * as editorResult from '../frontend/src/extensions/shared/catalog/editor-result.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -18,7 +18,7 @@ const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
 function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
-  const deps={Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,...editorResult,ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
+  const deps={Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,ProductMatch,...editorResult,ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
       case 'report':return report
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
@@ -31,7 +31,7 @@ function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},se
       case 'settings.save':return {rules:params.rules}
     }}}
   const script=code.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-  const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,moraSpec,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
+  const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,moraSpec,matchLabel,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
   const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))
   return {state,calls,events,mount:()=>mount(),dispose:()=>dispose()}
 }
@@ -66,6 +66,19 @@ test('Organizer year query and raw data download are shared',async()=>{
 test('floating notice and unknown mora spec preserved',()=>{
   assert.match(css,/\.organizer \.org-toast\{position:fixed;/);assert.doesNotMatch(css,/\.org-toast\{position:sticky/)
   const {state}=fixture(panel);assert.equal(state.moraSpec({bits:null,rate:44100}),'位深未知 / 44100 Hz');assert.equal(state.moraSpec({bits:16,rate:44100}),'16 bit / 44100 Hz');assert.equal(state.moraSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
+  assert.equal(state.moraSpec({codec:'AAC-LC',bitrate:320000,bits:null,rate:44100}),'AAC-LC 320 kbps / 44100 Hz')
+  assert.equal(state.moraSpec({codec:'FLAC',bits:24,rate:48000}),'FLAC 24 bit / 48000 Hz')
+  assert.equal(state.moraSpec({codec:null,bits:null,rate:44100}),'格式未知 位深未知 / 44100 Hz')
+  assert.equal(state.matchLabel({match:ProductMatch.EXACT}),'Exact Match');assert.equal(state.matchLabel({match:ProductMatch.BEST_GUESS}),'Best Guess');assert.equal(state.matchLabel({}),'')
+  assert.match(panel,/metadata\.catalog\?\?metadata\.catalogs\.join/)
+})
+test('matching tags stay inside both product titles and exact uses theme green',()=>{
+  for(const item of ['metadata','c']){
+    const title=panel.match(new RegExp('<strong class="org-product-title"><span>[^<]+</span><small v-if="matchLabel\\('+item+'\\)"[^>]+>[^<]+</small></strong>'))
+    assert.ok(title);assert.ok(title[0].includes(item+'.match===ProductMatch.EXACT'))
+  }
+  assert.match(panel,/\.org-product-title\{display:flex;align-items:center;/)
+  assert.match(panel,/\.org-match-tag\.org-match-exact\{color:var\(--green\)/)
 })
 test('already-organized files are labeled unchanged',()=>assert.match(source,/f\.unchanged\?'无需移动':f\.copy\?'复制':'移动'/))
 

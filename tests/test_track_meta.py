@@ -13,7 +13,7 @@ from backend.effective_metadata import track_tags
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.catalog.track_credits import match as _match
 from backend.extensions.qobuz.tagging import values as qobuz_tag_values
-from backend.sources import MORA_TRACK, MORA_PRODUCT
+from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
 
 
 def match(provider,result,rows,protected=(),*,localized_genres=None,**kwargs):
@@ -181,10 +181,14 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual([r['matched'] for r in result],[False,True])
 
     def test_mora_identity(self):
-        row=local('m','M',8,[(MORA_PRODUCT,'CAT'),(MORA_TRACK,'m1')])
-        raw='moraCallback('+json.dumps({'trackList':[{'musicId':'m1','title':'M','composer':'A,B'}]})+');'
-        self.assertEqual(match('mora',{'raw':raw,'catalogs':['CAT']},[row])[0]['composer'],['A','B'])
-        self.assertFalse(match('mora',{'raw':raw,'catalogs':['WRONG']},[row])[0]['matched'])
+        row=local('m','M',8,[(MORA_MARKER,'10006001'),(MORA_PRODUCT,'CAT-S01001'),(MORA_TRACK,'1234')])
+        track={'materialNo':1234,'distPartNo':'CAT-S01001','musicId':'PX0000001234','title':'M','composer':'A,B'}
+        def result(t): return {'raw':'moraCallback('+json.dumps({'trackList':[t]})+');','catalogs':['CAT']}
+        self.assertEqual(match('mora',result(track),[row])[0]['composer'],['A','B'])
+        self.assertTrue(match('mora',result(dict(track,distPartNo='WRONG-S01001')),[row])[0]['matched'])
+        self.assertTrue(match('mora',result(dict(track,distPartNo=None,title='Renamed')),[row])[0]['matched'])
+        self.assertFalse(match('mora',result(dict(track,materialNo=5678,musicId='1234')),[row])[0]['matched'])
+        self.assertFalse(match('mora',result(track),[dict(row,tags=json.dumps([(MORA_PRODUCT,'CAT-S01001'),(MORA_TRACK,'1234')]))])[0]['matched'])
 
     def test_mora_single_disc_user_response(self):
         # Relevant fields from the user's Hush a by little girl JSONP, first four complete tracks.
@@ -236,9 +240,10 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(resolve([dict(track,composer=None)])[0]['composer'],[])
         self.assertTrue(resolve([dict(track,composer=None)])[0]['matched'])
         # A trusted ID still works on a multi-disc album, subject to duration validation.
-        tagged = dict(row,disc=2,tags=json.dumps([(MORA_PRODUCT,'CAT'),(MORA_TRACK,'m1')]))
-        self.assertTrue(resolve([track],[tagged])[0]['matched'])
-        self.assertFalse(resolve([dict(track,duration=104)],[tagged])[0]['matched'])
+        tagged = dict(row,disc=2,tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_PRODUCT,'CAT-S01001'),(MORA_TRACK,'1234')]))
+        native = dict(track,materialNo=1234,distPartNo='CAT-S01001')
+        self.assertTrue(resolve([native],[tagged])[0]['matched'])
+        self.assertFalse(resolve([dict(native,duration=104)],[tagged])[0]['matched'])
 
     def test_qobuz_composer_field_only(self):
         row=local('q','Q',1)

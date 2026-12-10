@@ -1,3 +1,27 @@
+## v0.1.229 — Apple/Qobuz staged search matching
+
+- Python targeted: 120/120 passed (nine product-details/matching tests, including three new cases; Apple/Qobuz transport and cache, Metadata Manager, Organizer, Track Metadata, mora Catalog, batch fill and Provider Registry). Tests exercise summary-only and reference-only candidates, mixed Qobuz maxima, partial ISRC/format conflicts, complete-response conflicts, real SQLite cache validation and scope isolation, UPC tie-breaking, no detail requests, and unchanged preview/native matching.
+- Node full suite: 329/329 passed. Added preview reconciliation test covering conflict removal from the search card while another tab is active, no promotion of unmarked candidates, and no automatic association. Python compileall and changed Vue script/Node syntax passed. Vite build attempted: vite not found. Full Python discovery, live network and browser visual/HTTP integration not run.
+- No schema, Provider manifest, raw cache format, external API, UI wording or dependency changes. Cache lookup reads existing matching product only and does not add cache-only fields to search cards.
+
+## v0.1.228 — Apple/Qobuz product details and native Qobuz lookup
+
+- Python targeted regression: 124/124 passed, including six new product details/matching tests (first track position, audio traits, optional fields, preserved UPC, kHz conversion, ISRC conflicts, native partial albums, ambiguous candidates and no extra network calls). Metadata Manager Qobuz identity context tested in association mode; prior mora matching tests passed. Node full suite: 328/328 passed, including direct Qobuz preview on tab entry, saved/pending precedence, no search or automatic association, cancellation and optional summary fields. Python compileall and modified JS/Vue script syntax passed.
+- Actual read-only replay of uploaded SQLite: 150 linked Apple cached products expose UPC, first ISRC and audio traits; 101 qualify as Best Guess. 132 linked Qobuz cached products expose UPC, first ISRC and maximum specs; 19 qualify as Exact Match, 60 as Best Guess. 21 local albums (178 tracks) have unanimous native Qobuz IDs, one not linked. These are selected cached products, not live search precision estimates. No source tags, user database, schema or Provider manifests changed.
+- Vite build attempted: vite not found. Full Python suite, live Apple/Qobuz network requests and browser rendering not run this round. No extra routes or dependencies.
+
+## v0.1.227 — mora native matching and catalog display regression
+
+- Python targeted: 76/76 passed (mora catalog 11, Track Metadata 30, Metadata Manager 4, Organizer 24, mora extension 7). Tests include title/distPartNo changes, missing and duplicate material IDs, ambiguous products, packageId fallback and preservation of unknown track count. Python compilation and modified Vue script/JS syntax passed.
+- Node full suite: 327/327 passed, including static checks of both title rows and the theme green Exact Match style. Production build attempted: vite not found. Full Python suite, browser rendering, and live mora search not run this round.
+- Read-only replay of uploaded SQLite: 165 mora cache products / 1553 remote tracks; 111 of 120 linked cached native mora albums match under the actual revised algorithm; 112 unique matches across 181 native albums with available cache evidence. No user DB or tags modified. No new provider rule, schema or HTTP request.
+
+## v0.1.226 — mora catalog format and matching
+
+- Python discovery (two disjoint slices): 385 collected, 348 passed, 37 skipped, zero failures. The 9 new mora catalog tests and 1 new Organizer test exercise three captured product variants, one-request search, canonical URL aggregation, unknown format, native materialNo/distPartNo matching, incomplete/ambiguous evidence, cache preview and no automatic association. Streaming regression separately: 7/7 passed. After normalizing the displayed AAC bitrate to the project bit/s convention, the nine dedicated Python tests passed again.
+- Node full suite after final changes: 326/326 passed. Python compileall and changed JS/Vue script syntax checks passed. Production build attempted: vite not found. Flask is unavailable; HTTP integration tests are skipped, no live mora request or browser visual acceptance performed.
+- Existing v224 Online Lyrics, v225 FLAC Manager and Release Type code are byte-identical to the input baseline. The installed mora provider manifest retains user settings; update only its remoteTrack.id rule to the registered native identity Handler. No DB migration or new request endpoint.
+
 ## v0.1.225 — FLAC Manager extension
 
 - Python full discovery: 375 collected, 338 passed, 37 skipped, no failures. FLAC Manager targeted: 19 collected, 18 passed, one skipped; actual FFmpeg FLAC fixtures exercise seven dispatch actions, byte-preserving picture transport, read-only preview, explicit save, frame/hash preservation, stale preview rejection, disable/re-enable and independent mora access. Flask/Werkzeug unavailable, HTTP auth/413/target-mismatch/legacy-route-removal tests supplied but skipped.

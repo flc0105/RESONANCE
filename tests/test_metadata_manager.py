@@ -114,7 +114,11 @@ class MetadataManagerTests(unittest.TestCase):
                             self.assertEqual(result['trackCredits'][0][key],expected)
             for search in (apple_search,mora_search,qobuz_search):
                 self.assertEqual(search.call_count,len(fields))
-                search.assert_called_with('A Album')
+            for search in (apple_search,qobuz_search):
+                self.assertEqual(search.call_args.args,('A Album',))
+                self.assertEqual(search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
+            self.assertEqual(mora_search.call_args.args,('A Album',))
+            self.assertEqual(mora_search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
             # One-click acquisition checks actual adopted providers in both scopes.
             for scope, field in (('album','copyright'), ('track','isrc')):
                 for order in (['qobuz','apple'], ['apple','qobuz']):

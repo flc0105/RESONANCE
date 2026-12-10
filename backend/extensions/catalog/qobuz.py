@@ -1,8 +1,11 @@
 """Map Qobuz catalog responses into the existing metadata panel contract."""
+import json
+import math
 from ..qobuz_provider.client import Client, album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
-from ..qobuz_provider.product import display_title, name, tracks
+from ..qobuz_provider.product import display_title, name, tracks, track_pos
+from .track_credits import first_track_isrc, product_upc, search_product_match, unique_product_matches, positive
 from .results import CatalogError
 
 
@@ -13,15 +16,46 @@ def require_metadata_credentials(cfg):
         raise CatalogError('auth_required',f'{exc}，请前往设置 → 插件管理 → Metadata Manager → Qobuz 连接设置') from exc
 
 
+def audio_spec(data):
+    """Qobuz advertises maximum sampling rate in kHz, not Hz."""
+    bits = positive(data.get('maximum_bit_depth'))
+    try:
+        rate = float(data.get('maximum_sampling_rate')) * 1000
+        rate = int(rate) if math.isfinite(rate) and rate > 0 and rate.is_integer() else 0
+    except (TypeError, ValueError, OverflowError):
+        rate = 0
+    result = {}
+    if bits:
+        result['bits'] = bits
+    if rate:
+        result['rate'] = rate
+    if bits and rate:
+        result['codec'] = 'FLAC'
+    if channels := positive(data.get('maximum_channel_count')):
+        result['channels'] = channels
+    return result
+
+
+def summary_details(data):
+    details = audio_spec(data)
+    if upc := product_upc(data.get('upc')):
+        details['upc'] = upc
+    relationship = data.get('tracks')
+    songs = relationship.get('items') if isinstance(relationship, dict) else None
+    if isrc := first_track_isrc(songs if isinstance(songs, list) else [], track_pos, lambda t: t.get('isrc')):
+        details['firstIsrc'] = isrc
+    return details
+
+
 class QobuzMetadata:
     def __init__(self, data_dir):
         self.connection = ConnectionSettings(data_dir)
         self.cache = CatalogCache(data_dir)
 
-    def search(self, keyword):
-        cfg = self.connection.snapshot()
-        require_metadata_credentials(cfg)
-        with Client(cfg) as client:
+    def search(self, keyword, *, local=None, cfg=None):
+        connection = self.connection.snapshot()
+        require_metadata_credentials(connection)
+        with Client(connection) as client:
             items = client.search(keyword)
         hits, seen = [], set()
         for item in items:
@@ -31,12 +65,31 @@ class QobuzMetadata:
                 if aid in seen:
                     continue
                 seen.add(aid)
-                hits.append(dict(url='https://play.qobuz.com/album/'+aid, title=display_title(item),
-                                 artist=name(item, 'artist'), tracks=item.get('tracks_count'),
-                                 date=item.get('release_date_original'), catalog=aid))
+                hit = dict(url='https://play.qobuz.com/album/'+aid, title=display_title(item),
+                           artist=name(item, 'artist'), tracks=item.get('tracks_count'),
+                           date=item.get('release_date_original'), catalog=aid, **summary_details(item))
+                relationship = item.get('tracks')
+                songs = relationship.get('items') if isinstance(relationship, dict) else None
+                if cfg and local and local.get('trackRows'):
+                    detailed = [t for t in songs if isinstance(t, dict)] if isinstance(songs, list) else []
+                    complete = bool(detailed and len(detailed) == len(songs) == item.get('tracks_count')
+                                    and relationship.get('total', len(songs)) == len(songs)
+                                    and not relationship.get('next') and relationship.get('offset', 0) == 0)
+                    evidence = dict(hit, catalogs=[aid])
+                    if detailed:
+                        evidence['raw'] = json.dumps(dict(item, tracks={'items':detailed}))
+                    cached = None
+                    if not complete:
+                        try:
+                            cached = self.candidate(aid, cache_only=True)
+                        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                            pass
+                    if match := search_product_match(cfg, evidence, local, complete=complete, cached=cached, audio_spec=audio_spec):
+                        hit['match'] = match
+                hits.append(hit)
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
-        return hits
+        return unique_product_matches(hits, local)
 
     def candidate(self, value, refresh=False, *, cache_only=False):
         aid = album_id(value)
@@ -56,4 +109,4 @@ class QobuzMetadata:
                     date=data.get('release_date_original'), tracks=len(tracks(data)), catalogs=[aid],
                     trackTitles=[display_title(t) for t in tracks(data)],
                     descriptionLanguage=data.get('description_language'), cacheOrigin=origin,
-                    raw=raw.decode('utf-8'), filename=aid+'.json', format='json')
+                    raw=raw.decode('utf-8'), filename=aid+'.json', format='json', **summary_details(data))

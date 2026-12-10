@@ -1,3 +1,24 @@
+## v0.1.229
+
+- Apple Music JP、Qobuz 搜索分阶段判断 Best Guess，摘要匹配无需额外详情请求，已有完整缓存和部分曲目冲突优先于摘要推测；Exact Match 保持完整原生身份验证。
+- 完整预览更新对应搜索卡片已有匹配标记，保留独立页签及用户手动关联。
+
+## v0.1.228
+
+- Apple Music JP 与 Qobuz 商品预览显示已有音质、UPC 与首曲 ISRC；搜索仅消费原响应已有字段，不增加详情请求。复用公共原始标签 ISRC、曲目位置和平台身份匹配，Qobuz 使用逐曲规格，标题同行保留绿色 Exact Match / 灰色 Best Guess。
+- Qobuz 平台关联页签复用已验证的 Comment / ALBUMID 商品身份直接获取预览；已保存和待提交关联优先，保留手动搜索及明确保存关联。
+
+## v0.1.227
+
+- mora 精确匹配以原始曲目 materialNo 为身份，保留音频规格、时长与一对一验证，不因 distPartNo 或曲名变化而漏判。
+- 恢复搜索商品编号 packageId 回退，不把曲目编号当成商品编号；匹配标记与标题同排，Exact Match 使用主题绿色。
+
+## v0.1.226
+
+- mora 商品搜索和预览显示 AAC-LC/FLAC 规格，Catalog 仅显示商品级 distPartNo。
+- 合并商品搜索与曲目搜索证据，利用本地索引及 Organizer 扫描快照显示唯一 Best Guess / Exact Match；关联仍需手动确认。
+- mora 原始曲目身份统一使用 materialNo 与完整曲目 distPartNo，不使用 musicId 或猜测编号后缀。
+
 ## v0.1.225
 
 - FLAC Manager 迁入独立可启停扩展，七项操作统一通过 Dispatch，移除旧后端路由。原图使用 Base64/Blob 保留原始字节及文件名；公共 Action 请求上限声明保留原预览/保存限制。

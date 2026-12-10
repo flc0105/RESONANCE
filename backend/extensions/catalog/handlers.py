@@ -29,8 +29,8 @@ def resolve_handler(name):
 
 
 def _mora_id(value):
-    from .mora import product_url
-    return 'https://mora.jp'+urlsplit(product_url(value)).path.rstrip('/')+'/'
+    from .mora import canonical_product_url
+    return canonical_product_url(value)
 
 
 def _mora_cache(ref):
@@ -69,8 +69,13 @@ def _qobuz_position(row):
 
 
 def _mora_local(unique, tags, row, catalogs):
-    from ...sources import MORA_PRODUCT, MORA_TRACK
-    return unique(MORA_TRACK) if unique(MORA_PRODUCT) in catalogs else ''
+    from .mora import local_identity
+    return local_identity(tags)
+
+
+def _mora_remote(row):
+    from .mora import track_identity
+    return track_identity(row.get('materialNo'))
 
 
 def _qobuz_local(unique, tags, row, catalogs):
@@ -78,14 +83,14 @@ def _qobuz_local(unique, tags, row, catalogs):
     return unique('trackid') if qobuz_tag_id(tags) in catalogs else ''
 
 
-def _mora_search(service, cfg, keyword):
+def _mora_search(service, cfg, keyword, *, local=None):
     from . import mora
-    return mora.search(keyword)
+    return mora.search(keyword, local=local)
 
 
 def _mora_metadata(service, cfg, url, local, **kwargs):
     from . import mora
-    return mora.candidate(url, local['catalogs'], local['trackIds'], **kwargs)
+    return mora.candidate(url, local, **kwargs)
 
 
 def _apple_call(method,*args,**kwargs):
@@ -96,12 +101,17 @@ def _apple_call(method,*args,**kwargs):
         raise CatalogError(exc.code,message) from exc
 
 
-def _apple_search(service, cfg, keyword):
-    return _apple_call(service.adapter('apple').search,keyword)
+def _apple_search(service, cfg, keyword, *, local=None):
+    return _apple_call(service.adapter('apple').search,keyword,local=local,cfg=cfg,cache=service.cache)
 
 
 def _apple_metadata(service, cfg, url, local, **kwargs):
-    return _apple_call(service.adapter('apple').candidate,url,**kwargs)
+    from .apple import match_title
+    from .track_credits import product_match
+    result = _apple_call(service.adapter('apple').candidate,url,**kwargs)
+    if match := product_match(cfg, result, local, title_key=match_title):
+        result['match'] = match
+    return result
 
 
 def _qobuz_call(method,*args,**kwargs):
@@ -112,18 +122,23 @@ def _qobuz_call(method,*args,**kwargs):
         raise CatalogError(code,str(exc)) from exc
 
 
-def _qobuz_search(service, cfg, keyword):
+def _qobuz_search(service, cfg, keyword, *, local=None):
     adapter = service.adapter('qobuz')
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(adapter.search,keyword)
+    return _qobuz_call(adapter.search,keyword,local=local,cfg=cfg)
 
 
 def _qobuz_metadata(service, cfg, url, local, **kwargs):
     adapter = service.adapter('qobuz')
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(adapter.candidate,url,**kwargs)
+    from .qobuz import audio_spec
+    from .track_credits import product_match
+    result = _qobuz_call(adapter.candidate,url,**kwargs)
+    if match := product_match(cfg, result, local, audio_spec=audio_spec):
+        result['match'] = match
+    return result
 
 
 def _apple_album_en(service, url, refresh, cache_only):
@@ -151,7 +166,7 @@ for _name, _method in {
     'apple.id': _apple_id, 'mora.id': _mora_id, 'qobuz.id': _qobuz_id,
     'mora.cache': _mora_cache, 'json.decode': json.loads, 'mora.decode': _mora_decode,
     'release_type_from_title': _release_type, 'qobuz.title': _qobuz_title, 'qobuz.position': _qobuz_position,
-    'mora.local_track': _mora_local, 'qobuz.local_track': _qobuz_local,
+    'mora.local_track': _mora_local, 'mora.remote_track': _mora_remote, 'qobuz.local_track': _qobuz_local,
     'mora.search': _mora_search, 'mora.metadata': _mora_metadata,
     'apple.search': _apple_search, 'apple.metadata': _apple_metadata,
     'qobuz.search': _qobuz_search, 'qobuz.metadata': _qobuz_metadata,

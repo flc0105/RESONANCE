@@ -40,7 +40,7 @@
   },
   "matching": {
     "remoteTrack": {
-      "id": "musicId",
+      "id": {"handler": "mora.remote_track"},
       "title": [
         "title",
         "musicTitle"

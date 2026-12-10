@@ -69,7 +69,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     status = {p: 'unbound' if not links.get(p) else 'bound' for p in service.metadata.registry.ids()}
     candidates, cache_failures = {}, {}
     if links:
-        local = service.metadata_context({'albumId': aid, 'field': 'identifiers'})
+        local = service.metadata_context({'albumId': aid, 'field': 'identifiers'}, include_tracks=True)
         for provider, ref in links.items():
             if provider not in status: continue
             try:
