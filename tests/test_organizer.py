@@ -95,6 +95,19 @@ class OrganizerTests(unittest.TestCase):
     def execute(self,plan):
         self.svc.execute({'planId':plan['id']});self.svc.worker.join(10);return self.svc.report({})
 
+    def test_product_isrc_preview_uses_unindexed_scan_tags(self):
+        from backend.sources import MORA_ISRC
+        from test_track_meta import apple_response, apple_song
+        audio=FLAC(self.file);audio['tracknumber']='1';audio[MORA_ISRC]='JPABC2512345';audio.save()
+        with self.lib.db() as c:c.execute('DELETE FROM tracks WHERE id=?',(self.old,))
+        scan=self.scan();group=scan['groups'][0]
+        self.assertNotIn('trackRows',group)
+        song=apple_song('1','Song',1,isrc='USABC2512345');song['attributes']['durationInMillis']=1000
+        with patch.object(self.svc.metadata.apple.client,'catalog',return_value=apple_response([song])):
+            result=self.svc.fetch_metadata(dict(scanId=scan['id'],groupId=group['id'],provider='apple',url='123'))
+        self.assertEqual(result['productTracks'],[dict(title='Song',isrc='USABC2512345')])
+        self.assertEqual(result['isrcConflicts'],[dict(id=self.old,title='Song',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
+
     def test_move_personal_data_and_companions(self):
         (self.source/'01.LRC').write_text('[00:00.00]hello');Image.new('RGB',(8,8),'red').save(self.source/'cover.jpg');(self.source/'notes.txt').write_text('retain')
         with self.lib.db() as c: c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(self.old,))

@@ -7,7 +7,7 @@ import UiDialog from './ui/UiDialog.vue'
 import Cover from './Cover.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import TrackRemoveDialog from './TrackRemoveDialog.vue'
-import {albumFields,trackFields} from '../extensions/shared/catalog/fields.js'
+import {albumFields,trackFields} from '../metadata-fields.js'
 const props=defineProps({sourceId:String}),emit=defineEmits(['close'])
 const l=useLibrary(),source=ref(null),target=ref(null),rows=ref([]),total=ref(0),page=ref(0),filter=ref(''),search=ref(''),searching=ref(false),candidatePage=ref(0),candidateTotal=ref(0),loading=ref(false),busy=ref(false),error=ref(''),choice=ref(''),metadataChoice=ref(''),metadataConflicts=ref([])
 const personalFilter=ref('all'),counts=ref({all:0,personal:0,empty:0}),selected=ref([]),removal=ref(null)

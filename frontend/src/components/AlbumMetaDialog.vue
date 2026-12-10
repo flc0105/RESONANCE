@@ -1,22 +1,21 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
-import {Puzzle,RotateCcw} from 'lucide-vue-next'
+import {Puzzle,RotateCcw,Trash2} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
 import UiTokenInput from './ui/UiTokenInput.vue'
 import UiSelect from './ui/UiSelect.vue'
 import {useExtensions} from '../extensions/host.js'
 import {api} from '../api.js'
-import {dispatch} from '../extensions/dispatch.js'
-import {defaultGenres} from '../extensions/shared/catalog/genre.js'
-import {albumFields as fields,trackFields} from '../extensions/shared/catalog/fields.js'
-import {isSupplemental} from '../extensions/shared/catalog/providers.js'
+import {albumFields as fields,trackFields} from '../metadata-fields.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
 const actions=computed(()=>Object.fromEntries(fields.map(f=>[f.key,extensions?.actions('album.meta.'+f.key)||[]])))
+const clearTracks=ref(false)
 const fetchingAll=ref(false),allNotice=ref(''),allMissing=ref([])
+const batchActions=computed(()=>extensions?.actions('album.meta.batch')||[])
 const associationActions=computed(()=>extensions?.actions('album.meta.identifiers')||[])
 const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
@@ -78,19 +77,19 @@ function editAssociation(action,initialProvider,preflightMissing,batchScope){
 }
 const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
 const controller=new AbortController()
-const providerDetails=ref([])
+const suppliedSources=ref([])
 const sourceOptions=computed(()=>{
   const saved=[...Object.values(sources.value),...trackRows.value.flatMap(t=>Object.values(t.sources))]
-  const supplemental=new Set(providerDetails.value.filter(isSupplemental).map(p=>p.id))
-  const values=new Map(providerDetails.value.filter(p=>!isSupplemental(p)).map(p=>[p.id,p.sourceLabel||p.label]))
-  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value)&&!supplemental.has(value))values.set(value,value)
+  const restricted=new Set(suppliedSources.value.filter(p=>!p.selectable).map(p=>p.value))
+  const values=new Map(suppliedSources.value.filter(p=>p.selectable).map(p=>[p.value,p.label]))
+  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value)&&!restricted.has(value))values.set(value,value)
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
 function sourceValue(value){return value&&value!=='tag'?value:'custom'}
-function sourceLabel(value){const p=providerDetails.value.find(p=>p.id===value);return value==='tag'?'标签':value?p?.sourceLabel||p?.label||sourceOptions.value.find(option=>option.value===value)?.label||value:''}
-// Keep the adopted supplemental provenance visible only on its own field, not as a selectable source elsewhere.
-function fieldSourceOptions(value){return providerDetails.value.some(p=>p.id===value&&isSupplemental(p))?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
-onMounted(async()=>{if(!associationActions.value.length)return;try{const data=await dispatch('metadata-manager','settings.get',{},controller.signal);if(alive)providerDetails.value=data.providerDetails||[]}catch(e){/* Saved source identities remain available even if the registry is unavailable. */}})
+function sourceLabel(value){return value==='tag'?'标签':value?suppliedSources.value.find(p=>p.value===value)?.label||sourceOptions.value.find(option=>option.value===value)?.label||value:''}
+// A source may be visible only for its already adopted field.
+function fieldSourceOptions(value){return suppliedSources.value.some(p=>p.value===value&&!p.selectable)?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
+onMounted(async()=>{const action=extensions?.actions('album.meta.sources')[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
   commitTokens()
@@ -104,13 +103,13 @@ function fetchField(field,action){
   })
 }
 async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
-  const action=associationActions.value[0]
+  const action=batchActions.value[0]
   if(!action||busy.value||trackLoading.value)return
   commitTokens();busy.value=true;fetchingAll.value=true;error.value='';allNotice.value='';allMissing.value=[]
   let missingProviders
   try{
-    const data=await dispatch(action.extensionId,'metadata.batch',{albumId,scope,pendingLinks:{...links}},controller.signal)
-    if(!alive)return
+    const data=await extensions.invoke(action,{albumId,scope,pendingLinks:{...links},sourceLabels:Object.fromEntries(suppliedSources.value.map(p=>[p.value,p.label]))},controller.signal)
+    if(!alive||!data)return
     if(data.missingProviders?.length){
       missingProviders=data.missingProviders
       return
@@ -121,7 +120,7 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
     let albumCount=0,trackCount=0
     for(const f of scope==='album'?fields:[]){
       const result=results[f.key],raw=result?.meta?.[f.key]
-      const value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
+      const value=f.key==='genre'?(Array.isArray(raw)?raw:[]):raw
       if(f.key==='genre'?value.length:typeof value==='string'&&value.trim()){
         draft.value[f.key]=value;sources.value[f.key]=result.source;rememberLink(result);delete cachedCandidates[result.source];albumCount++
       }else missing.push(`${f.label}：${failures[f.key]||'未提供此字段'}`)
@@ -138,7 +137,7 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
       const byId=new Map((result.trackCredits||[]).map(t=>[t.id,t]))
       for(const t of trackRows.value){
         const row=byId.get(t.id),raw=row?.[f.key]
-        const values=Array.isArray(raw)?(f.key==='genre'?defaultGenres(raw):raw):[]
+        const values=Array.isArray(raw)?raw:[]
         if(row?.matched&&(!row.fieldResult||row.fieldResult.status==='available')&&values.length){t.meta[f.key]=[...values];t.sources[f.key]=row.source||result.source;t.dirty=true;trackCount++;const source=row.source||result.source;rememberLink({source,productRef:row.productRef||result.productRef});delete cachedCandidates[source]}
         else {
           if(row?.matched&&row.fieldResult?.status==='missing'&&f.key!=='copyright'&&f.key!=='release_date')clearMissingTrack(t,f.key)
@@ -149,14 +148,26 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
     allNotice.value=scope==='album'?`已填充 ${albumCount}/${fields.length} 项专辑信息，未保存`:`已填充 ${trackCount}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
     allMissing.value=missing
   }catch(e){if(alive)error.value=e.message}
-  finally{if(alive){busy.value=false;fetchingAll.value=false;if(missingProviders?.length)editAssociation(action,missingProviders[0],missingProviders,scope)}}
+  finally{if(alive){busy.value=false;fetchingAll.value=false;if(missingProviders?.length&&associationActions.value[0])editAssociation(associationActions.value[0],missingProviders[0],missingProviders,scope)}}
+}
+function clearAll(){
+  if(busy.value||trackLoading.value||(tab.value==='tracks'&&!trackLoaded.value))return
+  commitTokens()
+  if(tab.value==='album'){
+    draft.value={};sources.value={};allNotice.value='已清空专辑元数据，未保存'
+  }else{
+    clearTracks.value=true
+    for(const t of trackRows.value){t.meta={};t.sources={};t.dirty=false}
+    allNotice.value='已清空曲目元数据，未保存';batchNotice.value=''
+  }
+  allMissing.value=[];error.value=''
 }
 async function save(){
   if(busy.value||trackLoading.value)return
   commitTokens();busy.value=true;error.value=''
   try{
-    const data=await api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',{meta:draft.value,sources:sources.value,...(Object.keys(links).length?{links}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})},controller.signal)
-    if(alive)emit('saved',data,trackChanges.value.length>0)
+    const data=await api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',{meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(Object.keys(links).length?{links}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})},controller.signal)
+    if(alive)emit('saved',data,clearTracks.value||trackChanges.value.length>0)
   }catch(e){if(alive)error.value=e.message}
   finally{if(alive)busy.value=false}
 }
@@ -166,7 +177,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
   <UiDialog :model-value="true" title="编辑专辑元数据" dialog-class="album-meta-dialog" :description="album.album+' · '+(album.albumartist||album.artist||'')" :busy="busy" @update:model-value="v=>{if(!v)emit('close')}">
     <div class="album-meta-toolbar">
       <div class="album-meta-tabs" role="group" aria-label="元数据范围"><button class="btn" :class="{primary:tab==='album'}" :aria-pressed="tab==='album'" :disabled="busy" @click="switchTab('album')">专辑</button><button class="btn" :class="{primary:tab==='tracks'}" :aria-pressed="tab==='tracks'" :disabled="busy" @click="switchTab('tracks')">曲目</button></div>
-      <div v-if="associationActions.length" class="album-associations"><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><button type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button></div>
+      <div class="album-associations"><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><div class="album-meta-bulk-actions"><button v-if="batchActions.length" type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button><button type="button" class="btn" :disabled="busy||trackLoading||(tab==='tracks'&&!trackLoaded)" @click="clearAll"><Trash2 class="ic"/>一键清空</button></div></div>
     </div>
     <div v-if="allNotice" class="album-meta-batch" role="status"><span>{{allNotice}}</span><details v-if="allMissing.length"><summary>未获取 {{allMissing.length}} 项</summary><ul><li v-for="(item,i) in allMissing" :key="i">{{item}}</li></ul></details></div>
     <template v-if="tab==='album'">
@@ -215,5 +226,5 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
 .album-meta-fetch.btn{height:28px;padding:0 8px;gap:5px;font-size:12px}.album-meta-fetch .ic{width:13px;height:13px}
 .album-meta-value.field{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:34px}.album-meta-description.field{height:auto;min-height:104px;padding:8px 10px;resize:vertical;line-height:1.5}
 .source-select.ui-select,.album-source-select.ui-select{min-width:0;min-height:26px;height:26px;color:var(--muted);font-size:11px;font-weight:400;background:transparent;border-color:transparent;padding:2px 4px;gap:4px}.album-source-select.ui-select{max-width:150px}.source-select.ui-select{width:100%;max-width:100%}.source-select.ui-select .ic,.album-source-select.ui-select .ic{width:12px;height:12px}.source-select.ui-select:hover,.album-source-select.ui-select:hover,.source-select.ui-select-open,.album-source-select.ui-select-open{color:var(--text);background:var(--surface2);border-color:var(--line2)}
-.album-meta-batch{font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5}.album-meta-batch details{margin-top:4px}.album-meta-batch ul{max-height:160px;overflow:auto;margin:5px 0;padding-left:20px}.album-associations{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.album-associations .btn{height:30px;padding:0 9px}
+.album-meta-batch{font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5}.album-meta-batch details{margin-top:4px}.album-meta-batch ul{max-height:160px;overflow:auto;margin:5px 0;padding-left:20px}.album-associations{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.album-associations .btn{height:30px;padding:0 9px}.album-meta-bulk-actions{display:flex;gap:6px;flex-wrap:nowrap}
 </style>

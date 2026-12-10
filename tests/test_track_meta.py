@@ -257,6 +257,25 @@ class TrackMetaTests(unittest.TestCase):
                 self.assertEqual(result['cacheOrigin'],origin)
                 client.assert_not_called()
 
+    def test_product_isrc_preview_compares_only_valid_unambiguous_matched_tags(self):
+        from backend.extensions.catalog.track_credits import isrc_preview
+        from backend.extensions.catalog.registry import preset_registry
+        from backend.sources import MORA_ISRC
+        rows = [local('a','A',1,[(MORA_ISRC,'jp-abc-25-12345'),('ISRC','USABC2512345')]),
+                local('b','B',2,[('ISRC','JPABC2512346')]),
+                local('c','C',3), local('d','D',4,[('ISRC','JPABC2512347')]),
+                local('e','E',5,[('ISRC','JPABC2512345'),('ISRC','JPABC2512346')]),
+                local('f','F',6,[('ISRC','JPABC2512348')]),
+                local('g','G',7,[('ISRC','invalid')]), local('h','H',8)]
+        songs = [apple_song(str(i),r['title'],r['track'],isrc=v) for i,(r,v) in enumerate(zip(rows,['USABC2512345','jp-abc-25-12346','USABC2512346',None,'USABC2512347','USABC2512348','USABC2512349',None]),1)]
+        songs[5]['attributes']['durationInMillis']=200000  # different recording; no match
+        result={'raw':json.dumps(apple_response(songs)), 'catalogs':['123']}
+        registry=preset_registry()
+        preview=isrc_preview(registry.get('apple'),result,rows)
+        self.assertEqual(preview['isrcConflicts'],[dict(id='a',title='A',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
+        self.assertEqual([t['isrc'] for t in preview['productTracks']],['USABC2512345','JPABC2512346','USABC2512346','','USABC2512347','USABC2512348','USABC2512349',''])
+        self.assertEqual(isrc_preview(registry.get('mora'),result,rows),{})
+
     def test_unique_isrc_and_version(self):
         row=local('a','A',4,[('ISRC','JP123')]); remote=apple_response([apple_song('1','A',2,'X',isrc='JP123')])
         self.assertTrue(match('apple',{'raw':json.dumps(remote),'catalogs':['123']},[row])[0]['matched'])

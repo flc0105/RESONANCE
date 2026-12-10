@@ -1,12 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {albumFields,trackFields,metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
+import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
+import {metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {registeredPages,registeredActions} from '../frontend/src/extensions/registry.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+const confirmationSource=await readFile(new URL('../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
+const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const src=file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-function state(text,deps,names){deps={albumFields,trackFields,metadataFields,...deps};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+function state(text,deps,names){deps={useIsrcConfirmation,albumFields,trackFields,metadataFields,...deps};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata batch page is a navigable extension page and hidden when disabled',()=>{
  const [page]=registeredPages(['metadata-manager']);assert.equal(page.path,'/extensions/metadata-manager/batch');assert.equal(page.navigation,true);assert.deepEqual(registeredPages(['organizer']),[])
@@ -95,7 +98,7 @@ test('completed tab requires usable cache and zero fillable counts; reload updat
  const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{album:{},track:{}}})},'tab,tabs,filtered,keyword,chosen,selected,shownSelectable,filteredSelectable,toggle,reload')
  const ids=()=>vm.filtered.value.map(a=>a.albumId)
  await mount()
- assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',3],['cached','已缓存',6],['uncached','未缓存',5],['completed','已补全',3],['partial','Partial',0],['all','全部专辑',11]])
+ assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',3],['cached','已缓存',6],['uncached','未缓存',5],['completed','已补全',3],['partial','Partial',0],['isrcMismatch','ISRC 不一致',0],['all','全部专辑',11]])
  assert.deepEqual(ids(),['album-only','track-only','both'])
  vm.tab.value='completed';assert.deepEqual(ids(),['zero-cached','zero-missing','mixed-cached']);assert.equal(vm.shownSelectable.value.length,0);assert.equal(vm.filteredSelectable.value.length,0)
  vm.toggle(ids(),true);assert.deepEqual(vm.selected.value,['album-only','track-only','both'])
@@ -109,7 +112,7 @@ test('completed tab requires usable cache and zero fillable counts; reload updat
  albums=albums.map(a=>a.albumId==='album-only'?album('album-only','cached',0,0,0):a.albumId==='zero-bound'?album('zero-bound','cached',0,1):a.albumId==='zero-unbound'?album('zero-unbound','cached',0,0):a.albumId==='zero-cached'?album('zero-cached','bound',0,0):a)
  await vm.reload();vm.tab.value='completed';assert.deepEqual(ids(),['album-only','zero-missing','zero-unbound','mixed-cached']);assert.deepEqual(vm.selected.value,['track-only','both']);assert.equal(vm.tabs.value.find(t=>t.id==='completed').n,4)
  vm.tab.value='uncached';assert.deepEqual(ids(),['zero-cached','mixed-no-cache','no-provider','unbound-no-missing']);assert.equal(vm.tabs.value.find(t=>t.id==='uncached').n,4);assert.equal(vm.tabs.value.find(t=>t.id==='cached').n,7)
- assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/)
+ assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\)/)
  assert.match(text,/aria-label="专辑筛选"/);assert.doesNotMatch(text,/label:'已关联'|tab.value==='bound'/)
 })
 
@@ -126,4 +129,36 @@ test('Partial is independent of metadata completion and preserves selection on r
  albums=albums.map(a=>a.albumId==='partial-fillable'?{...a,partial:false,tracks:3}:a)
  await vm.reload();vm.tab.value='partial';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.tabs.value.find(t=>t.id==='partial').n,1);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
  assert.match(text,/tab==='partial'[^>]*>[^<]*{{a.remoteTrackCount}}/)
+})
+
+
+test('ISRC mismatch filters albums independently of cache and refreshes after edits',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount
+ const album=(id,n,status='unbound',fillable=0)=>({albumId:id,title:id,artist:'Artist',isrcMismatchCount:n,status:{apple:status},counts:{album:fillable,track:0}})
+ let albums=[album('different',2),album('cached-different',1,'cached',1),album('same',0,'cached'),album('unknown',0)]
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,tabs,filtered,keyword,selected,shownSelectable,reload')
+ const ids=()=>vm.filtered.value.map(a=>a.albumId)
+ await mount();vm.tab.value='isrcMismatch';assert.deepEqual(ids(),['different','cached-different']);assert.equal(vm.tabs.value.find(t=>t.id==='isrcMismatch').n,2)
+ assert.deepEqual(vm.shownSelectable.value.map(a=>a.albumId),['cached-different']);assert.deepEqual(vm.selected.value,['cached-different'])
+ vm.keyword.value='cached';assert.deepEqual(ids(),['cached-different']);vm.keyword.value='';vm.tab.value='uncached';assert.deepEqual(ids(),['different','unknown'])
+ albums=albums.map(a=>a.albumId==='different'?{...a,isrcMismatchCount:0}:a)
+ await vm.reload();vm.tab.value='isrcMismatch';assert.deepEqual(ids(),['cached-different']);assert.equal(vm.tabs.value.find(t=>t.id==='isrcMismatch').n,1)
+ assert.match(text,/tab==='isrcMismatch'[^>]*>[^<]*{{a.isrcMismatchCount}}/)
+})
+
+test('batch preview shows selected product ISRC conflicts and waits for shared confirmation before any write',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount,dispose
+ const calls=[],album={albumId:'a',title:'Album',status:{apple:'cached',mora:'cached'},counts:{album:2,track:0}}
+ const conflict={provider:'apple',id:'t',title:'Song',disc:1,track:1,tagIsrc:'JPABC2512345',remoteIsrc:'USABC2512345'}
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({revision:0}),dispatch:async(_,action,params)=>{
+   if(action.endsWith('.list'))return {albums:[album],roots:[],profile:{album:{description:['apple'],record_label:['mora']},track:{}},providerDetails:[{id:'apple',label:'Apple Music',enabled:true}]}
+   if(action.endsWith('.preview'))return {...album,fields:params.fields,signature:'signed',isrcConflicts:[conflict],writes:[{scope:'album',field:'description',source:'apple',value:'Intro'},{scope:'album',field:'record_label',source:'mora',value:'Label'}],skipped:[]}
+   if(action.endsWith('.apply')){calls.push(params);return {counts:{album:1,track:0}}}
+ }},'preview,execute,previewConflicts,isrcConflicts,finishIsrcConfirmation,toggleField,completed,confirming,closePreview')
+ await mount();await vm.preview();assert.equal(vm.previewConflicts.value.length,1);assert.equal(vm.previewConflicts.value[0].albumTitle,'Album')
+ const pending=vm.execute();assert.equal(vm.confirming.value,true);assert.equal(vm.isrcConflicts.value.length,1);assert.equal(calls.length,0)
+ vm.finishIsrcConfirmation(false);await pending;assert.equal(calls.length,0);assert.equal(vm.completed.value,null)
+ vm.toggleField('album','description',false);assert.equal(vm.previewConflicts.value.length,0);await vm.execute();assert.equal(calls.length,1);assert.equal(calls[0].confirmIsrc,undefined)
+ await vm.preview([album]);const accepted=vm.execute();assert.equal(calls.length,1);vm.finishIsrcConfirmation(true);await accepted;assert.equal(calls.length,2);assert.equal(calls[1].confirmIsrc,true);assert.equal(calls[1].signature,'signed');dispose()
+ assert.match(text,/v-if="previewConflicts.length"/);assert.match(text,/<IsrcConfirmDialog/);assert.doesNotMatch(text,/window\.confirm/)
 })

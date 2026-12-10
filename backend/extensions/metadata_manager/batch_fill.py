@@ -2,7 +2,7 @@
 import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
-from ..catalog.track_credits import TRACK_FIELDS
+from ..catalog.track_credits import TRACK_FIELDS, isrc_preview
 from ..catalog.results import failure
 from .service import FIELD_KEYS
 
@@ -32,7 +32,16 @@ def signature(plan):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def plan_album(service, c, aid, fields, profile):
+def isrc_mismatch(row, overlay):
+    """Compare original tag evidence with an actually saved ISRC, never a fallback."""
+    saved = overlay.get('meta', {}).get('isrc', [])
+    if len(saved) != 1 or not (value := track_meta.isrc_value(saved[0])):
+        return False
+    tags = track_meta.isrc_tags(row)
+    return bool(tags and tags[0] != value)
+
+
+def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     rows = track_meta.album_rows(c, aid)
     album = album_meta.get_meta(c, aid)
     links = {p:ref for p,ref in album_meta.links_for(c, aid).items()
@@ -149,12 +158,17 @@ def plan_album(service, c, aid, fields, profile):
     totals = {n for candidate in candidates.values()
               if type(n := candidate.get('tracks')) is int and n > 0}
     remote_count = next(iter(totals)) if len(totals) == 1 else None
+    # Compare each actually used product once; field selections filter these conflicts at apply time.
+    used = {w['source'] for w in writes}
+    conflicts = [dict(row, provider=p) for p, candidate in candidates.items() if compare_isrc and p in used
+                 for row in isrc_preview(service.metadata.registry.get(p), candidate, rows).get('isrcConflicts', [])]
     first = rows[0]
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
+                isrcMismatchCount=sum(isrc_mismatch(r, overlays.get(r['id'], {})) for r in rows),
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
-                skipped=skipped, fields=fields, writes=writes, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
+                skipped=skipped, fields=fields, writes=writes, isrcConflicts=conflicts, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
 
 
 def list_albums(service, params):
@@ -165,8 +179,8 @@ def list_albums(service, params):
         ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
         albums = []
         for aid in ids:
-            data = plan_album(service, c, aid, fields, profile)
-            albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped')})
+            data = plan_album(service, c, aid, fields, profile, compare_isrc=False)
+            albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped', 'isrcConflicts')})
     return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.roots()],
             'profile': profile, 'providerDetails':service.metadata.registry.describe()}
 
@@ -199,6 +213,9 @@ def apply(service, params):
         plan = plan_album(service, c, aid, fields, profile)
         if signature(plan) != params['signature']:
             raise ValueError('专辑数据或补全结果已变化，请重新预览')
+        used = {w['source'] for w in plan['writes'] if w['field'] in selected[w['scope']]}
+        if any(row['provider'] in used for row in plan['isrcConflicts']) and params.get('confirmIsrc') is not True:
+            raise ValueError('ISRC 不一致，请确认后写入')
         album = album_meta.get_meta(c, aid)
         changes = {}
         counts = {s: 0 for s in fields}

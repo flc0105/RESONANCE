@@ -11,7 +11,7 @@ from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.qobuz import QobuzMetadata
-from ..catalog.track_credits import match as match_track_metadata, TRACK_FIELDS
+from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
 from ..catalog.identifiers import product_ref
 from ..catalog.registry import ID
 
@@ -144,7 +144,11 @@ class MetadataManager:
 
     def fetch_metadata(self,params):
         self.check_provider(params)
-        return self._fetch(params, self.metadata_context(params))
+        result = self._fetch(params, self.metadata_context(params))
+        with self.library.db() as c:
+            result.update(isrc_preview(self.metadata.registry.get(params['provider']), result,
+                                       album_rows(c, params['albumId'])))
+        return result
 
     def _fetch(self, params, local, candidate=None, *, cache_only=False):
         registry=self.metadata.registry; provider=params['provider']; cfg=registry.get(provider)
@@ -300,7 +304,29 @@ class MetadataManager:
                 missing.setdefault(field, '未提供此字段')
             if field in results:
                 missing.pop(field, None)
-        return dict(results=results, missing=missing, **({'missingAttempts': dict(attempts)} if cache_only else {}))
+        if cache_only:
+            return dict(results=results, missing=missing, missingAttempts=dict(attempts))
+        # Interactive one-click acquisition uses the same original-tag comparison as
+        # product adoption, once per actually selected provider (not failed fallbacks).
+        used = set()
+        for field, result in results.items():
+            if 'trackCredits' in result:
+                key = TRACK_FIELDS[field]
+                used.update(row['source'] for row in result['trackCredits']
+                            if row['matched'] and (
+                                (row['fieldResult']['status'] == 'available' and row.get(key)) or
+                                (row['fieldResult']['status'] == 'missing' and key not in ('copyright', 'release_date'))))
+            else:
+                used.add(result['source'])
+        conflicts = []
+        if used:
+            with self.library.db() as c:
+                rows = album_rows(c, params['albumId'])
+            for provider, candidate in resolved.items():
+                if provider in used:
+                    preview = isrc_preview(self.metadata.registry.get(provider), candidate, rows)
+                    conflicts.extend(dict(row, provider=provider) for row in preview.get('isrcConflicts', []))
+        return dict(results=results, missing=missing, isrcConflicts=conflicts)
 
     def fill_list(self, params):
         from .batch_fill import list_albums

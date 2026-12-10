@@ -3,7 +3,7 @@ import {ref,onMounted,onBeforeUnmount} from 'vue'
 import {api} from '../api'
 import {useLibrary} from '../stores/library'
 import UiDialog from './ui/UiDialog.vue'
-import {albumFields} from '../extensions/shared/catalog/fields.js'
+import {albumFields} from '../metadata-fields.js'
 
 const props=defineProps({ids:{type:Array,default:null}}),emit=defineEmits(['close','removed'])
 const l=useLibrary(),plan=ref(null),loading=ref(false),busy=ref(false),error=ref('')

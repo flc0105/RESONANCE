@@ -9,6 +9,8 @@ import UiCheckbox from '../../components/ui/UiCheckbox.vue'
 import AlbumMetaDialog from '../../components/AlbumMetaDialog.vue'
 import {api,query} from '../../api.js'
 import UiDialog from '../../components/ui/UiDialog.vue'
+import IsrcConfirmDialog from '../shared/catalog/IsrcConfirmDialog.vue'
+import {useIsrcConfirmation} from '../shared/catalog/isrc-confirmation.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 const host=useExtensions(),library=useLibrary(),headerActions=inject('extensionPageActions',null)
 const controller=new AbortController(),alive=()=>!controller.signal.aborted
@@ -20,18 +22,21 @@ const rows=ref([]),roots=ref([]),profile=ref(null),selected=ref([]),loading=ref(
 const tab=ref('fillable'),keyword=ref(''),page=ref(0),pageSize=25
 const editing=ref(null),editorLoading=ref(false)
 const dialogs=ref(false),preparing=ref(false),running=ref(false),stop=ref(false),plans=ref([]),fields=ref({album:[],track:[]}),previewFields=ref({album:[],track:[]}),failures=ref([]),progress=ref({done:0,total:0,title:''}),completed=ref(null)
+const {conflicts:isrcConflicts,run:confirmIsrc,settle:finishIsrcConfirmation}=useIsrcConfirmation()
+const confirming=ref(false)
 const scopeExpanded=ref({album:false,track:false})
 function toggleScopeExpanded(s){scopeExpanded.value={...scopeExpanded.value,[s]:!scopeExpanded.value[s]}}
-const busy=computed(()=>loading.value||preparing.value||running.value||editorLoading.value||!!editing.value)
+const busy=computed(()=>loading.value||preparing.value||running.value||confirming.value||editorLoading.value||!!editing.value)
 const cached=a=>Object.values(a.status).includes('cached')
 const count=a=>a.counts.album+a.counts.track
 const isCompleted=a=>cached(a)&&count(a)===0
 const isPartial=a=>a.partial===true
+const hasIsrcMismatch=a=>a.isrcMismatchCount>0
 const sum=(a,s)=>a.reduce((n,r)=>n+r.counts[s],0)
-const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'cached',label:'已缓存',n:rows.value.filter(cached).length},{id:'uncached',label:'未缓存',n:rows.value.filter(a=>!cached(a)).length},{id:'completed',label:'已补全',n:rows.value.filter(isCompleted).length},{id:'partial',label:'Partial',n:rows.value.filter(isPartial).length},{id:'all',label:'全部专辑',n:rows.value.length}])
+const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'cached',label:'已缓存',n:rows.value.filter(cached).length},{id:'uncached',label:'未缓存',n:rows.value.filter(a=>!cached(a)).length},{id:'completed',label:'已补全',n:rows.value.filter(isCompleted).length},{id:'partial',label:'Partial',n:rows.value.filter(isPartial).length},{id:'isrcMismatch',label:'ISRC 不一致',n:rows.value.filter(hasIsrcMismatch).length},{id:'all',label:'全部专辑',n:rows.value.length}])
 const rootNames=computed(()=>Object.fromEntries(roots.value.map(r=>[r.id,r.name])))
 const filtered=computed(()=>rows.value.filter(a=>{
-  if(tab.value==='cached'&&!cached(a)||tab.value==='uncached'&&cached(a)||tab.value==='fillable'&&!count(a)||tab.value==='completed'&&!isCompleted(a)||tab.value==='partial'&&!isPartial(a))return false
+  if(tab.value==='cached'&&!cached(a)||tab.value==='uncached'&&cached(a)||tab.value==='fillable'&&!count(a)||tab.value==='completed'&&!isCompleted(a)||tab.value==='partial'&&!isPartial(a)||tab.value==='isrcMismatch'&&!hasIsrcMismatch(a))return false
   const q=keyword.value.trim().toLocaleLowerCase()
   return !q||`${a.title||''} ${a.artist||''}`.toLocaleLowerCase().includes(q)
 }))
@@ -87,6 +92,10 @@ const planned=computed(()=>plans.value.map(p=>{
   return {...p,visible,unfilled,groups:groupWrites(visible),missingGroups:groupWrites(unfilled)}
 }))
 const activePlans=computed(()=>planned.value.filter(p=>p.visible.length))
+const previewConflicts=computed(()=>activePlans.value.flatMap(p=>{
+  const used=new Set(p.visible.map(w=>w.source))
+  return (p.isrcConflicts||[]).filter(t=>used.has(t.provider)).map(t=>({...t,albumTitle:p.title,albumId:p.albumId,providerLabel:providerNames.value[t.provider]||t.provider}))
+}))
 const previewCounts=computed(()=>Object.fromEntries(scopes.map(s=>[s,planned.value.reduce((n,p)=>n+p.visible.filter(w=>w.scope===s).length,0)])))
 const totalWrites=computed(()=>previewCounts.value.album+previewCounts.value.track)
 const totalSkipped=computed(()=>planned.value.reduce((n,p)=>n+p.unfilled.length,0))
@@ -106,16 +115,20 @@ async function preview(items=chosen.value){
 }
 async function execute(){
   if(busy.value||!totalWrites.value||completed.value)return
-  const targets=activePlans.value.map(p=>({albumId:p.albumId,title:p.title,signature:p.signature,fields:p.fields})),applyFields=copyFields(fields.value)
+  const conflicts=previewConflicts.value,applyFields=copyFields(fields.value)
+  const confirmedAlbums=new Set(conflicts.map(t=>t.albumId))
+  const targets=activePlans.value.map(p=>({albumId:p.albumId,title:p.title,signature:p.signature,fields:p.fields}))
+  confirming.value=true
+  try{if(!await confirmIsrc(conflicts,()=>true)||!alive())return}finally{confirming.value=false}
   stop.value=false;running.value=true;progress.value={done:0,total:targets.length,title:''}
   const result={album:0,track:0,albums:0,failed:0,stopped:false}
   try{for(const p of targets){if(!alive()||stop.value)break;progress.value.title=p.title
-    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
+    try{const response=await call('apply',{albumId:p.albumId,signature:p.signature,fields:p.fields,applyFields,...(confirmedAlbums.has(p.albumId)?{confirmIsrc:true}:{})});if(alive()){result.album+=response.counts.album;result.track+=response.counts.track;result.albums++;toggle([p.albumId],false);library.revision++}}
     catch(e){if(alive()){result.failed++;failures.value=[...failures.value,{title:p.title,message:e.message}]}}
     if(alive())progress.value.done++
   }}finally{if(alive()){result.stopped=stop.value;completed.value=result;running.value=false;await reload()}}
 }
-function closePreview(){if(!preparing.value&&!running.value)dialogs.value=false}
+function closePreview(){if(!preparing.value&&!running.value&&!confirming.value)dialogs.value=false}
 function displayValue(value){return Array.isArray(value)?value.join('、'):value}
 // Group only the presentation of the selected writes; the signed plan is unchanged.
 function groupWrites(writes){
@@ -133,7 +146,7 @@ function groupWrites(writes){
   }
   return {album,discs:[...discs.values()],trackCount:tracks.size,writeCount:writes.length-album.length}
 }
-onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abort()})
+onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfirmation(false);controller.abort()})
 </script>
 <template>
   <Teleport v-if="headerActions" :to="headerActions"><div class="batch-inline batch-header-actions"><button class="btn batch-settings" title="来源获取规范" aria-label="来源获取规范" :disabled="busy" @click="settings"><Settings class="ic"/><span>来源获取规范</span></button><button class="icon-btn" title="刷新列表" aria-label="刷新列表" :disabled="busy" @click="reload()"><RefreshCw class="ic"/></button></div></Teleport>
@@ -145,19 +158,20 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
     <div class="batch-inline batch-select"><UiCheckbox :model-value="pageAll" :indeterminate="pageMixed" :disabled="busy||!shownSelectable.length" aria-label="选择本页" @update:model-value="v=>toggle(shownSelectable.map(a=>a.albumId),v)">选择本页</UiCheckbox><button class="btn" :disabled="busy||!filteredSelectable.length" @click="toggle(filteredSelectable.map(a=>a.albumId),true)">全选结果</button><button class="btn" :disabled="busy||!chosen.length" @click="selected=[]">取消选择</button><span class="muted">已选 {{chosen.length}} 张<span v-if="hiddenCount"> · 其他范围 {{hiddenCount}} 张</span></span></div>
     <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="loading||editorLoading" class="muted" role="status">{{editorLoading?'正在打开元数据编辑器…':'正在加载专辑…'}}</p>
     <div class="batch-table" :class="{'batch-many-providers':providers.length>3}"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-label="选择"></th><th role="columnheader">专辑</th><th role="columnheader" v-for="p in providers" :key="p">{{providerNames[p]}}</th><th role="columnheader">Album 缺失</th><th role="columnheader">Track 缺失</th><th role="columnheader">可补全</th><th role="columnheader">操作</th></tr></thead><tbody role="rowgroup">
-      <tr role="row" class="batch-list-row" v-for="a in shown" :key="a.albumId" :class="{selected:selected.includes(a.albumId)}"><td role="cell" class="batch-row-check"><UiCheckbox :model-value="selected.includes(a.albumId)" :disabled="busy||!selectableIds.has(a.albumId)" :aria-label="`选择 ${a.title}`" @update:model-value="v=>toggle([a.albumId],v)"/></td><td role="cell" class="batch-row-album"><div class="batch-album"><Cover :cover="a.cover||''"/><div><strong :title="a.title">{{a.title||'—'}}</strong><small :title="a.artist">{{a.artist}} · {{a.tracks}}<template v-if="tab==='partial'"> / {{a.remoteTrackCount}}</template> 首 · {{rootNames[a.root]||a.root}}<span v-if="a.source"> · {{a.source}}</span></small></div></div></td><td role="cell" class="batch-row-provider" v-for="p in providers" :key="p"><button class="batch-status" :class="a.status[p]" :disabled="busy" :title="`${providerNames[p]}：${statusNames[a.status[p]]}${a.links[p]?' · '+a.links[p]:''}`" @click="association(a,p)"><span class="batch-mobile-label">{{providerNames[p]}}</span><span class="batch-status-value"><i/>{{statusNames[a.status[p]]}}</span></button></td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Album 缺失</span>{{a.missing.album}}</td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Track 缺失</span>{{a.missing.track}}</td><td role="cell" class="batch-num batch-fillable batch-row-metric"><span class="batch-mobile-label">可补全</span>{{count(a)||'—'}}</td><td role="cell" class="batch-row-actions"><div class="batch-inline"><button class="icon-btn" title="编辑专辑元数据" :aria-label="`编辑 ${a.title} 元数据`" :disabled="busy" @click="editAlbum(a)"><Pencil class="ic"/><span class="batch-mobile-label">编辑</span></button><button class="icon-btn" title="查看字段明细" :aria-label="`查看 ${a.title} 字段明细`" :disabled="busy" @click="preview([a])"><List class="ic"/><span class="batch-mobile-label">明细</span></button><button class="icon-btn" title="平台商品关联" :aria-label="`关联 ${a.title}`" :disabled="busy" @click="association(a)"><Link2 class="ic"/><span class="batch-mobile-label">关联</span></button></div></td></tr>
+      <tr role="row" class="batch-list-row" v-for="a in shown" :key="a.albumId" :class="{selected:selected.includes(a.albumId)}"><td role="cell" class="batch-row-check"><UiCheckbox :model-value="selected.includes(a.albumId)" :disabled="busy||!selectableIds.has(a.albumId)" :aria-label="`选择 ${a.title}`" @update:model-value="v=>toggle([a.albumId],v)"/></td><td role="cell" class="batch-row-album"><div class="batch-album"><Cover :cover="a.cover||''"/><div><strong :title="a.title">{{a.title||'—'}}</strong><small :title="a.artist">{{a.artist}} · {{a.tracks}}<template v-if="tab==='partial'"> / {{a.remoteTrackCount}}</template> 首 · {{rootNames[a.root]||a.root}}<span v-if="a.source"> · {{a.source}}</span><span v-if="tab==='isrcMismatch'"> · {{a.isrcMismatchCount}} 首 ISRC 不一致</span></small></div></div></td><td role="cell" class="batch-row-provider" v-for="p in providers" :key="p"><button class="batch-status" :class="a.status[p]" :disabled="busy" :title="`${providerNames[p]}：${statusNames[a.status[p]]}${a.links[p]?' · '+a.links[p]:''}`" @click="association(a,p)"><span class="batch-mobile-label">{{providerNames[p]}}</span><span class="batch-status-value"><i/>{{statusNames[a.status[p]]}}</span></button></td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Album 缺失</span>{{a.missing.album}}</td><td role="cell" class="batch-num batch-row-metric"><span class="batch-mobile-label">Track 缺失</span>{{a.missing.track}}</td><td role="cell" class="batch-num batch-fillable batch-row-metric"><span class="batch-mobile-label">可补全</span>{{count(a)||'—'}}</td><td role="cell" class="batch-row-actions"><div class="batch-inline"><button class="icon-btn" title="编辑专辑元数据" :aria-label="`编辑 ${a.title} 元数据`" :disabled="busy" @click="editAlbum(a)"><Pencil class="ic"/><span class="batch-mobile-label">编辑</span></button><button class="icon-btn" title="查看字段明细" :aria-label="`查看 ${a.title} 字段明细`" :disabled="busy" @click="preview([a])"><List class="ic"/><span class="batch-mobile-label">明细</span></button><button class="icon-btn" title="平台商品关联" :aria-label="`关联 ${a.title}`" :disabled="busy" @click="association(a)"><Link2 class="ic"/><span class="batch-mobile-label">关联</span></button></div></td></tr>
       <tr role="row" v-if="!shown.length&&!loading"><td role="cell" :colspan="6+providers.length" class="batch-empty muted">{{tab==='fillable'&&!keyword?'暂无可补全的专辑':'未找到专辑'}}</td></tr>
     </tbody></table></div>
     <div class="batch-inline batch-pagination"><small class="muted">{{filtered.length}} 张专辑<span v-if="shown.length"> · {{page*pageSize+1}}–{{page*pageSize+shown.length}}</span></small><div class="batch-inline"><button class="icon-btn" title="上一页" aria-label="上一页" :disabled="busy||page===0" @click="page--"><ChevronLeft class="ic"/></button><small>{{page+1}} / {{pages}}</small><button class="icon-btn" title="下一页" aria-label="下一页" :disabled="busy||page>=pages-1" @click="page++"><ChevronRight class="ic"/></button></div></div>
     <div class="batch-bottom"><div><strong>已选 {{chosen.length}} 张专辑</strong><small class="muted">可补全 · Album {{sum(chosen,'album')}} / Track {{sum(chosen,'track')}}</small></div><button class="btn primary" :disabled="busy||!chosen.some(a=>count(a)>0)" @click="preview()">预览补全</button></div>
   </div>
   <AlbumMetaDialog v-if="editing" :key="editing.album_id" :album="editing" @close="closeEditor()" @saved="closeEditor(true)"/>
-  <UiDialog :model-value="dialogs" title="补全预览" description="补齐缺失字段，保留已有信息。" dialog-class="metadata-fill-dialog" :busy="preparing||running" @update:model-value="v=>{if(!v)closePreview()}">
+  <UiDialog :model-value="dialogs" title="补全预览" description="补齐缺失字段，保留已有信息。" dialog-class="metadata-fill-dialog" :busy="preparing||running||confirming" @update:model-value="v=>{if(!v)closePreview()}">
     <div v-if="preparing||running" class="batch-progress" role="status"><strong>{{running?'正在写入':'正在预览'}} · {{progress.done}} / {{progress.total}}</strong><progress :max="Math.max(1,progress.total)" :value="progress.done"/><small>{{progress.title}}</small></div>
     <template v-else-if="completed"><h2>{{completed.stopped?'已停止':'补全结束'}}</h2><p>已处理 {{completed.albums}} 张专辑，写入 Album {{completed.album}} 项、Track {{completed.track}} 项；失败 {{completed.failed}} 张。</p><p v-if="completed.stopped" class="muted">已保存本次完成的补全结果。</p></template>
     <template v-else>
       <div class="batch-scopes"><section v-for="s in scopes" :key="s" :class="{'batch-scope-open':scopeExpanded[s]}"><div class="batch-scope-head"><UiCheckbox :model-value="previewFields[s].length>0&&fields[s].length===previewFields[s].length" :indeterminate="fields[s].length>0&&fields[s].length<previewFields[s].length" @update:model-value="v=>toggleScope(s,v)"><strong>{{scopeNames[s]}}</strong></UiCheckbox><button class="batch-scope-toggle icon-btn" type="button" :aria-expanded="scopeExpanded[s]" :aria-label="`${scopeExpanded[s]?'收起':'展开'} ${scopeNames[s]} 字段`" @click="toggleScopeExpanded(s)"><small>{{fields[s].length}} / {{previewFields[s].length}}</small><ChevronDown class="ic"/></button></div><div class="batch-fields"><UiCheckbox v-for="k in previewFields[s]" :key="k" :model-value="fields[s].includes(k)" @update:model-value="v=>toggleField(s,k,v)"><span class="batch-choice-name">{{fieldName(s,k)}}</span><small class="muted batch-choice-count">{{fieldCount(s,k)}}</small></UiCheckbox></div></section></div>
       <p class="batch-preview-total"><strong>{{activePlans.length}} 张专辑 · {{totalWrites}} 个字段</strong> <span class="muted">Album {{previewCounts.album}} · Track {{previewCounts.track}}<template v-if="totalSkipped"> · 未补全 {{totalSkipped}} 项</template></span></p>
+      <p v-if="previewConflicts.length" class="error-text" role="status">ISRC 不一致（{{previewConflicts.length}} 项），写入前需确认。</p>
       <details v-for="p in planned" :key="p.albumId" class="batch-detail batch-album-detail" :open="planned.length===1">
         <summary class="batch-album-summary"><span class="batch-summary-title"><strong>{{p.title}}</strong><small class="muted">{{p.artist}}</small></span><span class="batch-summary-count"><small>{{p.visible.length}} 项可补全</small><small v-if="p.unfilled.length">{{p.unfilled.length}} 项未补全</small></span></summary>
         <div v-if="p.visible.length||p.unfilled.length" class="batch-preview-groups">
@@ -186,8 +200,9 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
       </details>
     </template>
     <div v-if="failures.length" class="batch-errors"><strong>未完成的专辑</strong><p v-for="(f,i) in failures" :key="i" class="error-text">{{f.title}}：{{f.message}}</p></div>
-    <template #footer><button v-if="preparing||running" class="btn" :disabled="stop" @click="stop=true">{{stop?'正在停止…':'停止'}}</button><template v-else><button class="btn" @click="closePreview">{{completed?'关闭':'取消'}}</button><button v-if="!completed" class="btn primary" :disabled="!totalWrites" @click="execute">确认写入 {{totalWrites}} 项</button></template></template>
+    <template #footer><button v-if="preparing||running" class="btn" :disabled="stop" @click="stop=true">{{stop?'正在停止…':'停止'}}</button><template v-else><button class="btn" @click="closePreview">{{completed?'关闭':'取消'}}</button><button v-if="!completed" class="btn primary" :disabled="!totalWrites||confirming" @click="execute">确认写入 {{totalWrites}} 项</button></template></template>
   </UiDialog>
+  <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
 </template>
 <style scoped>
 :global(.ui-dialog.metadata-fill-dialog){width:min(850px,calc(100vw - 32px));overflow:hidden}:global(.metadata-fill-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.metadata-fill-dialog .ui-dialog-head),:global(.metadata-fill-dialog .ui-dialog-footer){flex:none}:global(.metadata-fill-dialog .ui-dialog-content){min-height:0;overflow:auto}
@@ -201,7 +216,7 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;controller.abor
   .batch-header-actions{gap:4px}.batch-header-actions .btn,.batch-header-actions .icon-btn{width:38px;height:38px;min-height:38px;min-width:38px;padding:0}.batch-header-actions .batch-settings{border:0;background:transparent;color:var(--muted)}.batch-header-actions .batch-settings span{display:none}.batch-header-actions .ic{width:19px;height:19px}
   .batch-page{gap:16px}.batch-page .btn{min-height:40px}.batch-mobile-label{display:block}.batch-intro{font-size:13px;line-height:1.55}
   .batch-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-stats>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;min-height:48px}.batch-stats>div:nth-child(2){border-right:0}.batch-stats>div:nth-child(-n+2){border-bottom:1px solid var(--line)}.batch-stats small{font-size:12px;line-height:1.4}.batch-stats strong{font-size:20px;margin:0;overflow-wrap:anywhere;min-width:0}
-  .batch-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;align-items:stretch}.batch-tab{gap:4px;min-height:44px;font-size:12px;padding:8px 1px;flex-direction:column;white-space:nowrap;line-height:1.35}.batch-tab small{font-size:11px}
+  .batch-tabs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;align-items:stretch}.batch-tab{gap:4px;min-height:44px;font-size:12px;padding:8px 1px;flex-direction:column;white-space:normal;line-height:1.35}.batch-tab>span{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-width:0;max-width:100%}.batch-tab small{font-size:11px}
   .batch-filters{display:block}.batch-search{min-width:0}.batch-search input{height:44px;min-height:44px;font-size:16px}.batch-search-clear.icon-btn{height:36px;width:36px}
   .batch-select{display:grid;grid-template-columns:1fr auto auto;gap:8px}.batch-select>.muted{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4}.batch-select .btn{padding:0 10px;min-height:36px;min-width:0;font-size:12px}.batch-select :deep(.ui-checkbox){margin-right:0;gap:6px;font-size:12px;min-height:36px}
   .batch-table{overflow:visible;border:0;border-radius:0;background:transparent}.batch-table table,.batch-table thead,.batch-table tbody{display:block;width:100%;min-width:0}.batch-table thead{display:none}.batch-table th{display:none}.batch-table td{padding:0;border:0;white-space:normal;min-width:0}.batch-table td:first-child{padding:0}

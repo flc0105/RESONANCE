@@ -3,9 +3,11 @@ import {ref,computed,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {Search,Download,X} from 'lucide-vue-next'
 import UiToast from '../../../components/ui/UiToast.vue'
 import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
+import IsrcConfirmDialog from './IsrcConfirmDialog.vue'
+import {useIsrcConfirmation} from './isrc-confirmation.js'
 import {dispatch} from '../../dispatch.js'
 import {defaultGenres} from './genre.js'
-import {albumFields,trackFields} from './fields.js'
+import {albumFields,trackFields} from '../../../metadata-fields.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
@@ -221,7 +223,13 @@ function downloadMetadata(){
 }
 function moraSpec(item){return [Number(item.bits)>0?`${item.bits} bit`:'位深未知',Number(item.rate)>0?`${item.rate} Hz`:'采样率未知'].join(' / ')}
 const candidateYear=computed(()=>{const value=String(metadata.value?.date||'');return /^\d{4}/.test(value)&&value.slice(0,4)!=='0000'?value.slice(0,4):''})
-function acceptYear(){if(props.selectYear&&candidateYear.value)emit('year',candidateYear.value)}
+// Check the actual selection, including every changed platform in a multi-provider association.
+const {conflicts:isrcConflicts,run:confirmIsrc,settle:finishIsrcConfirmation}=useIsrcConfirmation()
+function confirmProducts(entries,apply){
+  const conflicts=entries.flatMap(([p,data])=>(data?.isrcConflicts||[]).map(t=>({...t,provider:p,providerLabel:nameOf(p)})))
+  return confirmIsrc(conflicts,()=>{if(valid())return apply()})
+}
+function acceptYear(){if(props.selectYear&&candidateYear.value){const year=candidateYear.value;return confirmProducts([[provider.value,metadata.value]],()=>emit('year',year))}}
 const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&(!t.fieldResult||t.fieldResult.status==='available')&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
 // Credits, Genre and ISRC support explicit empty overlays when a matched field is missing.
 const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&t.fieldResult?.status==='missing').map(t=>t.id):[])
@@ -241,8 +249,16 @@ function cancelAssociationSelection(){
   setMetadata(null);url.value='';error.value='';retryCurrent.value=null;dismissNotice()
 }
 function unlink(){if(!anyBusy.value&&!busy.value&&savedLink(provider.value))return commitAssociation({[provider.value]:null})}
-function acceptField(){if(busy.value||!candidateField.value||(associationMode&&anyBusy.value))return;if(associationMode)return commitAssociation({...associationChanges.value});emit('result',{source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}})}
-onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
+function acceptField(){
+  if(busy.value||!candidateField.value||(associationMode&&anyBusy.value))return
+  if(associationMode){
+    const links={...associationChanges.value}
+    return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
+  }
+  const result={source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}}
+  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',result))
+}
+onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
@@ -276,7 +292,18 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
         <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
         <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status==='unavailable'?'error-text':'muted'">{{fieldStatus?.status==='unavailable'?(fieldStatus.message||'获取失败'):'该商品暂无此字段'}}</p>
       </template><button v-if="fieldMode||descriptor.alwaysRefresh" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
-      <details><summary>曲目列表</summary><ol><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol></details>
+      <details>
+        <summary>曲目列表</summary>
+        <ol v-if="metadata.productTracks" class="org-product-tracks">
+          <li v-for="(t,i) in metadata.productTracks" :key="i">
+            <div class="org-product-track-row">
+              <span class="org-product-track-title">{{t.title||'—'}}</span>
+              <small class="muted org-product-track-isrc">ISRC：{{t.isrc||'—'}}</small>
+            </div>
+          </li>
+        </ol>
+        <ol v-else><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol>
+      </details>
       <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
     </div>
     <div class="org-keyword-field">
@@ -292,6 +319,7 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong>{{c.title}} · {{c.artist}}</strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
     <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
+    <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>
@@ -314,6 +342,15 @@ onMounted(initial);onBeforeUnmount(()=>{dismissNotice();controller.abort()})
 .org-product-head{flex-wrap:nowrap}
 .org-product-head>strong{flex:1;min-width:0}
 .org-product-actions{display:flex;align-items:center;gap:4px;flex:none}
+.org-card ol.org-product-tracks{margin:10px 0;padding-left:32px;line-height:1.5}
+.org-product-tracks li+li{margin-top:6px}
+.org-product-track-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;column-gap:18px}
+.org-product-track-title{min-width:0;overflow-wrap:anywhere}
+.org-product-track-isrc{justify-self:end;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}
+@media(max-width:540px){
+  .org-card ol.org-product-tracks{padding-left:26px}
+  .org-product-track-row{column-gap:10px}
+}
 .org-meta-preview{min-width:0}
 .org-meta-preview p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 0}
 .org-genre-options{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:6px}
