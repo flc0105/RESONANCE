@@ -20,6 +20,7 @@ const associationActions=computed(()=>extensions?.actions('album.meta.identifier
 const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
 const trackField=ref(trackFields[0].key)
+const tagRecommendations=new Set(['composer','isrc'])
 const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
 const trackActions=computed(()=>extensions?.actions('album.meta.'+currentField.value.action)||[])
 const trackChanges=computed(()=>trackRows.value.filter(t=>t.dirty).map(t=>({id:t.id,meta:{...t.meta},sources:{...t.sources}})))
@@ -30,7 +31,7 @@ async function loadTracks(){
     const rows=await api('/albums/'+encodeURIComponent(albumId)+'/track-meta','GET',undefined,controller.signal)
     if(alive){trackRows.value=rows.map(t=>{
       const sources={...t.saved_track_meta?.sources},meta={...t.saved_track_meta?.meta}
-      return {...t,meta,sources,dirty:false}
+      return {...t,meta,sources,dirty:false,removedFields:new Set()}
     });trackLoaded.value=true}
   }catch(e){if(alive)trackError.value=e.message}finally{if(alive)trackLoading.value=false}
 }
@@ -44,7 +45,26 @@ function trackValues(t,key){return t.meta[key]??(t.tag_meta?.[key]||[])}
 function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
 function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
 function clearMissingTrack(t,key){t.meta[key]=[];t.sources[key]='custom';t.dirty=true}
-function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.dirty=true}
+function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.removedFields.add(key);t.dirty=true}
+function hasTagRecommendation(t,key){return tagRecommendations.has(key)&&!!t.tag_meta?.[key]?.length}
+function adoptTag(t,key){
+  if(!hasTagRecommendation(t,key))return
+  t.meta[key]=[...t.tag_meta[key]];t.sources[key]='tag';t.removedFields.delete(key);t.dirty=true
+}
+function trackFieldSourceOptions(t,key){
+  const options=Object.hasOwn(t.meta,key)?fieldSourceOptions(t.sources[key]):[]
+  return hasTagRecommendation(t,key)||t.sources[key]==='tag'?[{value:'tag',label:sourceLabel('tag'),disabled:!hasTagRecommendation(t,key)},...options]:options
+}
+function selectTrackSource(t,key,value){
+  if(value==='tag')adoptTag(t,key)
+  else if(Object.hasOwn(t.meta,key)){t.sources[key]=value;t.dirty=true}
+}
+// Saving the displayed recommendation adopts it; an explicit removal or clear still wins.
+function adoptDisplayedTags(){
+  if(tab.value!=='tracks'||clearTracks.value)return
+  const key=trackField.value
+  for(const t of trackRows.value)if(!Object.hasOwn(t.meta,key)&&!t.removedFields.has(key))adoptTag(t,key)
+}
 function fetchTrackField(action){
   commitTokens()
   const f=currentField.value,key=f.key
@@ -164,7 +184,7 @@ function clearAll(){
 }
 async function save(){
   if(busy.value||trackLoading.value)return
-  commitTokens();busy.value=true;error.value=''
+  commitTokens();adoptDisplayedTags();busy.value=true;error.value=''
   try{
     const data=await api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',{meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(Object.keys(links).length?{links}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})},controller.signal)
     if(alive)emit('saved',data,clearTracks.value||trackChanges.value.length>0)
@@ -206,7 +226,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
           <span class="track-meta-title" :title="t.title">{{t.title}}</span>
           <input v-if="trackField==='copyright'||trackField==='isrc'||trackField==='release_date'" class="field" :placeholder="trackField==='release_date'?'YYYY-MM-DD':undefined" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
           <UiTokenInput v-else :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
-          <UiSelect v-if="Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="sourceValue(t.sources[trackField])" :options="fieldSourceOptions(t.sources[trackField])" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>{t.sources[trackField]=v;t.dirty=true}"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <UiSelect v-if="Object.hasOwn(t.meta,trackField)||hasTagRecommendation(t,trackField)" compact class="track-meta-source source-select" :model-value="trackSource(t,trackField)||sourceValue(t.sources[trackField])" :options="trackFieldSourceOptions(t,trackField)" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>selectTrackSource(t,trackField,v)"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
           <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="移除元数据" aria-label="移除元数据" @click="resetTrack(t,trackField)"><RotateCcw class="ic"/></button><span v-else></span>
         </div>
       </div></div>

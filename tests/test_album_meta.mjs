@@ -255,7 +255,7 @@ test('album and track source pickers preserve saved source identities when regis
  await vm.loadTracks();const [a,b]=vm.trackRows.value;assert.equal(a.sources.composer,'official');assert.equal(vm.trackSource(b,'composer'),'tag')
  vm.editTrack(a,'composer',['Corrected']);assert.equal(a.sources.composer,'official');vm.editTrack(a,'lyricist',['Corrected']);assert.equal(a.sources.lyricist,'mora');vm.editTrack(b,'composer',['New']);assert.equal(b.sources.composer,'custom')
  await vm.save();assert.equal(calls.at(-1)[2].track_changes[0].sources.composer,'official')
- assert.equal((text.match(/:options="fieldSourceOptions\(/g)||[]).length,2)
+ assert.match(text,/:options="fieldSourceOptions\(sources\[f.key\]\)"/);assert.match(text,/:options="trackFieldSourceOptions\(t,trackField\)"/)
 })
 
 test('one-click acquisition applies only the requested album or track draft with partial failures and no save',async()=>{
@@ -661,4 +661,49 @@ test('one-click clear follows current scope, preserves other draft and associati
   await vm.save();const payload=calls.at(-1)[2];assert.equal(Boolean(payload.clear_tracks),scope==='tracks');assert.deepEqual(payload.meta,scope==='album'?{}:{description:'Intro'});assert.deepEqual(payload.links,{apple:'123'});assert.equal(Boolean(payload.track_changes),loaded||scope==='tracks');assert.equal(events.at(-1)[2],loaded||scope==='tracks')
  }
  assert.match(text,/@click="clearAll"[^>]*><Trash2 class="ic"\/>一键清空/)
+})
+
+test('Composer and ISRC recommendations are adopted on explicit save of the displayed field, never on open or unrelated save',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue')
+ for(const key of ['composer','isrc'])for(const scope of ['tracks','album']){
+  const calls=[],rows=[{id:'t',title:'Song',tag_meta:{composer:['Local'],isrc:['JPABC2512345'],genre:['Rock']},saved_track_meta:{meta:{},sources:{}}}]
+  const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[]}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'loadTracks,switchTab,switchTrackField,trackRows,trackChanges,trackValues,save')
+  await vm.loadTracks();vm.switchTab(scope);vm.switchTrackField(key)
+  assert.deepEqual(vm.trackChanges.value,[]);assert.equal(calls.length,1)
+  await vm.save();const change=calls.at(-1)[2].track_changes
+  assert.deepEqual(change,scope==='tracks'?[{id:'t',meta:{[key]:rows[0].tag_meta[key]},sources:{[key]:'tag'}}]:undefined)
+ }
+})
+
+test('tag adoption can replace an online value; explicit removals, empty overrides and clear remain authoritative',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue')
+ for(const key of ['composer','isrc'])for(const op of ['adopt','remove','clear','empty','edit','online']){
+  const calls=[],local=key==='isrc'?['JPABC2512345']:['Local'],online=key==='isrc'?['USABC2512345']:['Online']
+  const row={id:'t',title:'Song',tag_meta:{[key]:local},saved_track_meta:{meta:{[key]:online},sources:{[key]:'apple'}}}
+  const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[]}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?[row]:a[2]}},'loadTracks,switchTab,switchTrackField,trackRows,trackFieldSourceOptions,selectTrackSource,trackSource,editTrack,resetTrack,clearAll,save')
+  await vm.loadTracks();vm.switchTab('tracks');vm.switchTrackField(key);const t=vm.trackRows.value[0]
+  assert.equal(vm.trackFieldSourceOptions(t,key)[0].value,'tag')
+  if(op==='adopt'||op==='edit'||op==='empty'){vm.selectTrackSource(t,key,'tag');assert.equal(vm.trackSource(t,key),'tag')}
+  if(op==='remove')vm.resetTrack(t,key)
+  if(op==='clear')vm.clearAll()
+  if(op==='empty')vm.editTrack(t,key,[])
+  if(op==='edit')vm.editTrack(t,key,online)
+  assert.equal(calls.length,1);await vm.save();const p=calls.at(-1)[2]
+  const expected=op==='adopt'?{meta:{[key]:local},sources:{[key]:'tag'}}:op==='remove'?{meta:{},sources:{}}:op==='empty'?{meta:{[key]:[]},sources:{[key]:'custom'}}:op==='edit'?{meta:{[key]:online},sources:{[key]:'custom'}}:null
+  assert.deepEqual(p.track_changes,expected?[{id:'t',...expected}]:undefined);assert.equal(Boolean(p.clear_tracks),op==='clear')
+ }
+})
+
+test('one-click and single-field acquisition can overwrite adopted tag drafts and saved tag values',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue')
+ for(const key of ['composer','isrc'])for(const mode of ['single','all']){
+  const local=key==='isrc'?['JPABC2512345']:['Local'],remote=key==='isrc'?['USABC2512345']:['Remote'],source=key==='isrc'?'apple':'mora',calls=[],opened=[]
+  const result={source,trackCredits:[{id:'t',matched:true,[key]:remote}]}
+  const row={id:'t',title:'Song',tag_meta:{[key]:local},saved_track_meta:{meta:{[key]:local},sources:{[key]:'tag'}}}
+  const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...a)=>opened.push(a)}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?[row]:a[2]},dispatch:async()=>({results:{[key]:result}})},'loadTracks,switchTab,switchTrackField,trackRows,trackActions,fetchTrackField,fetchAll,save')
+  await vm.loadTracks();vm.switchTab('tracks');vm.switchTrackField(key)
+  if(mode==='single'){vm.fetchTrackField(vm.trackActions.value[0]);opened[0][2](result)}else await vm.fetchAll()
+  assert.deepEqual(vm.trackRows.value[0].meta[key],remote);assert.equal(vm.trackRows.value[0].sources[key],source)
+  await vm.save();assert.deepEqual(calls.at(-1)[2].track_changes,[{id:'t',meta:{[key]:remote},sources:{[key]:source}}])
+ }
 })

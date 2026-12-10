@@ -1002,3 +1002,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python 相关专项 97/97 通过：标准映射 Handler、无 matching ISRC 路径、缓存附加资源、自由注册 Provider 及角色隔离；平台间检查独立于本地标签、已保存值和来源优先级；两类冲突去重、无效值、时长不匹配及诊断只读。包含 v217 批量确认及 v218 清空作用域回归。
 - Node 全量 346/346 通过：二级筛选及专辑去重统计、现有明细入口、共享确认及标准编辑器边界回归。Python 与修改后的 Vue script 语法检查通过。
 - Chromium 独立渲染新筛选和诊断明细结构与实际组件 CSS（320/360/390/540/768/1200px），列对齐、无重叠及无横向溢出。正式 Vite 构建执行失败（vite not found），未进行完整应用浏览器联调；未执行 Python 全量测试。
+
+## v0.1.220
+
+- Python 相关专项 99/99 通过（`PYTHONPATH=.:tests python3 -m unittest test_track_meta test_metadata_batch_fill test_album_meta test_metadata_manager test_organizer test_provider_registry test_metadata_associations`）。验证 Composer 与 ISRC 标签推荐值的实际保存、mora UUID 归一化、保留已采纳值及来源、移除覆盖后的回退、批量缺失判定与来源顺序独立；v218 清空作用域与 v219 一致性诊断回归通过。
+- Node 全量 349/349 通过（`node --test tests/*.mjs frontend/tests/*.test.js`）。验证当前字段推荐值显式保存、标签来源主动采纳、手动编辑改为自定义、未打开曲目页或保存其他字段不采纳、显式移除及清空不自动回填，以及单项获取与一键获取仍可覆盖已采纳的标签值。
+- Python 与修改后的 Vue script 语法检查通过。正式 Vite 构建失败（`vite: not found`），未进行完整应用浏览器联调及 Python 全量测试。
