@@ -224,7 +224,8 @@ class AlbumOrganizer:
             if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
                 ids={r['album_id'] for r in rows}
                 if len(ids)==1:
-                    links=links_for(c,next(iter(ids)))
+                    links={p:ref for p,ref in links_for(c,next(iter(ids))).items()
+                           if not self.metadata.registry.is_supplemental(p)}
                     if links:local['links']=links
         local['providers']=self.metadata.registry.ids()
         local['providerDetails']=self.metadata.registry.describe()

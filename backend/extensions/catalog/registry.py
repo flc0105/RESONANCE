@@ -2,6 +2,7 @@
 import json
 import hashlib
 import re
+from enum import Enum
 from pathlib import Path
 from .handlers import resolve_handler
 from ...album_meta import FIELDS as ALBUM_FIELDS
@@ -11,6 +12,27 @@ PRESETS = Path(__file__).with_name('presets')
 ID = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')
 
 
+class ProviderRole(str, Enum):
+    """Eligibility for the regular catalog workflow, independent of field mapping."""
+    CORE = 'core'
+    SUPPLEMENTAL = 'supplemental'
+
+
+def _upgrade_role_manifest(cfg):
+    """Convert an installed legacy manifest once, before registry validation."""
+    if not isinstance(cfg, dict) or 'manualOnly' not in cfg:
+        return False
+    legacy = cfg['manualOnly']
+    if not isinstance(legacy, bool):
+        raise ValueError('无效 Provider 角色')
+    role = ProviderRole.SUPPLEMENTAL if legacy else ProviderRole.CORE
+    if 'role' in cfg and cfg['role'] != role.value:
+        raise ValueError('Provider 角色声明冲突')
+    cfg['role'] = role.value
+    del cfg['manualOnly']
+    return True
+
+
 def validate(cfg):
     if not isinstance(cfg, dict) or not ID.fullmatch(str(cfg.get('id',''))) or cfg['id'] in ('tag','custom'):
         raise ValueError('无效 Provider ID')
@@ -18,6 +40,12 @@ def validate(cfg):
         raise ValueError('无效 Provider 名称')
     if not isinstance(cfg.get('enabled', True), bool) or not isinstance(cfg.get('order', 100), int):
         raise ValueError('无效 Provider 状态')
+    if 'manualOnly' in cfg:
+        raise ValueError('无效 Provider 角色声明')
+    try:
+        cfg['role'] = ProviderRole(cfg.get('role', ProviderRole.CORE))
+    except (ValueError, TypeError):
+        raise ValueError('无效 Provider 角色') from None
     handlers = cfg.get('handlers', {})
     for name in ('search','metadata','decode'):
         if name in handlers:
@@ -50,8 +78,14 @@ def validate(cfg):
     if set(mapping) != {'album','track'}:
         raise ValueError('无效字段映射')
     for scope, fields in [('album',ALBUM_FIELDS),('track',TRACK_FIELDS)]:
-        if not isinstance(mapping[scope],dict) or set(mapping[scope]) != fields:
-            raise ValueError('必须声明全部标准字段: '+scope)
+        # 原规则：必须显式声明全部标准字段，不支持的字段也要写 null。
+        # if not isinstance(mapping[scope],dict) or set(mapping[scope]) != fields:
+        #     raise ValueError('必须声明全部标准字段: '+scope)
+        # 允许稀疏声明；未知字段仍拒绝，未声明字段在运行时补齐为 None。
+        if not isinstance(mapping[scope],dict) or not set(mapping[scope]).issubset(fields):
+            raise ValueError('无效字段映射: '+scope)
+        for field in fields:
+            mapping[scope].setdefault(field, None)
         for rule in mapping[scope].values():
             if rule is None: continue
             if isinstance(rule,str): check_path(rule); continue
@@ -99,14 +133,23 @@ class ProviderRegistry:
         self.reload()
 
     def reload(self):
-        configs = {}
+        configs, upgrades = {}, []
         for path in sorted(self.path.glob('*.json')):
             try:
-                cfg = validate(json.loads(path.read_text(encoding='utf-8')))
+                raw = json.loads(path.read_text(encoding='utf-8'))
+                if _upgrade_role_manifest(raw):
+                    # Preserve the sparse on-disk mapping; validation normalizes runtime data.
+                    upgrades.append((path, json.dumps(raw, ensure_ascii=False)))
+                cfg = validate(raw)
                 if cfg['id'] in configs: raise ValueError('重复 Provider ID')
                 configs[cfg['id']] = cfg
             except (ValueError,TypeError,KeyError,OSError,AttributeError,re.error) as exc:
                 raise ValueError(f'{path.name}: {exc}') from exc
+        # Validate the entire registry before updating any installed manifest.
+        if upgrades:
+            from ...library import atomic_json
+            for path, raw in upgrades:
+                atomic_json(path, json.loads(raw))
         self.configs = dict(sorted(configs.items(), key=lambda item: (item[1].get('order',100),item[0])))
 
     def signature(self):
@@ -116,14 +159,29 @@ class ProviderRegistry:
         if provider not in self.configs: raise ValueError('无效元数据来源')
         return self.configs[provider]
 
-    def ids(self):
-        return [p for p,cfg in self.configs.items() if cfg.get('enabled',True)]
+    def role(self, provider) -> ProviderRole | None:
+        return self.configs.get(provider, {}).get('role')
 
-    def describe(self, scope=None, field=None):
+    def is_supplemental(self, provider) -> bool:
+        return self.role(provider) is ProviderRole.SUPPLEMENTAL
+
+    def ids(self, *, role: ProviderRole | None = ProviderRole.CORE):
+        return [p for p,cfg in self.configs.items() if cfg.get('enabled',True)
+                and (role is None or self.role(p) is role)]
+
+    def field_ids(self, scope, field):
+        # Core tabs retain their usual behavior; supplemental sources expose supported fields.
+        return [p for p in self.ids(role=None)
+                if not self.is_supplemental(p) or self.supports(p,scope,field)]
+
+    def describe(self, scope=None, field=None, *, role: ProviderRole | None = ProviderRole.CORE):
         return [dict(id=p,label=c['label'],enabled=c.get('enabled',True),
                      supported=sum(v is not None for m in c['mapping'].values() for v in m.values()),
                      supportsField=c['mapping'][scope][field] is not None if scope else True,
-                     **{k:v for k,v in c.get('presentation',{}).items() if k in ('inputLabel','placeholder','sourceLabel','nativeSources','nativeLink','audioDetails','dateLabel','defaultForUnspecified','alwaysRefresh')}) for p,c in self.configs.items()]
+                     role=self.role(p).value,
+                     **{k:v for k,v in c.get('presentation',{}).items() if k in ('inputLabel','placeholder','sourceLabel','nativeSources','nativeLink','audioDetails','dateLabel','defaultForUnspecified','alwaysRefresh')})
+                for p,c in self.configs.items() if role is None or self.role(p) is role or
+                (scope and role is ProviderRole.CORE and self.supports(p,scope,field))]
 
     def supports(self, provider, scope, field):
         return self.get(provider)['mapping'][scope][field] is not None

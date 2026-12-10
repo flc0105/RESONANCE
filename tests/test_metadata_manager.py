@@ -83,7 +83,7 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
              patch.object(self.svc.metadata.qobuz.cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
-                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers)
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers+(['ototoy'] if field=='description' else []))
                 for provider in providers:
                     with self.subTest(field=field,provider=provider):
                         params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}

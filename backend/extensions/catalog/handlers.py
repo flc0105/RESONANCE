@@ -133,3 +133,14 @@ for _name, _method in {
     'apple.album_en': _apple_album_en, 'apple.tracks_en': _apple_tracks_en,
 }.items():
     register_handler(_name, _method)
+
+# Optional catalog adapter: removing the module and its manifest leaves other handlers intact.
+from importlib import import_module
+try:
+    ototoy = import_module('.ototoy', __package__)
+except ModuleNotFoundError as exc:
+    if exc.name != __package__+'.ototoy':
+        raise
+else:
+    for _name, _method in ototoy.HANDLERS.items():
+        register_handler(_name, _method)

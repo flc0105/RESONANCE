@@ -166,7 +166,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         for field,expected in [('description','mora'),('composer','mora'),('lyricist','mora'),('arranger','mora'),('producer','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
             data=self.svc.metadata_context({'albumId':'album','field':field})
             self.assertEqual(data['preferredProvider'],expected)
-            self.assertEqual(data['providers'],['apple','mora','qobuz'])
+            self.assertEqual(data['providers'],['apple','mora','qobuz']+(['ototoy'] if field=='description' else []))
         self.assertEqual(self.svc.get_settings({})['fieldProviders']['track']['arranger'],['mora'])
         profile['track']['arranger']=['qobuz','mora']
         profile['track']['release_date']=['mora','apple','qobuz']

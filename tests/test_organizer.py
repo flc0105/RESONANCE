@@ -157,7 +157,17 @@ class OrganizerTests(unittest.TestCase):
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id,'field':'description'}
         manager=MetadataManager(self.lib)
         local=self.svc.metadata_context(scope)
-        self.assertEqual(dict(local,links={},providers=['apple','mora','qobuz'],preferredProvider='qobuz'),manager.metadata_context(album))
+        context=manager.metadata_context(album)
+        self.assertEqual(context.pop('providers'),['apple','mora','qobuz','ototoy'])
+        self.assertEqual(context['providerDetails'].pop()['role'], 'supplemental')
+        self.assertEqual(dict(local,links={},preferredProvider='qobuz',providerDetails=local['providerDetails']),dict(context,providers=local['providers']))
+        for action, params in ((self.svc.search_metadata,dict(scope,provider='ototoy',keyword='Album')),
+                               (self.svc.fetch_metadata,dict(scope,provider='ototoy',url='1266083'))):
+            with self.assertRaises(ValueError): action(params)
+        from backend.album_meta import save_meta
+        save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},links={'ototoy':'1266083'})
+        self.assertNotIn('ototoy',self.svc.metadata_context(scope).get('links',{}))
+        self.assertEqual(manager.metadata_context(album)['links']['ototoy'],'1266083')
         self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
         for svc,context in ((self.svc,scope),(manager,album)):
             with patch.object(svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:

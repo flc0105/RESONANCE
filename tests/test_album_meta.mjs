@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {defaultGenres} from '../frontend/src/extensions/shared/catalog/genre.js'
 import {albumFields as fields,trackFields,metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
+import {ProviderRole,isSupplemental} from '../frontend/src/extensions/shared/catalog/providers.js'
 import {registeredActions} from '../frontend/src/extensions/registry.js'
 const root='../frontend/src/'
 const read=file=>readFile(new URL(root+file,import.meta.url),'utf8')
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const presets=await Promise.all(['apple','mora','qobuz'].map(async id=>JSON.parse(await readFile(new URL(`../backend/extensions/catalog/presets/${id}.json`,import.meta.url),'utf8'))))
-const details=presets.map(p=>({id:p.id,label:p.label,enabled:true,...p.presentation}))
-function make(text,deps,names){deps={defaultGenres,fields,albumFields:fields,trackFields,metadataFields,computed,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=await call(...args);if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details,preferredProvider:r.preferredProvider??r.providers?.[0]};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+const details=presets.map(p=>({id:p.id,label:p.label,enabled:true,role:ProviderRole.CORE,...p.presentation}))
+function make(text,deps,names){deps={isSupplemental,defaultGenres,fields,albumFields:fields,trackFields,metadataFields,computed,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=await call(...args);if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details,preferredProvider:r.preferredProvider??r.providers?.[0]};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata editor uses existing mounts, applies one field, edits source and saves explicitly',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[];let dispose
@@ -251,7 +252,7 @@ test('album and track source pickers preserve saved source identities when regis
  await vm.loadTracks();const [a,b]=vm.trackRows.value;assert.equal(a.sources.composer,'official');assert.equal(vm.trackSource(b,'composer'),'tag')
  vm.editTrack(a,'composer',['Corrected']);assert.equal(a.sources.composer,'official');vm.editTrack(a,'lyricist',['Corrected']);assert.equal(a.sources.lyricist,'mora');vm.editTrack(b,'composer',['New']);assert.equal(b.sources.composer,'custom')
  await vm.save();assert.equal(calls.at(-1)[2].track_changes[0].sources.composer,'official')
- assert.equal((text.match(/:options="sourceOptions"/g)||[]).length,2)
+ assert.equal((text.match(/:options="fieldSourceOptions\(/g)||[]).length,2)
 })
 
 test('one-click acquisition applies only the requested album or track draft with partial failures and no save',async()=>{
@@ -565,4 +566,22 @@ test('album and track release date placeholders require complete dates',async()=
  const text=await read('components/AlbumMetaDialog.vue')
  assert.equal((text.match(/\?'YYYY-MM-DD'/g)||[]).length,2)
  assert.doesNotMatch(text,/YYYY-MM-DD \/ YYYY/)
+})
+
+test('supplemental source appears only in the description picker, adopted provenance stays field-local',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[];let mount
+ const manual={id:'ototoy',label:'OTOTOY',enabled:true,role:ProviderRole.SUPPLEMENTAL,supported:1}
+ const extensions={actions:key=>registeredActions(['metadata-manager'],key),open:(...args)=>opened.push(args),active:ref(null),close(){}}
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',album_meta:{meta:{copyright:'Rights'},sources:{copyright:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch:async()=>({providerDetails:[...details,manual]}),api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,fetchField,fieldSourceOptions,sourceOptions,save')
+ await mount();assert.equal(vm.sourceOptions.value.some(x=>x.value==='ototoy'),false)
+ vm.fetchField('description',vm.actions.value.description[0]);opened[0][2]({source:'ototoy',productRef:'1266083',meta:{description:'Anime ED'}})
+ assert.equal(vm.draft.value.description,'Anime ED');assert.equal(vm.sources.value.description,'ototoy')
+ assert.equal(vm.fieldSourceOptions(vm.sources.value.description)[0].label,'OTOTOY')
+ assert.equal(vm.fieldSourceOptions(vm.sources.value.copyright).some(x=>x.value==='ototoy'),false)
+ assert.equal(calls.length,0);await vm.save();assert.deepEqual(calls.at(-1)[2].links,{ototoy:'1266083'})
+ assert.equal(calls.at(-1)[2].sources.description,'ototoy')
+ const panel=await read('extensions/shared/catalog/MetadataPanel.vue'),requests=[];let init,dispose
+ const ui=make(panel,{ref,computed,onMounted:f=>init=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'description'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,p)=>{requests.push({action,p});if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:[...details.map(d=>d.id),'ototoy'],providerDetails:[...details,manual],preferredProvider:'qobuz',links:{ototoy:'1266083'}};return {url:'1266083',meta:{description:'Anime ED'},albumFieldResults:{description:{status:'available'}},raw:'{}',format:'json'}}},'provider,providers,switchProvider,candidateField')
+ await init();assert.equal(ui.provider.value,'qobuz');assert.equal(requests.length,1)
+ await ui.switchProvider('ototoy');assert.equal(ui.provider.value,'ototoy');assert.equal(requests.at(-1).p.provider,'ototoy');assert.equal(ui.candidateField.value,'Anime ED');dispose()
 })

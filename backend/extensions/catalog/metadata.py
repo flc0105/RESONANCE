@@ -90,7 +90,13 @@ class OnlineMetadata:
 
     def provider(self,params):
         provider=params.get('provider')
-        if provider not in self.registry.ids(): raise CatalogError('provider_disabled','请选择可用元数据来源')
+        if provider not in self.registry.ids(role=None): raise CatalogError('provider_disabled','请选择可用元数据来源')
+        if self.registry.is_supplemental(provider):
+            from .track_credits import TRACK_FIELDS
+            field=params.get('field')
+            scope,key=('track',TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album',field)
+            if not isinstance(key,str) or key not in self.registry.get(provider)['mapping'][scope] or not self.registry.supports(provider,scope,key):
+                raise CatalogError('field_unsupported','请选择支持的手动元数据字段')
         return provider
 
     def search(self,params):
