@@ -32,6 +32,15 @@ def signature(plan):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def isrc_mismatch(row, overlay):
+    """Compare original tag evidence with an actually saved ISRC, never a fallback."""
+    saved = overlay.get('meta', {}).get('isrc', [])
+    if len(saved) != 1 or not (value := track_meta.isrc_value(saved[0])):
+        return False
+    tags = track_meta.isrc_tags(row)
+    return bool(tags and tags[0] != value)
+
+
 def plan_album(service, c, aid, fields, profile):
     rows = track_meta.album_rows(c, aid)
     album = album_meta.get_meta(c, aid)
@@ -153,6 +162,7 @@ def plan_album(service, c, aid, fields, profile):
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
+                isrcMismatchCount=sum(isrc_mismatch(r, overlays.get(r['id'], {})) for r in rows),
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
                 skipped=skipped, fields=fields, writes=writes, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
 

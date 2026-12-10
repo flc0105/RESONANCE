@@ -95,6 +95,45 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_isrc_mismatch_uses_original_tags_and_saved_values_only(self):
+        from backend.sources import MORA_ISRC
+        from backend.track_meta import save_changes, put
+        cases = [
+            ('different', [('ISRC','JPABC2512345')], ['USABC2512345'], True),
+            ('mora', [(MORA_ISRC.upper(),'JP-ABC-25-12345')], ['USABC2512345'], True),
+            ('same', [('ISRC','jp-abc-25-12345')], ['JPABC2512345'], False),
+            ('priority', [(MORA_ISRC,'JPABC2512345'),('ISRC','USABC2512345')], ['JPABC2512345'], False),
+            ('fallback', [(MORA_ISRC,'invalid'),('ISRC','JPABC2512345')], ['USABC2512345'], True),
+            ('missing-tag', [], ['USABC2512345'], False),
+            ('invalid-tag', [('ISRC','invalid')], ['USABC2512345'], False),
+            ('ambiguous-tag', [('ISRC','JPABC2512345'),('ISRC','JPABC2512346')], ['USABC2512345'], False),
+            ('missing-saved', [('ISRC','JPABC2512345')], None, False),
+            ('empty-saved', [('ISRC','JPABC2512345')], [], False),
+            ('invalid-saved', [('ISRC','JPABC2512345')], ['invalid'], False),
+        ]
+        with self.lib.db() as c:
+            for tid,tags,values,_ in cases:
+                self.lib.index_track(c,local(tid,tid,1,tags,album=tid))
+                if values is not None:
+                    # Include a malformed stored value to verify the read-only filter.
+                    put(c,tid,{'meta':{'isrc':values},'sources':{'isrc':'custom'}})
+            self.lib.index_track(c,local('second','Second',2,[(MORA_ISRC,'JPABC2512345')],album='different'))
+            save_changes(c,'different',[{'id':'second','meta':{'isrc':['USABC2512345']},'sources':{'isrc':'apple'}}])
+        before=self.db_state()
+        def listed():
+            return {a['albumId']:a for a in self.svc.fill_list({})['albums']}
+        results=listed()
+        for tid,_,_,expected in cases:
+            self.assertEqual(results[tid]['isrcMismatchCount'], 2 if tid=='different' else int(expected), tid)
+            self.assertFalse(results[tid]['links'])
+        # The differing remote candidate in the fixture is not yet saved.
+        self.assertEqual(results['album']['isrcMismatchCount'],0)
+        self.assertEqual(self.db_state(),before)
+        with self.lib.db() as c:
+            save_changes(c,'different',[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'custom'}} for tid in ('different','second')])
+        self.assertEqual(listed()['different']['isrcMismatchCount'],0)
+        for network in self.network: network.assert_not_called()
+
     def test_partial_uses_consistent_cached_core_counts_and_refreshes(self):
         def row(aid='album'):
             return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']==aid)

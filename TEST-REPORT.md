@@ -962,3 +962,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Python Batch Fill / Provider Registry / Metadata Manager / Organizer 专项 47/47 通过（Batch Fill 12/12）；Node 项目测试 309/309、frontend/tests 29/29，共 338/338。覆盖本地少于、等于、多于远程，多个来源总数冲突，缺少有效缓存、Apple 未完整加载、补充来源隔离、重新扫描及列表刷新、原筛选和选择行为；只读列表不发起网络请求或改写数据库。
 - Python AST、Vue script 语法检查通过。Chromium 使用实际页签 CSS 和模拟计数，在 320/360/390/740/1200px 检查六个页签同排、等高、无溢出（独立布局测试，非完整应用）。Vite 构建已尝试，因缺少 Vite 未完成；未进行完整浏览器联调。未找到 apply_rch_patch.py，使用完整基线和连续补丁重建、ZIP CRC 和逐文件覆盖比对验证。
+
+## v0.1.213 ISRC 不一致筛选
+
+- Python Batch Fill / Provider Registry / Metadata Manager / Organizer / Track Meta 专项 74/74；Node 项目 310/310、frontend/tests 29/29，共 339/339 通过。覆盖普通标签、mora UUID 优先、大小写及连字符归一化、缺失/无效/歧义值、已保存值而非远程候选、无关联专辑、多个冲突曲目、修改后刷新及原 Partial/Provider Role 行为；数据库快照比较及网络 mock 确认列表只读且不新增请求。
+- Python AST、Vue script 语法检查通过。Chromium 独立页签布局使用实际 CSS，在 320/360/390/740/741/900/1200px 下验证七个页签同排、数量对齐及无溢出；不是完整应用联调。Vite 构建因缺 Vite 未完成。未找到 apply_rch_patch.py，采用完整基线和增量覆盖比对及 ZIP CRC 验证。
