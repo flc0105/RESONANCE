@@ -180,3 +180,19 @@ test('batch preview shows selected product ISRC conflicts and waits for shared c
  await vm.preview([album]);const accepted=vm.execute();assert.equal(calls.length,1);vm.finishIsrcConfirmation(true);await accepted;assert.equal(calls.length,2);assert.equal(calls[1].confirmIsrc,true);assert.equal(calls[1].signature,'signed');dispose()
  assert.match(text,/v-if="previewConflicts.length"/);assert.match(text,/<IsrcConfirmDialog/);assert.doesNotMatch(text,/window\.confirm/)
 })
+
+test('batch audit entry preserves fill selection and independently audits selected or all albums',async()=>{
+ const page=await src('extensions/metadata-manager/MetadataBatchPage.vue')
+ assert.match(page,/class="batch-bottom-actions"[^\n]*批量审计[^\n]*预览补全/)
+ assert.match(page,/<MetadataAudit v-if="auditOpen" :selected="chosen" :albums="rows"/)
+ const text=await src('extensions/metadata-manager/MetadataAudit.vue'),calls=[],selected=[{albumId:'a',title:'A'}],albums=[...selected,{albumId:'b',title:'B'}];let mount,dispose
+ const mock=Object.fromEntries(['audio','upc','isrc','tracks','date'].map(k=>[k,{status:k==='date'?'different':'same',items:[],counts:{}}]))
+ const vm=state(text,{ref,computed,defineProps:()=>({selected,albums}),defineEmits:()=>()=>{},onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:async(id,action,params)=>{calls.push([id,action,params.albumId]);return {albumId:params.albumId,title:params.albumId,artist:'Artist',sources:{apple:{status:'cached'}},dimensions:mock}}},'audit,scope,results,summary,visible,filter,progress,stop')
+ await mount(); // mount starts the selected audit; await its microtask completion.
+ await Promise.resolve()
+ assert.deepEqual(calls,[['metadata-manager','metadata.audit','a']]);assert.equal(vm.summary.value.different,0)
+ vm.scope.value='all';await vm.audit();assert.deepEqual(calls.map(r=>r[2]),['a','a','b']);assert.equal(vm.results.value.length,2)
+ vm.filter.value='main';assert.equal(vm.visible.value.length,0);vm.filter.value='date';assert.equal(vm.visible.value.length,2)
+ dispose();await vm.audit();assert.equal(calls.length,3)
+ assert.doesNotMatch(text,/track_release_date|FILL_APPLY|metadata\.associate/)
+})

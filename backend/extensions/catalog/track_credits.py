@@ -43,7 +43,8 @@ def remote_rows(cfg, result, protected, field, resource=None):
         else: disc,number=positive(get('disc')),positive(get('track'))
         dur=positive(get('duration'))/(1000 if spec.get('durationUnit')=='milliseconds' else 1)
         extra=joined.get(tid)
-        status=extract(cfg,'track',field,track_attrs(cfg,t),protected,resource_obj=extra)
+        status=(extract(cfg,'track',field,track_attrs(cfg,t),protected,resource_obj=extra)
+                if field is not None else field_result(FieldStatus.UNSUPPORTED))
         yield dict(id=tid,title=get('title'),disc=disc,track=number,isrc=text(isrc_value(get('isrc')) or get('isrc')),
                    duration=dur,values=status.value or [],fieldResult=status)
 
@@ -236,6 +237,15 @@ def product_upc(value):
     return None
 
 
+def normalized_gtin(value):
+    code = product_upc(value)
+    if not code or len(code) not in (8, 12, 13, 14):
+        return None
+    if sum(int(n) * (1 if i % 2 == 0 else 3) for i, n in enumerate(reversed(code))) % 10:
+        return None
+    return code.zfill(14)
+
+
 def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     """Complete-product evidence. Native identity is stronger than recording identity.
 
@@ -400,18 +410,11 @@ def unique_product_matches(hits, local=None):
     if not exact and len(eligible) > 1:
         # A different UPC is not a recording conflict across platforms. Only a
         # positive, unambiguous original-tag match may distinguish tied guesses.
-        def gtin(value):
-            code = product_upc(value)
-            if not code or len(code) not in (8, 12, 13, 14):
-                return None
-            if sum(int(n) * (1 if i % 2 == 0 else 3) for i, n in enumerate(reversed(code))) % 10:
-                return None
-            return code.zfill(14)
         try:
-            tags = [{gtin(v) for k, v in json.loads(row['tags'] or '[]') if k.casefold() == 'upc'}
+            tags = [{normalized_gtin(v) for k, v in json.loads(row['tags'] or '[]') if k.casefold() == 'upc'}
                     for row in (local or {}).get('trackRows', [])]
             if tags and len(tags[0]) == 1 and None not in tags[0] and all(t == tags[0] for t in tags):
-                matching = [r for r in eligible if gtin(r.get('upc')) in tags[0]]
+                matching = [r for r in eligible if normalized_gtin(r.get('upc')) in tags[0]]
                 if len(matching) == 1:
                     eligible = matching
         except (ValueError, TypeError, KeyError, AttributeError):
