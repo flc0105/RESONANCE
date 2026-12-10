@@ -4,6 +4,7 @@
     "FOLDER_ACTIONS": "folder.actions",
     "TRACK_ACTIONS": "track.actions",
     "ARTIST_ACTIONS": "artist.actions",
+    "LYRICS_ACTIONS": "lyrics.actions",
     "FLAC_VALIDATION": "flac-manager.validation",
     "EXTENSION_SETTINGS": "extension.settings",
     "ALBUM_META_SOURCES": "album.meta.sources",

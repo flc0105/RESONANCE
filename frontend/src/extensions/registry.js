@@ -5,9 +5,10 @@ import appleArtistArtwork from './apple-artist-artwork/index.js'
 import qobuz from './qobuz/index.js'
 import organizer from './organizer/index.js'
 import metadataManager from './metadata-manager/index.js'
+import onlineLyrics from './online-lyrics/index.js'
 
 // Built-in extensions explicitly contribute actions and optional pages.
-const extensions=[demo,integrity,mora,appleArtistArtwork,qobuz,organizer,metadataManager]
+const extensions=[demo,integrity,mora,appleArtistArtwork,qobuz,organizer,metadataManager,onlineLyrics]
 
 export function extensionName(id){return extensions.find(extension=>extension.id===id)?.name||id}
 

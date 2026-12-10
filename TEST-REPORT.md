@@ -1,3 +1,9 @@
+## v0.1.224 — Online Lyrics extension
+
+- Python discovery: 374 collected, 337 passed, 37 skipped, no failures. Direct ExtensionState tests exercise search, preview, save, local bilingual LRC/offset after disable, persisted disabled state and re-enable; original provider conversion, transport and file conflict tests remain. Flask unavailable; HTTP dispatch status and authentication tests are supplied but skipped. Temporary Flask installation attempted; package index had no matching distribution.
+- Node discovery: 324/324 passed. Lyrics toolbar contributions, result isolation on track changes/unmount, search/preview/update/save, 409 refresh and cancellation exercised with controlled request adapters. Python compile and changed JS/SFC script syntax checks passed.
+- Vite production build attempted (`vite: not found`); browser visual and live NetEase requests not tested. Original provider algorithm identical except relative imports; local lyrics Core, FLAC Manager, Release Type and Catalog metadata behavior unchanged. No database changes. Remove the two relocated source files when applying the incremental patch.
+
 ## v0.1.223 — Catalog contracts and editor isolation
 
 - Full Python discovery: 373 collected, 336 passed, 37 skipped, no failures/import errors. The retired migration tests no longer import an absent module; the active association persistence/relocation regression remains. Added coverage for obsolete file-cache isolation, per-service lazy adapter registration and concurrent initialization, typed FieldResult and unchanged wire JSON. Flask HTTP integration remains skipped in the environment.

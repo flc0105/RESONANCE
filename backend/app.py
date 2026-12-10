@@ -9,8 +9,7 @@ from .collection_exchange import export_collection, preview_import, MAX_FILE_BYT
 from .file_locations import manage_location, RelocationRecoveryError
 from .home import Home
 from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
-from .lyrics import resolve, lyric_offset, save_lyric_offset
-from . import online_lyrics
+from .lyrics import resolve, save_lyric_offset
 from .streaming import Streaming
 from .auth import AuthStore, USERNAME, verify_password
 from .offline_shell import install_offline_shell
@@ -66,8 +65,6 @@ def create_app(test_config=None):
         if isinstance(e,HTTPException): return jsonify(error=e.description),e.code
         if isinstance(e,KeyError): return jsonify(error=str(e.args[0])),404
         if isinstance(e,(FileNotFoundError,NotADirectoryError)): return jsonify(error='File or directory unavailable'),404
-        if isinstance(e,online_lyrics.ProviderError): return jsonify(error=str(e)),502
-        if isinstance(e,online_lyrics.SaveConflict): return jsonify(error=str(e)),409
         if isinstance(e,DuplicatePlaylistTrack): return jsonify(error=str(e),code='duplicate_playlist_track'),409
         if isinstance(e,(ValueError,TypeError)): return jsonify(error=str(e)),400
         if isinstance(e,PermissionError): return jsonify(error='Permission denied'),403
@@ -276,19 +273,6 @@ def create_app(test_config=None):
     def lyrics(id): return jsonify(resolve(lib,id))
     @app.put('/api/lyrics/<id>/offset')
     def lyrics_offset(id): return jsonify(save_lyric_offset(lib,id,body().get('offset_ms')))
-    @app.get('/api/lyrics/<id>/online-context')
-    def lyrics_context(id): return jsonify(online_lyrics.context(lib,id))
-    @app.post('/api/lyrics/<id>/search')
-    def lyrics_search(id):
-        lib.track(id); return jsonify(items=online_lyrics.search(body().get('keyword')))
-    @app.post('/api/lyrics/<id>/preview')
-    def lyrics_preview(id):
-        lib.track(id); return jsonify(dict(online_lyrics.fetch_preview(body().get('result')),offset_ms=lyric_offset(lib,id)))
-    @app.post('/api/lyrics/<id>/check-update')
-    def lyrics_update(id): return jsonify(online_lyrics.check_update(lib,id))
-    @app.post('/api/lyrics/<id>/save')
-    def lyrics_save(id):
-        v=body(); return jsonify(online_lyrics.save(lib,id,v.get('text'),v.get('expected'),v.get('directory'),v.get('filename')))
     @app.get('/api/collection')
     def collection(): return jsonify(lib.collections.state())
     @app.put('/api/favorites/<id>')

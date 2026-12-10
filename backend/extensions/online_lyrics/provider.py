@@ -14,9 +14,9 @@ from pathlib import Path
 from urllib.parse import urlencode, quote
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
-from .media_paths import hidden_media_path
-from .lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc, lyric_offset
-from .library import norm
+from ...media_paths import hidden_media_path
+from ...lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc, lyric_offset
+from ...library import norm
 
 BASE = 'https://music.163.com'
 MAX_LRC = 512 * 1024
