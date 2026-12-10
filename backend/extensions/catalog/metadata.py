@@ -106,13 +106,13 @@ class OnlineMetadata:
                 raise CatalogError('field_unsupported','请选择支持的手动元数据字段')
         return provider
 
-    def search(self,params):
+    def search(self,params,local=None):
         provider=self.provider(params); cfg=self.registry.get(provider)
         keyword=params.get('keyword')
         if not isinstance(keyword,str) or not keyword.strip() or len(keyword)>512: raise ValueError('请输入搜索关键词')
         try:
             handler=cfg.get('handlers',{}).get('search')
-            return resolve_handler(handler)(self,cfg,keyword.strip()) if handler else HttpJsonProvider(cfg).search(keyword.strip())
+            return resolve_handler(handler)(self,cfg,keyword.strip(),local=local) if handler else HttpJsonProvider(cfg).search(keyword.strip())
         except OSError as exc:
             status=failure(exc); raise CatalogError(status.reason,status.message) from None
 

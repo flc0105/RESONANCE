@@ -1,3 +1,14 @@
+## v0.1.227
+
+- mora 精确匹配以原始曲目 materialNo 为身份，保留音频规格、时长与一对一验证，不因 distPartNo 或曲名变化而漏判。
+- 恢复搜索商品编号 packageId 回退，不把曲目编号当成商品编号；匹配标记与标题同排，Exact Match 使用主题绿色。
+
+## v0.1.226
+
+- mora 商品搜索和预览显示 AAC-LC/FLAC 规格，Catalog 仅显示商品级 distPartNo。
+- 合并商品搜索与曲目搜索证据，利用本地索引及 Organizer 扫描快照显示唯一 Best Guess / Exact Match；关联仍需手动确认。
+- mora 原始曲目身份统一使用 materialNo 与完整曲目 distPartNo，不使用 musicId 或猜测编号后缀。
+
 ## v0.1.225
 
 - FLAC Manager 迁入独立可启停扩展，七项操作统一通过 Dispatch，移除旧后端路由。原图使用 Base64/Blob 保留原始字节及文件名；公共 Action 请求上限声明保留原预览/保存限制。

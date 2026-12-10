@@ -73,9 +73,9 @@ class OrganizerRulesTests(unittest.TestCase):
         with patch.object(mora,'fetch_text',return_value=json.dumps(payload)) as fetch:
             self.assertEqual([r['url'] for r in mora.search('Artist Album')],[url]);self.assertIn('keyWord=Artist+Album',fetch.call_args.args[0])
         page='<meta name="msapplication-arguments" content=\'{'+'"type":"package","mountPoint":"m","labelId":12,"materialNo":123'+'}\'>'
-        raw={'title':'Album','artistName':'Artist','dispStartDate':'2024-02-03','distPartNo':'ABC','trackList':[{'musicId':'track1','title':'Song'},{'musicId':'track2'}]}
+        raw={'title':'Album','artistName':'Artist','dispStartDate':'2024-02-03','distPartNo':'ABC','trackList':[{'materialNo':1234,'distPartNo':'ABC-S01001','musicId':'PX0000001234','title':'Song'},{'materialNo':1235,'musicId':'PX0000001235'}]}
         with patch.object(mora,'fetch_text',side_effect=[page,'moraCallback('+json.dumps(raw)+');']) as fetch:
-            c=mora.candidate(url,['ABC'],['track1','missing'])
+            c=mora.candidate(url,{'catalogs':['ABC'],'trackRows':[{'tags':json.dumps([(MARKER,'10006001'),(TRACK,'1234'),(PRODUCT,'ABC-S01001')])}]})
             self.assertEqual(c['raw'],'moraCallback('+json.dumps(raw)+');');self.assertEqual(c['catalogMatches'],['ABC']);self.assertEqual(c['matchedTracks'],1);self.assertEqual(c['date'],'2024-02-03');self.assertTrue(fetch.call_args.args[0].endswith('/0000/000/123/packageMeta.jsonp'))
         with self.assertRaises(ValueError):mora.product_url('https://mora.jp.evil.test/package/a/b/')
         with self.assertRaises(ValueError):mora.parse_metadata('evil({});')
@@ -191,11 +191,30 @@ class OrganizerTests(unittest.TestCase):
                 url='https://mora.jp/package/123/CAT/'
                 origin='online' if svc is self.svc else 'cache'
                 result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin);self.assertNotIn('release_date',result['meta']);self.assertEqual(result['albumFieldResults']['release_date']['reason'],'value_invalid')
-                candidate.assert_called_once_with(url,['CAT'],['T1'],**({} if origin=='online' else {'raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}))
+                args,kwargs=candidate.call_args
+                self.assertEqual(args[0],url)
+                self.assertEqual(args[1]['catalogs'],['CAT']);self.assertEqual(args[1]['trackIds'],['T1'])
+                self.assertEqual(len(args[1]['trackRows']),1)
+                self.assertEqual(kwargs,{} if origin=='online' else {'raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'})
         with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
         with self.assertRaises(KeyError):manager.metadata_context({'albumId':'missing','field':'description'})
         self.assertNotIn('qobuz.settings.get',self.svc.actions)
         self.assertNotIn('scan',manager.actions)
+
+    def test_mora_search_uses_scan_time_flac_evidence(self):
+        audio=FLAC(self.file)
+        audio[MARKER]='10006001';audio[TRACK]='1234';audio[PRODUCT]='ABC-S01001';audio.save()
+        scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
+        url='https://mora.jp/package/123/ABC/'
+        item=dict(packagePage=url,packageTitle='Album',artistName='Artist',packageTrack=1,
+                  mediaFormatNo=15,bitPerSample='16',samplingFreq=44100,distPartNo='ABC')
+        track=dict(item,materialNo=1234,distPartNo='ABC-S01001',trackTitle='Song',duration=1)
+        payload=dict(data=dict(packageResult=dict(list=[item]),trackResult=dict(list=[track])))
+        self.assertNotIn('trackRows',self.svc.metadata_context(scope))
+        with patch.object(mora,'fetch_text',return_value=json.dumps(payload)) as fetch:
+            result=self.svc.search_metadata(dict(scope,provider='mora',keyword='Album'))
+            self.assertEqual(result[0]['match'],'exact');fetch.assert_called_once()
+        self.assertEqual(self.svc.metadata_context(scope).get('links',{}),{})
 
     def test_organizer_reuses_confirmed_mora_product_and_cache(self):
         from backend.album_meta import save_meta

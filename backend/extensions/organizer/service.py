@@ -154,7 +154,7 @@ class AlbumOrganizer:
                         g['trackRows'].append(dict(id=ident(root_id,rel), title=first(fields,'title') or path.stem,
                             disc=number(first(fields,'discnumber') or first(fields,'disc')),
                             track=number(first(fields,'tracknumber') or first(fields,'track')),
-                            duration=info.length, source=source,
+                            duration=info.length, source=source, codec='FLAC', bits=info.bits_per_sample, rate=info.sample_rate, channels=info.channels,
                             tags=json.dumps(list(audio.tags or []),ensure_ascii=False)))
                     except Exception as exc: errors.append(f'{path.relative_to(base)}：{exc}')
             # Companion files are explicitly represented in the preview. Copy shared cover art;
@@ -218,7 +218,7 @@ class AlbumOrganizer:
             if not group: raise ValueError('专辑已变化，请重新扫描')
             return copy.deepcopy(group)
 
-    def metadata_context(self,params):
+    def metadata_context(self,params, *, include_tracks=False):
         with self.lock:
             g=self._group(params)
             root=self._snapshot(params)['root']
@@ -237,15 +237,16 @@ class AlbumOrganizer:
         local['providers']=self.metadata.registry.ids()
         local['providerDetails']=self.metadata.registry.describe()
         local['registrySignature']=self.metadata.registry.signature()
+        if include_tracks: local['trackRows']=g['trackRows']
         return local
 
     def search_metadata(self,params):
-        self.metadata_context(params)
-        return self.metadata.search({'provider':params.get('provider'),'keyword':params.get('keyword')})
+        local=self.metadata_context(params, include_tracks=True)
+        return self.metadata.search({'provider':params.get('provider'),'keyword':params.get('keyword')},local)
 
     def fetch_metadata(self,params):
         with self.lock:
-            local=self.metadata_context(params)
+            local=self.metadata_context(params, include_tracks=True)
             rows=self._group(params)['trackRows']
         request={k:params.get(k) for k in ('provider','url','refresh')}
         provider=request['provider']

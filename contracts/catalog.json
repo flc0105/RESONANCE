@@ -19,5 +19,9 @@
     "QOBUZ_SETTINGS_SAVE": "qobuz.settings.save",
     "QOBUZ_SETTINGS_DISCOVER": "qobuz.settings.discover",
     "QOBUZ_SETTINGS_TEST": "qobuz.settings.test"
+  },
+  "productMatch": {
+    "EXACT": "exact",
+    "BEST_GUESS": "best_guess"
   }
 }

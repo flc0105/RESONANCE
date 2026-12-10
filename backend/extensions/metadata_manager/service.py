@@ -97,13 +97,13 @@ class MetadataManager:
         if params.get('provider') not in self.providers(params):
             raise ValueError('请选择元数据来源')
 
-    def metadata_context(self,params):
+    def metadata_context(self,params, *, include_tracks=False):
         album_id=params.get('albumId')
         if not isinstance(album_id,str) or not album_id:
             raise ValueError('请选择专辑')
         with self.library.db() as c:
             links=links_for(c,album_id,self.metadata.registry)
-            rows=c.execute('SELECT albumartist,album,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
+            rows=c.execute('SELECT albumartist,album,title,codec,bits,rate,channels,duration,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
         if not rows: raise KeyError('专辑不存在')
         catalogs,ids=set(),set()
         qobuz_ids=[]
@@ -126,6 +126,7 @@ class MetadataManager:
         else:
             result['providerDetails']=self.metadata.registry.describe()
         if qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
+        if include_tracks: result['trackRows']=[dict(row) for row in rows]
         return result
 
     def associate_metadata(self, params):
@@ -142,12 +143,12 @@ class MetadataManager:
 
     def search_metadata(self,params):
         self.check_provider(params)
-        self.metadata_context(params)
-        return self.metadata.search(params)
+        local=self.metadata_context(params, include_tracks=True)
+        return self.metadata.search(params,local)
 
     def fetch_metadata(self,params):
         self.check_provider(params)
-        result = self._fetch(params, self.metadata_context(params))
+        result = self._fetch(params, self.metadata_context(params, include_tracks=True))
         with self.library.db() as c:
             result.update(isrc_preview(self.metadata, params['provider'], result,
                                        album_rows(c, params['albumId'])))
@@ -194,7 +195,7 @@ class MetadataManager:
         scope = params.get('scope')
         if scope not in ('album', 'track'):
             raise ValueError('无效元数据获取范围')
-        local = self.metadata_context(dict(params, field='identifiers'))
+        local = self.metadata_context(dict(params, field='identifiers'), include_tracks=True)
         profile = profile if profile is not None else self.policy()
         actions = {key: action for action, key in TRACK_FIELDS.items()} if scope == 'track' else {}
         fields = [(actions.get(key, key), [p for p in profile[scope][key] if not self.metadata.registry.is_supplemental(p)]) for key in FIELD_KEYS[scope]]

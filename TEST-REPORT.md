@@ -1,3 +1,15 @@
+## v0.1.227 — mora native matching and catalog display regression
+
+- Python targeted: 76/76 passed (mora catalog 11, Track Metadata 30, Metadata Manager 4, Organizer 24, mora extension 7). Tests include title/distPartNo changes, missing and duplicate material IDs, ambiguous products, packageId fallback and preservation of unknown track count. Python compilation and modified Vue script/JS syntax passed.
+- Node full suite: 327/327 passed, including static checks of both title rows and the theme green Exact Match style. Production build attempted: vite not found. Full Python suite, browser rendering, and live mora search not run this round.
+- Read-only replay of uploaded SQLite: 165 mora cache products / 1553 remote tracks; 111 of 120 linked cached native mora albums match under the actual revised algorithm; 112 unique matches across 181 native albums with available cache evidence. No user DB or tags modified. No new provider rule, schema or HTTP request.
+
+## v0.1.226 — mora catalog format and matching
+
+- Python discovery (two disjoint slices): 385 collected, 348 passed, 37 skipped, zero failures. The 9 new mora catalog tests and 1 new Organizer test exercise three captured product variants, one-request search, canonical URL aggregation, unknown format, native materialNo/distPartNo matching, incomplete/ambiguous evidence, cache preview and no automatic association. Streaming regression separately: 7/7 passed. After normalizing the displayed AAC bitrate to the project bit/s convention, the nine dedicated Python tests passed again.
+- Node full suite after final changes: 326/326 passed. Python compileall and changed JS/Vue script syntax checks passed. Production build attempted: vite not found. Flask is unavailable; HTTP integration tests are skipped, no live mora request or browser visual acceptance performed.
+- Existing v224 Online Lyrics, v225 FLAC Manager and Release Type code are byte-identical to the input baseline. The installed mora provider manifest retains user settings; update only its remoteTrack.id rule to the registered native identity Handler. No DB migration or new request endpoint.
+
 ## v0.1.225 — FLAC Manager extension
 
 - Python full discovery: 375 collected, 338 passed, 37 skipped, no failures. FLAC Manager targeted: 19 collected, 18 passed, one skipped; actual FFmpeg FLAC fixtures exercise seven dispatch actions, byte-preserving picture transport, read-only preview, explicit save, frame/hash preservation, stale preview rejection, disable/re-enable and independent mora access. Flask/Werkzeug unavailable, HTTP auth/413/target-mismatch/legacy-route-removal tests supplied but skipped.
