@@ -1,26 +1,45 @@
 <script setup>
-import {computed,ref} from 'vue'
-import {Globe,LocateFixed,Minus,Plus} from 'lucide-vue-next'
+import {computed,watch,onBeforeUnmount} from 'vue'
+import {Globe,LocateFixed,Minus,Plus,Puzzle} from 'lucide-vue-next'
 import IconButton from './IconButton.vue'
 import UiActionMenu from './ui/UiActionMenu.vue'
-import OnlineLyricsDialog from './OnlineLyricsDialog.vue'
-import {getWorkspace} from '../workspace'
+import {useExtensions} from '../extensions/host.js'
+import {Mount} from '../extension-contracts.js'
 const props=defineProps({track:{type:Object,required:true},floating:Boolean,follow:Boolean,items:{type:Array,required:true},offset:{type:Number,required:true},offsetDisabled:Boolean})
 const emit=defineEmits(['apply','toggle-follow','select','adjust-offset'])
-const online=getWorkspace().online,searchDialog=ref(null)
+const extensions=useExtensions()
+const icons={globe:Globe}
+const lyricExtensions=computed(()=>extensions.actions(Mount.LYRICS_ACTIONS).map(action=>({...action,icon:icons[action.icon]||Puzzle})))
+let ownedContext=null
+function closeOwned(){
+  if(ownedContext&&extensions.active.value?.context===ownedContext)extensions.close()
+  ownedContext=null
+}
+function openAction(action){
+  const context={trackId:props.track.id,artist:props.track.artist,title:props.track.title}
+  ownedContext=context
+  extensions.open(action,context,data=>{
+    if(ownedContext!==context)return
+    ownedContext=null
+    if(props.track.id===context.trackId)emit('apply',data)
+  },()=>{if(ownedContext===context)ownedContext=null})
+}
+watch(()=>props.track.id,closeOwned,{flush:'sync'})
+onBeforeUnmount(closeOwned)
 const menuItems=computed(()=>props.floating?[
-  ...(online?[{key:'search',label:'在线搜索',icon:Globe}]:[]),
+  ...lyricExtensions.value,
   {key:'follow',label:'跟随',icon:LocateFixed,checked:props.follow},...props.items
 ]:props.items)
 function select(key){
-  if(key==='search'){if(online)searchDialog.value?.start()}
+  const action=lyricExtensions.value.find(item=>item.key===key)
+  if(action)openAction(action)
   else if(key==='follow')emit('toggle-follow')
   else emit('select',key)
 }
 </script>
 <template>
   <div class="lyric-toolbar" :class="{floating}">
-    <OnlineLyricsDialog ref="searchDialog" :key="track.id" :track="track" :hide-trigger="floating" @apply="emit('apply',$event)"/>
+    <template v-if="!floating"><button v-for="action in lyricExtensions" :key="action.key" type="button" class="btn lyric-extension-trigger" :aria-label="action.accessibleLabel||action.label" :title="action.accessibleLabel||action.label" @click="openAction(action)"><component :is="action.icon" class="ic"/><span>{{action.label}}</span></button></template>
     <IconButton v-if="!floating" class="lyric-follow" :icon="LocateFixed" :active="follow" :aria-pressed="follow" :label="follow?'暂停跟随':'恢复跟随'" @click="emit('toggle-follow')"/>
     <UiActionMenu :key="track.id" :items="menuItems" label="歌词工具" @select="select">
       <template #footer><div class="lyric-menu-offset" role="group" aria-label="歌词时间偏移"><IconButton :icon="Minus" role="menuitem" label="延迟 0.25 秒" :disabled="offsetDisabled" @click="emit('adjust-offset',-.25)"/><output aria-label="当前歌词偏移" :title="'歌词偏移 '+offset.toFixed(2)+' 秒'">{{offset>0?'+':''}}{{offset.toFixed(2)}} s</output><IconButton :icon="Plus" role="menuitem" label="提前 0.25 秒" :disabled="offsetDisabled" @click="emit('adjust-offset',.25)"/></div></template>
@@ -29,6 +48,8 @@ function select(key){
 </template>
 <style scoped>
 .lyric-toolbar{display:flex;align-items:center;gap:8px;justify-self:end;flex:none}
+.lyric-extension-trigger{white-space:nowrap;flex:none}
+@media(max-width:540px){.lyric-extension-trigger{font-size:11px}}
 .lyric-follow,.lyric-toolbar:not(.floating) :deep(.action-menu-anchor>.icon-btn){width:34px;height:34px;border-radius:7px}
 .lyric-toolbar:not(.floating) :deep(.action-menu-anchor>.icon-btn){border:1px solid var(--line2)}
 .lyric-follow.active{color:var(--accent);background:var(--surface2)}

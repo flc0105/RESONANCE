@@ -83,12 +83,13 @@ const creditRows=computed(()=>{const c=details.value?.id===target.value?details.
 .now-cover-toggle :deep(.cover-empty){display:flex}
 .now-playlist{display:inline-flex;align-items:center;gap:5px;color:inherit;font:inherit}
 .with-cover-blur{position:relative;isolation:isolate}
-.with-cover-blur :deep(.quality-line .pill:not(.accent-pill)),.with-cover-blur :deep(.online-lyrics-trigger){background:color-mix(in srgb,var(--surface2) 38%,transparent);border-color:color-mix(in srgb,var(--line2) 65%,transparent)}
-.with-cover-blur :deep(.online-lyrics-trigger:hover){background:color-mix(in srgb,var(--surface2) 60%,transparent)}
+.with-cover-blur :deep(.quality-line .pill:not(.accent-pill)),.with-cover-blur :deep(.lyric-extension-trigger){background:color-mix(in srgb,var(--surface2) 38%,transparent);border-color:color-mix(in srgb,var(--line2) 65%,transparent)}
+.with-cover-blur :deep(.lyric-extension-trigger:hover){background:color-mix(in srgb,var(--surface2) 60%,transparent)}
 .lyric-header>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .signal-step .step-icon.conversion{color:#e5b461;background:color-mix(in srgb,currentColor 12%,var(--surface));border-color:color-mix(in srgb,currentColor 45%,var(--surface))}
 .signal-step .step-icon.error{color:#ef929b;background:color-mix(in srgb,currentColor 12%,var(--surface));border-color:color-mix(in srgb,currentColor 45%,var(--surface))}
 :global([data-theme="light"] .signal-step .step-icon.conversion){color:#986000}
 :global([data-theme="light"] .signal-step .step-icon.error){color:#b83240}
 .signal-step>div:nth-child(2){flex:1;min-width:0}.signal-refresh{flex:none;margin-left:auto;align-self:center}
+@media(max-width:540px){:global(.live-app .playback-panel .lyric-header){grid-template-columns:1fr;gap:6px}}
 </style>

@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
+import {Mount} from '../frontend/src/extension-contracts.js'
+import {registeredActions} from '../frontend/src/extensions/registry.js'
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const instantiate=(text,args,result)=>new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))
@@ -58,7 +60,7 @@ test('download and cover retain compact actions, both lyric layouts use shared t
  assert.doesNotMatch(downloads,/switchMode|进入 Offline|返回 Online/);assert.match(downloads,/<UiActionMenu :items="bulkActions"/);assert.match(downloads,/播放全部/)
  const cover=view.slice(view.indexOf("mode==='now-playing'&&t"),view.indexOf("mode==='lyrics'&&t"));assert.match(cover,/<PlayerControls large\/>/);assert.match(cover,/<div class="now-actions">[\s\S]*<TrackCollectionActions :track="t" link only="favorite"/);assert.match(cover,/添加到歌单/);assert.doesNotMatch(cover,/播放队列|音频链路/)
  assert.match(menu,/<slot name="footer"/);assert.match(menu,/menuitemcheckbox/);assert.match(view,/key:'translation'/);assert.doesNotMatch(view,/key:'follow'/);assert.match(view,/key:'favorite'/);assert.match(view,/key:'playlist'/)
- assert.equal((view.match(/<LyricTools /g)||[]).length,2);assert.match(tools,/<OnlineLyricsDialog[\s\S]*<IconButton v-if="!floating" class="lyric-follow" :icon="LocateFixed"[\s\S]*<UiActionMenu/);assert.match(tools,/emit\('adjust-offset',-.25\)/);assert.match(tools,/emit\('adjust-offset',.25\)/)
+ assert.equal((view.match(/<LyricTools /g)||[]).length,2);assert.match(tools,/class="btn lyric-extension-trigger"[\s\S]*<IconButton v-if="!floating" class="lyric-follow" :icon="LocateFixed"[\s\S]*<UiActionMenu/);assert.match(tools,/emit\('adjust-offset',-.25\)/);assert.match(tools,/emit\('adjust-offset',.25\)/)
 })
 
 test('track info and lyric menus use current track and respect offline and availability guards',async()=>{
@@ -89,22 +91,52 @@ test('blur preference defaults off, persists and enables the four playback layou
 })
 
 
-test('floating lyric menu uses the existing search dialog and keeps desktop actions separate',async()=>{
- const text=await src('components/LyricTools.vue'),dialog=await src('components/OnlineLyricsDialog.vue')
- for(const online of [false,true]){
-  const props={floating:true,follow:true,items:[{key:'translation'},...(online?[{key:'favorite'},{key:'playlist'}]:[])]},calls=[]
-  const t=instantiate(text,{computed,ref,defineProps:()=>props,defineEmits:()=> (...args)=>calls.push(args),getWorkspace:()=>({online}),Globe:'Globe',LocateFixed:'LocateFixed'},'{menuItems,select,searchDialog}')
-  t.searchDialog.value={start:()=>calls.push(['search'])}
-  assert.deepEqual(t.menuItems.value.map(x=>x.key),online?['search','follow','translation','favorite','playlist']:['follow','translation'])
+test('lyrics extension preserves mobile menu and desktop trigger, and scopes results to the selected track',async()=>{
+ const text=await src('components/LyricTools.vue'),dialog=await src('extensions/online-lyrics/OnlineLyricsDialog.vue')
+ for(const enabled of [false,true]){
+  const props={track:{id:'a'},floating:true,follow:true,items:[{key:'translation'},{key:'favorite'},{key:'playlist'}]},calls=[]
+  let available=enabled,changed,dispose,request
+  const active=ref(null),extensions={active,actions:mount=>registeredActions(available?['online-lyrics']:[],mount),
+   open:(action,context,result,dismiss)=>{request={action,context,result,dismiss};active.value=request;calls.push(['search',context.trackId])},
+   close:()=>{const old=active.value;active.value=null;old?.dismiss()}}
+  const t=instantiate(text,{computed,watch:(_,fn)=>changed=fn,onBeforeUnmount:fn=>dispose=fn,defineProps:()=>props,defineEmits:()=> (...args)=>calls.push(args),useExtensions:()=>extensions,Mount,Globe:'Globe',Puzzle:'Puzzle',LocateFixed:'LocateFixed'},'{menuItems,select,lyricExtensions,openAction}')
+  const key='online-lyrics:search'
+  assert.deepEqual(t.menuItems.value.map(x=>x.key),[...(enabled?[key]:[]),'follow','translation','favorite','playlist'])
   assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,true);props.follow=false;assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,false)
-  t.select('search');t.select('follow');t.select('translation');assert.deepEqual(calls,[...(online?[['search']]:[]),['toggle-follow'],['select','translation']])
+  if(enabled){t.select(key);assert.equal(request.action.label,'在线搜索');assert.equal(request.action.icon,'Globe');request.result({lines:[]});assert.deepEqual(calls,[['search','a'],['apply',{lines:[]}]]);active.value=null}
+  t.select('follow');t.select('translation');assert.deepEqual(calls.slice(-2),[['toggle-follow'],['select','translation']])
   props.floating=false;assert.equal(t.menuItems.value,props.items)
+  if(enabled){
+   t.openAction(t.lyricExtensions.value[0]);const stale=request;props.track={id:'b'};changed();assert.equal(active.value,null);stale.result({lines:['stale']});assert.equal(calls.filter(c=>c[0]==='apply').length,1)
+   t.openAction(t.lyricExtensions.value[0]);assert.equal(request.context.trackId,'b');dispose();assert.equal(active.value,null)
+  }
+  available=false;assert.deepEqual(t.lyricExtensions.value,[])
  }
- assert.match(dialog,/defineExpose\(\{start\}\)/);assert.match(dialog,/async function start\(\)\{if\(offline\)return/);assert.match(dialog,/v-if="!hideTrigger"/)
- assert.match(text,/:hide-trigger="floating"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
+ assert.match(dialog,/onMounted\(start\)/);assert.match(dialog,/onBeforeUnmount\(\(\)=>\{serial\+\+;controller.abort\(\)\}\)/)
+ assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
  const view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue')
  assert.match(view,/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
  assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/width:max\(112%,calc\(100% \+ 128px\)\)/)
+})
+
+test('online lyrics dialog retains search, preview, conflict refresh, save and cancellation over dispatch',async()=>{
+ const text=await src('extensions/online-lyrics/OnlineLyricsDialog.vue'),calls=[],emitted=[];let start,dispose,conflict=true,late
+ const local={keyword:'Local - Song',directory:'/lyrics',filename:'Song.lrc',existing:'old'}
+ const item={id:'42',artist:'Artist',title:'Song',album:'Album'},preview={text:'fixture',lines:[{time_ms:1000,text:'原文',translation:'译文'}],metadata:{version:'7'}}
+ const dispatch=async(id,action,params,signal)=>{
+  calls.push({id,action,params,signal})
+  if(action==='online-context')return local
+  if(action==='search'){if(late)return late;return {items:[item]}}
+  if(action==='preview')return preview
+  if(action==='check-update')return {state:'available',old_version:7,new_version:8,preview}
+  if(action==='save'){if(conflict){const e=new Error('conflict');e.status=409;throw e}return {...preview,mode:'directory'}}
+ }
+ const make=()=>instantiate(text,{ref,computed,onMounted:f=>start=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'track / a',artist:'Local',title:'Song'}}),defineEmits:()=> (...a)=>emitted.push(a),dispatch,ID:'online-lyrics'},'{keyword,results,candidate,context,error,overwrite,canSave,choose,update,temporary,save,search}')
+ const vm=make();await start();assert.equal(vm.keyword.value,local.keyword);assert.deepEqual(vm.results.value,[item]);assert.deepEqual(calls.map(c=>c.action),['online-context','search']);assert.ok(calls.every(c=>c.id==='online-lyrics'&&c.params.trackId==='track / a'))
+ await vm.choose(item);assert.deepEqual(vm.candidate.value,preview);assert.equal(vm.canSave.value,false);vm.temporary();assert.deepEqual(emitted.at(-1),['result',preview])
+ vm.overwrite.value=true;await vm.save();assert.equal(vm.error.value,'conflict');assert.equal(vm.overwrite.value,false);assert.equal(calls.at(-1).action,'online-context')
+ await vm.update();assert.deepEqual(vm.candidate.value,preview);conflict=false;vm.overwrite.value=true;await vm.save();assert.equal(emitted.at(-1)[1].mode,'directory');assert.equal(calls.at(-1).params.expected,'old')
+ let resolve;late=new Promise(r=>resolve=r);const pending=vm.search();dispose();assert.equal(calls.at(-1).signal.aborted,true);resolve({items:[{id:'stale'}]});await pending;assert.deepEqual(vm.results.value,[])
 })
 
 

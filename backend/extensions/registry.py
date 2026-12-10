@@ -10,6 +10,7 @@ from .catalog.registry import registry_for
 from .qobuz.service import QobuzDownloader
 from .organizer.service import AlbumOrganizer
 from .metadata_manager.service import MetadataManager
+from .online_lyrics.service import OnlineLyrics
 
 EXTENSIONS = {
     'demo': DemoService,
@@ -19,6 +20,7 @@ EXTENSIONS = {
     'qobuz': QobuzDownloader,
     'organizer': AlbumOrganizer,
     'metadata-manager': MetadataManager,
+    'online-lyrics': OnlineLyrics,
 }
 
 

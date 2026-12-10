@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from backend.library import Library
 from backend.lyrics import resolve, lyric_filename, save_lyric_offset
-from backend import online_lyrics as online
+from backend.extensions.online_lyrics import provider as online
 
 # Synthetic fixtures; no actual song lyrics or live requests in tests.
 DATA = {'lrc':{'version':7,'lyric':'[ar:remote]\n[00:01.239] 原文 \n[00:02:50]次の行\n[00:03.000]\n[00:03.000]\n[00:04.001][00:07.000]multi\n[00:05]ignored\n[00:06.9999]終'},'tlyric':{'lyric':'[00:01.239]译文\n[00:02.500]下一行\n[00:03.000]\n[00:04.001]多时间戳\n[00:06.9999]结束'},'lyricUser':{'nickname':'author'},'transUser':{'nickname':'translator'}}
@@ -42,6 +42,41 @@ class SaveTests(unittest.TestCase):
     def save(self,text=EXPECTED,ctx=None):
         ctx=ctx or online.context(self.lib,'track')
         return online.save(self.lib,'track',text,ctx['existing'],ctx['directory'],ctx['filename'])
+    def test_extension_state_and_local_lyrics_independence(self):
+        from backend.extensions.online_lyrics.service import OnlineLyrics
+        from backend.extensions.state import ExtensionState
+        state = ExtensionState(self.lib.data/'lyrics-extensions.json', {'online-lyrics': OnlineLyrics}, self.lib)
+        def dispatch(action, **params):
+            return state.dispatch('online-lyrics', action, {'trackId':'track', **params})
+        ctx = dispatch('online-context')
+        with patch.object(online, 'search', return_value=[]) as call:
+            self.assertEqual(dispatch('search', keyword='test'), {'items':[]})
+            call.assert_called_once_with('test')
+        with patch.object(online, 'lyric_json', return_value=DATA):
+            result = dispatch('preview', result={'id':'42','artist':'Remote Artist','title':'Remote Title','album':'Remote Album'})
+        self.assertEqual(result['text'], EXPECTED)
+        self.assertFalse(self.dest.exists())
+        dispatch('save', text=EXPECTED, expected=ctx['existing'], directory=ctx['directory'], filename=ctx['filename'])
+        local = resolve(self.lib,'track')
+        self.assertEqual(local['lines'][0]['translation'], '译文')
+        with patch.object(online, 'lyric_json', return_value=DATA):
+            self.assertEqual(dispatch('check-update')['state'], 'current')
+        state.set_enabled('online-lyrics', False)
+        self.assertEqual(state.available(), [])
+        with patch.object(online, 'search') as call:
+            for action in ('online-context','search','preview','check-update','save'):
+                with self.assertRaises(KeyError): dispatch(action)
+            call.assert_not_called()
+        self.assertEqual(resolve(self.lib,'track'), local)
+        self.assertEqual(self.dest.read_bytes(), EXPECTED.encode())
+        save_lyric_offset(self.lib,'track',250)
+        self.assertEqual(resolve(self.lib,'track')['offset_ms'],250)
+        restarted = ExtensionState(state.path, {'online-lyrics': OnlineLyrics}, self.lib)
+        self.assertEqual(restarted.available(), [])
+        state.set_enabled('online-lyrics', True)
+        self.assertEqual(dispatch('online-context')['filename'], ctx['filename'])
+        self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
+
     def test_local_filename_and_bytes(self):
         ctx=online.context(self.lib,'track');self.assertEqual(ctx['keyword'],'Local/Artist - Local:Title');self.assertEqual(ctx['filename'],self.dest.name)
         r=self.save(ctx=ctx);self.assertEqual(self.dest.read_bytes(),EXPECTED.encode());self.assertEqual(r['mode'],'directory');self.assertEqual(resolve(self.lib,'track')['lines'],r['lines']);self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
@@ -122,17 +157,43 @@ class OnlineLyricsApiTests(unittest.TestCase):
             lib=app.extensions['library'];lib.set_config({'roots':[{'path':str(music)}],'lyrics':{'directory':str(lyrics)}})
             with lib.db() as c:c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',lib.roots()[0]['id'],'track.flac','Title','Artist','Artist'))
             client=app.test_client();h={'Authorization':'Bearer '+'x'*32};path='/api/lyrics/track'
-            self.assertEqual(client.post(path+'/search',json={'keyword':'Artist - Title'}).status_code,401)
+            def dispatch(action, params=None, headers=h):
+                return client.post('/api/extensions/dispatch', headers=headers, json={
+                    'extension':'online-lyrics','action':action,'params':{'trackId':'track',**(params or {})}})
+            self.assertEqual(dispatch('search',{'keyword':'Artist - Title'},headers={}).status_code,401)
+            self.assertIn('online-lyrics',client.get('/api/extensions',headers=h).json)
             self.assertEqual(client.put(path+'/offset',json={'offset_ms':250}).status_code,401)
             self.assertEqual(client.put(path+'/offset',headers=h,json={'offset_ms':False}).status_code,400)
             self.assertEqual(client.put('/api/lyrics/missing/offset',headers=h,json={'offset_ms':250}).status_code,404)
             self.assertEqual(client.put(path+'/offset',headers=h,json={'offset_ms':-500}).json,{'offset_ms':-500})
             self.assertEqual(client.get(path,headers=h).json['offset_ms'],-500)
-            ctx=client.get(path+'/online-context',headers=h).json
+            ctx=dispatch('online-context').json['data']
+            with patch.object(online,'search',return_value=[]) as search:
+                self.assertEqual(dispatch('search',{'keyword':'Artist - Title'}).json,{'ok':True,'data':{'items':[]}})
+                search.assert_called_once_with('Artist - Title')
             with patch.object(online,'lyric_json',return_value=DATA):
-                result=client.post(path+'/preview',headers=h,json={'result':{'id':'42','artist':'Remote Artist','title':'Remote Title','album':'Remote Album'}})
-                self.assertEqual(result.status_code,200);self.assertEqual(result.json['text'],EXPECTED);self.assertEqual(result.json['offset_ms'],-500)
+                result=dispatch('preview',{'result':{'id':'42','artist':'Remote Artist','title':'Remote Title','album':'Remote Album'}})
+                self.assertEqual(result.status_code,200);self.assertEqual(result.json['data']['text'],EXPECTED);self.assertEqual(result.json['data']['offset_ms'],-500)
             self.assertFalse(list(lyrics.iterdir()))
-            r=client.post(path+'/save',headers=h,json={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']});self.assertEqual(r.status_code,200)
-            self.assertEqual(client.get(path,headers=h).json['mode'],'directory');self.assertEqual(r.json['offset_ms'],-500)
-            r=client.post(path+'/save',headers=h,json={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']});self.assertEqual(r.status_code,409)
+            params={'text':EXPECTED,'expected':None,'directory':ctx['directory'],'filename':ctx['filename']}
+            r=dispatch('save',params);self.assertEqual(r.status_code,200)
+            self.assertEqual(client.get(path,headers=h).json['mode'],'directory');self.assertEqual(r.json['data']['offset_ms'],-500)
+            r=dispatch('save',params);self.assertEqual(r.status_code,409);self.assertFalse(r.json['ok'])
+            with patch.object(online,'search',side_effect=online.ProviderError('provider unavailable')):
+                r=dispatch('search',{'keyword':'Artist - Title'});self.assertEqual(r.status_code,502);self.assertEqual(r.json,{'ok':False,'error':'provider unavailable'})
+            with patch.object(online,'lyric_json',return_value=DATA):
+                self.assertEqual(dispatch('check-update').json['data']['state'],'current')
+            local=client.get(path,headers=h).json
+            self.assertTrue(any(line.get('translation') for line in local['lines']))
+            toggle='/api/extensions/manage/online-lyrics'
+            self.assertEqual(client.put(toggle,headers=h,json={'enabled':False}).status_code,200)
+            self.assertNotIn('online-lyrics',client.get('/api/extensions',headers=h).json)
+            with patch.object(online,'search') as search:
+                for action in ('online-context','search','preview','check-update','save'):
+                    self.assertEqual(dispatch(action).status_code,404)
+                search.assert_not_called()
+            self.assertEqual(client.get(path,headers=h).json,local)
+            self.assertEqual(client.put(path+'/offset',headers=h,json={'offset_ms':250}).status_code,200)
+            self.assertEqual(client.put(toggle,headers=h,json={'enabled':True}).status_code,200)
+            self.assertEqual(dispatch('online-context').status_code,200)
+            self.assertEqual(client.post(path+'/search',headers=h,json={'keyword':'old'}).status_code,404)

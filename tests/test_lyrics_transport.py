@@ -7,7 +7,7 @@ from email.message import Message
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
-from backend import online_lyrics as online
+from backend.extensions.online_lyrics import provider as online
 
 
 class Response(io.BytesIO):
