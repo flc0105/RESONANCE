@@ -146,6 +146,19 @@ test('ISRC mismatch filters albums independently of cache and refreshes after ed
  assert.match(text,/tab==='isrcMismatch'[^>]*>[^<]*{{a.isrcMismatchCount}}/)
 })
 
+test('ISRC subfilters count the union once and keep the existing detail entry',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount
+ const albums=[['tag',1,1,0],['remote',2,0,2],['both',1,1,1],['none',0,0,0]].map(([id,n,t,p])=>({albumId:id,title:id,isrcMismatchCount:n,tagIsrcMismatchCount:t,providerIsrcMismatchCount:p,status:{},counts:{album:0,track:0}}))
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,tabs,filtered,isrcFilter,isrcFilterOptions,IsrcFilter')
+ await mount();vm.tab.value='isrcMismatch';assert.equal(vm.tabs.value.find(t=>t.id==='isrcMismatch').n,3)
+ assert.deepEqual(vm.isrcFilterOptions.value.map(f=>f.n),[3,2,2]);assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['tag','remote','both'])
+ vm.isrcFilter.value=vm.IsrcFilter.TAG;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['tag','both'])
+ vm.isrcFilter.value=vm.IsrcFilter.PROVIDER;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['remote','both'])
+ vm.tab.value='all';assert.equal(vm.filtered.value.length,4)
+ assert.match(text,/title="查看字段明细"[^>]*@click="preview\(\[a\]\)"/)
+ assert.match(text,/p.isrcDiagnostics/);assert.match(text,/v-for="\(value,provider\) in t.providers"/)
+})
+
 test('batch preview shows selected product ISRC conflicts and waits for shared confirmation before any write',async()=>{
  const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount,dispose
  const calls=[],album={albumId:'a',title:'Album',status:{apple:'cached',mora:'cached'},counts:{album:2,track:0}}

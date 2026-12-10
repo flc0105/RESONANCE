@@ -134,6 +134,72 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(listed()['different']['isrcMismatchCount'],0)
         for network in self.network: network.assert_not_called()
 
+    def test_provider_isrc_diagnostics_independent_of_tags_saved_and_policy(self):
+        import hashlib
+        from backend.track_meta import save_changes
+        self.svc.metadata.qobuz.connection.save_settings(CFG)
+        data, _, ctx = response()
+        data['tracks']['items'] = [dict(id=12,title='A',track_number=1,media_number=1,duration=100,isrc='GBABC2512345'),
+                                  dict(id=13,title='B',track_number=2,media_number=1,duration=100,isrc='JP-XYZ-25-12345')]
+        data['tracks_count'] = data['tracks']['total'] = 2
+        def cache():
+            raw=json.dumps(data).encode();ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest()
+            self.svc.metadata.qobuz.cache.save(CFG,AID,raw,ctx)
+        def listed():
+            return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        cache()
+        profile=self.svc.policy();profile['track']['isrc']=['apple']
+        self.svc.save_settings({'profile':profile})
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',('[]','a'))
+        before=self.db_state()
+        a=listed()
+        self.assertEqual((a['isrcMismatchCount'],a['tagIsrcMismatchCount'],a['providerIsrcMismatchCount']),(1,0,1))
+        self.assertNotIn('isrcDiagnostics',a)
+        self.assertEqual(self.preview({'album':[],'track':[]})['isrcDiagnostics'],[dict(id='a',title='A',disc=1,track=1,tagIsrc='',savedIsrc='',savedSource=None,
+             providers={'apple':'USABC2512345','qobuz':'GBABC2512345'},tagMismatch=False,providerMismatch=True)])
+        self.assertEqual(self.db_state(),before)
+        # One track, two conflict types: union count remains one.
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ISRC','GBABC2512345')]),'a'))
+            save_changes(c,'album',[{'id':'a','meta':{'isrc':['USABC2512345']},'sources':{'isrc':'apple'}}])
+        a=listed();self.assertEqual((a['isrcMismatchCount'],a['tagIsrcMismatchCount'],a['providerIsrcMismatchCount']),(1,1,1))
+        detail=self.preview({'album':[],'track':[]})['isrcDiagnostics']
+        self.assertTrue(detail[0]['tagMismatch'] and detail[0]['providerMismatch'])
+        data['tracks']['items'][0]['isrc']='us-abc-25-12345';cache()
+        self.assertEqual(listed()['providerIsrcMismatchCount'],0)
+        data['tracks']['items'][0]['isrc']='invalid';cache()
+        self.assertEqual(listed()['providerIsrcMismatchCount'],0)
+        data['tracks']['items'][0].update(isrc='GBABC2512345',duration=200);cache()
+        self.assertEqual(listed()['providerIsrcMismatchCount'],0)
+        for network in self.network: network.assert_not_called()
+
+    def test_registered_provider_participates_by_role_and_mapping(self):
+        from copy import deepcopy
+        from backend.library import atomic_json
+        registry=self.svc.metadata.registry
+        cfg=deepcopy(registry.get('apple'));cfg.update(id='another-catalog',label='Another catalog')
+        cfg['matching']['remoteTrack'].pop('isrc')
+        cfg['mapping']['track']['isrc']='recordingCode'
+        path=registry.path/'another-catalog.json'
+        atomic_json(path,cfg);registry.reload()
+        save_identifiers(self.lib,'album',{'another-catalog':'123'})
+        data=apple_response([apple_song('1','A',1,recordingCode='GBABC2512345'),apple_song('2','B',2,recordingCode='JPXYZ2512345')])
+        self.cache.save(*cache_key('another-catalog','123',registry),json.dumps(data))
+        def listed(): return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        self.assertEqual(listed()['providerIsrcMismatchCount'],1)
+        detail=self.preview({'album':[],'track':[]})['isrcDiagnostics'][0]
+        self.assertEqual(detail['providers'],{'apple':'USABC2512345','another-catalog':'GBABC2512345'})
+        cfg['role']='supplemental';atomic_json(path,cfg);registry.reload()
+        self.assertEqual(listed()['providerIsrcMismatchCount'],0)
+        # Role limits the batch workflow, not the explicitly requested product preview.
+        from backend.extensions.catalog.track_credits import isrc_preview
+        result={'raw':json.dumps(data),'catalogs':['123'],'url':'123'}
+        with self.lib.db() as c:
+            from backend.track_meta import album_rows
+            self.assertEqual(isrc_preview(self.svc.metadata,'another-catalog',result,album_rows(c,'album'))['productTracks'][0]['isrc'],'GBABC2512345')
+        for network in self.network: network.assert_not_called()
+
     def test_partial_uses_consistent_cached_core_counts_and_refreshes(self):
         def row(aid='album'):
             return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']==aid)

@@ -253,7 +253,7 @@ class AlbumOrganizer:
         if linked and product_ref(provider,request['url'],self.metadata.registry)==linked:
             request['field']='identifiers'  # Reuse the confirmed product's raw cache.
         result=self.metadata.candidate(request,local)
-        result.update(isrc_preview(self.metadata.registry.get(provider), result, rows))
+        result.update(isrc_preview(self.metadata, provider, result, rows))
         return result
 
     def preview(self,params):
