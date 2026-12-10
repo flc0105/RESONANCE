@@ -4,6 +4,9 @@ import {getWorkspace} from '../workspace'
 import {trackInfoFields} from '../track-info'
 import {describeSignalPath} from '../audio-diagnostics'
 import LyricTools from '../components/LyricTools.vue'
+import {useExtensions} from '../extensions/host.js'
+import {Mount} from '../extension-contracts.js'
+import {Puzzle} from 'lucide-vue-next'
 import SyncedLyricLines from '../components/SyncedLyricLines.vue'
 import {useSyncedLyrics} from '../synced-lyrics'
 import PlaybackBackdrop from '../components/PlaybackBackdrop.vue'
@@ -36,15 +39,17 @@ function applyOnlineLyrics(data){if(!target.value)return;++serial;applyLyrics(da
 function playInspected(){if(!t.value||t.value.available===0)return;p.playTrack([t.value]);router.replace({path:r.path,query:{}})}
 const collectionActions=computed(()=>!offline&&t.value?[{key:'favorite',label:l.favorites.includes(t.value.id)?'取消收藏':'收藏',icon:Heart,checked:l.favorites.includes(t.value.id),disabled:!!l.favoriteBusy[t.value.id]},{key:'playlist',label:'添加至歌单',icon:ListPlus}]:[])
 const lyricActions=computed(()=>[{key:'translation',label:'译文',icon:Languages,checked:translation.value},...collectionActions.value])
-const canManageFlac=computed(()=>!offline&&t.value?.codec==='FLAC'&&t.value.available!==0)
-const infoActions=computed(()=>[...collectionActions.value,...(canManageFlac.value?[{key:'flac',label:'管理 FLAC',icon:FileAudio}]:[])])
+const infoExtensions=useExtensions()
+const infoContext=computed(()=>({trackId:t.value?.id,track:t.value}))
+const infoPrimaryActions=computed(()=>!offline&&t.value?infoExtensions.actions(Mount.TRACK_ACTIONS,infoContext.value).filter(a=>a.placement==='primary'):[])
+const infoActions=computed(()=>[...collectionActions.value,...infoPrimaryActions.value.map(a=>({key:a.key,label:a.label,icon:a.icon==='file-audio'?FileAudio:Puzzle}))])
 function collectionAction(key){
   if(offline||!t.value)return
   if(key==='favorite'&&!l.favoriteBusy[t.value.id])l.toggleFavorite(t.value.id)
   else if(key==='playlist')l.choose([t.value])
 }
 function lyricAction(key){if(key==='translation')translation.value=!translation.value;else collectionAction(key)}
-function infoAction(key){if(key==='flac'&&canManageFlac.value)router.push({path:'/flac-manager',query:{scope:'track',id:t.value.id}});else collectionAction(key)}
+function infoAction(key){const action=infoPrimaryActions.value.find(a=>a.key===key);if(action)infoExtensions.open(action,infoContext.value);else collectionAction(key)}
 
 watch([target,mode,explicit],load,{immediate:true});watch(()=>l.revision,()=>{if(mode.value==='credits')load()});watch([target,mode],()=>nextTick(()=>{if(panel.value)panel.value.scrollTop=0;scroller.value?.resetScroll()}));
 let lyricLayoutMedia

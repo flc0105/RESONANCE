@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from PIL import Image
 from mutagen import MutagenError
 from mutagen.flac import FLAC, Picture, Padding, VCFLACDict
-from .reader import Conflict, MAX_BLOCK, MAX_METADATA, read, tags, picture, stat_key, digest, NAMES
+from ...flac.reader import Conflict, MAX_BLOCK, MAX_METADATA, read, tags, picture, stat_key, digest, NAMES
 
 @dataclass
 class SavePlan:

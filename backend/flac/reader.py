@@ -138,3 +138,11 @@ def block_summary(b,i):
         except (OSError,ValueError,Image.DecompressionBombError): pass
     else: detail={'prefix_hex':b.data[:64].hex()}
     return dict(index=i,code=b.code,name=NAMES.get(b.code,'UNKNOWN'),offset=b.offset,length=len(b.data),last=b.last,sha256=digest(b.data),detail=detail)
+
+
+def track_snapshot(library,id):
+    t=library.track(id)
+    if not t['available'] or t['codec']!='FLAC': raise ValueError('Select an available FLAC track')
+    return t,read(library.path(t))
+
+

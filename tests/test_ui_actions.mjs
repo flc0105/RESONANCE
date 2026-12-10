@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {Mount} from '../frontend/src/extension-contracts.js'
-import {registeredActions} from '../frontend/src/extensions/registry.js'
+import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const instantiate=(text,args,result)=>new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))
@@ -67,14 +67,14 @@ test('track info and lyric menus use current track and respect offline and avail
  const text=await src('views/PlaybackView.vue'),handlers=text.slice(text.indexOf('const collectionActions='),text.indexOf('watch([target,mode,explicit]'))
  for(const offline of [true,false]){
   const t=ref({id:'a',codec:'FLAC',available:1}),translation=ref(true),calls=[],l={favorites:['a'],favoriteBusy:{},toggleFavorite:id=>calls.push(['favorite',id]),choose:items=>calls.push(['choose',items])},router={push:v=>calls.push(['route',v])}
-  const args={computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
+  const args={Mount,useExtensions:()=>({actions:(mount,context)=>registeredActions(['flac-manager'],mount,context),open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])}),Puzzle:'Puzzle',computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
   const state=new Function(...Object.keys(args),handlers+'\nreturn {lyricActions,lyricAction,infoActions,infoAction}')(...Object.values(args))
   assert.deepEqual(state.lyricActions.value.map(x=>x.key),offline?['translation']:['translation','favorite','playlist']);state.lyricAction('translation');assert.equal(translation.value,false)
-  assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['favorite','playlist','flac']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac');assert.equal(calls.length,offline?0:3)
-  if(!offline)assert.deepEqual(calls[2],['route',{path:'/flac-manager',query:{scope:'track',id:'a'}}])
+  assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['favorite','playlist','flac-manager:track']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac-manager:track');assert.equal(calls.length,offline?0:3)
+  if(!offline)assert.deepEqual(calls[2],['extension','flac-manager:track',{scope:'track',id:'a'}])
   l.favoriteBusy.a=true;state.lyricAction('favorite');assert.equal(calls.length,offline?0:3)
-  t.value={id:'b',codec:'FLAC',available:0};assert.ok(!state.infoActions.value.some(x=>x.key==='flac'));state.infoAction('flac');assert.equal(calls.length,offline?0:3)
-  t.value={id:'c',codec:'AAC',available:1};assert.ok(!state.infoActions.value.some(x=>x.key==='flac'))
+  t.value={id:'b',codec:'FLAC',available:0};assert.ok(!state.infoActions.value.some(x=>x.key==='flac-manager:track'));state.infoAction('flac-manager:track');assert.equal(calls.length,offline?0:3)
+  t.value={id:'c',codec:'AAC',available:1};assert.ok(!state.infoActions.value.some(x=>x.key==='flac-manager:track'))
  }
  const info=text.slice(text.indexOf("mode==='info'&&t"),text.indexOf("mode==='signal'&&t"));assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.doesNotMatch(info,/<TrackCollectionActions|管理 FLAC<\/RouterLink>/)
 })
@@ -163,7 +163,7 @@ test('top bar follows routes and collection headings retain counts and capacity'
  const app=await src('App.vue'),download=await src('features/offline/DownloadsView.vue'),library=await src('views/LibraryView.vue')
  const r={path:'/albums',params:{}},l={playlists:[{id:'p',name:'My Playlist'}]},groups=[{items:[['/albums','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists','我的歌单']]}]
  const code=app.slice(app.indexOf('const pageTitle='),app.indexOf('const storage='))
- const title=new Function('computed','r','l','groups','extensions',code+'return pageTitle')(computed,r,l,ref(groups),{pages:()=>[{path:'/extensions/demo/track-info',label:'Demo · 曲目信息页面'}]})
+ const title=new Function('computed','r','l','groups','extensions',code+'return pageTitle')(computed,r,l,ref(groups),{pages:()=>registeredPages(['demo','flac-manager'])})
  for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/artists/7','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多'],['/extensions/demo/track-info','Demo · 曲目信息页面']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
  assert.match(app,/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
 })
@@ -173,10 +173,10 @@ test('album menu retains all original actions and uses the current album route',
  const text=await src('views/LibraryView.vue'),section=text.slice(text.indexOf("const albumActions="),text.indexOf('async function action(kind)'))
  const route={params:{id:'a'}},busy=ref(false),items=ref([{id:'1'}]),calls=[],router={push:value=>calls.push(['route',value])},action=key=>calls.push(['action',key])
  for(const downloads of [null,{}]){
-  const {albumActions,albumAction}=new Function('computed','busy','items','route','router','action','downloads','ListStart','ListPlus','Plus','Download','FileAudio','albumExtensionActions','extensions','album','Puzzle','Pencil','editingAlbum',section+'return {albumActions,albumAction}')(computed,busy,items,route,router,action,downloads,'ListStart','ListPlus','Plus','Download','FileAudio',ref([]),null,ref(null),'Puzzle','Pencil',ref(''))
-  assert.deepEqual(albumActions.value.map(x=>x.key),downloads?['next','queue','playlist','download','edit-meta','flac']:['next','queue','playlist','edit-meta','flac'])
+  const {albumActions,albumAction}=new Function('computed','busy','items','route','router','action','downloads','ListStart','ListPlus','Plus','Download','FileAudio','albumExtensionActions','extensions','album','Puzzle','Pencil','editingAlbum',section+'return {albumActions,albumAction}')(computed,busy,items,route,router,action,downloads,'ListStart','ListPlus','Plus','Download','FileAudio',ref(registeredActions(['flac-manager'],Mount.ALBUM_ACTIONS)),{open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])},ref(null),'Puzzle','Pencil',ref(''))
+  assert.deepEqual(albumActions.value.map(x=>x.key),downloads?['next','queue','playlist','download','edit-meta','flac-manager:album']:['next','queue','playlist','edit-meta','flac-manager:album'])
   if(downloads){assert.equal(albumActions.value.find(x=>x.key==='download').disabled,false);busy.value=true;assert.equal(albumActions.value.find(x=>x.key==='download').disabled,true);busy.value=false;items.value=[];assert.equal(albumActions.value.find(x=>x.key==='download').disabled,true);items.value=[{id:'1'}]}
-  calls.length=0;albumAction('queue');albumAction('playlist');if(downloads)albumAction('download');route.params.id='b';albumAction('flac');assert.deepEqual(calls,[['action','queue'],['action','playlist'],...(downloads?[['action','download']]:[]),['route',{path:'/flac-manager',query:{scope:'album',album:'b'}}]])
+  calls.length=0;albumAction('queue');albumAction('playlist');if(downloads)albumAction('download');route.params.id='b';albumAction('flac-manager:album');assert.deepEqual(calls,[['action','queue'],['action','playlist'],...(downloads?[['action','download']]:[]),['extension','flac-manager:album',{scope:'album',album:'b'}]])
  }
  const template=text.slice(text.indexOf('<template><section'),text.indexOf('<template v-else><div class="section-head"'))
  assert.match(template,/<UiActionMenu :key="route.params.id" outlined :items="albumActions"/)
@@ -193,7 +193,7 @@ test('mobile playback header spacing applies to all four detail views',async()=>
 })
 
 test('FLAC validation values retain order and distinguish alternatives',async()=>{
- const view=await src('extensions/mora/StructureValidation.vue'),info=await src('features/flac-manager/FileInformation.vue')
+ const view=await src('extensions/mora/StructureValidation.vue'),info=await src('extensions/flac-manager/FileInformation.vue')
  const fn=new Function(view.slice(view.indexOf('function validationValue('),view.indexOf('</script>'))+'return validationValue')()
  assert.equal(fn({name:'Padding length',actual:8600,expected:[40,8604,8618,8648,8662]}),8600)
  assert.equal(fn({name:'Padding length',expected:[40,8604,8618]},true),'40 / 8604 / 8618')
@@ -209,8 +209,8 @@ test('FLAC validation values retain order and distinguish alternatives',async()=
 
 
 test('FLAC validation displays failure details only and aligns PCM results',async()=>{
- const view=await src('extensions/mora/StructureValidation.vue'),info=await src('features/flac-manager/FileInformation.vue'),css=await src('features/flac-manager/manager.css')
- const manager=await src('features/flac-manager/FlacManagerView.vue'),host=await src('extensions/ExtensionHost.vue')
+ const view=await src('extensions/mora/StructureValidation.vue'),info=await src('extensions/flac-manager/FileInformation.vue'),css=await src('extensions/flac-manager/manager.css')
+ const manager=await src('extensions/flac-manager/FlacManagerView.vue'),host=await src('extensions/ExtensionHost.vue')
  assert.match(manager,/v-for="action in validationActions"[^>]+@click="openValidation\(action\)"/)
  assert.match(manager,/extensions\?\.actions\(Mount.FLAC_VALIDATION\)/);assert.doesNotMatch(manager,/Structure Validation|snapshot\.mora|validationOpen/)
  assert.match(host,/descriptionKey/)

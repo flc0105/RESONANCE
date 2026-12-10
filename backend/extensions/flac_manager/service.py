@@ -6,18 +6,12 @@ import os
 import secrets
 import shutil
 import subprocess
-from .reader import read,tags,streaminfo,block_summary,picture,Conflict,stat_key,digest
+from ...flac.reader import read,tags,streaminfo,block_summary,picture,Conflict,stat_key,digest,track_snapshot
 from .writer import plan,stage,frame_hash
-from ..artwork import folder_candidates
-from ..media_paths import hidden_media_path
+from ...artwork import folder_candidates
+from ...media_paths import hidden_media_path
 from PIL import Image
 from io import BytesIO
-
-def track_snapshot(library,id):
-    t=library.track(id)
-    if not t['available'] or t['codec']!='FLAC': raise ValueError('Select an available FLAC track')
-    return t,read(library.path(t))
-
 
 class Manager:
     def __init__(self,lib): self.lib=lib; self.secret=secrets.token_bytes(32)

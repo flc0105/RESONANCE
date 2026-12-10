@@ -1,3 +1,9 @@
+## v0.1.225 — FLAC Manager extension
+
+- Python full discovery: 375 collected, 338 passed, 37 skipped, no failures. FLAC Manager targeted: 19 collected, 18 passed, one skipped; actual FFmpeg FLAC fixtures exercise seven dispatch actions, byte-preserving picture transport, read-only preview, explicit save, frame/hash preservation, stale preview rejection, disable/re-enable and independent mora access. Flask/Werkzeug unavailable, HTTP auth/413/target-mismatch/legacy-route-removal tests supplied but skipped.
+- Node full suite: 326/326 passed. Covers registered action visibility, full page host, offline boundaries, Base64/Blob byte roundtrip and safe MIME handling, and previous regressions. Python compileall and 27 changed JS/MJS/Vue script syntax checks passed. Vite build attempted: vite not found; browser visual/HTTP integration not tested.
+- Service/writer business implementation unchanged apart from imports and moving the common track snapshot. No DB migration, new dependency or plugin-specific HTTP route. Apply the incremental patch and remove the 13 relocated files.
+
 ## v0.1.224 — Online Lyrics extension
 
 - Python discovery: 374 collected, 337 passed, 37 skipped, no failures. Direct ExtensionState tests exercise search, preview, save, local bilingual LRC/offset after disable, persisted disabled state and re-enable; original provider conversion, transport and file conflict tests remain. Flask unavailable; HTTP dispatch status and authentication tests are supplied but skipped. Temporary Flask installation attempted; package index had no matching distribution.

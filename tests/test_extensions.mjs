@@ -2,7 +2,7 @@ import {Mount} from '../frontend/src/extension-contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {registeredActions,registeredPages,pageContext,extensionName} from '../frontend/src/extensions/registry.js'
+import {registeredActions,registeredPages,pageContext,extensionName,explicitPageRoutes} from '../frontend/src/extensions/registry.js'
 
 const src=file=>readFile(new URL('../frontend/src/extensions/'+file,import.meta.url),'utf8')
 const ref=value=>({value})
@@ -27,7 +27,7 @@ async function hostFixture(dispatch=async()=>{}){
     watch:(get,fn)=>{callback=()=>{cleanup?.();cleanup=undefined;fn(get(),undefined,f=>cleanup=f)};callback()},
     api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise},
     registeredPages,pageContext,dispatch,
-    registeredActions:(ids,mount)=>registeredActions(ids,mount).map(a=>({...a,component:()=>{const d=deferred();loads.push(d);return d.promise}}))
+    registeredActions:(ids,mount,context)=>registeredActions(ids,mount,context).map(a=>({...a,component:()=>{const d=deferred();loads.push(d);return d.promise}}))
   }
   const {provideExtensions,useExtensions}=new Function(...Object.keys(dependencies),source+'\nreturn {provideExtensions,useExtensions}')(...Object.values(dependencies))
   const host=provideExtensions(()=>allowed,{push:route=>navigated.push(route)});assert.equal(useExtensions(),host)
@@ -109,7 +109,7 @@ test('album and folder menus forward the selected scope to the common host',asyn
   extensionAction(folderAction);assert.equal(menu.value,null)
   assert.deepEqual(opened.at(-1),[folderAction,{rootId:'R',path:'sub/disc',name:'disc'}])
   menu.value={root:'R',path:'sub/song.flac',track:{id:'T'}};extensionAction(folderAction);assert.equal(opened.length,2)
-  assert.match(folderText,/<template v-if="!menu.track"><button v-for="a in folderExtensionActions"/)
+  assert.match(folderText,/<template v-if="!menu.track"><button v-for="a in folderExtensionActions\.filter/)
 })
 
 async function integrityFixture(extensionId='integrity'){
@@ -351,7 +351,7 @@ test('dispatch wrapper sends exactly one envelope and preserves errors and resul
   const dispatch=new Function('api',source+'\nreturn dispatch')(api)
   const signal=new AbortController().signal
   assert.deepEqual(await dispatch('integrity','scan.report',{scanId:'X'},signal),{processed:64,items:[]})
-  assert.deepEqual(calls,[['/extensions/dispatch','POST',{extension:'integrity',action:'scan.report',params:{scanId:'X'}},signal]])
+  assert.deepEqual(calls,[['/extensions/dispatch','POST',{extension:'integrity',action:'scan.report',params:{scanId:'X'}},signal,{headers:{'X-Resonance-Extension':'integrity','X-Resonance-Action':'scan.report'}}]])
   const error=new Error('Extension unavailable');error.status=404
   const failed=new Function('api',source+'\nreturn dispatch')(async()=>{throw error})
   await assert.rejects(failed('demo','track.info',{}),e=>e===error&&e.status===404)
@@ -473,4 +473,30 @@ test('extension invocation owns confirmation and cancellation without returning 
   const controller=new AbortController();pending=invoke(controller.signal);await flush();controller.abort();assert.equal(await pending,undefined);loads[4].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
   pending=invoke();await flush();access(false);assert.equal(await pending,undefined);loads[5].resolve({default:'stale'});await flush();assert.equal(host.active.value,null)
   assert.equal(await invoke(),undefined);dispose()
+})
+
+test('FLAC Manager contributes only declared scopes, preserves route and disappears when disabled',async()=>{
+  const id='flac-manager',track={id:'T',codec:'FLAC',available:1}
+  const context={trackId:'T',track}
+  const [a]=registeredActions([id],Mount.TRACK_ACTIONS,context)
+  assert.equal(a.label,'管理 FLAC');assert.equal(a.icon,'file-audio')
+  for(const t of [{...track,available:0},{...track,codec:'AAC'}])assert.deepEqual(registeredActions([id],Mount.TRACK_ACTIONS,{trackId:'T',track:t}),[])
+  const [page]=registeredPages([id]);assert.equal(page.path,'/flac-manager');assert.equal(page.layout,'full');assert.equal(pageContext(page,{scope:'track'}),null)
+  assert.deepEqual(pageContext(page,a.pageContext(context)),{scope:'track',id:'T'})
+  const [folder]=registeredActions([id],Mount.FOLDER_ACTIONS)
+  assert.deepEqual(pageContext(page,folder.pageContext({rootId:'R',path:''})),{scope:'folder',root:'R',folder:''})
+  assert.equal(explicitPageRoutes().find(p=>p.path===page.path).meta.extensionPage,true)
+  const {host,calls,navigated,access}=await hostFixture();access(true);calls[0].resolve([id,'mora']);await flush()
+  await host.open(a,context);assert.deepEqual(navigated,[{path:'/flac-manager',query:{scope:'track',id:'T'}}])
+  const off=host.manage(id,false);calls[1].resolve([{id,state:'disabled'},{id:'mora',state:'enabled'}]);await off
+  assert.deepEqual(host.actions(Mount.TRACK_ACTIONS,context),[]);assert.equal(host.location(a,context),null);await host.open(a,context);assert.equal(navigated.length,1)
+  assert.equal(host.actions(Mount.FLAC_VALIDATION).length,1)
+})
+
+test('FLAC original picture transport preserves bytes and constrains Blob MIME',async()=>{
+  const {imageBlob}=await import('../frontend/src/extensions/flac-manager/transport.js')
+  const base64=Buffer.from([0,128,255,17]).toString('base64')
+  for(const [mime,expected] of [['image/png','image/png'],['image/svg+xml','application/octet-stream']]){
+    const blob=imageBlob({mime,base64});assert.equal(blob.type,expected);assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())],[0,128,255,17])
+  }
 })

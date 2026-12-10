@@ -11,6 +11,7 @@ from .qobuz.service import QobuzDownloader
 from .organizer.service import AlbumOrganizer
 from .metadata_manager.service import MetadataManager
 from .online_lyrics.service import OnlineLyrics
+from .flac_manager.actions import FlacManager
 
 EXTENSIONS = {
     'demo': DemoService,
@@ -21,6 +22,7 @@ EXTENSIONS = {
     'organizer': AlbumOrganizer,
     'metadata-manager': MetadataManager,
     'online-lyrics': OnlineLyrics,
+    'flac-manager': FlacManager,
 }
 
 
@@ -47,9 +49,16 @@ def register_extensions(app, library):
 
     @app.post('/api/extensions/dispatch')
     def extension_dispatch():
+        # The declared target is used only for admission and the pre-parse size limit.
+        extension_id = request.headers.get('X-Resonance-Extension')
+        action = request.headers.get('X-Resonance-Action')
+        if extension_id is not None or action is not None:
+            request.max_content_length = state.request_limit(extension_id, action, app.config['MAX_CONTENT_LENGTH'])
         payload = request.get_json()
         if not isinstance(payload, dict):
             raise ValueError('JSON object required')
+        if (extension_id is not None or action is not None) and (extension_id != payload.get('extension') or action != payload.get('action')):
+            raise ValueError('Dispatch target mismatch')
         return jsonify(ok=True, data=state.dispatch(payload.get('extension'), payload.get('action'), payload.get('params')))
 
     @app.after_request
