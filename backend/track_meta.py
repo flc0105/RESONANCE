@@ -144,9 +144,12 @@ def save_changes(c, album_id, changes):
         if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) != set(meta):
             raise ValueError('无效曲目元数据字段')
         for field, values in meta.items():
-            if not isinstance(sources[field], str) or not sources[field].strip() or sources[field].strip() == 'tag' or len(sources[field]) > 100:
+            if not isinstance(sources[field], str) or not sources[field].strip() or len(sources[field]) > 100:
                 raise ValueError('无效曲目元数据来源')
         meta = {field: field_values(field, values) for field, values in meta.items()}
+        if any(source.strip() == 'tag' and (source != 'tag' or field not in ('composer', 'isrc') or not meta[field])
+               for field, source in sources.items()):
+            raise ValueError('无效曲目元数据来源')
         seen.add(tid)
         cleaned.append((tid, {'meta': meta, 'sources': sources}))
     for tid, overlay in cleaned:

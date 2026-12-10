@@ -106,8 +106,28 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['sources']['composer'],'tag')
         with self.lib.db() as c:self.lib.index_track(c,self.rows[1])
         self.assertEqual(self.lib.track('b')['track_meta']['meta']['composer'],['A','B'])
-        for changes in ([change('b',['A']),change('b',['B'])],[change('b','A')],[change('b',['A'],'tag')]):
+        for changes in ([change('b',['A']),change('b',['B'])],[change('b','A')],[change('b',[],'tag')]):
             with self.assertRaises(ValueError):save_meta(self.lib,'album',{}, {},changes)
+
+    def test_adopt_tag_recommendations_persist_as_standard_overlays(self):
+        from backend.sources import MORA_ISRC
+        tags = [('COMPOSER','Local'),(MORA_ISRC,'jp-abc-25-12345'),('ISRC','USABC2512345')]
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps(tags),'a'))
+        row=album_tracks(self.lib,'album')[0]
+        self.assertEqual(row['saved_track_meta'],{'meta':{},'sources':{}})
+        self.assertEqual(row['tag_meta'],{'composer':['Local'],'isrc':['JPABC2512345']})
+        payload=dict(id='a',meta=row['tag_meta'],sources={'composer':'tag','isrc':'tag'})
+        save_meta(self.lib,'album',{}, {},[payload])
+        self.assertEqual(album_tracks(self.lib,'album')[0]['saved_track_meta'],{k:payload[k] for k in ('meta','sources')})
+        self.assertEqual(self.lib.track('a',True)['tags'],[list(v) for v in tags])
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('COMPOSER','Changed'),('ISRC','GBABC2512345')]),'a'))
+        save_meta(self.lib,'album',{}, {},[payload])
+        self.assertEqual(self.lib.track('a')['track_meta']['meta'],payload['meta'])
+        save_meta(self.lib,'album',{}, {},[dict(id='a',meta={},sources={})])
+        self.assertEqual(album_tracks(self.lib,'album')[0]['saved_track_meta'],{'meta':{},'sources':{}})
+        self.assertEqual(self.lib.track('a')['track_meta']['meta'],{'composer':['Changed'],'isrc':['GBABC2512345']})
 
     def test_all_track_fields_explicit_empty_override_original_tags(self):
         tags = [('COMPOSER', 'Local composer'), ('LYRICIST', 'Local writer'), ('GENRE', 'Rock')]

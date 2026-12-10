@@ -95,6 +95,23 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_adopted_tag_values_count_as_saved_without_changing_source_policy(self):
+        fields={'album':[],'track':['composer','isrc']}
+        before=self.preview(fields)
+        self.assertEqual({w['field']:w['value'] for w in before['writes'] if w['trackId']=='a'},
+                         {'composer':['Remote C'],'isrc':['USABC2512345']})
+        from backend.track_meta import album_tracks
+        row=album_tracks(self.lib,'album')[0]
+        meta={**row['saved_track_meta']['meta'],**{k:row['tag_meta'][k] for k in fields['track']}}
+        sources={**row['saved_track_meta']['sources'],**{k:'tag' for k in fields['track']}}
+        save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},[dict(id='a',meta=meta,sources=sources)])
+        after=self.preview(fields)
+        self.assertFalse(any(w['trackId']=='a' for w in after['writes']))
+        self.assertFalse(any(w.get('trackId')=='a' for w in after['skipped']))
+        with self.lib.db() as c:self.assertEqual(saved(c,'a')['sources'],sources)
+        self.assertEqual(self.svc.policy()['track']['isrc'][0],'apple')
+        self.assertEqual(self.svc.policy()['track']['composer'][0],'mora')
+
     def test_isrc_mismatch_uses_original_tags_and_saved_values_only(self):
         from backend.sources import MORA_ISRC
         from backend.track_meta import save_changes, put
