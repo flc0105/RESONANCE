@@ -957,3 +957,8 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python Provider Registry / Metadata Manager / Batch Fill / Organizer 专项 45/45 通过；覆盖默认核心角色、补充来源字段可见性、来源规范及自动回退隔离、批量缓存分类、商品关联与保存来源、旧安装配置角色转换及停用状态保留、重复加载幂等、非法及冲突角色拒绝。Python 全量测试本轮超时，未取得最终统计（运行过程中已有一项错误），不计为通过。
 - Node 项目测试 308/308、frontend/tests 29/29，共 337/337；变更 Python 文件 AST、JavaScript 与 Vue script 语法检查通过。原三平台预制配置、默认来源规范、OTOTOY 请求/映射 Handler 不变；未执行完整 Vite 构建（依赖未安装）、浏览器联调及在线平台测试。
 - 后端以 ProviderRole 枚举作为内部角色定义，前端以共享冻结枚举及判断函数消费 API 角色；旧声明仅在已安装配置加载时转换，写回后执行统一新标准。未找到 apply_rch_patch.py，采用原始基线及连续补丁重建、ZIP CRC 与逐文件覆盖比对验证。
+
+## v0.1.212 Partial 筛选
+
+- Python Batch Fill / Provider Registry / Metadata Manager / Organizer 专项 47/47 通过（Batch Fill 12/12）；Node 项目测试 309/309、frontend/tests 29/29，共 338/338。覆盖本地少于、等于、多于远程，多个来源总数冲突，缺少有效缓存、Apple 未完整加载、补充来源隔离、重新扫描及列表刷新、原筛选和选择行为；只读列表不发起网络请求或改写数据库。
+- Python AST、Vue script 语法检查通过。Chromium 使用实际页签 CSS 和模拟计数，在 320/360/390/740/1200px 检查六个页签同排、等高、无溢出（独立布局测试，非完整应用）。Vite 构建已尝试，因缺少 Vite 未完成；未进行完整浏览器联调。未找到 apply_rch_patch.py，使用完整基线和连续补丁重建、ZIP CRC 和逐文件覆盖比对验证。

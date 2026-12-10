@@ -95,7 +95,7 @@ test('completed tab requires usable cache and zero fillable counts; reload updat
  const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{album:{},track:{}}})},'tab,tabs,filtered,keyword,chosen,selected,shownSelectable,filteredSelectable,toggle,reload')
  const ids=()=>vm.filtered.value.map(a=>a.albumId)
  await mount()
- assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',3],['cached','已缓存',6],['uncached','未缓存',5],['completed','已补全',3],['all','全部专辑',11]])
+ assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',3],['cached','已缓存',6],['uncached','未缓存',5],['completed','已补全',3],['partial','Partial',0],['all','全部专辑',11]])
  assert.deepEqual(ids(),['album-only','track-only','both'])
  vm.tab.value='completed';assert.deepEqual(ids(),['zero-cached','zero-missing','mixed-cached']);assert.equal(vm.shownSelectable.value.length,0);assert.equal(vm.filteredSelectable.value.length,0)
  vm.toggle(ids(),true);assert.deepEqual(vm.selected.value,['album-only','track-only','both'])
@@ -109,6 +109,21 @@ test('completed tab requires usable cache and zero fillable counts; reload updat
  albums=albums.map(a=>a.albumId==='album-only'?album('album-only','cached',0,0,0):a.albumId==='zero-bound'?album('zero-bound','cached',0,1):a.albumId==='zero-unbound'?album('zero-unbound','cached',0,0):a.albumId==='zero-cached'?album('zero-cached','bound',0,0):a)
  await vm.reload();vm.tab.value='completed';assert.deepEqual(ids(),['album-only','zero-missing','zero-unbound','mixed-cached']);assert.deepEqual(vm.selected.value,['track-only','both']);assert.equal(vm.tabs.value.find(t=>t.id==='completed').n,4)
  vm.tab.value='uncached';assert.deepEqual(ids(),['zero-cached','mixed-no-cache','no-provider','unbound-no-missing']);assert.equal(vm.tabs.value.find(t=>t.id==='uncached').n,4);assert.equal(vm.tabs.value.find(t=>t.id==='cached').n,7)
- assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/)
+ assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/)
  assert.match(text,/aria-label="专辑筛选"/);assert.doesNotMatch(text,/label:'已关联'|tab.value==='bound'/)
+})
+
+
+test('Partial is independent of metadata completion and preserves selection on refresh',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue');let mount
+ const album=(id,partial,n=0)=>({albumId:id,title:id,artist:'Artist',partial,tracks:2,remoteTrackCount:partial?3:2,status:{apple:'cached'},counts:{album:n,track:0}})
+ let albums=[album('partial-fillable',true,1),album('partial-completed',true),album('complete',false,1),{...album('unknown',false),remoteTrackCount:null,status:{apple:'bound'}}]
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,tabs,filtered,keyword,selected,shownSelectable,reload')
+ const ids=()=>vm.filtered.value.map(a=>a.albumId)
+ await mount();vm.tab.value='partial';assert.deepEqual(ids(),['partial-fillable','partial-completed']);assert.equal(vm.tabs.value.find(t=>t.id==='partial').n,2)
+ assert.deepEqual(vm.shownSelectable.value.map(a=>a.albumId),['partial-fillable']);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
+ vm.keyword.value='completed';assert.deepEqual(ids(),['partial-completed']);vm.keyword.value='';vm.tab.value='completed';assert.deepEqual(ids(),['partial-completed'])
+ albums=albums.map(a=>a.albumId==='partial-fillable'?{...a,partial:false,tracks:3}:a)
+ await vm.reload();vm.tab.value='partial';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.tabs.value.find(t=>t.id==='partial').n,1);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
+ assert.match(text,/tab==='partial'[^>]*>[^<]*{{a.remoteTrackCount}}/)
 })

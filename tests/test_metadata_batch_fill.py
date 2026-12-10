@@ -95,6 +95,61 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_partial_uses_consistent_cached_core_counts_and_refreshes(self):
+        def row(aid='album'):
+            return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']==aid)
+
+        before = self.db_state()
+        self.assertEqual((row()['partial'], row()['remoteTrackCount']), (False, 2))
+        self.assertEqual((row('unlinked')['partial'], row('unlinked')['remoteTrackCount']), (False, None))
+        self.assertEqual(self.db_state(), before)
+        # A mismatched release is not evidence of a partial album.
+        self.mora_data['trackList'].append(dict(musicId='3', title='C', trackNo=3, duration=100))
+        self.cache_mora()
+        self.assertEqual((row()['partial'], row()['remoteTrackCount']), (False, None))
+        save_identifiers(self.lib,'album',{'apple':None})
+        before = self.db_state()
+        result = row()
+        self.assertEqual((result['partial'], result['tracks'], result['remoteTrackCount']), (True, 2, 3))
+        self.assertEqual(result['status'], {'apple':'unbound','mora':'cached','qobuz':'bound'})
+        self.assertEqual(self.db_state(), before)
+        # The same cached evidence is re-evaluated after a local rescan.
+        with self.lib.db() as c:
+            self.lib.index_track(c,local('d','D',3))
+        self.assertEqual((row()['partial'],row()['remoteTrackCount']), (False,3))
+        with self.lib.db() as c:
+            self.lib.index_track(c,local('e','E',4))
+        self.assertFalse(row()['partial'])
+        save_identifiers(self.lib,'album',{'mora':None})
+        self.assertEqual((row()['partial'],row()['remoteTrackCount']), (False,None))
+        for network in self.network: network.assert_not_called()
+
+    def test_partial_ignores_incomplete_and_supplemental_candidates(self):
+        save_identifiers(self.lib,'album',{'mora':None})
+        broken = apple_response([apple_song('1','A',1)])
+        broken['data'][0]['attributes']['trackCount'] = 4
+        broken['data'][0]['relationships']['tracks']['next'] = '/next'
+        self.cache.save(*cache_key('apple','123'),json.dumps(broken))
+        pid = '1266083'
+        from backend.extensions.catalog.ototoy import BASE, MARKER
+        data = {'album':{'og:url':f'{BASE}/_/default/p/{pid}', 'og:title':'Album / Artist on OTOTOY Music Store',
+                         'og:description':MARKER+' description'},
+                'track_response':{'result':'OK','count':3,'tracks':[
+                    dict(pcode=pid,code=str(i),title=f'Song {i}',ptitle='Album',aname='Artist',track_num=str(i)) for i in range(1,4)]}}
+        self.cache.save(*cache_key('ototoy',pid),json.dumps(data))
+        save_meta(self.lib,'album',{}, {},links={'ototoy':pid})
+        # Confirm this is a usable supplemental cache with a larger count.
+        manual = self.svc.fetch_metadata({'albumId':'album','provider':'ototoy','field':'description','url':pid})
+        self.assertEqual((manual['tracks'],manual['cacheOrigin']),(3,'cache'))
+        before = self.db_state()
+        result = next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        self.assertFalse(result['partial'])
+        self.assertIsNone(result['remoteTrackCount'])
+        self.assertEqual(result['status'],{'apple':'bound','mora':'unbound','qobuz':'bound'})
+        self.assertNotIn('ototoy',result['links'])
+        self.assertEqual(self.db_state(),before)
+        for network in self.network: network.assert_not_called()
+
     def test_tag_suggestions_do_not_skip_composer_and_isrc_and_are_persisted(self):
         fields={'album':[],'track':['composer','isrc']}
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
