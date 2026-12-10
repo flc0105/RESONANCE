@@ -55,7 +55,11 @@ class MetadataManager:
         pass  # Registry drains synchronous requests before closing.
 
     def policy(self):
-        return validate_profile(json.loads(self.policy_path.read_text(encoding='utf-8')))
+        profile=validate_profile(json.loads(self.policy_path.read_text(encoding='utf-8')))
+        # Supplemental providers stay outside the core source policy, even in an edited policy file.
+        registry=self.metadata.registry
+        return {scope:{field:[p for p in providers if not registry.is_supplemental(p)]
+                       for field,providers in fields.items()} for scope,fields in profile.items()}
 
     def reload_providers(self, params):
         with self.lock:
@@ -69,11 +73,14 @@ class MetadataManager:
             field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)]
                                       for field in fields} for scope, fields in FIELD_KEYS.items()}
             return {'profile': profile, 'fieldProviders': field_providers,
-                    'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(), 'providerPath': str(registry.path)}
+                    'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(role=None), 'providerPath': str(registry.path)}
 
     def save_settings(self, params):
         with self.lock:
-            atomic_json(self.policy_path, validate_profile(params.get('profile')))
+            profile=validate_profile(params.get('profile'))
+            if any(self.metadata.registry.is_supplemental(p) for fields in profile.values() for providers in fields.values() for p in providers):
+                raise ValueError('仅手动来源不能加入来源获取规范')
+            atomic_json(self.policy_path, profile)
         return self.get_settings({})
 
     def providers(self, params):
@@ -83,7 +90,7 @@ class MetadataManager:
         scope, key = ('track', TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album', field)
         if not isinstance(key,str) or key not in FIELD_KEYS[scope]:
             raise ValueError('无效元数据字段')
-        return self.metadata.registry.ids()
+        return self.metadata.registry.field_ids(scope,key)
 
     def check_provider(self, params):
         if params.get('provider') not in self.providers(params):
@@ -106,7 +113,9 @@ class MetadataManager:
                 if norm(key)==PRODUCT and value: catalogs.add(value)
                 if norm(key)==TRACK and value: ids.add(value)
             qobuz_ids.append(qobuz_tag_id(fields))
-        result=dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=self.providers(params),registrySignature=self.metadata.registry.signature())
+        providers=self.providers(params)
+        links={p:ref for p,ref in links.items() if not self.metadata.registry.is_supplemental(p) or p in providers}
+        result=dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=providers,registrySignature=self.metadata.registry.signature())
         if params.get('field') != 'identifiers':
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
@@ -178,11 +187,14 @@ class MetadataManager:
         local = self.metadata_context(dict(params, field='identifiers'))
         profile = profile if profile is not None else self.policy()
         actions = {key: action for action, key in TRACK_FIELDS.items()} if scope == 'track' else {}
-        fields = [(actions.get(key, key), profile[scope][key]) for key in FIELD_KEYS[scope]]
+        fields = [(actions.get(key, key), [p for p in profile[scope][key] if not self.metadata.registry.is_supplemental(p)]) for key in FIELD_KEYS[scope]]
         if only_fields is not None:
             fields = [(f, p) for f, p in fields if f in only_fields]
         pending = params.get('pendingLinks', {})
-        if not isinstance(pending, dict) or set(pending) - set(self.metadata.registry.ids()):
+        if not isinstance(pending, dict):
+            raise ValueError('无效平台商品关联')
+        pending={p:v for p,v in pending.items() if not self.metadata.registry.is_supplemental(p)}
+        if set(pending) - set(self.metadata.registry.ids()):
             raise ValueError('无效平台商品关联')
         refs = dict(local['links'])
         for provider, value in pending.items():

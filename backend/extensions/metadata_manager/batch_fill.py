@@ -35,7 +35,8 @@ def signature(plan):
 def plan_album(service, c, aid, fields, profile):
     rows = track_meta.album_rows(c, aid)
     album = album_meta.get_meta(c, aid)
-    links = album_meta.links_for(c, aid)
+    links = {p:ref for p,ref in album_meta.links_for(c, aid).items()
+             if not service.metadata.registry.is_supplemental(p)}
     effective_album = effective_metadata.album(c, aid, rows, album)['meta']
     protected = service.library.artists.rules.protected
     overlays = track_meta.overlays_for(c, rows)
@@ -74,6 +75,7 @@ def plan_album(service, c, aid, fields, profile):
         attempts=[]
         for p in profile[scope][field]:
             registry=service.metadata.registry
+            if registry.is_supplemental(p): continue
             if p not in registry.ids(): state=('unavailable','provider_disabled','来源已停用或未注册')
             elif not registry.supports(p,scope,field): state=('unsupported','field_unsupported','平台不提供此字段')
             elif not links.get(p): state=('unavailable','not_linked','未关联商品')

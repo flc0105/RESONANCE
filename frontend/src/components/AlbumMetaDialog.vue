@@ -9,6 +9,7 @@ import {api} from '../api.js'
 import {dispatch} from '../extensions/dispatch.js'
 import {defaultGenres} from '../extensions/shared/catalog/genre.js'
 import {albumFields as fields,trackFields} from '../extensions/shared/catalog/fields.js'
+import {isSupplemental} from '../extensions/shared/catalog/providers.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
@@ -80,12 +81,15 @@ const controller=new AbortController()
 const providerDetails=ref([])
 const sourceOptions=computed(()=>{
   const saved=[...Object.values(sources.value),...trackRows.value.flatMap(t=>Object.values(t.sources))]
-  const values=new Map(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label]))
-  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value))values.set(value,value)
+  const supplemental=new Set(providerDetails.value.filter(isSupplemental).map(p=>p.id))
+  const values=new Map(providerDetails.value.filter(p=>!isSupplemental(p)).map(p=>[p.id,p.sourceLabel||p.label]))
+  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value)&&!supplemental.has(value))values.set(value,value)
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
 function sourceValue(value){return value&&value!=='tag'?value:'custom'}
-function sourceLabel(value){return value==='tag'?'标签':value?sourceOptions.value.find(option=>option.value===value)?.label||value:''}
+function sourceLabel(value){const p=providerDetails.value.find(p=>p.id===value);return value==='tag'?'标签':value?p?.sourceLabel||p?.label||sourceOptions.value.find(option=>option.value===value)?.label||value:''}
+// Keep the adopted supplemental provenance visible only on its own field, not as a selectable source elsewhere.
+function fieldSourceOptions(value){return providerDetails.value.some(p=>p.id===value&&isSupplemental(p))?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
 onMounted(async()=>{if(!associationActions.value.length)return;try{const data=await dispatch('metadata-manager','settings.get',{},controller.signal);if(alive)providerDetails.value=data.providerDetails||[]}catch(e){/* Saved source identities remain available even if the registry is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
@@ -170,7 +174,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div class="album-meta-label">
           <label v-if="f.key!=='genre'" :for="'album-meta-'+f.key">{{f.label}}</label><span v-else>{{f.label}}</span>
           <div class="album-meta-actions">
-            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sourceValue(sources[f.key])" :options="sourceOptions" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
+            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sourceValue(sources[f.key])" :options="fieldSourceOptions(sources[f.key])" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
             <button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><Puzzle class="ic"/>获取</button>
           </div>
         </div>
@@ -191,7 +195,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
           <span class="track-meta-title" :title="t.title">{{t.title}}</span>
           <input v-if="trackField==='copyright'||trackField==='isrc'||trackField==='release_date'" class="field" :placeholder="trackField==='release_date'?'YYYY-MM-DD':undefined" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
           <UiTokenInput v-else :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
-          <UiSelect v-if="Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="sourceValue(t.sources[trackField])" :options="sourceOptions" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>{t.sources[trackField]=v;t.dirty=true}"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <UiSelect v-if="Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="sourceValue(t.sources[trackField])" :options="fieldSourceOptions(t.sources[trackField])" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>{t.sources[trackField]=v;t.dirty=true}"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
           <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="移除元数据" aria-label="移除元数据" @click="resetTrack(t,trackField)"><RotateCcw class="ic"/></button><span v-else></span>
         </div>
       </div></div>

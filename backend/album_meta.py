@@ -68,7 +68,7 @@ def updated_identifiers(c, album_id, changes):
     if changes is None:
         return result
     registry=registry_for_connection(c)
-    if not isinstance(changes, dict) or set(changes) - set(registry.ids()):
+    if not isinstance(changes, dict) or set(changes) - set(registry.ids(role=None)):
         raise ValueError('无效平台商品关联')
     for provider, value in changes.items():
         if value is None:

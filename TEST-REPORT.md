@@ -945,3 +945,15 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 
 - Node 全量 336/336、批量补全前端专项 7/7、Python 批量补全专项 10/10 通过；Vue script 语法通过。覆盖已缓存与未缓存互补、未关联、仅关联无缓存、混合平台状态、无平台、关键词、选择及刷新后缓存建立和失效时的分类。保留已补全的缓存前置条件和零值判断。
 - Chromium 使用实际页签结构和组件 CSS、模拟数量，在 320/390/740/1200px 视口验证五个页签同一行、等高且无溢出；移动端标签与数量上下排列。未执行完整应用浏览器联调、Vite 构建（缺前端依赖）。未找到 apply_rch_patch.py，独立执行 ZIP CRC 和完整基线覆盖校验。
+
+## v0.1.210 OTOTOY 手动简介来源
+
+- 最终 Python 全量发现 348 项：311 通过、36 跳过、1 项导入失败（`migrate_metadata_cache` 模块缺失，在原 v0.1.209 基线上独立复现）。Provider Registry 专项 8/8（含 5 个 OTOTOY 新测试）、Metadata Manager 4/4、Batch Fill 10/10、Organizer 22/22。Python 编译检查通过。Node 全量 337/337，通过新增的小窗口主动选择及来源标记/identifier 保存回归。前端完整 Vite 构建无法执行（当前环境未安装 Vite）；未进行浏览器真实应用联调。
+- 使用用户提供的 HAR 响应离线回放 gzip 搜索，准确区分鹿乃BEST 的 1137722（24bit/96kHz）和 1137723（16bit/44.1kHz），各 15 首。用户实测曲目 JSON 的 1266083（1 首）和 1137723（15 首）在模拟 OG 响应下经实际 Provider 提取通过。测试覆盖 Referer、gzip、空结果、异常搜索响应、Head 分段读取、重复 OG 属性、SEO 前缀及 HTML 实体、简介为空、商品 ID 与曲目完整性验证、缓存复用。当前环境无法解析 ototoy.jp；本次集成的实际在线请求需在用户环境验收。
+- 自动隔离：原三平台预制配置及 source-policy.json 字节一致；仅手动 Provider 不出现在来源规范、商品关联、一键搜索、Organizer 或批量补全平台状态，直接调用不允许的入口被拒绝。手工编辑来源规范仍不能触发自动获取。仅有 OTOTOY identifier 和缓存的专辑在批量补全中仍属未缓存；普通平台简介为空也不会自动回退 OTOTOY。手动采用简介后仅保存 Description 和 provenance/商品 ID，其他字段不映射；缓存仅包含 OG 与原生曲目 JSON，不保存 HTML。停用、删除已安装配置及隔离目录中移除两个平台文件均通过验证，已保存数据保留。
+
+## v0.1.211 Provider 业务角色
+
+- Python Provider Registry / Metadata Manager / Batch Fill / Organizer 专项 45/45 通过；覆盖默认核心角色、补充来源字段可见性、来源规范及自动回退隔离、批量缓存分类、商品关联与保存来源、旧安装配置角色转换及停用状态保留、重复加载幂等、非法及冲突角色拒绝。Python 全量测试本轮超时，未取得最终统计（运行过程中已有一项错误），不计为通过。
+- Node 项目测试 308/308、frontend/tests 29/29，共 337/337；变更 Python 文件 AST、JavaScript 与 Vue script 语法检查通过。原三平台预制配置、默认来源规范、OTOTOY 请求/映射 Handler 不变；未执行完整 Vite 构建（依赖未安装）、浏览器联调及在线平台测试。
+- 后端以 ProviderRole 枚举作为内部角色定义，前端以共享冻结枚举及判断函数消费 API 角色；旧声明仅在已安装配置加载时转换，写回后执行统一新标准。未找到 apply_rch_patch.py，采用原始基线及连续补丁重建、ZIP CRC 与逐文件覆盖比对验证。
