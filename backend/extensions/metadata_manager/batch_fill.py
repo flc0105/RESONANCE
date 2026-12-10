@@ -144,9 +144,15 @@ def plan_album(service, c, aid, fields, profile):
             writes.append(dict(scope='track', field=field, trackId=row['id'], title=row['title'], disc=row['disc'],
                                track=row['track'], value=value, source=source))
     counts = {s: sum(w['scope'] == s for w in writes) for s in fields}
+    # Only confirmed, usable Core candidates contribute to release completeness.
+    # Different track counts may represent different editions; leave those unresolved.
+    totals = {n for candidate in candidates.values()
+              if type(n := candidate.get('tracks')) is int and n > 0}
+    remote_count = next(iter(totals)) if len(totals) == 1 else None
     first = rows[0]
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
+                remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
                 skipped=skipped, fields=fields, writes=writes, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
 
