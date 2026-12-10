@@ -134,6 +134,28 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertEqual(set(self.rows()),{'A / B','C'});self.assertEqual(self.rows()['C']['count'],1)
         self.assertEqual(path.read_bytes(),before)
 
+    def test_artist_primary_release_type_reads_saved_metadata_only(self):
+        from backend.album_meta import save_meta
+        with self.lib.db() as c:
+            for tid,primary in [('a','Lead'),('b','Lead'),('c','Other'),('d','Lead')]:
+                self.lib.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist='Lead',albumartist=primary,
+                    album=tid,album_id=tid,codec='FLAC',available=int(tid!='d'),tags=json.dumps([['ARTIST','Lead'],['ALBUMARTIST',primary],['RELEASETYPE','EP'],['COMPOSER','Lead']])))
+        identity=self.rows()['Lead']['id']
+        save_meta(self.lib,'a',{'release_type':'Album'},{'release_type':'custom'})
+        save_meta(self.lib,'c',{'release_type':'Single'},{'release_type':'custom'})
+        detail=self.lib.artist_detail(identity)
+        self.assertEqual({a['id']:a['release_type'] for a in detail['primary']},{'a':'Album','b':None})
+        self.assertEqual([a['id'] for a in detail['appearances']],['c'])
+        self.assertNotIn('release_type',detail['appearances'][0])
+        self.assertTrue(all('release_type' not in a for a in self.lib.albums()['items']))
+        composer=self.lib.artist_detail(identity,'composer')['primary']
+        self.assertEqual({a['id'] for a in composer},{'a','b','c'})
+        self.assertTrue(all('release_type' not in a for a in composer))
+        save_meta(self.lib,'a',{'release_type':'EP'},{})
+        self.assertEqual(self.lib.artist_detail(identity)['primary'][0]['release_type'],'EP')
+        save_meta(self.lib,'a',{}, {})
+        self.assertTrue(all(a['release_type'] is None for a in self.lib.artist_detail(identity)['primary']))
+
     def test_primary_and_participation_share_identity_and_complete_album_rows(self):
         self.rules(separators=[' & '],aliases={'Lead alias':'Lead'},protected_names=['MYTH & ROID'])
         def add(tid,album,artists,albumartists=None,available=1,year='2024'):

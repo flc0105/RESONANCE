@@ -3,7 +3,7 @@ import ArtistMergePreview from '../components/ArtistMergePreview.vue'
 import ArtistCredit from '../components/ArtistCredit.vue'
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue'
 import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
-import {ChevronRight,Play,Pause,Star,StarOff,ListMusic,Tags,Plus,X} from 'lucide-vue-next'
+import {ChevronRight,Play,Pause,Star,StarOff,ListMusic,Tags,Plus,X,Layers} from 'lucide-vue-next'
 import {api,query,time} from '../api'
 import {useLibrary} from '../stores/library'
 import {usePlayer} from '../stores/player'
@@ -41,6 +41,16 @@ function sortAlbums(rows){return [...(rows||[])].sort((a,b)=>{
   return (sort.value==='asc'?1:-1)*String(a.year||'').localeCompare(String(b.year||''),undefined,{numeric:true})||name
 })}
 const primary=computed(()=>sortAlbums(detail.value?.primary)),appearances=computed(()=>sortAlbums(detail.value?.appearances))
+const groupByReleaseType=ref(false)
+const releaseGroups=computed(()=>{
+  if(composer.value)return []
+  const groups=new Map(['Album','EP','Single','Compilation',''].map(type=>[type,[]]))
+  for(const album of primary.value)(groups.get(album.release_type)||groups.get('')).push(album)
+  return [...groups].filter(([,albums])=>albums.length).map(([type,albums])=>({type,albums}))
+})
+const canGroupByReleaseType=computed(()=>releaseGroups.value.length>1)
+watch([peoplePath,()=>route.params.id],()=>{groupByReleaseType.value=false})
+watch(detail,value=>{if(value&&!canGroupByReleaseType.value)groupByReleaseType.value=false})
 const favorites=computed(()=>detail.value?.favorites||[])
 function remember(path){const pane=view.value?.closest('.main');if(pane&&readyPath===path)libraryPositions.remember(path,pane.scrollTop,0)}
 onBeforeRouteLeave((to,from)=>remember(from.fullPath))
@@ -130,8 +140,14 @@ async function saveAliases(){
       </ArtistHero>
     </ArtistActions>
     <section class="artist-section" aria-labelledby="primary-albums-heading">
-      <div class="section-title"><h2 id="primary-albums-heading">{{composer?'收录专辑':'主创专辑'}} <span class="count">{{primary.length}} 张</span></h2><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div>
-      <div v-if="primary.length" class="album-grid artist-albums"><AlbumCard v-for="album in primary" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无{{composer?'收录专辑':'主创专辑'}}</p>
+      <div class="section-title"><h2 id="primary-albums-heading">{{composer?'收录专辑':'主创专辑'}} <span class="count">{{primary.length}} 张</span></h2><div class="artist-album-actions"><button v-if="canGroupByReleaseType" type="button" class="icon-btn artist-group-toggle" :aria-pressed="groupByReleaseType" aria-label="按发行类别分组" title="按发行类别分组" @click="groupByReleaseType=!groupByReleaseType"><Layers class="ic"/></button><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div></div>
+      <template v-if="groupByReleaseType&&canGroupByReleaseType">
+        <div v-for="group in releaseGroups" :key="group.type" class="artist-release-group">
+          <h3>{{group.type||'未分类'}} <span class="count">{{group.albums.length}} 张</span></h3>
+          <div class="album-grid artist-albums"><AlbumCard v-for="album in group.albums" :key="album.id" :album="album"/></div>
+        </div>
+      </template>
+      <div v-else-if="primary.length" class="album-grid artist-albums"><AlbumCard v-for="album in primary" :key="album.id" :album="album"/></div><p v-else class="artist-empty">暂无{{composer?'收录专辑':'主创专辑'}}</p>
     </section>
     <section class="artist-section" aria-labelledby="artist-favorites-heading">
       <div class="section-title"><h2 id="artist-favorites-heading">收藏曲目 <span class="count">{{detail.favorite_count}} 首</span></h2><RouterLink class="artist-link" :to="favoriteLink">查看全部收藏<ChevronRight class="ic"/></RouterLink></div>
@@ -167,6 +183,7 @@ async function saveAliases(){
 .artist-detail .breadcrumb{margin-bottom:16px;min-width:0}.breadcrumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identity{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin:19px 0 30px;min-width:0}.identity-copy{min-width:0}.identity h1{font-size:clamp(35px,5vw,54px);font-weight:680;letter-spacing:-.045em;line-height:1.08;margin:4px 0 9px;overflow-wrap:anywhere}.identity .summary{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;flex-wrap:wrap}.summary i{width:3px;height:3px;border-radius:50%;background:var(--dim);display:inline-block}.identity-actions{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end;padding-bottom:3px;flex:none}.identity-actions .btn{white-space:nowrap}.identity-actions .btn[aria-pressed=true]{color:var(--accent)}
 .artist-section{margin-top:31px}.artist-section .section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.artist-section h2{font-size:20px;letter-spacing:-.025em;font-weight:620;display:flex;align-items:baseline;gap:9px}.count{font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}.artist-sort{max-width:160px;width:auto;font-size:12px;padding:7px 9px;min-height:32px}.artist-link{color:var(--accent);display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:5px 0;white-space:nowrap}.artist-link .ic{width:14px;height:14px}
+.artist-album-actions{display:flex;align-items:center;gap:4px;min-width:0}.artist-group-toggle{width:32px;height:32px;flex:none}.artist-group-toggle[aria-pressed=true]{color:var(--accent);background:var(--surface2)}.artist-release-group+.artist-release-group{margin-top:24px}.artist-release-group h3{font-size:14px;font-weight:620;display:flex;align-items:baseline;gap:8px;margin:0 0 12px}
 .artist-albums{grid-template-columns:repeat(5,minmax(0,1fr));gap:25px 18px}.favorite-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px}.favorite-card{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-width:0}.favorite-card:hover{border-color:var(--line2)}.mini-art{width:58px;height:58px;border-radius:5px;overflow:hidden;position:relative;flex:none;background:var(--surface2);padding:0;border:0;cursor:pointer}.mini-art :deep(.art){width:100%;height:100%;object-fit:cover}.play-overlay{position:absolute;inset:0;display:grid;place-items:center;background:#0007;color:#fff;opacity:0}.mini-art:hover .play-overlay,.mini-art:focus-visible .play-overlay,.play-overlay.active{opacity:1}.favorite-copy{min-width:0;flex:1;text-align:left}.favorite-copy strong,.favorite-copy small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.favorite-copy strong{font-weight:620;font-size:13px}.favorite-copy small{font-size:11px;color:var(--muted);margin-top:4px}.favorite-card .duration{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}.favorite-card :deep(.track-collection-actions){flex:none}.track-entry{margin-top:30px;border-top:1px solid var(--line);padding-top:17px;display:flex;justify-content:flex-end}.artist-empty{color:var(--muted);font-size:13px;padding:14px 0}
 @container(max-width:820px){.identity{align-items:flex-start;flex-direction:column;gap:13px}.identity-actions{justify-content:flex-start;flex:auto}.artist-albums{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @container(max-width:610px){.artist-albums{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}.favorite-grid{grid-template-columns:1fr;gap:7px}.identity h1{font-size:39px}.identity .summary{font-size:11px}.artist-section{margin-top:25px}.artist-section h2{font-size:17px}.mini-art{width:49px;height:49px}.favorite-card{padding:8px 9px;gap:9px}.favorite-card :deep(.icon-btn){width:28px;height:28px}.track-entry .btn{width:100%}}

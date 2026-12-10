@@ -848,6 +848,10 @@ class Library:
             if composer:
                 main='SELECT t.album_id FROM track_composers m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
             primary=self.album_page(c,'available=1 AND album_id IN ('+main+')',[identity])['items']
+            if not composer and primary:
+                release_types=dict(c.execute(
+                    "SELECT album_id,json_extract(meta,'$.release_type') FROM album_meta WHERE album_id IN ("+main+')',(identity,)))
+                for album in primary: album['release_type']=release_types.get(album['id'])
             appearances=[] if composer else self.album_page(c,'available=1 AND album_id IN ('+guest+') AND album_id NOT IN ('+main+')',[identity,identity])['items']
             # Detail playback and track links still use Track Artist, not discovery scope.
             membership='track_composers' if composer else 'track_artists'

@@ -1008,3 +1008,9 @@ Delivery type: source distribution. npm/PyPI access unavailable in build environ
 - Python 相关专项 99/99 通过（`PYTHONPATH=.:tests python3 -m unittest test_track_meta test_metadata_batch_fill test_album_meta test_metadata_manager test_organizer test_provider_registry test_metadata_associations`）。验证 Composer 与 ISRC 标签推荐值的实际保存、mora UUID 归一化、保留已采纳值及来源、移除覆盖后的回退、批量缺失判定与来源顺序独立；v218 清空作用域与 v219 一致性诊断回归通过。
 - Node 全量 349/349 通过（`node --test tests/*.mjs frontend/tests/*.test.js`）。验证当前字段推荐值显式保存、标签来源主动采纳、手动编辑改为自定义、未打开曲目页或保存其他字段不采纳、显式移除及清空不自动回填，以及单项获取与一键获取仍可覆盖已采纳的标签值。
 - Python 与修改后的 Vue script 语法检查通过。正式 Vite 构建失败（`vite: not found`），未进行完整应用浏览器联调及 Python 全量测试。
+
+## v0.1.221
+
+- Python 相关专项 142/142 通过：艺术家主创专辑读取已保存发行类别、未设置与清除后的状态、参与专辑及作曲家和通用专辑列表隔离；同时验证 v219 ISRC 诊断与 v220 推荐值持久化。非致命 socket ResourceWarning。
+- Node 全量 350/350 通过：0/1/3/10 张专辑与不同覆盖率、同类及混合类别、未分类、三种排序、刷新及切换艺术家状态。Python AST 与 Vue script 语法检查通过。
+- Chromium 独立布局测试（使用现有样式及模拟渲染结构，280/320/360/390/540/768/1200px）：开关与排序不重叠，无横向溢出，隐藏开关时排序位置和尺寸不变，分组前后卡片宽度一致。正式 Vite 构建失败（`vite: not found`），未执行完整应用浏览器联调及 Python 全量测试。
