@@ -1,0 +1,55 @@
+import {albumFields,trackFields} from '../../../metadata-fields.js'
+import {EditOperation} from '../../../metadata-editor.js'
+import {FieldStatus} from './contracts.js'
+import {defaultGenres} from './genre.js'
+
+const sessions=new WeakMap()
+export function catalogSession(session){
+  if(!session)return {candidates:{}}
+  if(!sessions.has(session))sessions.set(session,{candidates:{}})
+  return sessions.get(session)
+}
+export function committedAssociation(session,links){
+  const state=catalogSession(session)
+  for(const id of Object.keys(links))delete state.candidates[id]
+  state.lastAssociation=Object.keys(links).at(-1)
+  return {committedLinks:links}
+}
+export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'
+export const availableTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.AVAILABLE
+export const missingTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.MISSING
+const set=(scope,field,value,source,trackId)=>({operation:EditOperation.SET,scope,field,value,source,...(trackId!==undefined?{trackId}:{})})
+const clear=(field,trackId)=>({operation:EditOperation.CLEAR,scope:'track',field,trackId})
+const remember=(links,source,ref)=>{if(source&&ref)links[source]=ref}
+export function singleEditorResult(field,source,ref,value,selected=[],missing=[]){
+  const descriptor=trackFields.find(f=>f.action===field)
+  const edits=descriptor?[...selected.map(row=>set('track',descriptor.key,row[descriptor.key],source,row.id)),...(clearableTrackField(descriptor.key)?missing.map(id=>clear(descriptor.key,id)):[])]:[set('album',field,value,source)]
+  const links={};remember(links,source,ref)
+  return {edits,links}
+}
+export function batchEditorResult(scope,data,session){
+  const edits=[],links={},issues={}
+  const state=catalogSession(session),results=data.results||{},failures=data.missing||{}
+  for(const f of scope==='album'?albumFields:trackFields){
+    const result=results[f.action],fallback=failures[f.action]||'未提供此字段'
+    if(scope==='album'){
+      const raw=result?.meta?.[f.key],value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
+      if(f.key==='genre'?value.length:typeof value==='string'&&value.trim()){
+        edits.push(set(scope,f.key,value,result.source));remember(links,result.source,result.productRef);delete state.candidates[result.source]
+      }else issues[f.key]={message:fallback}
+      continue
+    }
+    const rows={};issues[f.key]={message:result?'未匹配':fallback,tracks:rows}
+    for(const row of result?.trackCredits||[]){
+      const raw=row[f.key],values=Array.isArray(raw)?raw:[],value=f.key==='genre'?defaultGenres(values):values
+      if(availableTrack(row)&&value.length){
+        const source=row.source||result.source
+        edits.push(set(scope,f.key,value,source,row.id));remember(links,source,row.productRef||result.productRef);delete state.candidates[source]
+      }else{
+        if(missingTrack(row)&&clearableTrackField(f.key))edits.push(clear(f.key,row.id))
+        rows[row.id]=row.fieldResult?.message||(row.matched?'未提供此字段':'未匹配')
+      }
+    }
+  }
+  return {edits,links,issues}
+}
