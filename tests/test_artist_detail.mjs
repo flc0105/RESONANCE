@@ -121,3 +121,25 @@ test('album list uses its own favorite filter and detail heart does not change t
  route.path='/albums/one';route.fullPath=route.path;route.params.id='one';vm.preferences.value=initialListFilters(storage,route);await vm.load();assert.equal(vm.albumLiked.value,true);assert.match(calls.at(-1),/^\/tracks\?/);assert.doesNotMatch(calls.at(-1),/favorite=1/);assert.deepEqual(readListFilters(storage,'/albums/one'),{})
  assert.match(text,/<button class="btn primary" @click="action\('play'\)">[\s\S]*?<IconButton :icon="Heart" class="album-favorite-button favorite-action"[\s\S]*?@click="l.toggleAlbumFavorite\(route.params.id\)"\/><UiActionMenu/);assert.match(text,/:filter-groups="albumFilters"/)
 })
+
+
+test('release grouping is optional, page-local, complete and follows existing album order',async()=>{
+ const text=await src('views/ArtistDetailView.vue'),route={fullPath:'/artists/7',params:{id:'7'},query:{},meta:{}},watches=[],calls=[]
+ const vm=instantiate(text,{ref,computed,watch:(source,callback)=>watches.push([source,callback]),nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>({}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},useLibrary:()=>({}),usePlayer:()=>({}),getWorkspace:()=>({}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,api:async path=>{calls.push(path);return response(7)}},'{detail,primary,sort,groupByReleaseType,releaseGroups,canGroupByReleaseType,appearances,peoplePath}')
+ const set=types=>{vm.detail.value={...response(7),primary:types.map((release_type,i)=>({id:String(i),album:String.fromCharCode(90-i),year:String(2020+i),release_type}))};watches.find(([source])=>source===vm.detail)[1](vm.detail.value)}
+ const cases=[[],[null],['Album'],[null,null,null],['Album',null,null],['Album','Album',null],['Album','Album','Album'],['Album','Single','EP'],Array(10).fill(null),['Album',...Array(9).fill(null)],[...Array(5).fill('Album'),...Array(5).fill(null)],Array(10).fill('Album'),['Album','Single','EP','Compilation','Album','Album','Single','EP','Single','Compilation'],['invalid',null,'Album']]
+ const expected=[false,false,false,false,true,true,false,true,false,true,true,false,true,true]
+ for(const [i,types] of cases.entries()){
+  set(types);assert.equal(vm.canGroupByReleaseType.value,expected[i],JSON.stringify(types))
+  assert.equal(vm.releaseGroups.value.flatMap(g=>g.albums).length,types.length)
+  assert.equal(new Set(vm.releaseGroups.value.flatMap(g=>g.albums.map(a=>a.id))).size,types.length)
+  for(const sort of ['desc','asc','name']){vm.sort.value=sort;for(const group of vm.releaseGroups.value)assert.deepEqual(group.albums,vm.primary.value.filter(a=>group.albums.includes(a)))}
+ }
+ set(['Single',null,'Album','Compilation','EP','Album']);assert.deepEqual(vm.releaseGroups.value.map(g=>g.type),['Album','EP','Single','Compilation','']);assert.equal(vm.groupByReleaseType.value,false)
+ vm.groupByReleaseType.value=true;set(['Album','EP']);assert.equal(vm.groupByReleaseType.value,true)
+ vm.detail.value=null;watches.find(([source])=>source===vm.detail)[1](null);assert.equal(vm.groupByReleaseType.value,true)
+ set(['Album','Album']);assert.equal(vm.groupByReleaseType.value,false)
+ set(['Album','Single']);vm.groupByReleaseType.value=true;route.params.id='8';watches.find(([source])=>Array.isArray(source)&&source[0]===vm.peoplePath)[1]();assert.equal(vm.groupByReleaseType.value,false)
+ route.meta.personRole='composer';assert.equal(vm.canGroupByReleaseType.value,false);assert.deepEqual(vm.releaseGroups.value,[]);assert.deepEqual(vm.appearances.value.map(a=>a.id),['d']);assert.deepEqual(calls,[])
+ assert.match(text,/v-if="canGroupByReleaseType"[^>]*aria-pressed="groupByReleaseType"/);assert.match(text,/v-if="groupByReleaseType&&canGroupByReleaseType"/);assert.match(text,/<AlbumCard v-for="album in group.albums"/);assert.match(text,/<AlbumCard v-for="album in primary"/)
+})
