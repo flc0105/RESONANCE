@@ -1,4 +1,5 @@
 <script setup>
+import {Mount} from '../extension-contracts.js'
 import {computed,ref} from 'vue'
 import {Upload,Download,Trash2,Star,StarOff,Puzzle} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
@@ -9,7 +10,7 @@ const props=defineProps({artist:{type:Object,required:true},role:String})
 const emit=defineEmits(['changed'])
 const library=useLibrary(),picker=ref(null),busy=ref(false),deleting=ref(false)
 const extensions=useExtensions()
-const extensionActions=computed(()=>extensions?.actions('artist.actions')||[])
+const extensionActions=computed(()=>extensions?.actions(Mount.ARTIST_ACTIONS)||[])
 const path=computed(()=>'/artists/'+props.artist.id+'/avatar')
 const actions=computed(()=>[
   {key:'pin',label:props.artist.pinned?'取消置顶':'置顶',icon:props.artist.pinned?StarOff:Star},

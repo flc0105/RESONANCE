@@ -45,7 +45,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.en['data'][0]['attributes']['genreNames']=['Music','Rock']
         stack=ExitStack(); self.addCleanup(stack.close)
         self.network = [stack.enter_context(patch(target,side_effect=AssertionError('network forbidden'))) for target in ('backend.extensions.catalog.mora.metadata','backend.extensions.catalog.qobuz.Client')]
-        self.network.append(stack.enter_context(patch.object(self.svc.metadata.apple.client,'catalog',side_effect=AssertionError('network forbidden'))))
+        self.network.append(stack.enter_context(patch.object(self.svc.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden'))))
 
     def cache_mora(self):
         self.cache.save(*cache_key('mora',self.mora),'moraCallback('+json.dumps(self.mora_data)+');')
@@ -156,14 +156,14 @@ class MetadataBatchFillTests(unittest.TestCase):
     def test_provider_isrc_diagnostics_independent_of_tags_saved_and_policy(self):
         import hashlib
         from backend.track_meta import save_changes
-        self.svc.metadata.qobuz.connection.save_settings(CFG)
+        self.svc.metadata.adapter('qobuz').connection.save_settings(CFG)
         data, _, ctx = response()
         data['tracks']['items'] = [dict(id=12,title='A',track_number=1,media_number=1,duration=100,isrc='GBABC2512345'),
                                   dict(id=13,title='B',track_number=2,media_number=1,duration=100,isrc='JP-XYZ-25-12345')]
         data['tracks_count'] = data['tracks']['total'] = 2
         def cache():
             raw=json.dumps(data).encode();ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest()
-            self.svc.metadata.qobuz.cache.save(CFG,AID,raw,ctx)
+            self.svc.metadata.adapter('qobuz').cache.save(CFG,AID,raw,ctx)
         def listed():
             return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
         cache()
@@ -298,8 +298,8 @@ class MetadataBatchFillTests(unittest.TestCase):
         data,raw,ctx=response('Qobuz intro')
         data['tracks']['items'][0].update(title='A', duration=100, isrc='GBABC2512345')
         raw=json.dumps(data).encode();ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest()
-        self.svc.metadata.qobuz.connection.save_settings(CFG)
-        self.svc.metadata.qobuz.cache.save(CFG,AID,raw,ctx)
+        self.svc.metadata.adapter('qobuz').connection.save_settings(CFG)
+        self.svc.metadata.adapter('qobuz').cache.save(CFG,AID,raw,ctx)
         plan=self.preview({'album':['description'],'track':[]})
         self.assertEqual([w['source'] for w in plan['writes']],['qobuz'])
         self.assertEqual([(t['provider'],t['remoteIsrc']) for t in plan['isrcConflicts']],[('qobuz','GBABC2512345')])
@@ -371,8 +371,8 @@ class MetadataBatchFillTests(unittest.TestCase):
 
     def test_qobuz_cache_and_no_performers_extraction(self):
         data,raw,ctx=response('Qobuz intro')
-        self.svc.metadata.qobuz.connection.save_settings(CFG)
-        self.svc.metadata.qobuz.cache.save(CFG,AID,raw,ctx)
+        self.svc.metadata.adapter('qobuz').connection.save_settings(CFG)
+        self.svc.metadata.adapter('qobuz').cache.save(CFG,AID,raw,ctx)
         plan=self.preview()
         self.assertEqual(plan['status']['qobuz'],'cached')
         self.assertEqual(next(w['value'] for w in plan['writes'] if w['field']=='description'),'Qobuz intro')

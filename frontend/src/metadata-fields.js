@@ -1,19 +1,10 @@
-// Shared presentation order; persisted keys and action IDs remain unchanged.
-export const albumFields=[
-  {key:'description',label:'专辑介绍'},
-  {key:'release_date',label:'专辑发行日期'},
-  {key:'copyright',label:'版权'},
-  {key:'record_label',label:'唱片公司'},
-  {key:'genre',label:'流派'},
-  {key:'release_type',label:'发行类别'},
-]
-export const trackFields=[
-  {key:'release_date',label:'发行日期',action:'track_release_date'},
-  {key:'isrc',label:'ISRC',action:'isrc'},
-  {key:'copyright',label:'版权',action:'track_copyright'},
-  {key:'composer',label:'作曲',action:'composer'},
-  {key:'lyricist',label:'作词',action:'lyricist'},
-  {key:'arranger',label:'编曲',action:'arranger'},
-  {key:'producer',label:'制作人',action:'producer'},
-  {key:'genre',label:'流派',action:'track_genre'},
-]
+import contract from '../../contracts/metadata.json' with {type:'json'}
+import {metadataFieldMount} from './extension-contracts.js'
+
+export const ReleaseType=Object.freeze(contract.releaseTypes)
+export const releaseTypes=Object.freeze(Object.values(ReleaseType))
+const albumLabels={description:'专辑介绍',release_date:'专辑发行日期',copyright:'版权',record_label:'唱片公司',genre:'流派',release_type:'发行类别'}
+const trackLabels={release_date:'发行日期',isrc:'ISRC',copyright:'版权',composer:'作曲',lyricist:'作词',arranger:'编曲',producer:'制作人',genre:'流派'}
+// Shared presentation order and registered acquisition mounts.
+export const albumFields=contract.albumFields.map(key=>({key,label:albumLabels[key],action:key,mount:metadataFieldMount(key)}))
+export const trackFields=Object.entries(contract.trackFields).map(([key,action])=>({key,label:trackLabels[key],action,mount:metadataFieldMount(action)}))

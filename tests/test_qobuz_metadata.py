@@ -163,6 +163,7 @@ class QobuzProviderIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            shutil.copytree(root/'contracts',target/'contracts')
             shutil.rmtree(target/'backend/extensions/qobuz')
             code = """
 import importlib.util
@@ -180,12 +181,12 @@ with tempfile.TemporaryDirectory() as directory:
     library=Library(path/'data',path/'config.json')
     service=MetadataManager(library)
     organizer=AlbumOrganizer(library)
-    qobuz=service.metadata.qobuz
+    qobuz=service.metadata.adapter('qobuz')
     qobuz.connection.save_settings({'app_id':'123456789','token':'fixture-token'})
     with patch('backend.extensions.catalog.qobuz.Client') as factory:
         factory.return_value.__enter__.return_value.search.return_value=[{'id':'abc','title':'Album','artist':{'name':'Artist'}}]
         assert qobuz.search('Album')[0]['catalog']=='abc'
-    assert organizer.metadata.qobuz.connection.snapshot()['token']=='fixture-token'
+    assert organizer.metadata.adapter('qobuz').connection.snapshot()['token']=='fixture-token'
     assert product_ref('qobuz','https://play.qobuz.com/album/abc',service.metadata.registry)==album_id('abc')
 """
             run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)

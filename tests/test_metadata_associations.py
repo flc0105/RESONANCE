@@ -31,14 +31,14 @@ class MetadataAssociationTests(unittest.TestCase):
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)
         raw=apple_raw()
         params={'albumId':'local','provider':'apple','url':APPLE_URL,'field':'copyright'}
-        with patch.object(svc.metadata.apple.client,'catalog',return_value=json.loads(raw)) as network:
+        with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=json.loads(raw)) as network:
             candidate=svc.fetch_metadata(params);network.assert_called_once()
         self.assertEqual(svc.metadata_context(params)['links'],{})
         self.assertEqual(svc.fetch_metadata(dict(params,field='identifiers'))['productRef'],'123')
         save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
-        with patch.object(svc2.metadata.apple.client,'catalog',side_effect=AssertionError('network forbidden')):
+        with patch.object(svc2.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden')):
             again=svc2.fetch_metadata(dict(params,url=links['apple']))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['meta']['copyright'],'℗ 2025 Label')
         with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))

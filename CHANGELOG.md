@@ -1,3 +1,10 @@
+## v0.1.223
+
+- Catalog 使用已注册 Adapter 工厂按需构造客户端，通用服务不显式初始化 Apple 或 Qobuz；保留复杂 Handler 与通用 JSON API。
+- 标准专辑元数据编辑器仅消费明确的 Set/Clear 字段操作及关联结果，在线候选缓存、字段匹配、关联前置流程和 ISRC 确认留在扩展。
+- 统一 Release Type、标准元数据字段、公共 Mount/Settings Action 和 Catalog Action/FieldStatus；Python FieldResult 使用 dataclass 与 Enum，仅在服务响应处转为原有 JSON。
+- 移除已废弃迁移脚本的测试入口，保留当前关联持久化测试和下载证据链；验证旧磁盘缓存不被读取或迁移。无运行时数据迁移、外部协议或数据库结构修改。
+
 ## v0.1.222
 
 - Catalog 负责商品关联解析与规范化，标准专辑元数据只持久化结构化标识；去除通过 SQLite 连接定位 Provider 注册表的入口。现有 HTTP 关联参数、事务、JSON 存储格式和界面不变。

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def read_raw(path, limit):
-    """Bounded read of immutable task evidence (also used by offline migration)."""
+    """Bounded read of immutable task evidence."""
     with path.open('rb') as handle:
         raw = handle.read(limit + 1)
     if len(raw) > limit:

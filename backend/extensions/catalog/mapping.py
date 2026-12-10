@@ -1,7 +1,7 @@
 """Relative paths within explicitly declared response roots, and standard field validation."""
 import re
 from .handlers import resolve_handler
-from .results import CatalogError, field_result, failure
+from .results import CatalogError, field_result, failure, FieldStatus
 from .meta_fields import PlainText
 from ...album_meta import validate_meta
 from ...track_meta import field_values, split_credit_names
@@ -68,17 +68,17 @@ def normalize(scope, field, raw, protected=()):
 
 def extract(cfg,scope,field,obj,protected=(),*,resource_obj=None):
     rule=cfg['mapping'][scope][field]
-    if rule is None: return field_result('unsupported',reason='field_unsupported',message='平台不提供此字段')
+    if rule is None: return field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段')
     try:
         if isinstance(rule,dict) and 'resource' in rule:
-            if resource_obj is None: return field_result('unavailable',reason='resource_missing',message='缺少所需元数据资源')
+            if resource_obj is None: return field_result(FieldStatus.UNAVAILABLE,reason='resource_missing',message='缺少所需元数据资源')
             obj=resource_obj
         raw=resolve(rule,obj)
         if raw is None or raw==[] or isinstance(raw,str) and not raw.strip():
-            return field_result('missing',reason='field_empty',message='该商品暂无此字段')
+            return field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此字段')
         try: value=normalize(scope,field,raw,protected)
-        except (ValueError,TypeError): return field_result('unavailable',reason='value_invalid',message='字段值无效')
-        return field_result('available',value) if value else field_result('missing',reason='field_empty',message='该商品暂无此字段')
+        except (ValueError,TypeError): return field_result(FieldStatus.UNAVAILABLE,reason='value_invalid',message='字段值无效')
+        return field_result(FieldStatus.AVAILABLE,value) if value else field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此字段')
     except (ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
         return failure(exc)
 
@@ -89,4 +89,4 @@ def album_fields(cfg,data,resources=None):
     for field,rule in cfg['mapping']['album'].items():
         resource=(resources or {}).get(rule.get('resource')) if isinstance(rule,dict) else None
         results[field]=extract(cfg,'album',field,obj,resource_obj=album_root(cfg,resource) if resource is not None else None)
-    return {k:r['value'] for k,r in results.items() if r['status']=='available'},results
+    return {k:r.value for k,r in results.items() if r.status is FieldStatus.AVAILABLE},results

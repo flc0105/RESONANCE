@@ -1,3 +1,5 @@
+import {SettingsAction} from '../frontend/src/extension-contracts.js'
+import {MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -14,9 +16,9 @@ async function fixture(name,vars,dispatch,extra={}){
     const name=props.metadataOnly?'qobuzRequest':'call'
     const definition=text.split('\n').find(line=>line.startsWith('const '+name+'='))
     assert.ok(definition);assert.match(text,new RegExp(':request="'+name+'"'))
-    props.request=new Function('dispatch','controller',definition+';return '+name)(dispatch,new AbortController())
+    props.request=new Function('dispatch','controller','SettingsAction','MetadataAction',definition+';return '+name)(dispatch,new AbortController(),SettingsAction,MetadataAction)
   }
-  const deps={ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
+  const deps={SettingsAction,MetadataAction,ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
     defineProps:()=>props,defineExpose:()=>{},defineEmits:()=> (...a)=>emitted.push(a),
     useLibrary:()=>({start:async()=>{},fail:()=>{}}),useRouter:()=>({push:()=>{}}),setTimeout:()=>0,clearTimeout:()=>{},...extra.deps}
   const state=new Function(...Object.keys(deps),await source(name)+'\nreturn {'+vars+'}')(...Object.values(deps))

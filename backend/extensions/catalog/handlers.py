@@ -4,6 +4,16 @@ from urllib.parse import urlsplit
 from .results import CatalogError
 
 _HANDLERS = {}
+_ADAPTERS = {}
+
+def register_adapter(name, factory):
+    if name in _ADAPTERS or not callable(factory):
+        raise ValueError('无效或重复 Adapter: '+name)
+    _ADAPTERS[name] = factory
+
+def create_adapter(name, data_dir):
+    return _ADAPTERS[name](data_dir)
+
 
 
 def register_handler(name, method):
@@ -87,11 +97,11 @@ def _apple_call(method,*args,**kwargs):
 
 
 def _apple_search(service, cfg, keyword):
-    return _apple_call(service.apple.search,keyword)
+    return _apple_call(service.adapter('apple').search,keyword)
 
 
 def _apple_metadata(service, cfg, url, local, **kwargs):
-    return _apple_call(service.apple.candidate,url,**kwargs)
+    return _apple_call(service.adapter('apple').candidate,url,**kwargs)
 
 
 def _qobuz_call(method,*args,**kwargs):
@@ -103,24 +113,39 @@ def _qobuz_call(method,*args,**kwargs):
 
 
 def _qobuz_search(service, cfg, keyword):
-    if not service.qobuz:
+    adapter = service.adapter('qobuz')
+    if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(service.qobuz.search,keyword)
+    return _qobuz_call(adapter.search,keyword)
 
 
 def _qobuz_metadata(service, cfg, url, local, **kwargs):
-    if not service.qobuz:
+    adapter = service.adapter('qobuz')
+    if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    return _qobuz_call(service.qobuz.candidate,url,**kwargs)
+    return _qobuz_call(adapter.candidate,url,**kwargs)
 
 
 def _apple_album_en(service, url, refresh, cache_only):
-    return _apple_call(service.apple.localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
+    return _apple_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
 
 
 def _apple_tracks_en(service, url, refresh, cache_only):
-    return _apple_call(service.apple.localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
+    return _apple_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
 
+
+def _apple_adapter(data_dir):
+    from .apple import AppleMetadata
+    return AppleMetadata()
+
+
+def _qobuz_adapter(data_dir):
+    from .qobuz import QobuzMetadata
+    return QobuzMetadata(data_dir) if data_dir is not None else None
+
+
+register_adapter('apple', _apple_adapter)
+register_adapter('qobuz', _qobuz_adapter)
 
 for _name, _method in {
     'apple.id': _apple_id, 'mora.id': _mora_id, 'qobuz.id': _qobuz_id,

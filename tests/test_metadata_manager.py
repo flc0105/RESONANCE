@@ -81,12 +81,12 @@ class MetadataManagerTests(unittest.TestCase):
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'JP-ABC-25-12345'),('ISRC','USABC2512345')]),'t'))
         refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
         fields = ('description','release_date','copyright','genre','record_label','release_type',*TRACK_FIELDS,'identifiers')
-        with patch.object(self.svc.metadata.apple,'search',return_value=[{'url':'123'}]) as apple_search, \
+        with patch.object(self.svc.metadata.adapter('apple'),'search',return_value=[{'url':'123'}]) as apple_search, \
              patch.object(mora,'search',return_value=[{'url':refs['mora']}]) as mora_search, \
-             patch.object(self.svc.metadata.qobuz,'search',return_value=[{'url':'qid'}]) as qobuz_search, \
-             patch.object(self.svc.metadata.apple.client,'catalog',return_value=apple), \
+             patch.object(self.svc.metadata.adapter('qobuz'),'search',return_value=[{'url':'qid'}]) as qobuz_search, \
+             patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=apple), \
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
-             patch.object(self.svc.metadata.qobuz.cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
+             patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
                 self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers+(['ototoy'] if field=='description' else []))
                 for provider in providers:
@@ -151,7 +151,7 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='album_metadata_links'").fetchone())
         payload = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'℗ Label'},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T'}}]}}}]}
         params = {'albumId':'a','field':'copyright','provider':'apple','url':self.svc.metadata_context({'albumId':'a','field':'copyright'})['links']['apple']}
-        with patch.object(self.svc.metadata.apple.client,'catalog',return_value=payload) as network:
+        with patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=payload) as network:
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'cache')
             network.assert_called_once()

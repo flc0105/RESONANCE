@@ -1,3 +1,9 @@
+## v0.1.223 — Catalog contracts and editor isolation
+
+- Full Python discovery: 373 collected, 336 passed, 37 skipped, no failures/import errors. The retired migration tests no longer import an absent module; the active association persistence/relocation regression remains. Added coverage for obsolete file-cache isolation, per-service lazy adapter registration and concurrent initialization, typed FieldResult and unchanged wire JSON. Flask HTTP integration remains skipped in the environment.
+- Node full suite: 352/352 passed. Catalog session isolation, wrong-scope edit rejection, committed association after cancelled ISRC confirmation, earlier field/recommendation/clear/ISRC flows, Qobuz settings adapters, grouping and offline feature removal are covered. Existing mock fixtures now explicitly use the current wire and editor-operation contracts; no legacy acceptance path added to production.
+- Vite production build attempted (`vite: not found`); full browser and live network integration not performed. No DB schema, runtime data/configuration, external API names or Provider manifest format changes. The root contracts directory is included by the source packager. Remove the retired `tests/test_metadata_cache_migration.py` when applying the incremental patch.
+
 ## v0.1.222 — Catalog / metadata / Qobuz boundary cleanup
 
 - Full Python discovery: 370 collected, 332 passed, 37 skipped, 1 import error (`tests/test_metadata_cache_migration.py` imports the absent `migrate_metadata_cache.py`; reproduced unchanged on v0.1.221). No other failures. Flask missing, so HTTP integration tests including the new atomic link-save test were skipped; installing Flask into a temporary target failed because the package index returned no matching distribution.

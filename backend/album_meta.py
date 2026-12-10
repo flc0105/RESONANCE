@@ -5,7 +5,7 @@ import unicodedata
 from datetime import date
 
 
-FIELDS = frozenset(('description', 'release_date', 'copyright', 'genre', 'record_label', 'release_type'))
+from .metadata_contract import ALBUM_FIELDS as FIELDS, ReleaseType
 
 
 def release_date(value):
@@ -102,7 +102,7 @@ def validate_meta(meta, sources):
             value = value.strip()
         if not value:
             continue
-        if key == 'release_type' and value not in ('Album', 'Single', 'EP', 'Compilation'):
+        if key == 'release_type' and value not in {kind.value for kind in ReleaseType}:
             raise ValueError('无效 Release Type')
         source = sources.get(key, 'custom')
         if not isinstance(source, str) or not source.strip() or len(source) > 100:

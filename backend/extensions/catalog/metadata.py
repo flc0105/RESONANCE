@@ -1,16 +1,16 @@
 """Registry-driven catalog service shared by Metadata Manager and Organizer."""
 import json
 import re
+from threading import RLock
 from urllib.parse import urlsplit, urljoin, urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
-from .apple import AppleMetadata
 from ...metadata_cache import MetadataCache
 from .registry import registry_for
-from .handlers import resolve_handler
+from .handlers import resolve_handler, create_adapter
 from .identifiers import cache_key, product_ref
 from .mapping import decode, album_fields, path_value, root, album_root, track_roots, track_attrs, resolve
-from .results import CatalogError, failure
+from .results import CatalogError, failure, FieldStatus
 
 ERRORS=(OSError,ValueError,KeyError,TypeError,AttributeError,IndexError)
 MAX_RESPONSE_BYTES=16*1024*1024
@@ -82,11 +82,18 @@ class HttpJsonProvider:
 
 
 class OnlineMetadata:
-    def __init__(self, data_dir=None, qobuz=None):
-        self.apple=AppleMetadata()
+    def __init__(self, data_dir=None):
+        self.data_dir=data_dir
+        self._adapters={}
+        self._adapter_lock=RLock()
         self.cache=MetadataCache(data_dir) if data_dir is not None else None
-        self.qobuz=qobuz
         self.registry=registry_for(data_dir)
+
+    def adapter(self, name):
+        with self._adapter_lock:
+            if name not in self._adapters:
+                self._adapters[name]=create_adapter(name,self.data_dir)
+            return self._adapters[name]
 
     def provider(self,params):
         provider=params.get('provider')
@@ -107,7 +114,7 @@ class OnlineMetadata:
             handler=cfg.get('handlers',{}).get('search')
             return resolve_handler(handler)(self,cfg,keyword.strip()) if handler else HttpJsonProvider(cfg).search(keyword.strip())
         except OSError as exc:
-            status=failure(exc); raise CatalogError(status['reason'],status['message']) from None
+            status=failure(exc); raise CatalogError(status.reason,status.message) from None
 
     def resource(self,provider,name,url,refresh=False,*,cache_only=False):
         cfg=self.registry.get(provider)
@@ -164,5 +171,5 @@ class OnlineMetadata:
             return self.project(result,params,cache_only=cache_only)
         except CatalogError: raise
         except OSError as exc:
-            status=failure(exc); raise CatalogError(status['reason'],status['message']) from None
+            status=failure(exc); raise CatalogError(status.reason,status.message) from None
         except (KeyError,TypeError,AttributeError,IndexError) as exc: raise CatalogError('response_invalid',f'元数据格式异常：{exc}') from None

@@ -1,4 +1,6 @@
 <script setup>
+import {SettingsAction} from '../../extension-contracts.js'
+import {MetadataAction} from '../shared/catalog/contracts.js'
 import UiSelect from '../../components/ui/UiSelect.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Settings2,Search,Plus,Trash2,ArrowUp,ArrowDown} from 'lucide-vue-next'
@@ -28,10 +30,10 @@ function update(g,key,value){edits.value[g.id][key]=value;if(key!=='folder')edit
 function poll(){clearTimeout(timer);if(!valid()||!running.value)return;timer=setTimeout(async()=>{try{const data=await call('report');if(!valid())return;job.value=data;error.value=''}catch(e){if(valid())error.value=e.message}finally{poll()}},900)}
 async function execute(){if(!plan.value?.ready||running.value)return;await run(async()=>{const data=await call('execute',{planId:plan.value.id});if(!valid())return;job.value=data;plan.value=null;poll()})}
 async function initial(){try{const data=await call('report');if(!valid())return;if(data?.state==='running'){job.value=data;poll();return}}catch(e){if(valid())error.value=e.message}await load()}
-async function openSettings(){await run(async()=>{const data=await call('settings.get');if(!valid())return;rules.value=data.rules;settingsError.value='';settingsOpen.value=true})}
+async function openSettings(){await run(async()=>{const data=await call(SettingsAction.GET);if(!valid())return;rules.value=data.rules;settingsError.value='';settingsOpen.value=true})}
 function addRule(){rules.value.push({tag:'',op:'equals',value:'',source:''})}
 function moveRule(index,delta){const other=index+delta;if(other<0||other>=rules.value.length)return;[rules.value[index],rules.value[other]]=[rules.value[other],rules.value[index]]}
-async function saveRules(){if(busy.value)return;busy.value=true;settingsError.value='';try{await call('settings.save',{rules:rules.value});if(!valid())return;settingsOpen.value=false;scan.value=null;plan.value=null} catch(e){if(valid())settingsError.value=e.message;return}finally{if(valid())busy.value=false}await load()}
+async function saveRules(){if(busy.value)return;busy.value=true;settingsError.value='';try{await call(SettingsAction.SAVE,{rules:rules.value});if(!valid())return;settingsOpen.value=false;scan.value=null;plan.value=null} catch(e){if(valid())settingsError.value=e.message;return}finally{if(valid())busy.value=false}await load()}
 function openMetadata(g){metadataBusy.value=false;metadataGroup.value=g}
 function closeMetadata(){metadataGroup.value=null;metadataBusy.value=false}
 function acceptYear(year){if(metadataGroup.value){update(metadataGroup.value,'year',year);closeMetadata()}}

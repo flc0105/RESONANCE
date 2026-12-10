@@ -1,10 +1,11 @@
+import {Mount} from '../../extension-contracts.js'
 const name='mora 标准标签检查'
 const component=()=>import('./MoraDialog.vue')
 export default {
   id:'mora',
   name,
-  actions:[...['album.actions','folder.actions'].map(mount=>({
+  actions:[...[Mount.ALBUM_ACTIONS,Mount.FOLDER_ACTIONS].map(mount=>({
     id:mount, mount, label:name, component, dialogClass:'scan-report-dialog'
-  })),{id:'structure-validation',mount:'flac-manager.validation',label:'Structure Validation',
+  })),{id:'structure-validation',mount:Mount.FLAC_VALIDATION,label:'Structure Validation',
     component:()=>import('./StructureValidation.vue'),dialogClass:'fm-tool-dialog',descriptionKey:'rel'}]
 }

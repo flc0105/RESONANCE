@@ -15,7 +15,12 @@ from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library import Library, atomic_json
 from backend.extensions.catalog.registry import preset_registry, validate, ProviderRole, ProviderRegistry
 from backend.extensions.catalog.mapping import album_fields, extract, path_value
-from backend.extensions.catalog.metadata import HttpJsonProvider
+from backend.extensions.catalog.metadata import HttpJsonProvider, OnlineMetadata
+from backend.extensions.catalog import handlers
+from backend.extensions.catalog.contracts import FieldStatus, MetadataAction
+from backend.extensions.catalog.results import FieldResult, field_result, wire_results
+from backend.metadata_contract import ReleaseType
+from backend.extensions.contracts import SettingsAction
 from backend.extensions.catalog import ototoy
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
@@ -26,6 +31,36 @@ from test_track_meta import local
 
 
 class RegistryTests(unittest.TestCase):
+    def test_registered_adapter_is_lazy_independent_and_constructed_once(self):
+        made=[]
+        def factory(data_dir):
+            instance=object(); made.append((data_dir,instance)); return instance
+        with patch.dict(handlers._ADAPTERS,{},clear=True):
+            handlers.register_adapter('fixture',factory)
+            first=OnlineMetadata(); second=OnlineMetadata()
+            self.assertEqual(made,[])
+            self.assertFalse(hasattr(first,'apple')); self.assertFalse(hasattr(first,'qobuz'))
+            found=[]
+            threads=[threading.Thread(target=lambda:found.append(first.adapter('fixture'))) for _ in range(8)]
+            for thread in threads: thread.start()
+            for thread in threads: thread.join()
+            self.assertEqual(len(made),1)
+            self.assertTrue(all(value is made[0][1] for value in found))
+            self.assertIsNot(first.adapter('fixture'),second.adapter('fixture'))
+            with self.assertRaises(ValueError): handlers.register_adapter('fixture',factory)
+
+    def test_field_result_has_enum_and_explicit_wire_boundary(self):
+        cfg=preset_registry().get('apple')
+        result=extract(cfg,'album','release_type',{'name':'Foo - EP','isCompilation':False})
+        self.assertIsInstance(result,FieldResult)
+        self.assertIs(result.status,FieldStatus.AVAILABLE)
+        self.assertEqual(result.value,ReleaseType.EP.value)
+        self.assertEqual(wire_results({'rows':[result]}),{'rows':[{'status':'available','value':'EP','reason':None,'message':None}]})
+        with self.assertRaises(TypeError):field_result('available')
+        self.assertIs(extract(cfg,'track','lyricist',{}).status,FieldStatus.UNSUPPORTED)
+        self.assertEqual(SettingsAction.GET,'settings.get')
+        self.assertEqual(MetadataAction.BATCH,'metadata.batch')
+
     def test_fixed_mapping_matrix_and_roots(self):
         r = preset_registry()
         expected = {
@@ -43,12 +78,12 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(q['response']['tracksRoot'],'$.tracks.items')
         self.assertEqual(path_value({'data':[{'attributes':{'name':'Album'}}]},'$.data[0].attributes.name'),'Album')
         self.assertEqual(album_fields(mora,{'packageComment':'','metaDescription':'No','dispStartDate':'2022/01/01 00:00:00','startDate':'2026/01/01 00:00:00'})[0],{'release_date':'2022-01-01'})
-        self.assertEqual(extract(apple,'album','description',{'editorialNotes':{'short':'No'}})['status'],'missing')
-        self.assertEqual(extract(apple,'track','lyricist',{'lyricistName':'No'})['status'],'unsupported')
-        self.assertEqual(extract(mora,'track','producer',{})['status'],'missing')
-        self.assertEqual(extract(q,'track','composer',{'composer':'invalid'})['status'],'unavailable')
-        self.assertEqual(extract(apple,'album','genre',{'genreNames':['Japanese']})['status'],'unavailable')
-        self.assertEqual(extract(apple,'album','release_type',{'name':'Foo - EP','isCompilation':False})['value'],'EP')
+        self.assertEqual(extract(apple,'album','description',{'editorialNotes':{'short':'No'}}).status,'missing')
+        self.assertEqual(extract(apple,'track','lyricist',{'lyricistName':'No'}).status,'unsupported')
+        self.assertEqual(extract(mora,'track','producer',{}).status,'missing')
+        self.assertEqual(extract(q,'track','composer',{'composer':'invalid'}).status,'unavailable')
+        self.assertEqual(extract(apple,'album','genre',{'genreNames':['Japanese']}).status,'unavailable')
+        self.assertEqual(extract(apple,'album','release_type',{'name':'Foo - EP','isCompilation':False}).value,'EP')
         with self.assertRaises(CatalogError): album_fields(apple,{'bad':{}})
 
     def test_role_manifest_rejects_legacy_without_rewriting(self):
@@ -93,10 +128,10 @@ class RegistryTests(unittest.TestCase):
             for scope,key in (('album',album_key),('track',track_key)):
                 for invalid in ('2024','2024-02','2023-02-29','0000-01-01'):
                     with self.subTest(provider=provider,scope=scope,value=invalid):
-                        self.assertEqual(extract(cfg,scope,'release_date',{key:invalid})['reason'],'value_invalid')
+                        self.assertEqual(extract(cfg,scope,'release_date',{key:invalid}).reason,'value_invalid')
                 result=extract(cfg,scope,'release_date',{key:'2024-02-29'})
-                self.assertEqual(result['status'],'available')
-                self.assertEqual(result['value'],'2024-02-29' if scope=='album' else ['2024-02-29'])
+                self.assertEqual(result.status,'available')
+                self.assertEqual(result.value,'2024-02-29' if scope=='album' else ['2024-02-29'])
 
     def test_custom_http_registry_end_to_end(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
@@ -295,7 +330,7 @@ class OtotoySupplementalTests(unittest.TestCase):
         cfg=self.registry.get('ototoy')
         for value,status in ((ototoy.MARKER,'missing'),('bad marker','unavailable')):
             obj=dict(self.og,**{'og:description':value})
-            self.assertEqual(extract(cfg,'album','description',obj)['status'],status)
+            self.assertEqual(extract(cfg,'album','description',obj).status,status)
         bad=copy.deepcopy(self.tracks); bad['count']=2
         for og,tracks in ((self.og,bad),(dict(self.og,**{'og:url':ototoy.BASE+'/_/default/p/999'}),self.tracks)):
             with patch.object(ototoy,'read_album',return_value=og),patch.object(ototoy,'read_response',return_value=(json.dumps(tracks).encode(),{})):

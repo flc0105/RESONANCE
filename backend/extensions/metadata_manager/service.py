@@ -3,14 +3,15 @@ import json
 from collections import defaultdict
 from threading import RLock
 from pathlib import Path
-from ..catalog.results import CatalogError, field_result, failure
+from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 from ...album_meta import save_identifiers, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
-from ..catalog.qobuz import QobuzMetadata
+from ..catalog.contracts import MetadataAction
+from ..contracts import SettingsAction
 from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
 from ..catalog.identifiers import product_ref, links_for, links_from_identifiers, normalize_links
 from ..catalog.registry import ID
@@ -43,13 +44,13 @@ class MetadataManager:
         self.policy_path = library.data / 'extensions' / 'metadata-manager' / 'source-policy.json'
         if not self.policy_path.exists():
             atomic_json(self.policy_path, POLICY_PRESET)
-        qobuz = QobuzMetadata(library.data)
-        self.metadata = OnlineMetadata(library.data, qobuz)
-        self.actions = {'settings.get': self.get_settings, 'settings.save': self.save_settings, 'providers.reload': self.reload_providers,
-                        'metadata.context': self.metadata_context, 'metadata.associate': self.associate_metadata, 'metadata.search': self.search_metadata, 'metadata.fetch': self.fetch_metadata, 'metadata.batch': self.batch_metadata,
-                        'metadata.fill.list': self.fill_list, 'metadata.fill.preview': self.fill_preview, 'metadata.fill.apply': self.fill_apply,
-                        'qobuz.settings.get': qobuz.connection.get_settings, 'qobuz.settings.save': qobuz.connection.save_settings,
-                        'qobuz.settings.discover': qobuz.connection.discover, 'qobuz.settings.test': qobuz.connection.test_connection}
+        self.metadata = OnlineMetadata(library.data)
+        qobuz = self.metadata.adapter('qobuz')
+        self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
+                        MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
+                        MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
+                        MetadataAction.QOBUZ_SETTINGS_GET: qobuz.connection.get_settings, MetadataAction.QOBUZ_SETTINGS_SAVE: qobuz.connection.save_settings,
+                        MetadataAction.QOBUZ_SETTINGS_DISCOVER: qobuz.connection.discover, MetadataAction.QOBUZ_SETTINGS_TEST: qobuz.connection.test_connection}
 
     def close(self):
         pass  # Registry drains synchronous requests before closing.
@@ -150,7 +151,7 @@ class MetadataManager:
         with self.library.db() as c:
             result.update(isrc_preview(self.metadata, params['provider'], result,
                                        album_rows(c, params['albumId'])))
-        return result
+        return wire_results(result)
 
     def _fetch(self, params, local, candidate=None, *, cache_only=False):
         registry=self.metadata.registry; provider=params['provider']; cfg=registry.get(provider)
@@ -175,17 +176,20 @@ class MetadataManager:
                 result['trackCredits']=credits
                 result['trackField']=params['field']
             result['trackFieldSupported']=rule is not None
-            if rule is None: result['fieldResult']=field_result('unsupported',reason='field_unsupported',message='平台不提供此字段')
+            if rule is None: result['fieldResult']=field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段')
             elif resource_error: result['fieldResult']=resource_error
-            elif any(r['fieldResult']['status']=='available' for r in credits): result['fieldResult']=field_result('available')
-            elif any(r['fieldResult']['status']=='unavailable' for r in credits): result['fieldResult']=field_result('unavailable',reason='track_values_unavailable',message='部分曲目获取失败')
-            else: result['fieldResult']=field_result('missing',reason='field_empty',message='该商品暂无此字段')
+            elif any(r['fieldResult'].status is FieldStatus.AVAILABLE for r in credits): result['fieldResult']=field_result(FieldStatus.AVAILABLE)
+            elif any(r['fieldResult'].status is FieldStatus.UNAVAILABLE for r in credits): result['fieldResult']=field_result(FieldStatus.UNAVAILABLE,reason='track_values_unavailable',message='部分曲目获取失败')
+            else: result['fieldResult']=field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此字段')
         result['requestedField']=params.get('field')
         result['registrySignature']=registry.signature()
         return result
 
 
-    def batch_metadata(self, params, *, cache_only=False, cached_candidates=None, cached_failures=None, profile=None, only_fields=None):
+    def batch_metadata(self, params, **kwargs):
+        return wire_results(self._batch_metadata(params, **kwargs))
+
+    def _batch_metadata(self, params, *, cache_only=False, cached_candidates=None, cached_failures=None, profile=None, only_fields=None):
         """Read confirmed products only; return candidates without saving overlays."""
         scope = params.get('scope')
         if scope not in ('album', 'track'):
@@ -236,9 +240,9 @@ class MetadataManager:
 
         results, missing, attempts = {}, {}, defaultdict(list)
 
-        def note(field, provider, reason, status="unavailable", code=None):
+        def note(field, provider, reason, status=FieldStatus.UNAVAILABLE, code=None):
             if cache_only:
-                attempts[field].append(dict(provider=provider, reason=reason, status=status, code=code))
+                attempts[field].append(dict(provider=provider, reason=reason, status=status.value, code=code))
 
         for field, providers in fields:
             track_rows = {}
@@ -246,30 +250,30 @@ class MetadataManager:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
                 registry=self.metadata.registry
                 if provider not in registry.ids():
-                    note(field,provider,'来源已停用或未注册','unavailable','provider_disabled')
+                    note(field,provider,'来源已停用或未注册',FieldStatus.UNAVAILABLE,'provider_disabled')
                     missing[field]=f'{provider}：来源已停用或未注册'
                     continue
                 if not registry.supports(provider,scope,key):
-                    note(field,provider,'平台不提供此字段','unsupported','field_unsupported')
+                    note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
                     missing[field]=f'{provider}：平台不提供此字段'
                     continue
                 if not refs.get(provider):
                     missing[field] = f'{provider}：未关联平台商品'
-                    note(field, provider, '未关联商品','unavailable','not_linked')
+                    note(field, provider, '未关联商品',FieldStatus.UNAVAILABLE,'not_linked')
                     # Skip unavailable platforms and try the next configured source.
                     continue
                 if cache_only and provider not in (cached_candidates or {}):
-                    state=(cached_failures or {}).get(provider) or field_result('unavailable',reason='cache_missing',message='缺少可用缓存')
-                    missing[field] = f"{provider}：{state['message']}"
-                    note(field,provider,state['message'],state['status'],state['reason'])
+                    state=(cached_failures or {}).get(provider) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
+                    missing[field] = f"{provider}：{state.message}"
+                    note(field,provider,state.message,state.status,state.reason)
                     continue
                 try:
                     candidate = resolve(provider)
                     data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate, **({'cache_only': True} if cache_only else {}))
                     key = TRACK_FIELDS.get(field)
-                    field_status=data.get('fieldResult',{})
-                    if field_status.get('status')=='unsupported':
-                        note(field,provider,'平台不提供此字段','unsupported','field_unsupported')
+                    field_status=data.get('fieldResult')
+                    if field_status and field_status.status is FieldStatus.UNSUPPORTED:
+                        note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
                         missing[field]=f'{provider}：平台不提供此字段'
                         continue
                     if key:
@@ -278,28 +282,28 @@ class MetadataManager:
                             results[field] = dict(source=provider, productRef=data['url'], trackCredits=[])
                         for row in credits:
                             prior = track_rows.get(row['id'])
-                            if prior is None or prior.get('fieldResult', {}).get('status') == 'missing':
+                            if prior is None or prior['fieldResult'].status is FieldStatus.MISSING:
                                 track_rows[row['id']] = dict(row, source=provider, productRef=data['url'])
                         results[field]['trackCredits'] = list(track_rows.values())
                         missing.pop(field, None)
-                        if not any(row.get('fieldResult', {}).get('status') == 'missing' for row in track_rows.values()):
+                        if not any(row['fieldResult'].status is FieldStatus.MISSING for row in track_rows.values()):
                             break
                         continue
                     elif data['meta'].get(field):
                         results[field] = dict(source=provider, productRef=data['url'], meta={field: data['meta'][field]})
                         missing.pop(field, None)
                         break
-                    if field_status.get('status')=='unavailable':
-                        note(field,provider,field_status.get('message') or '获取失败','unavailable',field_status.get('reason'))
-                        missing[field]=field_status.get('message') or '获取失败'
+                    if field_status and field_status.status is FieldStatus.UNAVAILABLE:
+                        note(field,provider,field_status.message or '获取失败',FieldStatus.UNAVAILABLE,field_status.reason)
+                        missing[field]=field_status.message or '获取失败'
                         break
-                    note(field, provider, '未提供此字段','missing','field_empty')
+                    note(field, provider, '未提供此字段',FieldStatus.MISSING,'field_empty')
                 except errors as exc:
                     status=failure(exc)
-                    note(field, provider, str(exc),status['status'],status['reason'])
+                    note(field, provider, str(exc),status.status,status.reason)
                     missing[field] = f'{provider}：{exc}'
                     for row in track_rows.values():
-                        if row.get('fieldResult', {}).get('status') == 'missing':
+                        if row['fieldResult'].status is FieldStatus.MISSING:
                             row.update(source=provider, productRef=refs.get(provider), fieldResult=status)
                     break  # Only a confirmed product with an absent field permits fallback.
             else:
@@ -316,8 +320,8 @@ class MetadataManager:
                 key = TRACK_FIELDS[field]
                 used.update(row['source'] for row in result['trackCredits']
                             if row['matched'] and (
-                                (row['fieldResult']['status'] == 'available' and row.get(key)) or
-                                (row['fieldResult']['status'] == 'missing' and key not in ('copyright', 'release_date'))))
+                                (row['fieldResult'].status is FieldStatus.AVAILABLE and row.get(key)) or
+                                (row['fieldResult'].status is FieldStatus.MISSING and key not in ('copyright', 'release_date'))))
             else:
                 used.add(result['source'])
         conflicts = []

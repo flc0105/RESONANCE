@@ -3,7 +3,7 @@ import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
 from ..catalog.track_credits import TRACK_FIELDS, isrc_preview, cached_isrc_values
-from ..catalog.results import failure
+from ..catalog.results import failure, field_result, FieldStatus
 from ..catalog.identifiers import links_for
 from .service import FIELD_KEYS
 
@@ -84,7 +84,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     if candidates:
         for scope, needed in (('album', missing_album), ('track', [actions[k] for k in fields['track'] if k in missing_track_keys])):
             if needed:
-                results[scope] = service.batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
+                results[scope] = service._batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
                     cached_candidates=candidates, cached_failures=cache_failures, profile=profile, only_fields=needed)
 
     def unavailable(scope, field, action):
@@ -95,13 +95,13 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
         for p in profile[scope][field]:
             registry=service.metadata.registry
             if registry.is_supplemental(p): continue
-            if p not in registry.ids(): state=('unavailable','provider_disabled','来源已停用或未注册')
-            elif not registry.supports(p,scope,field): state=('unsupported','field_unsupported','平台不提供此字段')
-            elif not links.get(p): state=('unavailable','not_linked','未关联商品')
+            if p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
+            elif not registry.supports(p,scope,field): state=(FieldStatus.UNSUPPORTED.value,'field_unsupported','平台不提供此字段')
+            elif not links.get(p): state=(FieldStatus.UNAVAILABLE.value,'not_linked','未关联商品')
             elif p not in candidates:
-                err=cache_failures.get(p) or {'status':'unavailable','reason':'cache_missing','message':'缺少可用缓存'}
-                state=(err['status'],err['reason'],err['message'])
-            else: state=('missing','field_empty','未提供此字段')
+                err=cache_failures.get(p) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
+                state=(err.status.value,err.reason,err.message)
+            else: state=(FieldStatus.MISSING.value,'field_empty','未提供此字段')
             attempts.append(dict(provider=p,status=state[0],code=state[1],reason=state[2]))
         return attempts
 
@@ -111,7 +111,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
             item.update(trackId=row['id'], title=row['title'], disc=row['disc'], track=row['track'])
         skipped.append(item)
 
-    def reason(provider, message, status='unavailable', code=None):
+    def reason(provider, message, status=FieldStatus.UNAVAILABLE.value, code=None):
         return [dict(provider=provider, reason=message, status=status, code=code)]
 
     for field in missing_album:
@@ -142,9 +142,9 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
                 skip('track', field, unavailable('track', field, action), row)
                 continue
             source = candidate.get('source') or result['source']
-            status_result=candidate.get('fieldResult',{})
-            if status_result.get('status') in ('unsupported','missing','unavailable'):
-                skip('track',field,reason(source,status_result.get('message') or '获取失败',status_result['status'],status_result.get('reason')),row)
+            status_result=candidate['fieldResult']
+            if status_result.status is not FieldStatus.AVAILABLE:
+                skip('track',field,reason(source,status_result.message or '获取失败',status_result.status.value,status_result.reason),row)
                 continue
             if not candidate.get('matched'):
                 skip('track', field, reason(source, '曲目未匹配'), row)

@@ -105,7 +105,7 @@ class OrganizerTests(unittest.TestCase):
         scan=self.scan();group=scan['groups'][0]
         self.assertNotIn('trackRows',group)
         song=apple_song('1','Song',1,isrc='USABC2512345');song['attributes']['durationInMillis']=1000
-        with patch.object(self.svc.metadata.apple.client,'catalog',return_value=apple_response([song])):
+        with patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=apple_response([song])):
             result=self.svc.fetch_metadata(dict(scanId=scan['id'],groupId=group['id'],provider='apple',url='123'))
         self.assertEqual(result['productTracks'],[dict(title='Song',isrc='USABC2512345')])
         self.assertEqual(result['isrcConflicts'],[dict(id=self.old,title='Song',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
@@ -185,7 +185,7 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(manager.metadata_context(album)['links']['ototoy'],'1266083')
         self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
         for svc,context in ((self.svc,scope),(manager,album)):
-            with patch.object(svc.metadata.apple,'search',return_value=[{'title':'Album'}]) as search:
+            with patch.object(svc.metadata.adapter('apple'),'search',return_value=[{'title':'Album'}]) as search:
                 self.assertEqual(svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once_with('Artist Album')
             with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}) as candidate:
                 url='https://mora.jp/package/123/CAT/'

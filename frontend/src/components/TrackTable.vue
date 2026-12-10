@@ -1,4 +1,5 @@
 <script setup>
+import {Mount} from '../extension-contracts.js'
 import ArtistCredit from './ArtistCredit.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import {ref,computed,onMounted,onUnmounted,nextTick,watch} from 'vue';import {listenForMenuDismiss} from './ui/dismiss-menu.js'
@@ -8,7 +9,7 @@ import TrackMergeDialog from './TrackMergeDialog.vue'
 import TrackRemoveDialog from './TrackRemoveDialog.vue'
 import {GitMerge} from 'lucide-vue-next'
 import {useExtensions} from '../extensions/host.js'
-const extensions=useExtensions(),extensionActions=computed(()=>extensions.actions('track.actions'))
+const extensions=useExtensions(),extensionActions=computed(()=>extensions.actions(Mount.TRACK_ACTIONS))
 const DownloadMenuItem=getWorkspace().downloads?.MenuItem
 const props=defineProps({items:{type:Array,default:()=>[]},editable:Boolean,reorderable:{type:Boolean,default:true},selecting:Boolean,selectedItems:{type:Array,default:()=>[]},selectionBusy:Boolean});const emit=defineEmits(['remove','move','toggle-selection','toggle-all']);const p=usePlayer(),l=useLibrary()
 const mergeId=ref(null),removeId=ref(null)

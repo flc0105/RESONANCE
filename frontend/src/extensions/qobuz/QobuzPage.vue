@@ -1,5 +1,6 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount,inject} from 'vue'
+import {SettingsAction} from '../../extension-contracts.js'
 import {Settings,Download,Disc3,Pause,Play,FolderOpen,RefreshCw,Search,CheckCircle2,ChevronDown,Plus} from 'lucide-vue-next'
 import {useRouter} from 'vue-router'
 import {dispatch} from '../dispatch.js'
@@ -87,7 +88,7 @@ async function openDirectory(job){try{const data=await call('task.detail',{taskI
 async function scan(){const selected=job.value;if(!selected||l.scan.running)return;try{const data=await call('task.detail',{taskId:selected.id});if(controller.signal.aborted)return;if(!data.plan)throw Error('找不到写入目录');await l.start(false,{root:data.plan.rootId,folder:[data.plan.rel,data.plan.folder].filter(Boolean).join('/')})}catch(e){if(!controller.signal.aborted)l.fail(e)}}
 onMounted(async()=>{
   refreshTasks()
-  try{const data=await call('settings.get');if(!controller.signal.aborted){config.value=data;if(!ready.value)settingsOpen.value=true}}
+  try{const data=await call(SettingsAction.GET);if(!controller.signal.aborted){config.value=data;if(!ready.value)settingsOpen.value=true}}
   catch(e){if(!controller.signal.aborted)error.value=e.message}
 })
 onBeforeUnmount(()=>{controller.abort();clearTimeout(pollTimer)})

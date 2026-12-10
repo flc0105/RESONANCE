@@ -17,7 +17,9 @@ from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
 from ...sources import first
 from ..catalog.metadata import OnlineMetadata
-from ..catalog.qobuz import QobuzMetadata
+from ..catalog.contracts import MetadataAction
+from ..contracts import SettingsAction
+from ..catalog.results import wire_results
 from ..catalog.context import qobuz_tag_id
 from ..catalog.track_credits import isrc_preview
 from .rules import source_for, source_label, validate_rules, year_for, year_of
@@ -59,8 +61,7 @@ class AlbumOrganizer:
         if not self.settings_path.exists():
             config=json.loads(Path(__file__).with_name('settings.json').read_text(encoding='utf-8'))
             atomic_json(self.settings_path,{'rules':validate_rules(config['rules'])})
-        qobuz=QobuzMetadata(library.data)
-        self.metadata=OnlineMetadata(library.data, qobuz)
+        self.metadata = OnlineMetadata(library.data)
         self.plan_path=directory/'last-plan.json'
         self.job_path=directory/'last-job.json'
         self.lock=threading.RLock()
@@ -73,9 +74,9 @@ class AlbumOrganizer:
             self._save_job()
         self.worker=None
         self.closed=False
-        self.actions={'settings.get':self.get_settings,'settings.save':self.save_settings,
+        self.actions={SettingsAction.GET:self.get_settings,SettingsAction.SAVE:self.save_settings,
                       'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
-                      'metadata.context':self.metadata_context,'metadata.search':self.search_metadata,'metadata.fetch':self.fetch_metadata}
+                      MetadataAction.CONTEXT:self.metadata_context,MetadataAction.SEARCH:self.search_metadata,MetadataAction.FETCH:self.fetch_metadata}
 
     def close(self):
         with self.lock:
@@ -253,7 +254,7 @@ class AlbumOrganizer:
             request['field']='identifiers'  # Reuse the confirmed product's raw cache.
         result=self.metadata.candidate(request,local)
         result.update(isrc_preview(self.metadata, provider, result, rows))
-        return result
+        return wire_results(result)
 
     def preview(self,params):
         with self.lock:

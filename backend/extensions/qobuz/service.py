@@ -9,6 +9,7 @@ import tempfile
 import time
 import unicodedata
 import uuid
+from ..contracts import SettingsAction
 from collections import OrderedDict
 from pathlib import Path
 from threading import Event, RLock, Thread
@@ -95,8 +96,8 @@ class QobuzDownloader:
                 # Unreadable task manifests are preserved, never deleted or reused.
                 continue
         self.actions={
-            'settings.get': self.connection.get_settings, 'settings.save':self.connection.save_settings,
-            'settings.discover':self.connection.discover, 'settings.test':self.connection.test_connection,
+            SettingsAction.GET: self.connection.get_settings, SettingsAction.SAVE:self.connection.save_settings,
+            SettingsAction.DISCOVER:self.connection.discover, SettingsAction.TEST:self.connection.test_connection,
             'album.preview':self.preview,
             'task.start':self.start, 'task.list':self.list_tasks, 'task.detail':self.detail,
             'task.pause':self.pause, 'task.resume':self.resume, 'task.publish':self.publish,

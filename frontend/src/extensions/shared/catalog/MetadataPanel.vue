@@ -8,6 +8,8 @@ import {useIsrcConfirmation} from './isrc-confirmation.js'
 import {dispatch} from '../../dispatch.js'
 import {defaultGenres} from './genre.js'
 import {albumFields,trackFields} from '../../../metadata-fields.js'
+import {FieldStatus,MetadataAction} from './contracts.js'
+import {catalogSession,committedAssociation,singleEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
@@ -16,14 +18,15 @@ const associationMode=field==='identifiers'
 const fieldMode=associationMode||Object.hasOwn(fieldLabels,field)
 const trackKey=trackFields.find(f=>f.action===field)?.key
 // Only the ephemeral response cache is shared with the editing session; cancel never edits a field.
-const sessionCandidates=fieldMode&&!associationMode?(props.context.cachedCandidates||{}):{}
+const session=catalogSession(props.context.editorSession)
+const sessionCandidates=fieldMode&&!associationMode?session.candidates:{}
 // Keep association selections local to this dialog, independently of field previews.
 const associationCandidates=ref({})
 const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
-const {cachedCandidates,pendingLinks,preflightMissing,...requestContext}=props.context
+const {editorSession,pendingLinks,preflightMissing,...requestContext}=props.context
 const providerDetails=ref([])
 const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
 const providers=ref([]),provider=ref('')
@@ -62,7 +65,7 @@ function patchTab(p,patch){
 }
 function updateBusy(){busy.value=globalBusy.value||Object.hasOwn(pending.value,provider.value);emit('busy',anyBusy.value)}
 async function request(action,params,retry=null){
-  const p=params.provider, lookup=action==='metadata.search'||action==='metadata.fetch'
+  const p=params.provider, lookup=action===MetadataAction.SEARCH||action===MetadataAction.FETCH
   if(!valid()||globalBusy.value||(lookup?Object.hasOwn(pending.value,p):anyBusy.value))return null
   if(lookup){pending.value={...pending.value,[p]:true};patchTab(p,{error:'',retry:null})}
   else {globalBusy.value=true;error.value=''}
@@ -92,7 +95,7 @@ async function request(action,params,retry=null){
 function retryLookup(p,action,params){return async()=>{
   if(!valid()||globalBusy.value||Object.hasOwn(pending.value,p))return
   if(provider.value!==p)await switchProvider(p)
-  if(action==='metadata.search')await search(params.keyword)
+  if(action===MetadataAction.SEARCH)await search(params.keyword)
   else await fetchMetadata(params.url,params.refresh===true)
 }}
 function genreOptions(data){return Array.isArray(data?.meta?.genre)?data.meta.genre:[]}
@@ -133,13 +136,13 @@ async function useCached(value,ref){
   url.value=data.url
   if(data.registrySignature!==local.value?.registrySignature){await fetchMetadata(data.url);return true}
   if(trackKey&&(data.trackField!==field||!Array.isArray(data.trackCredits))){await fetchMetadata(data.url);return true}
-  if(fieldMode&&!associationMode&&data.requestedField!==field&&data.albumFieldResults?.[field]?.status==='unavailable'){await fetchMetadata(data.url);return true}
+  if(fieldMode&&!associationMode&&data.requestedField!==field&&data.albumFieldResults?.[field]?.status===FieldStatus.UNAVAILABLE){await fetchMetadata(data.url);return true}
   setMetadata(data);return true
 }
 function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]}
 function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||(!associationMode?local.value?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||'':'')}
 async function initial(){
-  const data=await request('metadata.context',{})
+  const data=await request(MetadataAction.CONTEXT,{})
   if(!valid()||!data)return
   local.value=data;keyword.value=associationMode?searchOptions.value[0].term:`${data.artist} ${data.album}`
   providerDetails.value=data.providerDetails||[]
@@ -147,7 +150,7 @@ async function initial(){
   const source=String(props.context.source||'').toLowerCase()
   const native=providerDetails.value.find(p=>p.enabled&&p.nativeSources?.includes(source))?.id
   provider.value=associationMode
-    ?providers.value.includes(props.context.initialProvider)?props.context.initialProvider
+    ?providers.value.includes(props.context.initialProvider||session.lastAssociation)?(props.context.initialProvider||session.lastAssociation)
       :providers.value.includes(native)&&savedLink(native)?native
       :providers.value.find(p=>savedLink(p))||providers.value[0]||''
     :fieldMode?providers.value.includes(data.preferredProvider)?data.preferredProvider:''
@@ -187,7 +190,7 @@ async function searchProvider(p,term){
   if(!valid()||globalBusy.value||Object.hasOwn(pending.value,p)||!local.value||!p||!term.trim())return
   patchTab(p,{keyword:term,candidates:[]});if(!associationMode)setMetadata(null)
   const params={provider:p,keyword:term}
-  const data=await request('metadata.search',params,retryLookup(p,'metadata.search',params))
+  const data=await request(MetadataAction.SEARCH,params,retryLookup(p,MetadataAction.SEARCH,params))
   if(!valid())return
   if(data){
     const message=data.length?'':'没有找到商品，请更换关键词或输入商品链接'
@@ -207,7 +210,7 @@ async function fetchMetadata(value,refresh=false){
   if(busy.value||!local.value||!p||!value.trim())return
   if(!associationMode)setMetadata(null);url.value=value
   const params={provider:p,url:value,...(refresh?{refresh:true}:{})}
-  const data=await request('metadata.fetch',params,retryLookup(p,'metadata.fetch',params))
+  const data=await request(MetadataAction.FETCH,params,retryLookup(p,MetadataAction.FETCH,params))
   if(valid()&&data){
     patchTab(p,{metadata:data})
     if(associationMode){cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:data}}
@@ -230,15 +233,15 @@ function confirmProducts(entries,apply){
   return confirmIsrc(conflicts,()=>{if(valid())return apply()})
 }
 function acceptYear(){if(props.selectYear&&candidateYear.value){const year=candidateYear.value;return confirmProducts([[provider.value,metadata.value]],()=>emit('year',year))}}
-const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&(!t.fieldResult||t.fieldResult.status==='available')&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
+const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>availableTrack(t)&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
 // Credits, Genre and ISRC support explicit empty overlays when a matched field is missing.
-const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&t.fieldResult?.status==='missing').map(t=>t.id):[])
-function trackStatus(t){const state=t.fieldResult;return state?.status==='unavailable'?(state.message||'获取失败'):state?.status==='unsupported'?'平台不提供此字段':`暂无${fieldLabels[field]}信息`}
+const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(missingTrack).map(t=>t.id):[])
+function trackStatus(t){const state=t.fieldResult;return state?.status===FieldStatus.UNAVAILABLE?(state.message||'获取失败'):state?.status===FieldStatus.UNSUPPORTED?'平台不提供此字段':`暂无${fieldLabels[field]}信息`}
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(['copyright','release_date'].includes(trackKey)?0:missingTrackIds.value.length)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
-  const data=await request('metadata.associate',{links})
-  if(valid()&&data)emit('result',data)
+  const data=await request(MetadataAction.ASSOCIATE,{links})
+  if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links))
 }
 // Discard this dialog's selection without unlinking the saved product or changing other tabs.
 function cancelAssociationSelection(){
@@ -255,7 +258,7 @@ function acceptField(){
     const links={...associationChanges.value}
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
   }
-  const result={source:provider.value,productRef:metadata.value.url,trackCredits:trackKey?selectedCredits.value:undefined,...(trackKey?{missingTrackIds:missingTrackIds.value}:{}),meta:field==='genre'?{...metadata.value.meta,genre:[...selectedGenres.value]}:metadata.value.meta,candidates:{...sessionCandidates}}
+  const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value)
   return confirmProducts([[provider.value,metadata.value]],()=>emit('result',result))
 }
 onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})
@@ -272,7 +275,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
       <template v-if="descriptor.audioDetails"><small class="muted">Catalog：{{metadata.catalogs.join(' / ')||'—'}}</small><small class="muted">{{metadata.tracks}} 首 · {{moraSpec(metadata)}}</small></template>
       <small v-else class="muted">Album ID：{{metadata.catalogs.join(' / ')}} · {{metadata.tracks}} 首</small>
       <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
-      <template v-if="fieldMode&&!associationMode&&descriptor.supportsField!==false&&fieldStatus?.status!=='unsupported'">
+      <template v-if="fieldMode&&!associationMode&&descriptor.supportsField!==false&&fieldStatus?.status!==FieldStatus.UNSUPPORTED">
         <div v-if="trackKey" class="org-meta-preview">
           <div class="org-track-preview-head org-track-preview-row">
             <small class="muted">{{fieldLabels[field]}} · {{selectedCredits.length}} / {{metadata.trackCredits?.length||0}} 首</small>
@@ -286,11 +289,11 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
             <div v-if="field==='track_genre'&&t.matched&&trackValues(t).length" class="org-genre-options org-track-genre-options">
               <UiCheckbox v-for="value in trackValues(t)" :key="value" :model-value="trackGenreSelection(t).includes(value)" :disabled="busy" @update:model-value="checked=>toggleTrackGenre(t,value,checked)">{{value}}</UiCheckbox>
             </div>
-            <span v-else class="org-track-preview-value" :class="{'error-text':t.fieldResult?.status==='unavailable',muted:t.fieldResult?.status!=='unavailable'&&(!t.matched||!trackValues(t).length)}">{{trackValues(t).join('、')||trackStatus(t)}}</span>
+            <span v-else class="org-track-preview-value" :class="{'error-text':t.fieldResult?.status===FieldStatus.UNAVAILABLE,muted:t.fieldResult?.status!==FieldStatus.UNAVAILABLE&&(!t.matched||!trackValues(t).length)}">{{trackValues(t).join('、')||trackStatus(t)}}</span>
           </div>
         </div>
         <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
-        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status==='unavailable'?'error-text':'muted'">{{fieldStatus?.status==='unavailable'?(fieldStatus.message||'获取失败'):'该商品暂无此字段'}}</p>
+        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status===FieldStatus.UNAVAILABLE?'error-text':'muted'">{{fieldStatus?.status===FieldStatus.UNAVAILABLE?(fieldStatus.message||'获取失败'):'该商品暂无此字段'}}</p>
       </template><button v-if="fieldMode||descriptor.alwaysRefresh" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
       <details>
         <summary>曲目列表</summary>

@@ -1,3 +1,16 @@
+import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
+import {EditOperation} from '../frontend/src/metadata-editor.js'
+import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
+import {FieldStatus,MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
+import * as editorResult from '../frontend/src/extensions/shared/catalog/editor-result.js'
+const {catalogSession,singleEditorResult}=editorResult
+const sessions=new WeakMap()
+function sessionWithCandidates(cache){if(!sessions.has(cache)){const session={};sessions.set(cache,session);catalogSession(session).candidates=cache}for(const data of Object.values(cache))wireFixture(data);return sessions.get(cache)}
+// Wire-format fixtures for hand-authored provider responses; actual adapters always send FieldResult.
+function wireFixture(data){if(!data||typeof data!=='object')return data;for(const row of data.trackCredits||[])if(!row.fieldResult)row.fieldResult={status:row.matched&&trackFields.some(f=>Array.isArray(row[f.key])&&row[f.key].length)?FieldStatus.AVAILABLE:FieldStatus.UNAVAILABLE};for(const value of Object.values(data.results||{}))wireFixture(value);return data}
+function acceptFixture(opened,data){const [,context,accept]=opened;if(data.association)return accept({committedLinks:data.links});const field=trackFields.find(f=>f.action===context.field);const selected=(data.trackCredits||[]).filter(r=>r.matched&&r[field?.key]?.length);return accept(singleEditorResult(context.field,data.source,data.productRef,data.meta?.[context.field],selected,data.missingTrackIds||[]))}
+const setEdits=result=>result.edits.filter(e=>e.operation===EditOperation.SET)
+const clearIds=result=>result.edits.filter(e=>e.operation===EditOperation.CLEAR).map(e=>e.trackId)
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -14,7 +27,7 @@ const confirmationSource=await read('extensions/shared/catalog/isrc-confirmation
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const presets=await Promise.all(['apple','mora','qobuz'].map(async id=>JSON.parse(await readFile(new URL(`../backend/extensions/catalog/presets/${id}.json`,import.meta.url),'utf8'))))
 const details=presets.map(p=>({id:p.id,label:p.label,enabled:true,role:ProviderRole.CORE,...p.presentation}))
-function make(text,deps,names){deps={useIsrcConfirmation,isSupplemental,defaultGenres,fields,albumFields:fields,trackFields,metadataFields,computed,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=await call(...args);if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details,preferredProvider:r.preferredProvider??r.providers?.[0]};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(text.includes('const batchActions=')&&deps.useExtensions){const use=deps.useExtensions;deps.useExtensions=()=>{const host=use();if(!host)return host;return {...host,invoke:host.invoke||((action,context,signal)=>action.execute(context,{call:(name,params)=>deps.dispatch(action.extensionId,name,params,signal),request:host.request||(()=>Promise.resolve(true))}))}}}if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+function make(text,deps,names){deps={Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,...editorResult,useIsrcConfirmation,isSupplemental,defaultGenres,fields,albumFields:fields,trackFields,metadataFields,computed,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=wireFixture(await call(...args));if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details,preferredProvider:r.preferredProvider??r.providers?.[0]};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(text.includes('const batchActions=')&&deps.useExtensions){const use=deps.useExtensions;deps.useExtensions=()=>{const host=use();if(!host)return host;return {...host,invoke:host.invoke||((action,context,signal)=>action.execute(context,{call:(name,params)=>deps.dispatch(action.extensionId,name,params,signal),request:host.request||((mount,ctx)=>mount===Mount.ALBUM_META_IDENTIFIERS?new Promise(resolve=>host.open(host.actions(mount)[0],ctx,resolve)):Promise.resolve(true))}))}}}if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata editor uses existing mounts, applies one field, edits source and saves explicitly',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[];let dispose
@@ -22,31 +35,31 @@ test('metadata editor uses existing mounts, applies one field, edits source and 
  const vm=make(text,{ref,computed,onBeforeUnmount:fn=>dispose=fn,defineProps:()=>({album:{album_id:'a',album:'Album',source:'mora',date:'1990',album_meta:{meta:{},sources:{}}}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,edit,fetchField,save')
  assert.deepEqual(vm.draft.value,{});assert.equal(vm.actions.value.description.length,1);assert.equal(vm.actions.value.release_date.length,1);assert.equal(vm.actions.value.copyright.length,1)
  vm.fetchField('description',vm.actions.value.description[0]);const [action,context,accept]=opened[0];assert.equal(context.albumId,'a');assert.equal(context.field,'description')
- const data={meta:{description:'Introduction',release_date:'2025-11-21',copyright:'℗ 2025 Label'},raw:'raw'};context.cachedCandidates.mora=data
- accept({source:'mora',meta:data.meta,candidates:{mora:data}});assert.deepEqual(vm.draft.value,{description:'Introduction'});assert.equal(calls.length,0)
- vm.fetchField('release_date',vm.actions.value.release_date[0]);assert.equal(opened[1][1].cachedCandidates.mora,data)
- opened[1][2]({source:'mora',meta:data.meta});assert.deepEqual(vm.draft.value,{description:'Introduction',release_date:'2025-11-21'})
- vm.fetchField('copyright',vm.actions.value.copyright[0]);assert.equal(opened[2][1].cachedCandidates.mora,data);opened[2][2]({source:'apple',meta:{}});assert.equal(vm.draft.value.copyright,undefined);opened[2][2]({source:'mora',meta:data.meta});assert.equal(vm.draft.value.copyright,'℗ 2025 Label');assert.equal(vm.sources.value.copyright,'mora');
+ const data={meta:{description:'Introduction',release_date:'2025-11-21',copyright:'℗ 2025 Label'},raw:'raw'};catalogSession(context.editorSession).candidates.mora=data
+ acceptFixture(opened[0],{source:'mora',meta:data.meta});assert.deepEqual(vm.draft.value,{description:'Introduction'});assert.equal(calls.length,0)
+ vm.fetchField('release_date',vm.actions.value.release_date[0]);assert.equal(catalogSession(opened[1][1].editorSession).candidates.mora,data)
+ acceptFixture(opened[1],{source:'mora',meta:data.meta});assert.deepEqual(vm.draft.value,{description:'Introduction',release_date:'2025-11-21'})
+ vm.fetchField('copyright',vm.actions.value.copyright[0]);assert.equal(catalogSession(opened[2][1].editorSession).candidates.mora,data);acceptFixture(opened[2],{source:'apple',meta:{}});assert.equal(vm.draft.value.copyright,undefined);acceptFixture(opened[2],{source:'mora',meta:data.meta});assert.equal(vm.draft.value.copyright,'℗ 2025 Label');assert.equal(vm.sources.value.copyright,'mora');
  vm.edit('release_date','2025-11-22');assert.equal(vm.sources.value.release_date,'mora');await vm.save()
  assert.deepEqual(calls[0].slice(0,3),['/albums/a/meta','PUT',{meta:{description:'Introduction',release_date:'2025-11-22',copyright:'℗ 2025 Label'},sources:{description:'mora',release_date:'mora',copyright:'mora'}}]);assert.equal(events[0][0],'saved')
- dispose();accept({source:'apple',meta:{description:'late'}});assert.equal(vm.draft.value.description,'Introduction')
+ dispose();acceptFixture(opened[0],{source:'apple',meta:{description:'late'}});assert.equal(vm.draft.value.description,'Introduction')
  assert.deepEqual(registeredActions([],'album.meta.description'),[])
 })
 
 test('MetadataPanel retains whole response even when requested field missing and cancel; no raw payload sent to backend',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[],cache={}
  const apple={url:'https://music.apple.com/jp/album/a/1',meta:{release_date:'2025-11-21'},raw:'large raw',format:'json'}
- function panel(field){let mount,dispose;const context={albumId:'a',field,source:'apple',cachedCandidates:cache};const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['apple']}:apple}},'candidateField,metadata,fetchMetadata,acceptField');return {vm,mount,dispose}}
+ function panel(field){let mount,dispose;const context={albumId:'a',field,source:'apple',editorSession:sessionWithCandidates(cache)};const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['apple']}:apple}},'candidateField,metadata,fetchMetadata,acceptField');return {vm,mount,dispose}}
  const first=panel('description');await first.mount();await first.vm.fetchMetadata(apple.url);assert.equal(first.vm.candidateField.value,'');first.vm.acceptField();assert.equal(events.some(x=>x[0]==='result'),false);first.dispose();assert.equal(cache.apple.raw,'large raw')
- const second=panel('release_date');await second.mount();assert.equal(second.vm.candidateField.value,'2025-11-21');second.vm.acceptField();assert.equal(events.at(-1)[1].meta.release_date,'2025-11-21');assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>!('cachedCandidates' in x.params)));second.dispose()
+ const second=panel('release_date');await second.mount();assert.equal(second.vm.candidateField.value,'2025-11-21');second.vm.acceptField();assert.equal(setEdits(events.at(-1)[1])[0].value,'2025-11-21');assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>!('editorSession' in x.params)));second.dispose()
 })
 
 test('Qobuz exact local ID loads once, returns selected field and reuses whole response',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),cache={},calls=[],events=[]
  const data={url:'https://play.qobuz.com/album/n41jgqoxa3swa',meta:{description:'紹介\n\n©Copyright CD Journal',release_date:'2021-10-13',copyright:'(P) 2021 Sony Music Labels Inc.'},raw:'{}',format:'json',cacheOrigin:'history'}
- function panel(field){let mount,dispose;const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',source:'Qobuz',field,cachedCandidates:cache}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',qobuzId:'n41jgqoxa3swa',providers:field==='copyright'?['apple']:['qobuz']}:data}},'provider,candidateField,acceptField,fetchMetadata,metadata');return {vm,mount,dispose}}
- const a=panel('description');await a.mount();assert.equal(a.vm.provider.value,'qobuz');assert.equal(a.vm.candidateField.value,data.meta.description);a.vm.acceptField();assert.equal(events.at(-1)[1].source,'qobuz');a.dispose()
- const b=panel('release_date');await b.mount();assert.equal(b.vm.candidateField.value,'2021-10-13');b.vm.acceptField();assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>x.ext==='metadata-manager'));await b.vm.fetchMetadata(data.url,true);assert.equal(calls.at(-1).params.refresh,true);b.dispose();const c=panel('copyright');await c.mount();assert.equal(c.vm.provider.value,'apple');assert.equal(c.vm.candidateField.value,'');await c.vm.fetchMetadata('123');assert.equal(c.vm.candidateField.value,data.meta.copyright);c.vm.acceptField();assert.equal(events.at(-1)[1].meta.copyright,data.meta.copyright);assert.equal(events.at(-1)[1].source,'apple');assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,3);c.dispose()
+ function panel(field){let mount,dispose;const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',source:'Qobuz',field,editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',qobuzId:'n41jgqoxa3swa',providers:field==='copyright'?['apple']:['qobuz']}:data}},'provider,candidateField,acceptField,fetchMetadata,metadata');return {vm,mount,dispose}}
+ const a=panel('description');await a.mount();assert.equal(a.vm.provider.value,'qobuz');assert.equal(a.vm.candidateField.value,data.meta.description);a.vm.acceptField();assert.equal(setEdits(events.at(-1)[1])[0].source,'qobuz');a.dispose()
+ const b=panel('release_date');await b.mount();assert.equal(b.vm.candidateField.value,'2021-10-13');b.vm.acceptField();assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>x.ext==='metadata-manager'));await b.vm.fetchMetadata(data.url,true);assert.equal(calls.at(-1).params.refresh,true);b.dispose();const c=panel('copyright');await c.mount();assert.equal(c.vm.provider.value,'apple');assert.equal(c.vm.candidateField.value,'');await c.vm.fetchMetadata('123');assert.equal(c.vm.candidateField.value,data.meta.copyright);c.vm.acceptField();assert.equal(setEdits(events.at(-1)[1])[0].value,data.meta.copyright);assert.equal(setEdits(events.at(-1)[1])[0].source,'apple');assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,3);c.dispose()
 })
 
 
@@ -56,10 +69,10 @@ test('Genre editor delegates provider policy, receives arrays and preserves corr
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',source:'Qobuz',album_meta:{meta:{copyright:'© Label'},sources:{copyright:'qobuz'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,edit,fetchField,save')
  assert.equal(vm.actions.value.genre.length,1)
  vm.fetchField('genre',vm.actions.value.genre[0]);assert.equal(opened[0][1].selectedProvider,undefined)
- opened[0][2]({source:'qobuz',meta:{genre:['Rock'],copyright:'other'}})
+ acceptFixture(opened[0],{source:'qobuz',meta:{genre:['Rock'],copyright:'other'}})
  assert.deepEqual(vm.draft.value,{genre:['Rock'],copyright:'© Label'});assert.equal(vm.sources.value.genre,'qobuz')
  vm.fetchField('genre',vm.actions.value.genre[0]);assert.equal(opened[1][1].selectedProvider,undefined)
- opened[1][2]({source:'apple',meta:{genre:[]}});assert.deepEqual(vm.draft.value.genre,['Rock'])
+ acceptFixture(opened[1],{source:'apple',meta:{genre:[]}});assert.deepEqual(vm.draft.value.genre,['Rock'])
  vm.edit('genre',['J-Pop','EDM']);assert.equal(vm.sources.value.genre,'qobuz');await vm.save();assert.deepEqual(calls[0][2].meta.genre,['J-Pop','EDM'])
  assert.deepEqual(registeredActions([],'album.meta.genre'),[])
 })
@@ -68,9 +81,9 @@ test('Genre selection reuses Japanese response with one localized lookup, defaul
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
  const raw={url:'https://music.apple.com/jp/album/a/1',meta:{description:'日本語'},requestedField:'description',albumFieldResults:{genre:{status:'unavailable'}},raw:'raw'},cache={apple:raw}
  const localized={...raw,requestedField:'genre',albumFieldResults:{genre:{status:'available'}},meta:{...raw.meta,genre:['Music','J-Pop','Anime']}}
- const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'genre',source:'Qobuz',cachedCandidates:cache}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['apple','qobuz']}:localized}},'provider,candidateField,acceptField,toggleGenre,switchProvider,setMetadata')
+ const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'genre',source:'Qobuz',editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['apple','qobuz']}:localized}},'provider,candidateField,acceptField,toggleGenre,switchProvider,setMetadata')
  await mount();assert.equal(vm.provider.value,'apple');assert.deepEqual(vm.candidateField.value,['J-Pop']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1)
- vm.toggleGenre('Anime',true);vm.acceptField();assert.deepEqual(events.at(-1)[1].meta.genre,['J-Pop','Anime']);assert.deepEqual(cache.apple.meta.genre,['Music','J-Pop','Anime'])
+ vm.toggleGenre('Anime',true);vm.acceptField();assert.deepEqual(setEdits(events.at(-1)[1])[0].value,['J-Pop','Anime']);assert.deepEqual(cache.apple.meta.genre,['Music','J-Pop','Anime'])
  vm.toggleGenre('Anime',false);vm.toggleGenre('J-Pop',false);assert.equal(vm.candidateField.value,'');const count=events.length;vm.acceptField();assert.equal(events.length,count)
  await vm.switchProvider('qobuz');vm.setMetadata({meta:{copyright:'© Label'}});assert.equal(vm.candidateField.value,'')
  await vm.switchProvider('apple');assert.deepEqual(vm.candidateField.value,['J-Pop']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);dispose()
@@ -85,7 +98,7 @@ test('Composer editor loads complete album independently, overwrites existing va
  assert.equal(vm.trackField.value,'release_date');assert.equal(vm.currentField.value.action,'track_release_date');vm.switchTrackField('composer');vm.fetchTrackField(vm.trackActions.value[0]);assert.equal(opened[0][1].selectedProvider,undefined)
  assert.deepEqual(vm.trackValues(vm.trackRows.value[0],'composer'),['Local']);assert.deepEqual(vm.trackValues(vm.trackRows.value[2],'composer'),[])
  const result={source:'apple',trackCredits:rows.slice(0,4).map(r=>({id:r.id,matched:true,composer:['Online','Other']})),missingTrackIds:['e','f']}
- opened[0][2](result);assert.equal(vm.trackChanges.value.length,6);for(const row of vm.trackRows.value.slice(0,4))assert.deepEqual(vm.trackValues(row,'composer'),['Online','Other']);assert.deepEqual(vm.trackValues(vm.trackRows.value[4],'composer'),[]);assert.deepEqual(vm.trackValues(vm.trackRows.value[5],'composer'),[]);assert.deepEqual(vm.trackRows.value[3].meta.lyricist,['Writer']);assert.equal(calls.length,1)
+ acceptFixture(opened[0],result);assert.equal(vm.trackChanges.value.length,6);for(const row of vm.trackRows.value.slice(0,4))assert.deepEqual(vm.trackValues(row,'composer'),['Online','Other']);assert.deepEqual(vm.trackValues(vm.trackRows.value[4],'composer'),[]);assert.deepEqual(vm.trackValues(vm.trackRows.value[5],'composer'),[]);assert.deepEqual(vm.trackRows.value[3].meta.lyricist,['Writer']);assert.equal(calls.length,1)
  assert.doesNotMatch(text,/replaceExisting|覆盖已有值|覆盖所有值/)
  vm.resetTrack(vm.trackRows.value[0],'composer');vm.editTrack(vm.trackRows.value[2],'composer',['Manual; Second','A & B']);await vm.save()
  assert.deepEqual(calls[1][2],{meta:{genre:['Rock']},sources:{genre:'apple'},track_changes:[{id:'a',meta:{},sources:{}},{id:'b',meta:{composer:['Online','Other']},sources:{composer:'apple'}},{id:'c',meta:{composer:['Manual; Second','A & B']},sources:{composer:'apple'}},{id:'d',meta:{composer:['Online','Other'],lyricist:['Writer']},sources:{composer:'apple',lyricist:'mora'}},{id:'e',meta:{composer:[]},sources:{composer:'custom'}},{id:'f',meta:{composer:[]},sources:{composer:'custom'}}]})
@@ -96,9 +109,9 @@ test('Composer editor loads complete album independently, overwrites existing va
 test('Composer panel uses configured mora, reuses full cache, selects matched nonempty Composer fields only',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
  const data={url:'123',raw:'raw',meta:{genre:['Rock']},trackCredits:[{id:'a',matched:true,composer:['A']},{id:'b',matched:false,composer:[]},{id:'c',matched:true,composer:['澤野弘之']},{id:'d',matched:true,composer:[],fieldResult:{status:'missing'}},{id:'e',matched:false,composer:['Not matched']}]}
- const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'composer',source:'Qobuz',cachedCandidates:{mora:{url:'123',raw:'raw',meta:{genre:['Rock']}}}}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['mora']}:data}},'provider,selectedTracks,acceptField,candidateField')
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'composer',source:'Qobuz',editorSession:sessionWithCandidates({mora:{url:'123',raw:'raw',meta:{genre:['Rock']}}})}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['mora']}:data}},'provider,selectedTracks,acceptField,candidateField')
  await mount();assert.equal(vm.provider.value,'mora');assert.deepEqual(vm.selectedTracks.value,['a','c']);assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1)
- vm.selectedTracks.value=['a'];vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits,[data.trackCredits[0]]);assert.deepEqual(events.at(-1)[1].missingTrackIds,['d']);dispose()
+ vm.selectedTracks.value=['a'];vm.acceptField();assert.deepEqual(setEdits(events.at(-1)[1]).map(t=>t.trackId),[data.trackCredits[0].id]);assert.deepEqual(clearIds(events.at(-1)[1]),['d']);dispose()
 })
 
 test('linked catalog identities reload automatically in a new dialog, no search and Apple copyright default',async()=>{
@@ -106,7 +119,7 @@ test('linked catalog identities reload automatically in a new dialog, no search 
  const links={apple:'123',mora:'https://mora.jp/package/label/id/',qobuz:'n41jgqoxa3swa'}
  const data={url:'https://music.apple.com/jp/album/a/123',meta:{copyright:'℗ Label'},cacheOrigin:'cache'}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'copyright',source:'Qobuz',selectedProvider:'qobuz'}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',links,providers:['apple','mora']}:data}},'provider,candidateField,acceptField,switchProvider')
- await mount();assert.equal(vm.provider.value,'apple');assert.equal(calls.at(-1).params.url,'123');assert.equal(vm.candidateField.value,'℗ Label');vm.acceptField();assert.equal(events.at(-1)[1].productRef,data.url)
+ await mount();assert.equal(vm.provider.value,'apple');assert.equal(calls.at(-1).params.url,'123');assert.equal(vm.candidateField.value,'℗ Label');vm.acceptField();assert.equal(events.at(-1)[1].links.apple,data.url)
  await vm.switchProvider('mora');assert.equal(calls.at(-1).params.url,links.mora);assert.ok(calls.every(c=>c.action!=='metadata.search'));dispose()
 })
 
@@ -115,7 +128,7 @@ test('confirmed product link is saved in same request; pending Token input is co
  const extensions={actions:mount=>registeredActions(['metadata-manager'],mount),open:(...a)=>opened.push(a)}
  const rows=[{id:'a',title:'Song',track_meta:{meta:{composer:['A; B']},sources:{composer:'tag'}}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'actions,fetchField,loadTracks,trackRows,setTokenEditor,editTrack,save')
- await vm.loadTracks();vm.fetchField('copyright',vm.actions.value.copyright[0]);opened[0][2]({source:'apple',productRef:'123',meta:{copyright:'℗ Label'}})
+ await vm.loadTracks();vm.fetchField('copyright',vm.actions.value.copyright[0]);acceptFixture(opened[0],{source:'apple',productRef:'123',meta:{copyright:'℗ Label'}})
  vm.setTokenEditor('a',{commit:()=>vm.editTrack(vm.trackRows.value[0],'composer',['A; B','C & D'])});await vm.save()
  assert.deepEqual(calls.at(-1)[2].links,{apple:'123'});assert.deepEqual(calls.at(-1)[2].track_changes[0].meta.composer,['A; B','C & D'])
  assert.match(text,/<UiTokenInput/);assert.doesNotMatch(text,/rows="2"/);assert.match(text,/align-items:center/)
@@ -137,10 +150,10 @@ test('track metadata field switching preserves other saved values and resets onl
  const rows=[{id:'a',title:'Song',track_meta:{meta:{composer:['Existing'],genre:['Rock'],lyricist:['Old writer']},sources:{composer:'mora',genre:'apple',lyricist:'manual'}},tag_meta:{composer:['Tag']}},{id:'b',title:'B',track_meta:{meta:{composer:['Tag B']},sources:{composer:'tag'}},tag_meta:{composer:['Tag B']}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'loadTracks,trackRows,trackActions,switchTrackField,fetchTrackField,editTrack,resetTrack,trackValues,trackSource,trackChanges,setTokenEditor,save')
  await vm.loadTracks();vm.switchTrackField('lyricist');vm.fetchTrackField(vm.trackActions.value[0]);assert.equal(opened[0][1].selectedProvider,undefined);assert.equal(opened[0][1].field,'lyricist')
- opened[0][2]({source:'mora',productRef:'mora-url',trackCredits:[{id:'a',matched:true,lyricist:['A','B']},{id:'b',matched:false,lyricist:['X']}]})
+ acceptFixture(opened[0],{source:'mora',productRef:'mora-url',trackCredits:[{id:'a',matched:true,lyricist:['A','B']},{id:'b',matched:false,lyricist:['X']}]})
  assert.deepEqual(vm.trackValues(vm.trackRows.value[0],'lyricist'),['A','B']);vm.setTokenEditor('a',{commit:()=>vm.editTrack(vm.trackRows.value[0],'lyricist',['A; B'])});vm.switchTrackField('genre');vm.setTokenEditor('a',null)
  vm.fetchTrackField(vm.trackActions.value[0]);assert.equal(opened[1][1].selectedProvider,undefined);assert.equal(opened[1][1].field,'track_genre')
- opened[1][2]({source:'apple',trackCredits:[{id:'a',matched:true,genre:['J-Pop']},{id:'b',matched:true,genre:['Anime']}]})
+ acceptFixture(opened[1],{source:'apple',trackCredits:[{id:'a',matched:true,genre:['J-Pop']},{id:'b',matched:true,genre:['Anime']}]})
  assert.deepEqual(vm.trackValues(vm.trackRows.value[0],'genre'),['J-Pop']);assert.deepEqual(vm.trackValues(vm.trackRows.value[1],'genre'),['Anime'])
  vm.resetTrack(vm.trackRows.value[0],'genre');await vm.save()
  assert.deepEqual(calls.at(-1)[2].track_changes,[{id:'a',meta:{composer:['Existing'],lyricist:['A; B']},sources:{composer:'mora',lyricist:'mora'}},{id:'b',meta:{genre:['Anime']},sources:{genre:'apple'}}]);assert.equal(vm.trackSource(vm.trackRows.value[1],'composer'),'tag')
@@ -152,9 +165,9 @@ test('new track metadata panels use fixed providers and recompute candidates fro
   const calls=[],events=[];let mount,dispose
   const cache={[source]:{url:'123',trackField:'composer',trackCredits:[{id:'a',matched:true,composer:['X']}]}}
   const data={url:'123',trackField:field,trackCredits:[{id:'a',matched:true,[key]:['A']},{id:'b',matched:true,[key]:[]},{id:'c',matched:false,[key]:['X']}]}
-  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field,selectedProvider:other,cachedCandidates:cache}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:[source]}:data}},'provider,selectedTracks,acceptField,switchProvider')
+  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field,selectedProvider:other,editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:[source]}:data}},'provider,selectedTracks,acceptField,switchProvider')
   await mount();assert.equal(vm.provider.value,source);assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,1);assert.deepEqual(vm.selectedTracks.value,['a']);await vm.switchProvider(other);assert.equal(vm.provider.value,source)
-  vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits,[data.trackCredits[0]]);dispose()
+  vm.acceptField();assert.deepEqual(setEdits(events.at(-1)[1]).map(t=>t.trackId),[data.trackCredits[0].id]);dispose()
  }
 })
 
@@ -163,14 +176,14 @@ test('Track Genre shares Album Genre defaults, allows all raw categories and bat
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),events=[];let mount,dispose
  const rows=[{id:'a',matched:true,genre:['J-Pop','Music','Anime']},{id:'b',matched:true,genre:['Rock','Music']},{id:'c',matched:true,genre:['Music']},{id:'d',matched:false,genre:['Anime']},{id:'e',matched:true,genre:[],fieldResult:{status:'missing'}}]
  const data={url:'123',trackField:'track_genre',trackCredits:rows},cache={apple:data}
- const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'track_genre',cachedCandidates:cache}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async()=>({artist:'Artist',album:'Album',providers:['apple']})},'selectedTracks,selectedCredits,candidateField,acceptField,trackGenreSelection,toggleTrackGenre,toggleBatchGenre,batchGenres,batchGenreState,setMetadata')
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'track_genre',editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async()=>({artist:'Artist',album:'Album',providers:['apple']})},'selectedTracks,selectedCredits,candidateField,acceptField,trackGenreSelection,toggleTrackGenre,toggleBatchGenre,batchGenres,batchGenreState,setMetadata')
  await mount();assert.deepEqual(vm.batchGenres.value,['J-Pop','Music','Anime','Rock']);assert.deepEqual(vm.selectedCredits.value.map(t=>t.genre),[['J-Pop'],['Rock']]);assert.equal(vm.candidateField.value,3)
  vm.toggleBatchGenre('Anime',true);assert.deepEqual(vm.trackGenreSelection(rows[0]),['J-Pop','Anime']);assert.deepEqual(vm.trackGenreSelection(rows[1]),['Rock']);assert.deepEqual(vm.trackGenreSelection(rows[3]),[])
  vm.toggleTrackGenre(rows[0],'Music',true);assert.deepEqual(vm.batchGenreState('Music'),{checked:false,mixed:true})
  vm.toggleBatchGenre('Music',true);assert.deepEqual(vm.batchGenreState('Music'),{checked:true,mixed:false});assert.deepEqual(vm.trackGenreSelection(rows[2]),['Music'])
- vm.selectedTracks.value=['a','c'];vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits.map(t=>[t.id,t.genre]),[['a',['J-Pop','Music','Anime']],['c',['Music']]])
- vm.toggleBatchGenre('Music',false);vm.toggleBatchGenre('Anime',false);vm.toggleBatchGenre('J-Pop',false);assert.equal(vm.candidateField.value,1);vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits,[]);assert.deepEqual(events.at(-1)[1].missingTrackIds,['e'])
- assert.deepEqual(cache.apple.trackCredits.map(t=>t.genre),[['J-Pop','Music','Anime'],['Rock','Music'],['Music'],['Anime'],[]]);vm.setMetadata(data);assert.deepEqual(vm.trackGenreSelection(rows[0]),['J-Pop']);dispose()
+ vm.selectedTracks.value=['a','c'];vm.acceptField();assert.deepEqual(setEdits(events.at(-1)[1]).map(t=>[t.trackId,t.value]),[['a',['J-Pop','Music','Anime']],['c',['Music']]])
+ vm.toggleBatchGenre('Music',false);vm.toggleBatchGenre('Anime',false);vm.toggleBatchGenre('J-Pop',false);assert.equal(vm.candidateField.value,1);vm.acceptField();assert.deepEqual(setEdits(events.at(-1)[1]),[]);assert.deepEqual(clearIds(events.at(-1)[1]),['e'])
+ assert.deepEqual(cache.apple.trackCredits.map(t=>t.genre),[['J-Pop','Music','Anime'],['Rock','Music'],['Music'],['Anime'],[]]);vm.setMetadata(wireFixture(data));assert.deepEqual(vm.trackGenreSelection(rows[0]),['J-Pop']);dispose()
 })
 
 
@@ -199,20 +212,20 @@ test('explicit association confirmation is saved by the panel and clears older d
  const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,links')
  vm.links.mora='https://mora.jp/package/old/id/';vm.links.qobuz='old-q'
- vm.editAssociation(vm.associationActions.value[0]);opened[0][2]({association:true,links:{mora:'https://mora.jp/package/new/id/',qobuz:'q1'}});assert.equal(calls.length,0);assert.deepEqual(vm.links,{})
- vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[1][1].pendingLinks.mora,undefined);opened[1][2]({association:true,links:{mora:null}});await vm.save();assert.deepEqual(calls[0][2],{meta:{},sources:{}})
+ vm.editAssociation(vm.associationActions.value[0]);acceptFixture(opened[0],{association:true,links:{mora:'https://mora.jp/package/new/id/',qobuz:'q1'}});assert.equal(calls.length,0);assert.deepEqual(vm.links,{})
+ vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[1][1].pendingLinks.mora,undefined);acceptFixture(opened[1],{association:true,links:{mora:null}});await vm.save();assert.deepEqual(calls[0][2],{meta:{},sources:{}})
 })
 
 test('association panel preserves fetched products across tabs and saves all changes atomically, including from an empty tab',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose,fail=false
  const links={apple:'123'},mora='https://mora.jp/package/label/id/',qobuz='q1',cache={mora:{url:'unconfirmed-outside-dialog'}}
- const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',preflightMissing:['mora'],cachedCandidates:cache}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:['apple','mora','qobuz'],links:{...links}};if(action==='metadata.fetch')return {url:params.url,productRef:params.url,meta:{}};if(fail)throw new Error('offline');for(const [p,v] of Object.entries(params.links)){if(v===null)delete links[p];else links[p]=v}return {links:params.links,association:true}}},'fetchMetadata,acceptField,unlink,notice,error,savedLink,switchProvider,metadata,candidateField,associationChanges')
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',preflightMissing:['mora'],editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:['apple','mora','qobuz'],links:{...links}};if(action==='metadata.fetch')return {url:params.url,productRef:params.url,meta:{}};if(fail)throw new Error('offline');for(const [p,v] of Object.entries(params.links)){if(v===null)delete links[p];else links[p]=v}return {links:params.links,association:true}}},'fetchMetadata,acceptField,unlink,notice,error,savedLink,switchProvider,metadata,candidateField,associationChanges')
  await mount();assert.match(vm.notice.value,/按当前来源规范，先关联以下任一平台商品：mora/);assert.equal(calls.length,1)
  await vm.fetchMetadata(mora);await vm.switchProvider('qobuz');assert.equal(vm.metadata.value,null);assert.equal(vm.candidateField.value,true)
  await vm.fetchMetadata(qobuz);await vm.switchProvider('mora');assert.equal(vm.metadata.value.url,mora);assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,2)
  await vm.switchProvider('apple');assert.equal(vm.metadata.value.url,'123');assert.deepEqual(vm.associationChanges.value,{mora,qobuz});assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0);assert.equal(cache.mora.url,'unconfirmed-outside-dialog')
  fail=true;await vm.acceptField();assert.equal(vm.error.value,'offline');assert.equal(events.filter(e=>e[0]==='result').length,0);assert.deepEqual(links,{apple:'123'})
- fail=false;await vm.acceptField();assert.equal(calls.at(-1).action,'metadata.associate');assert.deepEqual(calls.at(-1).params.links,{mora,qobuz});assert.deepEqual(links,{apple:'123',mora,qobuz});assert.deepEqual(events.at(-1)[1].links,{mora,qobuz});dispose()
+ fail=false;await vm.acceptField();assert.equal(calls.at(-1).action,'metadata.associate');assert.deepEqual(calls.at(-1).params.links,{mora,qobuz});assert.deepEqual(links,{apple:'123',mora,qobuz});assert.deepEqual(events.at(-1)[1].committedLinks,{mora,qobuz});dispose()
 })
 
 test('association confirmation can save while on an empty tab; cancel never saves and unlink only affects the selected platform',async()=>{
@@ -278,16 +291,16 @@ test('one-click preflight opens only when no products are linked and resumes aft
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return associated?{results:{},missing:{}}:{results:{},missing:{},missingProviders:['mora','apple','qobuz']}}},'fetchAll,allMissing,allNotice,fetchingAll,associationActions,editAssociation')
  assert.equal(requests.length,0);assert.equal(opened.length,0);assert.doesNotMatch(text, /请先关联|仅获取已关联平台|v-if="missingProviders/)
  vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[0][1].preflightMissing,undefined)
- await vm.fetchAll();assert.equal(calls.length,0);assert.equal(opened.length,2);assert.equal(opened[1][1].initialProvider,'mora');assert.deepEqual(opened[1][1].preflightMissing,['mora','apple','qobuz']);assert.equal(vm.fetchingAll.value,false)
- associated=true;opened[1][2]({association:true,links:{mora:'https://mora.jp/package/123/a/'}})
- await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,2);assert.deepEqual(requests[1][2].pendingLinks,{});assert.equal(calls.length,0)
+ const pending=vm.fetchAll();await new Promise(setImmediate);assert.equal(calls.length,0);assert.equal(opened.length,2);assert.equal(opened[1][1].initialProvider,'mora');assert.deepEqual(opened[1][1].preflightMissing,['mora','apple','qobuz']);assert.equal(vm.fetchingAll.value,true)
+ associated=true;acceptFixture(opened[1],{association:true,links:{mora:'https://mora.jp/package/123/a/'}})
+ await pending;assert.equal(requests.length,2);assert.deepEqual(requests[1][2].pendingLinks,{});assert.equal(calls.length,0)
  assert.equal(vm.allMissing.value.length,6);assert.match(vm.allNotice.value,/0\/6 项专辑信息/)
  await vm.fetchAll();assert.equal(opened.length,2);assert.equal(requests.length,3);assert.equal(calls.length,0)
 })
 
 test('association dialog starts on the requested provider, not an unrelated cached candidate',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose;const calls=[]
- const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',cachedCandidates:{mora:{url:'stale'}}}}),defineEmits:()=>()=>{},dispatch:async(...args)=>{calls.push(args);return {artist:'Artist',album:'Album',providers:['apple','mora','qobuz'],links:{}}}},'provider,metadata')
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',editorSession:sessionWithCandidates({mora:{url:'stale'}})}}),defineEmits:()=>()=>{},dispatch:async(...args)=>{calls.push(args);return {artist:'Artist',album:'Album',providers:['apple','mora','qobuz'],links:{}}}},'provider,metadata')
  await mount();assert.equal(vm.provider.value,'mora');assert.equal(vm.metadata.value,null);assert.equal(calls.length,1);dispose()
 })
 
@@ -296,7 +309,7 @@ test('saved mora association opens directly, persists across switches, and wins 
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[]
  const mora='https://mora.jp/package/43000188/AICL04124B00Z/',other='https://mora.jp/package/43000188/OTHER/'
  const cache={mora:{url:other,trackField:'composer',trackCredits:[{id:'a',matched:true,composer:['Wrong']}]}}
- function panel(field,context={}){let mount,dispose;const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field,source:'mora',cachedCandidates:cache,...context}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',providers:field==='identifiers'?['apple','mora','qobuz']:['mora'],links:{apple:'1588285495',mora}}:{url:params.url,productRef:params.url,meta:{},trackField:field,trackCredits:[{id:'a',matched:true,composer:['TK']}]}}},'provider,metadata,url,switchProvider,savedLink');return {vm,mount,dispose}}
+ function panel(field,context={}){let mount,dispose;const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field,source:'mora',editorSession:sessionWithCandidates(cache),...context}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',providers:field==='identifiers'?['apple','mora','qobuz']:['mora'],links:{apple:'1588285495',mora}}:{url:params.url,productRef:params.url,meta:{},trackField:field,trackCredits:[{id:'a',matched:true,composer:['TK']}]}}},'provider,metadata,url,switchProvider,savedLink');return {vm,mount,dispose}}
  const a=panel('identifiers');await a.mount();assert.equal(a.vm.provider.value,'mora');assert.equal(a.vm.url.value,mora);assert.equal(a.vm.metadata.value.url,mora);assert.equal(a.vm.savedLink('mora'),mora)
  await a.vm.switchProvider('apple');await a.vm.switchProvider('mora');assert.equal(a.vm.metadata.value.url,mora);assert.equal(calls.at(-1).params.url,'1588285495');a.dispose()
  cache.mora={url:other,trackField:'composer',trackCredits:[{id:'a',matched:true,composer:['Wrong']}]}
@@ -313,11 +326,12 @@ test('track-tab one-click only fills track fields and preserves scope when resum
  const result={results:{description:{source:'qobuz',meta:{description:'Unexpected'}},composer:{source:'mora',trackCredits:[{id:'a',matched:true,composer:['TK']}]},lyricist:{source:'mora',trackCredits:[{id:'a',matched:true,lyricist:['TK']}]},track_genre:{source:'apple',trackCredits:[{id:'a',matched:true,genre:['Rock','Music']}]}}}
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{description:'Keep'},sources:{description:'custom'}}}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return missing?{missingProviders:['mora','apple']}:result}},'fetchAll,switchTab,draft,sources,trackRows,allNotice,allMissing,fetchingAll')
  vm.switchTab('tracks');await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,0)
- await vm.fetchAll();assert.equal(requests[0][2].scope,'track');assert.deepEqual(opened[0][1].preflightMissing,['mora','apple'])
- opened[0][2]({association:true,links:{qobuz:'q1'}});assert.equal(requests.length,1)
- missing=false;opened[0][2]({association:true,links:{mora:'https://mora.jp/package/123/CAT/'}});await new Promise(resolve=>setImmediate(resolve));assert.equal(requests[1][2].scope,'track')
+ const pending=vm.fetchAll();await new Promise(setImmediate);assert.equal(requests[0][2].scope,'track');assert.deepEqual(opened[0][1].preflightMissing,['mora','apple'])
+ acceptFixture(opened[0],{association:true,links:{qobuz:'q1'}});await pending;assert.equal(requests.length,1)
+ const retry=vm.fetchAll();await new Promise(setImmediate)
+ missing=false;acceptFixture(opened[1],{association:true,links:{mora:'https://mora.jp/package/123/CAT/'}});await retry;assert.equal(requests[2][2].scope,'track')
  assert.deepEqual(vm.draft.value,{description:'Keep'});assert.deepEqual(vm.sources.value,{description:'custom'});assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],genre:['Rock']});assert.equal(vm.allNotice.value,'已填充 3/8 项曲目信息，未保存');assert.equal(vm.allMissing.value.length,5);assert.ok(calls.every(c=>c[1]==='GET'))
- missing=false;vm.switchTab('album');await vm.fetchAll();assert.equal(requests[2][2].scope,'album');assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],genre:['Rock']})
+ missing=false;vm.switchTab('album');await vm.fetchAll();assert.equal(requests[3][2].scope,'album');assert.deepEqual(vm.trackRows.value[0].meta,{composer:['TK'],lyricist:['TK'],genre:['Rock']})
 })
 
 test('all track fields preview tags until explicit overlay, without persisting untouched previews',async()=>{
@@ -351,13 +365,14 @@ test('single-field confirmations clear missing rows for every track field and pr
  for(const key of ['composer','lyricist','genre']){
   const events=[],opened=[];let dispose
   const field=key==='genre'?'track_genre':key,source=key==='genre'?'apple':'mora'
-  const vm=make(panel,{ref,computed,onMounted:()=>{},onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async()=>{}},'setMetadata,selectedTracks,candidateField,acceptField')
+  const vm=make(panel,{ref,computed,onMounted:()=>{},onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field}}),defineEmits:()=> (...a)=>events.push(a),dispatch:async()=>{}},'provider,setMetadata,selectedTracks,candidateField,acceptField')
+  vm.provider.value=source
   const credits=[{id:'a',matched:true,[key]:['Online']},{id:'b',matched:true,[key]:['Unchecked']},{id:'c',matched:true,[key]:[],fieldResult:{status:'missing'}},{id:'d',matched:false,[key]:[]}]
-  vm.setMetadata({url:'product',trackCredits:credits});vm.selectedTracks.value=['a'];assert.equal(vm.candidateField.value,2);vm.acceptField();const result=events.at(-1)[1];result.source=source;assert.deepEqual(result.missingTrackIds,['c']);assert.deepEqual(result.trackCredits,[credits[0]])
+  vm.setMetadata(wireFixture({url:'product',trackCredits:credits}));vm.selectedTracks.value=['a'];assert.equal(vm.candidateField.value,2);vm.acceptField();const result=events.at(-1)[1];assert.deepEqual(clearIds(result),['c']);assert.deepEqual(setEdits(result).map(t=>t.trackId),['a'])
   const rows=credits.map(r=>({id:r.id,title:r.id,tag_meta:{[key]:['Tag']}}))
   const main=make(editor,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[],open:(...args)=>opened.push(args)}),api:async()=>rows},'loadTracks,switchTrackField,trackRows,trackValues,fetchTrackField,trackChanges')
   await main.loadTracks();main.switchTrackField(key);main.fetchTrackField({});opened[0][2](result);assert.deepEqual(main.trackRows.value.map(t=>main.trackValues(t,key)),[['Online'],['Tag'],[],['Tag']]);assert.deepEqual(main.trackChanges.value.map(t=>t.id),['a','c'])
-  vm.setMetadata({url:'product',trackCredits:credits.map(r=>({...r,[key]:[],fieldResult:{status:r.matched?'missing':'unavailable'}}))});assert.equal(vm.candidateField.value,3);vm.acceptField();assert.deepEqual(events.at(-1)[1].trackCredits,[]);assert.deepEqual(events.at(-1)[1].missingTrackIds,['a','b','c']);dispose()
+  vm.setMetadata({url:'product',trackCredits:credits.map(r=>({...r,[key]:[],fieldResult:{status:r.matched?'missing':'unavailable'}}))});assert.equal(vm.candidateField.value,3);vm.acceptField();assert.deepEqual(setEdits(events.at(-1)[1]),[]);assert.deepEqual(clearIds(events.at(-1)[1]),['a','b','c']);dispose()
  }
 })
 
@@ -367,7 +382,7 @@ test('explicit source tab stays selected when description is missing, including 
  const responses={qobuz:{url:links.qobuz,meta:{description:'Description'}},apple:{url:links.apple,meta:{release_date:'2024-10-23'}},mora:{url:links.mora,meta:{}}}
  for(const cached of [false,true]){
   let mount,dispose;const calls=[],cache=cached?{apple:{...responses.apple,requestedRef:links.apple}}:{}
-  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'description',cachedCandidates:cache}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['qobuz','apple','mora'],links}:responses[params.provider]}},'provider,metadata,candidateField,switchProvider,fetchMetadata,busy')
+  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'description',editorSession:sessionWithCandidates(cache)}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'Artist',album:'Album',providers:['qobuz','apple','mora'],links}:responses[params.provider]}},'provider,metadata,candidateField,switchProvider,fetchMetadata,busy')
   try{
    await mount();assert.equal(vm.provider.value,'qobuz')
    const before=calls.length;await vm.switchProvider('apple');assert.equal(vm.provider.value,'apple');assert.equal(vm.metadata.value.url,links.apple);assert.equal(vm.candidateField.value,'');assert.equal(vm.busy.value,false)
@@ -391,14 +406,14 @@ test('manual field lookup retains its platform from initial load and across refr
 test('association selection cancellation preserves other platforms, results and saved links',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
  const links={apple:'saved-apple'},pendingLinks={apple:'draft-apple'},cache={apple:{url:'old-cache'}}
- const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',pendingLinks,cachedCandidates:cache}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:['mora','apple','qobuz'],links:{...links}};if(action==='metadata.search')return [{url:'wrong-apple'},{url:'right-apple'}];if(action==='metadata.fetch')return {url:params.url,productRef:params.url,meta:{}};return {association:true,links:params.links}}},'fetchMetadata,switchProvider,acceptField,cancelAssociationSelection,associationChanges,metadata,url,candidates,search,candidateField,busy,savedLink')
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora',pendingLinks,editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});if(action==='metadata.context')return {artist:'Artist',album:'Album',providers:['mora','apple','qobuz'],links:{...links}};if(action==='metadata.search')return [{url:'wrong-apple'},{url:'right-apple'}];if(action==='metadata.fetch')return {url:params.url,productRef:params.url,meta:{}};return {association:true,links:params.links}}},'fetchMetadata,switchProvider,acceptField,cancelAssociationSelection,associationChanges,metadata,url,candidates,search,candidateField,busy,savedLink')
  try{
   await mount();await vm.fetchMetadata('mora-id');await vm.switchProvider('qobuz');await vm.fetchMetadata('qobuz-id');await vm.switchProvider('apple');await vm.search();await vm.fetchMetadata('wrong-apple')
   assert.deepEqual(vm.associationChanges.value,{mora:'mora-id',qobuz:'qobuz-id',apple:'wrong-apple'})
   vm.busy.value=true;vm.cancelAssociationSelection();assert.equal(vm.metadata.value.url,'wrong-apple');vm.busy.value=false
   const before=calls.length;vm.cancelAssociationSelection();assert.equal(calls.length,before);assert.equal(vm.metadata.value,null);assert.equal(vm.url.value,'');assert.equal(vm.candidates.value.length,2);assert.equal(vm.savedLink('apple'),'draft-apple');assert.deepEqual(pendingLinks,{apple:'draft-apple'});assert.deepEqual(cache,{apple:{url:'old-cache'}});assert.deepEqual(vm.associationChanges.value,{mora:'mora-id',qobuz:'qobuz-id'});assert.equal(vm.candidateField.value,true)
   await vm.switchProvider('mora');assert.equal(vm.metadata.value.url,'mora-id');await vm.switchProvider('apple');assert.equal(vm.metadata.value,null);assert.equal(vm.url.value,'');assert.equal(calls.length,before)
-  await vm.acceptField();assert.deepEqual(calls.at(-1).params.links,{mora:'mora-id',qobuz:'qobuz-id'});assert.deepEqual(events.at(-1)[1].links,{mora:'mora-id',qobuz:'qobuz-id'})
+  await vm.acceptField();assert.deepEqual(calls.at(-1).params.links,{mora:'mora-id',qobuz:'qobuz-id'});assert.deepEqual(events.at(-1)[1].committedLinks,{mora:'mora-id',qobuz:'qobuz-id'})
  }finally{dispose()}
  assert.match(text,/class="org-product-actions"[^]*?v-if="associationMode"[^>]*class="icon-btn"[^>]*title="取消选择"[^>]*aria-label="取消选择"[^>]*@click="cancelAssociationSelection"><X class="ic"\/>/);assert.equal((text.match(/@click="cancelAssociationSelection"/g)||[]).length,1)
 })
@@ -445,7 +460,7 @@ test('registered fourth provider, platform support and per-track status are cons
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'lyricist'}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,p)=>action==='metadata.context'?{artist:'A',album:'B',providers:desc.map(x=>x.id),providerDetails:desc,preferredProvider:'mora',links:{}}:{url:p.url,trackField:'lyricist',trackFieldSupported:p.provider==='fixture',trackCredits:rows,fieldResult:{status:'available'},meta:{}}},'provider,providers,descriptor,fetchMetadata,switchProvider,candidateField,trackStatus,missingTrackIds,acceptField')
  await mount();assert.equal(vm.provider.value,'mora');assert.equal(vm.providers.value.length,4)
  await vm.switchProvider('apple');assert.equal(vm.descriptor.value.supportsField,false);await vm.fetchMetadata('123');assert.equal(vm.candidateField.value,0)
- await vm.switchProvider('fixture');await vm.fetchMetadata('r1');assert.equal(vm.descriptor.value.label,'Fixture Catalog');assert.equal(vm.trackStatus(rows[1]),'暂无作词信息');assert.equal(vm.trackStatus(rows[2]),'曲目未匹配');assert.deepEqual(vm.missingTrackIds.value,['b']);vm.acceptField();assert.equal(events.at(-1)[1].source,'fixture');assert.deepEqual(events.at(-1)[1].missingTrackIds,['b']);dispose()
+ await vm.switchProvider('fixture');await vm.fetchMetadata('r1');assert.equal(vm.descriptor.value.label,'Fixture Catalog');assert.equal(vm.trackStatus(rows[1]),'暂无作词信息');assert.equal(vm.trackStatus(rows[2]),'曲目未匹配');assert.deepEqual(vm.missingTrackIds.value,['b']);vm.acceptField();assert.equal(setEdits(events.at(-1)[1])[0].source,'fixture');assert.deepEqual(clearIds(events.at(-1)[1]),['b']);dispose()
 })
 
 test('parallel association requests keep per-provider results and commit only completed selections',async()=>{
@@ -577,7 +592,7 @@ test('supplemental source appears only in the description picker, adopted proven
  const extensions={actions:key=>registeredActions(['metadata-manager'],key),open:(...args)=>opened.push(args),active:ref(null),close(){}}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',album_meta:{meta:{copyright:'Rights'},sources:{copyright:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch:async()=>({providerDetails:[...details,manual]}),api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,fetchField,fieldSourceOptions,sourceOptions,save')
  await mount();assert.equal(vm.sourceOptions.value.some(x=>x.value==='ototoy'),false)
- vm.fetchField('description',vm.actions.value.description[0]);opened[0][2]({source:'ototoy',productRef:'1266083',meta:{description:'Anime ED'}})
+ vm.fetchField('description',vm.actions.value.description[0]);acceptFixture(opened[0],{source:'ototoy',productRef:'1266083',meta:{description:'Anime ED'}})
  assert.equal(vm.draft.value.description,'Anime ED');assert.equal(vm.sources.value.description,'ototoy')
  assert.equal(vm.fieldSourceOptions(vm.sources.value.description)[0].label,'OTOTOY')
  assert.equal(vm.fieldSourceOptions(vm.sources.value.copyright).some(x=>x.value==='ototoy'),false)
@@ -702,8 +717,26 @@ test('one-click and single-field acquisition can overwrite adopted tag drafts an
   const row={id:'t',title:'Song',tag_meta:{[key]:local},saved_track_meta:{meta:{[key]:local},sources:{[key]:'tag'}}}
   const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...a)=>opened.push(a)}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?[row]:a[2]},dispatch:async()=>({results:{[key]:result}})},'loadTracks,switchTab,switchTrackField,trackRows,trackActions,fetchTrackField,fetchAll,save')
   await vm.loadTracks();vm.switchTab('tracks');vm.switchTrackField(key)
-  if(mode==='single'){vm.fetchTrackField(vm.trackActions.value[0]);opened[0][2](result)}else await vm.fetchAll()
+  if(mode==='single'){vm.fetchTrackField(vm.trackActions.value[0]);acceptFixture(opened[0],result)}else await vm.fetchAll()
   assert.deepEqual(vm.trackRows.value[0].meta[key],remote);assert.equal(vm.trackRows.value[0].sources[key],source)
   await vm.save();assert.deepEqual(calls.at(-1)[2].track_changes,[{id:'t',meta:{[key]:remote},sources:{[key]:source}}])
  }
+})
+
+
+test('catalog session isolation and generic editor operations reject wrong scope without adopting links',async()=>{
+ const first={},second={};catalogSession(first).candidates.apple={url:'123'};assert.deepEqual(catalogSession(second).candidates,{})
+ const result=singleEditorResult('composer','mora','m1',null,[{id:'a',composer:['Writer']}],['b'])
+ assert.deepEqual(result,{edits:[{operation:EditOperation.SET,scope:'track',field:'composer',value:['Writer'],source:'mora',trackId:'a'},{operation:EditOperation.CLEAR,scope:'track',field:'composer',trackId:'b'}],links:{mora:'m1'}})
+ const text=await read('components/AlbumMetaDialog.vue'),opened=[]
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[],open:(...args)=>opened.push(args)}),api:async()=>[]},'fetchField,draft,links')
+ vm.fetchField('description',{});opened[0][2](result);assert.deepEqual(vm.draft.value,{});assert.deepEqual(vm.links,{})
+ assert.doesNotMatch(text,/fieldResult|trackCredits|productRef|missingProviders|cachedCandidates|isrcConflicts|registrySignature/)
+})
+
+test('committed association survives cancelling a subsequent batch ISRC confirmation',async()=>{
+ const {acquireBatch}=await import('../frontend/src/extensions/metadata-manager/editor-actions.js')
+ const session={},pendingLinks={apple:'old'},requests=[],calls=[]
+ const result=await acquireBatch({albumId:'a',scope:'album',pendingLinks,editorSession:session},{call:async(name,params)=>{calls.push([name,structuredClone(params)]);return calls.length===1?{missingProviders:['apple']}:{isrcConflicts:[{provider:'apple'}],results:{description:{source:'apple',productRef:'new',meta:{description:'new'}}}}},request:async(mount,context)=>{requests.push(mount);return mount===Mount.ALBUM_META_IDENTIFIERS?{committedLinks:{apple:'new'}}:false}})
+ assert.deepEqual(result,{committedLinks:{apple:'new'}});assert.deepEqual(requests,[Mount.ALBUM_META_IDENTIFIERS,Mount.METADATA_BATCH_CONFIRM]);assert.deepEqual(calls[1][1].pendingLinks,{});assert.deepEqual(pendingLinks,{apple:'old'})
 })

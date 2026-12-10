@@ -24,7 +24,7 @@ class OnlineMetadataTests(unittest.TestCase):
 
     def test_search_jp_catalog(self):
         service=OnlineMetadata();a=album();invalid=copy.deepcopy(a);invalid['attributes']['url']='https://evil.test/jp/album/test/123'
-        with patch.object(service.apple.client,'catalog',return_value={'results':{'albums':{'data':[invalid,a,a]}}}) as request:
+        with patch.object(service.adapter('apple').client,'catalog',return_value={'results':{'albums':{'data':[invalid,a,a]}}}) as request:
             hits=service.search({'provider':'apple','keyword':'A & B'})
         self.assertEqual(len(hits),1);self.assertEqual(hits[0]['url'],URL);self.assertEqual(hits[0]['date'],'2020-01-01')
         self.assertEqual(request.call_args.args[0],'jp');self.assertIn('types=albums',request.call_args.args[1]);self.assertIn('term=A+%26+B',request.call_args.args[1])

@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from datetime import datetime
 
 BASE_DIR = Path(__file__).resolve().parent
-TARGET_DIRS = ("backend", "frontend", "tests", "tools")
+TARGET_DIRS = ("backend", "frontend", "tests", "tools", "contracts")
 TARGET_FILES = (
     "README.md", "README-MAC.md", "TEST-REPORT.md", "CHANGELOG.md",
     "requirements.txt", "config.example.json", ".gitignore", ".env.example",
