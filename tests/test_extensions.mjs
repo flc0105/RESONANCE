@@ -1,4 +1,5 @@
 import {Mount} from '../frontend/src/extension-contracts.js'
+import {FLAC_VALIDATION_MOUNT} from '../frontend/src/extensions/shared/flac-contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -490,7 +491,7 @@ test('FLAC Manager contributes only declared scopes, preserves route and disappe
   await host.open(a,context);assert.deepEqual(navigated,[{path:'/flac-manager',query:{scope:'track',id:'T'}}])
   const off=host.manage(id,false);calls[1].resolve([{id,state:'disabled'},{id:'mora',state:'enabled'}]);await off
   assert.deepEqual(host.actions(Mount.TRACK_ACTIONS,context),[]);assert.equal(host.location(a,context),null);await host.open(a,context);assert.equal(navigated.length,1)
-  assert.equal(host.actions(Mount.FLAC_VALIDATION).length,1)
+  assert.equal(host.actions(FLAC_VALIDATION_MOUNT).length,1)
 })
 
 test('FLAC original picture transport preserves bytes and constrains Blob MIME',async()=>{
@@ -500,3 +501,10 @@ test('FLAC original picture transport preserves bytes and constrains Blob MIME',
     const blob=imageBlob({mime,base64});assert.equal(blob.type,expected);assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())],[0,128,255,17])
   }
 })
+
+ test('private extension mounts do not leak into the core contract',()=>{
+  assert.equal(Object.hasOwn(Mount,'FLAC_VALIDATION'),false)
+  assert.equal(Object.hasOwn(Mount,'METADATA_BATCH_CONFIRM'),false)
+  assert.equal(registeredActions(['mora'],FLAC_VALIDATION_MOUNT).length,1)
+  assert.equal(registeredActions(['metadata-manager'],'metadata-manager.batch.confirm').length,1)
+ })

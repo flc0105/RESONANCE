@@ -1,35 +1,39 @@
 """Core extension discovery, management and explicit JSON action dispatch."""
 from flask import jsonify, request
-from .demo import DemoService
-from .apple_artist_artwork import AppleArtistArtwork
-from .integrity.service import IntegrityScanner
-from .mora.service import MoraScanner
+from importlib import import_module
 from .state import ExtensionState
-from .catalog.identifiers import normalize_links
-from .catalog.registry import registry_for
-from .qobuz.service import QobuzDownloader
-from .organizer.service import AlbumOrganizer
-from .metadata_manager.service import MetadataManager
-from .online_lyrics.service import OnlineLyrics
-from .flac_manager.actions import FlacManager
+
+
+def service_factory(module, name):
+    # Import within the isolated initialization boundary, including optional dependencies.
+    def create(library):
+        return getattr(import_module(module, __package__), name)(library)
+    return create
+
 
 EXTENSIONS = {
-    'demo': DemoService,
-    'integrity': IntegrityScanner,
-    'mora': MoraScanner,
-    'apple-artist-artwork': AppleArtistArtwork,
-    'qobuz': QobuzDownloader,
-    'organizer': AlbumOrganizer,
-    'metadata-manager': MetadataManager,
-    'online-lyrics': OnlineLyrics,
-    'flac-manager': FlacManager,
+    'demo': service_factory('.demo', 'DemoService'),
+    'integrity': service_factory('.integrity.service', 'IntegrityScanner'),
+    'mora': service_factory('.mora.service', 'MoraScanner'),
+    'apple-artist-artwork': service_factory('.apple_artist_artwork', 'AppleArtistArtwork'),
+    'qobuz': service_factory('.qobuz.service', 'QobuzDownloader'),
+    'organizer': service_factory('.organizer.service', 'AlbumOrganizer'),
+    'metadata-manager': service_factory('.metadata_manager.service', 'MetadataManager'),
+    'online-lyrics': service_factory('.online_lyrics.service', 'OnlineLyrics'),
+    'flac-manager': service_factory('.flac_manager.actions', 'FlacManager'),
 }
+
+
+def normalize_identifiers(library, changes):
+    from .catalog.identifiers import normalize_links
+    from .catalog.registry import registry_for
+    return normalize_links(changes, registry_for(library.data))
 
 
 def register_extensions(app, library):
     # The standard metadata route accepts opaque identifier records. Only the
     # extension boundary interprets the external product-reference payload.
-    app.extensions['album_identifier_normalizer'] = lambda changes: normalize_links(changes, registry_for(library.data))
+    app.extensions['album_identifier_normalizer'] = lambda changes: normalize_identifiers(library, changes)
     state = ExtensionState(library.data / 'extensions.json', EXTENSIONS, library)
 
     @app.get('/api/extensions')

@@ -1,3 +1,9 @@
+## v0.1.233 — Extension isolation
+
+- Node full suite: 334/334 passed. Python full discovery: 403 tests, 365 passed, 38 skipped, no failures. Identity lifecycle targeted: 9/9 passed. Tests cover isolated factory failure, dispatch denial and retry, explicit stale association rejection, unavailable old album, one-sided evidence conflict, clearing both identifiers while retaining field values and source labels, lyrics session lifecycle, private mounts and source-name fallback. Existing audit and matching tests passed.
+- Python compileall and changed JS/Vue script syntax passed. Production build attempted: vite not found. Flask/Werkzeug unavailable, including 34 skipped API tests; full HTTP startup, browser rendering and interaction remain unverified. The Node component script fixtures do not mount Vue.
+- Explicit unlink removes only the confirmed product evidence; unchanged metadata, source labels and favorites are covered by SQLite fixture snapshots. Two unlinked sides are treated consistently with existing file relocation, while mismatched or one-sided identifiers retain conflict checks. No schema migration, provider policy, audio tag or user database changes. Individual plugin startup failure isolation does not silently repair invalid shared extension configuration.
+
 ## v0.1.232 — Batch audit refinement
 
 - Node full suite: 331/331 passed (batch UI targeted: 13/13); Python audit suite: 4/4 passed. Restored per-album and per-item expansion, retained shared controls and every evidence field.

@@ -5,12 +5,10 @@
     "TRACK_ACTIONS": "track.actions",
     "ARTIST_ACTIONS": "artist.actions",
     "LYRICS_ACTIONS": "lyrics.actions",
-    "FLAC_VALIDATION": "flac-manager.validation",
     "EXTENSION_SETTINGS": "extension.settings",
     "ALBUM_META_SOURCES": "album.meta.sources",
     "ALBUM_META_BATCH": "album.meta.batch",
-    "ALBUM_META_IDENTIFIERS": "album.meta.identifiers",
-    "METADATA_BATCH_CONFIRM": "metadata-manager.batch.confirm"
+    "ALBUM_META_IDENTIFIERS": "album.meta.identifiers"
   },
   "settingsActions": {
     "GET": "settings.get",

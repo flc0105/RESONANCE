@@ -1,11 +1,25 @@
 <script setup>
 import {ref,watch,nextTick,onMounted,onBeforeUnmount} from 'vue'
 import UiDialog from './ui/UiDialog.vue'
+import {useExtensions} from '../extensions/host.js'
+import {Mount} from '../extension-contracts.js'
+import {metadataSourceLabel} from '../metadata-source-labels.js'
 const props=defineProps({description:String,source:String,name:String})
 const excerpt=ref(null),measureNode=ref(null),measureText=ref(null),measureMore=ref(null)
 const preview=ref(props.description||''),overflow=ref(false),expanded=ref(false)
 let observer,disposed=false
-const sourceName=()=>({manual:'手动',mora:'mora',apple:'Apple Music',qobuz:'Qobuz'})[props.source]||props.source
+const extensions=useExtensions(),sourceOptions=ref([])
+const sourceName=()=>metadataSourceLabel(props.source,sourceOptions.value)
+// Read the same source descriptors as the metadata editor, only when the full text is opened.
+watch(()=>[expanded.value,extensions?.actions(Mount.ALBUM_META_SOURCES)[0]?.key],async ([open,key],_,onCleanup)=>{
+  if(!open||!key)return
+  const controller=new AbortController();onCleanup(()=>controller.abort())
+  try{
+    const action=extensions.actions(Mount.ALBUM_META_SOURCES)[0]
+    const data=await extensions.invoke(action,{},controller.signal)
+    if(!controller.signal.aborted&&Array.isArray(data))sourceOptions.value=data
+  }catch{/* A saved source ID remains visible if its descriptor is unavailable. */}
+})
 function measure(){
   const node=measureNode.value,text=measureText.value,more=measureMore.value
   if(!node||!text||!more||!node.clientWidth)return

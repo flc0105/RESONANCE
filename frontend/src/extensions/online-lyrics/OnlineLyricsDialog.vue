@@ -22,7 +22,7 @@ async function find(valid){resetPreview();results.value=[];searched.value=false;
 function search(){return run(find)}
 function choose(item){resetPreview();selected.value=item;return run(async valid=>{const data=await call('preview',{result:item});if(valid())candidate.value=data})}
 function update(){resetPreview();return run(async valid=>{const data=await call('check-update',{});if(!valid())return;if(data.state==='available'){candidate.value=data.preview;message.value=`发现更新：v${data.old_version} → v${data.new_version}`;await readContext(valid)}else message.value=data.state==='current'?`当前歌词已是最新版本（本地 v${data.old_version}，远端 v${data.new_version}）。`:data.message})}
-function temporary(){if(!candidate.value||busy.value)return;emit('result',candidate.value)}
+function temporary(){if(!candidate.value||busy.value)return;emit('result',{...candidate.value,sourceLabel:'在线歌词 · 临时使用'})}
 function save(){if(!candidate.value||!canSave.value)return;return run(async valid=>{const c=context.value;try{const data=await call('save',{text:candidate.value.text,expected:c.existing,directory:c.directory,filename:c.filename});if(valid()){emit('result',data)}}catch(e){if(e.status===409&&valid()){overwrite.value=false;await readContext(valid)}throw e}})}
 function back(){resetPreview();error.value=''}
 onMounted(start)

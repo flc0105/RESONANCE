@@ -24,7 +24,7 @@ function newListening(track,id){source?.listening?.select(track,id)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const usePlayer=defineStore('player',{
- state:()=>({queue:[],index:-1,lyricOverride:null,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,outputProbeAttempted:outputDiagnostics.attempted,browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:'',output:'System Default',deviceKnown:false}}),
+ state:()=>({queue:[],index:-1,playing:false,position:0,duration:0,volume:1,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,outputProbeAttempted:outputDiagnostics.attempted,browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:'',output:'System Default',deviceKnown:false}}),
  getters:{current:s=>s.queue[s.index]||null,upNextIndices:s=>s.shuffle?s.shuffleOrder.slice(s.shuffleCursor+1):Array.from({length:Math.max(0,s.queue.length-s.index-1)},(_,i)=>s.index+i+1),upNext:s=>s.upNextIndices.slice(0,50).map(i=>s.queue[i]),
  queuePosition:s=>s.shuffle?s.shuffleCursor:s.index,
  queueView:s=>{
@@ -199,7 +199,6 @@ export const usePlayer=defineStore('player',{
  async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||probingOutput()||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false){
    if(i<0||i>=this.queue.length)return
-   if(this.lyricOverride?.id!==this.queue[i].id)this.lyricOverride=null
    stopListening();newListening(null);pauseForChange()
    const changed=this.selectShuffle(i);this.index=i;this.rememberRandom(this.current.id)
    const trimmed=this.trimRandomHistory();newListening(this.current);this.position=0;this.duration=this.current.duration||0;this.media()
@@ -296,7 +295,7 @@ export const usePlayer=defineStore('player',{
    if(i<0||i>=this.queue.length)return
    this.rememberRandom(this.queue[i].id)
    if(this.shuffle){const map=Array.from({length:this.queue.length},(_,j)=>j===i?-1:j>i?j-1:j);const {order,cursor}=remapShuffle(this.shuffleOrder,this.shuffleCursor,map);this.shuffleOrder=order;this.shuffleCursor=cursor}
-   if(i===this.index){this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}
+   if(i===this.index){generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}
    if(!this.queue.length)this.clearRandomSource()
    this.shuffleNext=[];saveQueue(this);this.schedulePrefetch();this.refillRandom()
  },
@@ -312,7 +311,7 @@ export const usePlayer=defineStore('player',{
    }
    this.shuffleNext=[];this.schedulePrefetch();saveQueue(this)
  },
- reset(){this.clearRandomSource();wantPlay=false;this.lyricOverride=null;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
+ reset(){this.clearRandomSource();wantPlay=false;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
  media(){if(!('mediaSession'in navigator))return;try{const t=this.current;navigator.mediaSession.metadata=t?new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:source?.artwork(t,this.resource)||[]}):null;navigator.mediaSession.playbackState=t?(this.playing?'playing':'paused'):'none';if(t&&this.duration>0)navigator.mediaSession.setPositionState({duration:this.duration,position:Math.min(this.duration,this.position),playbackRate:1})}catch{}}
  }
 })

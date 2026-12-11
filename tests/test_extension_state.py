@@ -44,6 +44,27 @@ class ExtensionStateTests(unittest.TestCase):
             self.assertEqual(manager.dispatch('demo','echo',{'a':1}), {'a':1})
         self.assertEqual(self.make().available(), list(self.factories))
 
+    def test_failed_factory_isolated_and_retryable(self):
+        def broken(_): raise RuntimeError('startup failed')
+        self.factories['demo'] = broken
+        with self.assertLogs('backend.extensions.state', level='ERROR'):
+            state = self.make()
+        self.assertEqual(state.available(), ['integrity', 'mora'])
+        self.assertEqual(state.items()[0], {'id':'demo','enabled':True,'state':'error','error':'RuntimeError'})
+        with self.assertRaises(KeyError): state.dispatch('demo','echo',{})
+        self.assertEqual(state.dispatch('integrity','echo',{'ok':True}),{'ok':True})
+        with self.assertLogs('backend.extensions.state', level='ERROR'), self.assertRaises(RuntimeError):
+            state.set_enabled('demo', True)
+        self.assertEqual(state.items()[0]['state'],'error')
+        state.factories['demo'] = Service
+        self.assertEqual(state.set_enabled('demo', True)[0], {'id':'demo','enabled':True,'state':'enabled'})
+        self.assertEqual(state.dispatch('demo','echo',{}),{})
+        self.assertFalse(self.path.exists())
+        with self.assertLogs('backend.extensions.state', level='ERROR'):
+            failed = self.make()
+        self.assertEqual(failed.set_enabled('demo', False)[0]['state'],'disabled')
+        self.assertEqual(json.loads(self.path.read_text()),{'disabled':['demo']})
+
     def test_all_disabled_and_new_extension_default(self):
         state = self.make()
         for id in self.factories: state.set_enabled(id, False)

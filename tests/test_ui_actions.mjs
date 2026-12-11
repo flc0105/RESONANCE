@@ -103,7 +103,7 @@ test('lyrics extension preserves mobile menu and desktop trigger, and scopes res
   const key='online-lyrics:search'
   assert.deepEqual(t.menuItems.value.map(x=>x.key),[...(enabled?[key]:[]),'follow','translation','favorite','playlist'])
   assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,true);props.follow=false;assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,false)
-  if(enabled){t.select(key);assert.equal(request.action.label,'在线搜索');assert.equal(request.action.icon,'Globe');request.result({lines:[]});assert.deepEqual(calls,[['search','a'],['apply',{lines:[]}]]);active.value=null}
+  if(enabled){t.select(key);assert.equal(request.action.label,'在线搜索');assert.equal(request.action.icon,'Globe');request.result({lines:[]});assert.deepEqual(calls,[['search','a'],['apply',{lines:[]},'online-lyrics']]);active.value=null}
   t.select('follow');t.select('translation');assert.deepEqual(calls.slice(-2),[['toggle-follow'],['select','translation']])
   props.floating=false;assert.equal(t.menuItems.value,props.items)
   if(enabled){
@@ -133,7 +133,7 @@ test('online lyrics dialog retains search, preview, conflict refresh, save and c
  }
  const make=()=>instantiate(text,{ref,computed,onMounted:f=>start=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'track / a',artist:'Local',title:'Song'}}),defineEmits:()=> (...a)=>emitted.push(a),dispatch,ID:'online-lyrics'},'{keyword,results,candidate,context,error,overwrite,canSave,choose,update,temporary,save,search}')
  const vm=make();await start();assert.equal(vm.keyword.value,local.keyword);assert.deepEqual(vm.results.value,[item]);assert.deepEqual(calls.map(c=>c.action),['online-context','search']);assert.ok(calls.every(c=>c.id==='online-lyrics'&&c.params.trackId==='track / a'))
- await vm.choose(item);assert.deepEqual(vm.candidate.value,preview);assert.equal(vm.canSave.value,false);vm.temporary();assert.deepEqual(emitted.at(-1),['result',preview])
+ await vm.choose(item);assert.deepEqual(vm.candidate.value,preview);assert.equal(vm.canSave.value,false);vm.temporary();assert.deepEqual(emitted.at(-1),['result',{...preview,sourceLabel:'在线歌词 · 临时使用'}])
  vm.overwrite.value=true;await vm.save();assert.equal(vm.error.value,'conflict');assert.equal(vm.overwrite.value,false);assert.equal(calls.at(-1).action,'online-context')
  await vm.update();assert.deepEqual(vm.candidate.value,preview);conflict=false;vm.overwrite.value=true;await vm.save();assert.equal(emitted.at(-1)[1].mode,'directory');assert.equal(calls.at(-1).params.expected,'old')
  let resolve;late=new Promise(r=>resolve=r);const pending=vm.search();dispose();assert.equal(calls.at(-1).signal.aborted,true);resolve({items:[{id:'stale'}]});await pending;assert.deepEqual(vm.results.value,[])
@@ -212,7 +212,7 @@ test('FLAC validation displays failure details only and aligns PCM results',asyn
  const view=await src('extensions/mora/StructureValidation.vue'),info=await src('extensions/flac-manager/FileInformation.vue'),css=await src('extensions/flac-manager/manager.css')
  const manager=await src('extensions/flac-manager/FlacManagerView.vue'),host=await src('extensions/ExtensionHost.vue')
  assert.match(manager,/v-for="action in validationActions"[^>]+@click="openValidation\(action\)"/)
- assert.match(manager,/extensions\?\.actions\(Mount.FLAC_VALIDATION\)/);assert.doesNotMatch(manager,/Structure Validation|snapshot\.mora|validationOpen/)
+ assert.match(manager,/extensions\?\.actions\(FLAC_VALIDATION_MOUNT\)/);assert.doesNotMatch(manager,/Structure Validation|snapshot\.mora|validationOpen/)
  assert.match(host,/descriptionKey/)
  const section=view.slice(view.indexOf('<ul class="fm-validation">'),view.indexOf('</ul>',view.indexOf('<ul class="fm-validation">')))
  assert.match(section,/<li v-for="c in result.checks"/);assert.match(section,/class="fm-validation-heading"[\s\S]*c.passed===true\?'PASS':c.passed===false\?'FAIL':'N\/A'/)

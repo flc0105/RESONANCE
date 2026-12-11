@@ -45,6 +45,20 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(result.status_code,200)
         with self.lib.db() as c:self.assertEqual(identifiers_for(c,aid),before)
 
+    def test_core_saved_identifier_removal_without_catalog(self):
+        from unittest.mock import patch
+        from backend.album_meta import save_meta, get_meta
+        h={'Authorization':'Bearer '+self.token};aid=self.track['album_id'];url='/api/albums/'+aid+'/meta/identifiers'
+        record={'id':'123','storefront':'jp'}
+        save_meta(self.lib,aid,{'description':'Original'},{'description':'unknown'},identifier_changes={'unknown':record})
+        with patch.dict(self.app.extensions,{'album_identifier_normalizer':lambda _:self.fail('Catalog must not be called')}):
+            self.assertEqual(self.c.get(url,headers=h).json,{'unknown':record})
+            payload={'expected':{'unknown':record}}
+            self.assertEqual(self.c.delete(url,headers=h,json=payload).status_code,200)
+            self.assertEqual(self.c.get(url,headers=h).json,{})
+            self.assertEqual(self.c.delete(url,headers=h,json=payload).status_code,400)
+        with self.lib.db() as c:self.assertEqual(get_meta(c,aid),{'meta':{'description':'Original'},'sources':{'description':'unknown'}})
+
     def test_collection_exchange_routes(self):
         import json
         h={'Authorization':'Bearer '+self.token}
@@ -330,20 +344,26 @@ class ApiTests(unittest.TestCase):
         config=self.lib.config()
         self.assertEqual(self.c.get(url).status_code,401)
         self.assertEqual(self.c.put(url+'/demo',json={'enabled':False}).status_code,401)
-        self.assertEqual(len(self.c.get(url,headers=h).json),6)
+        self.assertEqual(len(self.c.get(url,headers=h).json),len(EXTENSIONS))
         self.assertEqual(self.c.put(url+'/unknown',headers=h,json={'enabled':False}).status_code,404)
         self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':'false'}).status_code,400)
         self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':False}).json[0],{'id':'demo','enabled':False,'state':'disabled'})
         self.assertNotIn('demo',self.c.get('/api/extensions',headers=h).json)
         self.assertEqual(self.dispatch('demo','track.info',params,h).status_code,404)
         self.assertEqual(self.lib.config(),config)
-        with patch.dict(EXTENSIONS,{'demo':lambda library:self.fail('Disabled factory called')}): app=create_app(dict(self.app.config))
+        calls=[];factory=EXTENSIONS['demo']
+        def tracked_factory(library):
+            calls.append(library)
+            return factory(library)
+        with patch.dict(EXTENSIONS,{'demo':tracked_factory}): app=create_app(dict(self.app.config))
+        self.assertEqual(calls,[])
         self.addCleanup(app.extensions['streaming'].close);c=app.test_client()
         self.assertFalse(any(b.startswith('extension_') for b in app.blueprints))
         self.assertEqual(self.dispatch('demo','track.info',params,h,c).status_code,404)
         self.assertEqual(c.get(url,headers=h).json[0],{'id':'demo','enabled':False,'state':'disabled'})
-        self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':True}).json[0],{'id':'demo','enabled':True,'state':'enabled'})
-        self.assertEqual(self.dispatch('demo','track.info',params,h).status_code,200)
+        self.assertEqual(c.put(url+'/demo',headers=h,json={'enabled':True}).json[0],{'id':'demo','enabled':True,'state':'enabled'})
+        self.assertEqual(len(calls),1)
+        self.assertEqual(self.dispatch('demo','track.info',params,h,c).status_code,200)
         self.assertEqual(self.c.get('/api/extensions/demo/tracks/'+self.track['id'],headers=h).status_code,404)
         self.assertEqual(self.c.post('/api/extensions/integrity/scans',headers=h,json={}).status_code,404)
 

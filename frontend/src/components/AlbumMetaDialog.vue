@@ -2,6 +2,8 @@
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Puzzle,RotateCcw,Trash2} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
+import SavedIdentifiersDialog from './SavedIdentifiersDialog.vue'
+import {metadataSourceLabel} from '../metadata-source-labels.js'
 import UiTokenInput from './ui/UiTokenInput.vue'
 import UiSelect from './ui/UiSelect.vue'
 import {useExtensions} from '../extensions/host.js'
@@ -69,6 +71,8 @@ function adoptDisplayedTags(){
 }
 let alive=true
 const editorSession={},links={}
+const savedAssociationOpen=ref(false)
+function openSavedAssociations(){if(Object.keys(links).length){error.value='请先保存当前元数据草稿';return}savedAssociationOpen.value=true}
 function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession,pendingLinks:links}}
 function applyCommittedLinks(result){for(const key of Object.keys(result?.committedLinks||{}))delete links[key]}
 function applyEdits(result,scope,onlyField){
@@ -119,7 +123,7 @@ const sourceOptions=computed(()=>{
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
 function sourceValue(value){return value&&value!=='tag'?value:'custom'}
-function sourceLabel(value){return value==='tag'?'标签':value?suppliedSources.value.find(p=>p.value===value)?.label||sourceOptions.value.find(option=>option.value===value)?.label||value:''}
+function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.value)}
 // A source may be visible only for its already adopted field.
 function fieldSourceOptions(value){return suppliedSources.value.some(p=>p.value===value&&!p.selectable)?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
 onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
@@ -186,7 +190,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
   <UiDialog :model-value="true" title="编辑专辑元数据" dialog-class="album-meta-dialog" :description="album.album+' · '+(album.albumartist||album.artist||'')" :busy="busy" @update:model-value="v=>{if(!v)emit('close')}">
     <div class="album-meta-toolbar">
       <div class="album-meta-tabs" role="group" aria-label="元数据范围"><button class="btn" :class="{primary:tab==='album'}" :aria-pressed="tab==='album'" :disabled="busy" @click="switchTab('album')">专辑</button><button class="btn" :class="{primary:tab==='tracks'}" :aria-pressed="tab==='tracks'" :disabled="busy" @click="switchTab('tracks')">曲目</button></div>
-      <div class="album-associations"><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><div class="album-meta-bulk-actions"><button v-if="batchActions.length" type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button><button type="button" class="btn" :disabled="busy||trackLoading||(tab==='tracks'&&!trackLoaded)" @click="clearAll"><Trash2 class="ic"/>一键清空</button></div></div>
+      <div class="album-associations"><button type="button" class="btn" :disabled="busy" @click="openSavedAssociations">{{associationActions.length?'已保存关联':'平台商品关联'}}</button><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><div class="album-meta-bulk-actions"><button v-if="batchActions.length" type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button><button type="button" class="btn" :disabled="busy||trackLoading||(tab==='tracks'&&!trackLoaded)" @click="clearAll"><Trash2 class="ic"/>一键清空</button></div></div>
     </div>
     <div v-if="allNotice" class="album-meta-batch" role="status"><span>{{allNotice}}</span><details v-if="allMissing.length"><summary>未获取 {{allMissing.length}} 项</summary><ul><li v-for="(item,i) in allMissing" :key="i">{{item}}</li></ul></details></div>
     <template v-if="tab==='album'">
@@ -223,6 +227,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
     <template #footer><button class="btn" :disabled="busy" @click="emit('close')">取消</button><button class="btn primary" :disabled="busy||trackLoading" @click="save">{{busy&&!fetchingAll?'保存中…':'保存'}}</button></template>
   </UiDialog>
+  <SavedIdentifiersDialog v-if="savedAssociationOpen" :album-id="albumId" :name="album.album" :source-options="suppliedSources" @close="savedAssociationOpen=false" @saved="savedAssociationOpen=false"/>
 </template>
 <style scoped>
 :global(.ui-dialog.album-meta-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.album-meta-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.album-meta-dialog .ui-dialog-head),:global(.album-meta-dialog .ui-dialog-footer){flex:none}:global(.album-meta-dialog .ui-dialog-content){min-height:0;overflow:auto}

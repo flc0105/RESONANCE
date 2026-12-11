@@ -21,7 +21,7 @@ function openAction(action){
   extensions.open(action,context,data=>{
     if(ownedContext!==context)return
     ownedContext=null
-    if(props.track.id===context.trackId)emit('apply',data)
+    if(props.track.id===context.trackId)emit('apply',data,action.extensionId)
   },()=>{if(ownedContext===context)ownedContext=null})
 }
 watch(()=>props.track.id,closeOwned,{flush:'sync'})
