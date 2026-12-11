@@ -1,3 +1,9 @@
+## v0.1.246 — Persist viewed tag recommendations
+
+- Metadata editor/panel Node suite: 70/70 passed. Covers field/tab switches, both recommendations, unviewed fields, delayed loading, explicit removal/clear, and online replacement of saved or unsaved recommendations. Full Node suite: 375 passed, 1 existing FLAC import-path failure (reproduced on v245). Vue script syntax check passed.
+- Python targeted suite: 65/65 passed (`PYTHONPATH=tests python -m unittest test_track_meta test_metadata_batch_fill test_qobuz_metadata -q`). Backend unchanged. Full Python suite and actual browser interaction not run; Vite unavailable.
+- Incremental ZIP: 5 modified files, no additions or deletions; independent overlay verification of 347 project files. apply_rch_patch.py unavailable.
+
 ## v0.1.245 — Fixed association footer
 
 - Metadata editor/panel Node suite: 69/69 passed; full Node suite: 374 passed, 1 existing FLAC import-path failure (reproduced on v244). Both changed Vue script syntax checks passed.

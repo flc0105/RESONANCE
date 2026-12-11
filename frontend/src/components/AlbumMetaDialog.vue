@@ -25,6 +25,10 @@ const albumId=props.album.album_id
 const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
 const trackField=ref(trackFields[0].key)
 const tagRecommendations=new Set(['composer','isrc'])
+const viewedTagFields=new Set()
+function rememberTagField(){
+  if(tab.value==='tracks'&&trackLoaded.value&&tagRecommendations.has(trackField.value))viewedTagFields.add(trackField.value)
+}
 const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
 const trackActions=computed(()=>extensions?.actions(currentField.value.mount)||[])
 const trackChanges=computed(()=>trackRows.value.filter(t=>t.dirty).map(t=>({id:t.id,meta:{...t.meta},sources:{...t.sources}})))
@@ -36,15 +40,15 @@ async function loadTracks(){
     if(alive){trackRows.value=rows.map(t=>{
       const sources={...t.saved_track_meta?.sources},meta={...t.saved_track_meta?.meta}
       return {...t,meta,sources,dirty:false,removedFields:new Set()}
-    });trackLoaded.value=true}
+    });trackLoaded.value=true;rememberTagField()}
   }catch(e){if(alive)trackError.value=e.message}finally{if(alive)trackLoading.value=false}
 }
 const tokenEditors=new Map()
 function setTokenEditor(id,editor){if(editor)tokenEditors.set(id,editor);else tokenEditors.delete(id)}
 function commitTokens(){for(const editor of tokenEditors.values())editor.commit()}
-function switchTab(value){commitTokens();tab.value=value;allNotice.value='';allMissing.value=[];if(value==='tracks')loadTracks()}
+function switchTab(value){commitTokens();tab.value=value;allNotice.value='';allMissing.value=[];if(value==='tracks'){rememberTagField();loadTracks()}}
 const tabs=[{id:'album',label:'专辑'},{id:'tracks',label:'曲目'}]
-function switchTrackField(value){commitTokens();trackField.value=value;batchNotice.value=''}
+function switchTrackField(value){commitTokens();trackField.value=value;rememberTagField();batchNotice.value=''}
 // Preview tags for all track fields until an explicit overlay (including empty) exists.
 function trackValues(t,key){return t.meta[key]??(t.tag_meta?.[key]||[])}
 function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
@@ -64,11 +68,11 @@ function selectTrackSource(t,key,value){
   if(value==='tag')adoptTag(t,key)
   else if(Object.hasOwn(t.meta,key)){t.sources[key]=value;t.dirty=true}
 }
-// Saving the displayed recommendation adopts it; an explicit removal or clear still wins.
-function adoptDisplayedTags(){
-  if(tab.value!=='tracks'||clearTracks.value)return
-  const key=trackField.value
-  for(const t of trackRows.value)if(!Object.hasOwn(t.meta,key)&&!t.removedFields.has(key))adoptTag(t,key)
+// Adopt recommendations viewed during this editing session on save; explicit edits and removals take precedence.
+function adoptViewedTags(){
+  if(clearTracks.value)return
+  for(const key of viewedTagFields)
+    for(const t of trackRows.value)if(!Object.hasOwn(t.meta,key)&&!t.removedFields.has(key))adoptTag(t,key)
 }
 let alive=true
 const editorSession={}
@@ -168,7 +172,7 @@ function clearAll(){
 }
 async function save(){
   if(busy.value||trackLoading.value)return
-  commitTokens();adoptDisplayedTags();busy.value=true;error.value=''
+  commitTokens();adoptViewedTags();busy.value=true;error.value=''
   try{
     const payload={meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})}
     const saveStandard=(body,signal)=>api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',body,signal)

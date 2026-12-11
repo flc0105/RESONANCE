@@ -213,7 +213,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 `album_meta` 保存 `meta`、`sources`、`identifiers`；`track_meta` 按 Track ID 保存 `meta` 与 `sources`。来源包括标签（`tag`）、自定义（`custom`）和平台 ID。来源名称由扩展提供，未知来源直接显示其保存的 ID。字段定义统一来自 [`contracts/metadata.json`](contracts/metadata.json)。
 
-有效曲目 Metadata 优先使用保存的外置值（包括显式空值），再读取相应原始标签。移除覆盖恢复原始标签；Composer 与 ISRC 可主动采纳标签推荐值，当前字段保存时也会采纳尚未确认的非空推荐值。其他字段标签预览与保存独立。曲目 Genre 独立于专辑 Genre；专辑缺少外置 Genre 时汇总可用曲目的原始 GENRE。
+有效曲目 Metadata 优先使用保存的外置值（包括显式空值），再读取相应原始标签。移除覆盖恢复原始标签；Composer 与 ISRC 可主动采纳标签推荐值，保存时统一采纳本次编辑中已查看的非空推荐值，切换字段或页签保留待采纳状态。显式编辑、移除和清空优先。其他字段标签预览与保存独立。曲目 Genre 独立于专辑 Genre；专辑缺少外置 Genre 时汇总可用曲目的原始 GENRE。
 
 创作者取对应固定字段（COMPOSER、LYRICIST、ARRANGER、PRODUCER），保留结构化多值，普通字符串使用统一分隔规则（包括 `/`）及受保护名称。按 NFC、去除首尾空白和大小写折叠去重，保留来源拼写。手动 Token Input 保留用户确认的名称边界。ISRC 校验 12 字符标准编码，标签优先采用 mora 原始 UUID `93A74BEA-CE97-5571-A56A-C5084DBA9873`，其次 ISRC。
 
