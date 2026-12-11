@@ -212,7 +212,7 @@ def isrc_preview(metadata, provider, result, rows):
 
 
 def cached_isrc_values(metadata, candidates, rows):
-    """Compare matched recordings independently of the ISRC being audited."""
+    """Compare cached ISRC values using independent recording matches."""
     values = {}
     for provider, result in candidates.items():
         remote = product_isrc_rows(metadata, provider, result)

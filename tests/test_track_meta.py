@@ -526,7 +526,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(set(links_for(c,'album', registry_for(self.lib.data))),{'apple','mora'})
 
     def test_multidisc_mora_and_apple_bonus_track_matching(self):
-        # The reported local release has two discs, 16 + 10 songs; Apple audit has 27.
+        # The reported local release has two discs, 16 + 10 songs; Apple release has 27.
         # Titles come from the report, durations and remote ordering are synthetic.
         discs=[['kanazawan','film A moment ( film edition )','haze','contrast','unravel','Fantastic Magic','Secret Sensation','Signal','Wonder Palette','katharsis','memento','P.S. RED I','蝶の飛ぶ水槽','yesworld','will-ill','daylily'],
                ['white silence ( film edition )','Shinkiro','Shandy','moving on','melt','copy light','彩脳 - Sui Side -','unravel ( n-buna from ヨルシカ Remix )','Future Tone Bender','Super bloom']]

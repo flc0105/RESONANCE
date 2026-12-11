@@ -12,7 +12,7 @@
 - **播放**：原始音频、可选转码档位、播放队列、随机与循环、同步双语歌词、Track Credits 和 Signal Path。
 - **收藏**：独立曲目收藏、专辑收藏、自定义歌单、JSON / M3U8 导入导出、最近活动和聆听统计。
 - **离线音乐**：将所选音质的完整音频、封面和歌词下载到当前浏览器，在 Online 与 Offline 工作区之间切换。
-- **元数据**：专辑及曲目外置字段、来源记录、平台商品关联、在线获取、批量补全及审计。
+- **元数据**：专辑及曲目外置字段、来源记录、平台商品关联、在线获取、批量补全。
 - **文件管理**：新建目录、重命名、跨音乐库移动、Album Organizer、FLAC Block 与标签编辑。
 - **扩展**：统一的插件管理与操作入口，按需启停各项工具。
 - **界面**：适配桌面及手机的响应式布局，Dark / Light / System 主题。
@@ -213,7 +213,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 `album_meta` 保存 `meta`、`sources`、`identifiers`；`track_meta` 按 Track ID 保存 `meta` 与 `sources`。来源包括标签（`tag`）、自定义（`custom`）和平台 ID。来源名称由扩展提供，未知来源直接显示其保存的 ID。字段定义统一来自 [`contracts/metadata.json`](contracts/metadata.json)。
 
-有效曲目 Metadata 优先使用保存的外置值（包括显式空值），再读取相应原始标签。移除覆盖恢复原始标签；Composer 与 ISRC 可主动采纳标签推荐值，当前字段保存时也会采纳尚未确认的非空推荐值。其他字段标签预览与保存独立。曲目 Genre 独立于专辑 Genre；专辑缺少外置 Genre 时汇总可用曲目的原始 GENRE。
+有效曲目 Metadata 优先使用保存的外置值（包括显式空值），再读取相应原始标签。移除覆盖恢复原始标签；Composer 与 ISRC 可主动采纳标签推荐值，保存时统一采纳本次编辑中已查看的非空推荐值，切换字段或页签保留待采纳状态。显式编辑、移除和清空优先。其他字段标签预览与保存独立。曲目 Genre 独立于专辑 Genre；专辑缺少外置 Genre 时汇总可用曲目的原始 GENRE。
 
 创作者取对应固定字段（COMPOSER、LYRICIST、ARRANGER、PRODUCER），保留结构化多值，普通字符串使用统一分隔规则（包括 `/`）及受保护名称。按 NFC、去除首尾空白和大小写折叠去重，保留来源拼写。手动 Token Input 保留用户确认的名称边界。ISRC 校验 12 字符标准编码，标签优先采用 mora 原始 UUID `93A74BEA-CE97-5571-A56A-C5084DBA9873`，其次 ISRC。
 
@@ -287,13 +287,11 @@ OTOTOY 是专辑介绍补充来源，在 Description 单字段获取窗口手动
 - Exact Match 采用同平台原始商品及曲目身份的一对一证据，检查时长、规格、ISRC 冲突，可识别部分购买的发行。
 - 全部本地曲目具有同一有效 UPC 时，可用其消除多个 Best Guess 候选的歧义；同等候选保持未标记。商品预览可依据完整结果修正搜索标记，采用商品仍由用户确认。
 
-#### 批量补全与审计
+#### 批量补全
 
 EXTENSIONS → 批量元数据补全。列表可按可补全、已缓存、未缓存、已补全、Partial、ISRC 不一致或全部专辑筛选，并跨页多选。Partial 根据本地可用曲目数及一致的核心来源缓存总数判断；ISRC 不一致分别比较原始标签与已保存值、多个已关联平台的缓存值，使用独立身份依据匹配曲目。
 
 补全使用已关联的原始缓存及来源规范，预览展示计划写入字段、值、来源与缺失原因。保留已有外置值，包括显式空值；Composer 和 ISRC 以外置字段是否已保存判断补全范围。写入前核对预览和实际相关状态，并对选定字段涉及的 ISRC 冲突确认。每张专辑独立事务提交，停止任务保留已完成结果。
-
-「批量审计」可检查已选或全部专辑。审计比较原始标签、音频索引与已关联缓存中的音质、UPC、ISRC、曲目结构及专辑发行日期。音质按可确定的编码、位深、采样率和声道数比较；UPC 按有效 GTIN 归一化；ISRC 对照使用独立匹配依据。状态区分一致、有差异、部分覆盖、证据不足和不适用，发行日期只作平台间对照。审计是只读诊断，字段补全由单独确认的操作执行。
 
 #### 商品缓存与持久化
 
@@ -357,7 +355,7 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 | Apple Music Artist Artwork | `apple-artist-artwork` | 搜索、预览及保存艺术家图片 |
 | Qobuz Downloader | `qobuz` | 下载、标签写入及专辑归档 |
 | Album Organizer | `organizer` | 专辑目录整理与迁移 |
-| Metadata Manager | `metadata-manager` | 在线商品关联、元数据获取、补全及审计 |
+| Metadata Manager | `metadata-manager` | 在线商品关联、元数据获取、补全 |
 | Online Lyrics | `online-lyrics` | 在线歌词搜索、预览及保存 |
 | FLAC Manager | `flac-manager` | FLAC Metadata Block 查看、编辑及验证 |
 
