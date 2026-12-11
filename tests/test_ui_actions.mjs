@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {Mount} from '../frontend/src/extension-contracts.js'
-import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
+await loadExtensions()
+
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-const instantiate=(text,args,result)=>new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))
+const instantiate=(text,args,result)=>{if(text.includes('const associationActions=')&&!args.useExtensions)args={useExtensions:()=>null,...args};return new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))}
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 
 test('action menu anchors in viewport, ignores disabled items, dismisses and restores focus',async()=>{
@@ -354,7 +356,7 @@ test('dialog checkbox retains shared horizontal layout and removal copy is conci
 test('same-file alias is offered without automatically selecting or merging it',async()=>{
  const text=await src('components/TrackMergeDialog.vue'),calls=[]
  const a={id:'old',album:'A',disc:1,track:1},b={id:'new',album:'B',disc:1,track:1}
- const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),api:async(path,method)=>{calls.push([path,method]);return {source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>null,api:async(path,method)=>{calls.push([path,method]);return {source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
  await state.openSource('old');assert.deepEqual(state.rows.value,[b]);assert.equal(state.target.value,null);assert.equal(calls.length,1)
 })
 

@@ -1,3 +1,20 @@
+## v0.1.236 — Restore metadata saving
+
+- Reproduced the exact mora old-source exception through metadata.save on v235 before removing the transition guard. The same regression now saves the new product and edited album/track fields, retains untouched values and source labels, and permits explicit association replacement. Covers unlinked records, unavailable tracks, stale snapshots and atomic rollback. Python targeted 84/84, full 408 tests: 371 passed, 37 skipped. Node expanded suite: 368 passed, 1 existing FLAC import-path failure, 369 total. Python syntax checks passed.
+- Only production file changed: backend/album_meta.py. No frontend changes, no database migration. Flask/Werkzeug unavailable; HTTP integration skipped. No actual remote fetch or mounted application test.
+
+## v0.1.235 — Association ownership boundary
+
+- Expanded Node discovery: 368 passed, 1 historical FLAC import failure, 369 total. Python full discovery: 370 passed, 37 skipped, 407 total. Python association tests: 6 passed; editor/panel fixture tests: 63 passed. Python compileall and changed JS/Vue script syntax passed.
+- Covers plugin-only atomic metadata/association commit, stale snapshot and old-source rejection, invalid track rollback, saved-only unavailable albums, reused association panel, disabled-plugin manual edit, and post-panel-close draft submission. Core standard PUT rejects raw link parameters; dedicated identifier routes and redundant dialog removed.
+- Production build attempted: vite not found. Flask HTTP and mounted Vue tests unavailable in this environment. No database migration or supplied database changes.
+
+## v0.1.234 — Metadata evidence and extension startup isolation
+
+- Expanded Node discovery (`node --test tests/*.mjs frontend/tests/*.test.js`): 367 passed, 1 failed, 368 total. The sole failure is the existing `frontend/tests/flac-format.test.js` import of the removed v225 path, reproduced on v232/v233. Python full discovery: 406 tests, 368 passed, 38 skipped, no failures.
+- Tests cover unlink/merge/rebind and direct replacement conflicts, unavailable track evidence, atomic rollback and stale identifier snapshots, staged unlink/cancel/undo, mixed product drafts, preserved draft evidence after explicit association, lightweight source labels, corrupted global settings without overwrite, rejected and malformed frontend declarations.
+- Production build attempted: vite not found. Flask/Werkzeug unavailable; HTTP integration and mounted Vue interaction unverified. Node module-rejection isolation does not establish isolation for build errors or the offline shell with inlined modules. No schema migration or modification of the supplied database.
+
 ## v0.1.233 — Extension isolation
 
 - Node full suite: 334/334 passed. Python full discovery: 403 tests, 365 passed, 38 skipped, no failures. Identity lifecycle targeted: 9/9 passed. Tests cover isolated factory failure, dispatch denial and retry, explicit stale association rejection, unavailable old album, one-sided evidence conflict, clearing both identifiers while retaining field values and source labels, lyrics session lifecycle, private mounts and source-name fallback. Existing audit and matching tests passed.

@@ -89,7 +89,7 @@ async function editAlbum(a){
     const data=await api('/tracks?'+query({album:a.albumId,limit:1}),'GET',undefined,controller.signal)
     if(!alive())return
     if(!data.items?.length)throw new Error('专辑不存在')
-    editing.value={...data.items[0],album_meta:data.album_meta}
+    editing.value={...data.items[0],album_meta:data.album_meta,album_identifiers:data.album_identifiers}
   }catch(e){if(alive())error.value=e.message}finally{if(alive())editorLoading.value=false}
 }
 async function closeEditor(saved=false){

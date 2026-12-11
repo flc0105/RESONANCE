@@ -53,7 +53,7 @@ class MetadataAssociationTests(unittest.TestCase):
         svc=MetadataManager(self.lib)
         save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':MORA_URL,'qobuz':'https://play.qobuz.com/album/q1'}})
-        self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'}})
+        self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'},'identifiers':{'apple':{'id':'123','storefront':'jp'},'mora':{'url':MORA_URL},'qobuz':{'id':'q1'}}})
         # Closing the editor without saving, then reopening or restarting.
         svc=MetadataManager(Library(self.data,self.data/'config.json'))
         expected={'apple':'123','mora':MORA_URL,'qobuz':'q1'}
@@ -80,6 +80,64 @@ class MetadataAssociationTests(unittest.TestCase):
         with svc.library.db() as c:
             self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{'apple':'123','qobuz':'q1'})
             self.assertEqual(get_meta(c,'local')['meta'],{'copyright':'Edited'})
+
+    def test_plugin_save_is_atomic_and_allows_product_replacement(self):
+        from backend.album_meta import get_meta
+        svc=MetadataManager(self.lib)
+        params={'albumId':'local','links':{'apple':'123'},'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'expected_identifiers':{}}
+        bad=dict(params,track_changes=[{'id':'missing','meta':{'composer':['A']},'sources':{'composer':'apple'}}])
+        with self.assertRaises((ValueError,KeyError)): svc.actions['metadata.save'](bad)
+        with self.lib.db() as c:
+            self.assertEqual(identifiers_for(c,'local'),{})
+            self.assertEqual(get_meta(c,'local')['meta'],{})
+        result=svc.actions['metadata.save'](params)
+        self.assertEqual(result['identifiers'],{'apple':{'id':'123','storefront':'jp'}})
+        with self.assertRaises(ValueError): svc.actions['metadata.save'](params)
+        new=dict(params,links={'apple':'456'},expected_identifiers=result['identifiers'],meta={'copyright':'New'})
+        updated=svc.actions['metadata.save'](new)
+        with self.lib.db() as c:
+            self.assertEqual(identifiers_for(c,'local'),updated['identifiers'])
+            self.assertEqual(get_meta(c,'local'),{'meta':{'copyright':'New'},'sources':{'copyright':'apple'}})
+
+    def test_mora_downloaded_metadata_can_replace_product_and_keep_other_fields(self):
+        from backend.album_meta import get_meta
+        from backend.track_meta import saved
+        svc=MetadataManager(self.lib); self.addCleanup(svc.close)
+        old_url='https://mora.jp/package/43000074/OLD/'
+        old=normalize_links({'mora':old_url},registry_for(self.lib.data))
+        track={'id':'song','meta':{'composer':['Old composer'],'lyricist':['Keep lyricist']},'sources':{'composer':'mora','lyricist':'mora'}}
+        save_meta(self.lib,'local',{'description':'Keep description','record_label':'Old label'},{'description':'mora','record_label':'mora'},[track],old)
+        params={'albumId':'local','links':{'mora':MORA_URL},'meta':{'description':'Keep description','record_label':'New label'},'sources':{'description':'mora','record_label':'mora'},'track_changes':[{'id':'song','meta':{'composer':['New composer'],'lyricist':['Keep lyricist']},'sources':track['sources']}],'expected_identifiers':old}
+        result=svc.actions['metadata.save'](params)
+        expected=normalize_links({'mora':MORA_URL},registry_for(self.lib.data))
+        self.assertEqual(result['identifiers'],expected)
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'local'),{'meta':params['meta'],'sources':params['sources']})
+            self.assertEqual(saved(c,'song'),{k:params['track_changes'][0][k] for k in ('meta','sources')})
+        result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':old_url},'expectedIdentifiers':expected})
+        self.assertEqual(result['identifiers'],old)
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'local'),{'meta':params['meta'],'sources':params['sources']})
+            self.assertEqual(saved(c,'song')['meta'],params['track_changes'][0]['meta'])
+
+    def test_old_album_association_uses_same_action_without_network(self):
+        from backend.album_meta import get_meta
+        svc=MetadataManager(self.lib)
+        records={'apple':{'id':'123','storefront':'jp'},'unknown':{'id':'old'}}
+        save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=records)
+        with self.lib.db() as c: c.execute("UPDATE tracks SET available=0 WHERE id='song'")
+        params={'albumId':'local','field':'identifiers'}
+        context=svc.actions['metadata.context'](params)
+        self.assertEqual(context['providers'],[])
+        self.assertEqual(set(context['storedOnlyProviders']),set(records))
+        self.assertEqual(context['identifiers'],records)
+        with self.assertRaises((ValueError,KeyError)): svc.search_metadata(dict(params,provider='apple',keyword='Song'))
+        with self.assertRaises((ValueError,KeyError)): svc.associate_metadata(dict(params,links={'apple':'456'}))
+        with self.assertRaises(ValueError): svc.associate_metadata(dict(params,links={'unknown':None},expectedIdentifiers={}))
+        result=svc.associate_metadata(dict(params,links={'unknown':None,'apple':None},expectedIdentifiers=records))
+        self.assertEqual(result['identifiers'],{})
+        with self.lib.db() as c:
+            self.assertEqual(get_meta(c,'local'),{'meta':{'copyright':'Keep'},'sources':{'copyright':'apple'}})
 
     def test_standard_storage_ignores_invalid_provider_config(self):
         # Storage is usable with no Catalog setup, then with a broken manifest.

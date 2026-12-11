@@ -162,10 +162,10 @@ class IdentityLifecycleTests(unittest.TestCase):
         with self.lib.db() as c:
             before={aid:album_meta.snapshot(c,aid) for aid in ('old','new')}
         with self.assertRaises(ValueError):
-            album_meta.remove_saved_identifiers(self.lib,'old',{'apple':{'id':'stale'}})
-        self.assertEqual(album_meta.read_saved_identifiers(self.lib,'old'),before['old']['identifiers'])
+            album_meta.save_identifiers(self.lib,'old',{'apple':None},expected={'apple':{'id':'stale'}})
+        with self.lib.db() as c: self.assertEqual(album_meta.identifiers_for(c,'old'),before['old']['identifiers'])
         for aid, snapshot in before.items():
-            self.assertEqual(album_meta.remove_saved_identifiers(self.lib,aid,snapshot['identifiers']),{})
+            self.assertEqual(album_meta.save_identifiers(self.lib,aid,dict.fromkeys(snapshot['identifiers']),expected=snapshot['identifiers']),{})
             with self.lib.db() as c:
                 self.assertEqual(album_meta.snapshot(c,aid),{**snapshot,'identifiers':{}})
             if aid=='old':
@@ -179,6 +179,53 @@ class IdentityLifecycleTests(unittest.TestCase):
         with self.lib.db() as c:
             self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
             self.assertEqual(album_meta.snapshot(c,'new')['meta'],{'description':'old','record_label':'label'})
+
+    def test_unlinked_fields_survive_rebinding(self):
+        self.setup_merge(True)
+        for aid in ('old','new'):
+            with self.lib.db() as c: expected=album_meta.identifiers_for(c,aid)
+            album_meta.save_identifiers(self.lib,aid,dict.fromkeys(expected),expected=expected)
+        p=self.lib.merge_preview('a','b');self.merge(p,album_choice='merge')
+        with self.lib.db() as c:
+            before=album_meta.snapshot(c,'new');track=track_meta.saved(c,'b')
+        new={'apple':{'id':'999','storefront':'jp'}}
+        self.assertEqual(album_meta.save_identifiers(self.lib,'new',new),new)
+        with self.lib.db() as c:
+            self.assertEqual(album_meta.snapshot(c,'new'),{**before,'identifiers':new})
+            self.assertEqual(track_meta.saved(c,'b'),track)
+
+    def test_direct_replacement_and_stale_snapshot_reject_without_partial_writes(self):
+        self.add('a','album')
+        old={'apple':{'id':'123'}};new={'apple':{'id':'456'}}
+        track=dict(id='a',meta={'isrc':['JPABC2512345']},sources={'isrc':'apple'})
+        album_meta.save_meta(self.lib,'album',{'description':'old'},{'description':'apple'},[track],old)
+        self.assertEqual(album_meta.save_identifiers(self.lib,'album',new,expected=old),new)
+        with self.lib.db() as c:
+            self.assertEqual(track_meta.saved(c,'a')['sources'],{'isrc':'apple'})
+        with self.assertRaisesRegex(ValueError,'商品关联已变化'):
+            album_meta.save_meta(self.lib,'album',{}, {},identifier_changes={'apple':None},expected_identifiers=old,clear_tracks=True)
+        with self.assertRaisesRegex(ValueError,'曲目已变化'):
+            album_meta.save_meta(self.lib,'album',{}, {},[dict(id='missing',meta={},sources={})],identifier_changes={'apple':None},expected_identifiers=new)
+        with self.lib.db() as c: self.assertEqual(album_meta.identifiers_for(c,'album'),new)
+        album_meta.save_meta(self.lib,'album',{'description':'updated'},{'description':'apple'},[track],old,expected_identifiers=new)
+        self.assertEqual(album_meta.save_identifiers(self.lib,'album',old,expected=old),old)
+        album_meta.save_meta(self.lib,'album',{'description':'updated'},{'description':'apple'},identifier_changes={'apple':None},expected_identifiers=old)
+        with self.lib.db() as c: self.assertEqual(album_meta.identifiers_for(c,'album'),{})
+        with self.assertRaisesRegex(ValueError,'商品关联已变化'):
+            album_meta.save_meta(self.lib,'album',{'description':'stale'},{'description':'apple'},expected_identifiers=old)
+        with self.lib.db() as c:
+            self.assertEqual(album_meta.get_meta(c,'album')['meta'],{'description':'updated'})
+            self.assertEqual(track_meta.saved(c,'a')['sources'],{'isrc':'apple'})
+
+    def test_unavailable_track_source_does_not_block_rebinding(self):
+        self.add('a','album'); self.add('lost','album',available=0)
+        overlay=dict(meta={'composer':['Old']},sources={'composer':'mora'})
+        with self.lib.db() as c: track_meta.put(c,'lost',overlay)
+        new={'mora':{'url':'new'}}
+        self.assertEqual(album_meta.save_identifiers(self.lib,'album',new),new)
+        with self.lib.db() as c:
+            self.assertEqual(album_meta.identifiers_for(c,'album'),new)
+            self.assertEqual(track_meta.saved(c,'lost'),overlay)
 
     def test_cross_album_provenance_conflict(self):
         p=self.setup_merge(True); self.assertFalse(p['album_plan']['can_merge']); self.assertEqual(p['provenance_conflicts'],['isrc'])

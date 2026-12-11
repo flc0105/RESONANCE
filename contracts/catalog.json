@@ -9,6 +9,7 @@
     "PROVIDERS_RELOAD": "providers.reload",
     "CONTEXT": "metadata.context",
     "ASSOCIATE": "metadata.associate",
+    "SAVE": "metadata.save",
     "SEARCH": "metadata.search",
     "FETCH": "metadata.fetch",
     "BATCH": "metadata.batch",

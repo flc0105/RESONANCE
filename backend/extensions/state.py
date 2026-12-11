@@ -16,14 +16,22 @@ class ExtensionState:
         self.services = {}
         self.errors = {}
         self.inflight = Counter()
+        self.config_error = None
         try:
-            config = json.loads(path.read_text(encoding='utf-8'))
-        except FileNotFoundError:
-            config = {'disabled': []}
-        disabled = config.get('disabled') if isinstance(config, dict) else None
-        if not isinstance(disabled, list) or any(not isinstance(i, str) for i in disabled):
-            raise ValueError('Invalid extension settings')
-        self.disabled = set(disabled)
+            try:
+                config = json.loads(path.read_text(encoding='utf-8'))
+            except FileNotFoundError:
+                config = {'disabled': []}
+            disabled = config.get('disabled') if isinstance(config, dict) else None
+            if not isinstance(disabled, list) or any(not isinstance(i, str) for i in disabled):
+                raise ValueError('Invalid extension settings')
+            self.disabled = set(disabled)
+        except (OSError, ValueError) as exc:
+            logging.getLogger(__name__).exception('Extension settings unavailable: %s', path)
+            self.config_error = '插件配置无法读取，请修复 extensions.json 后重启（' + type(exc).__name__ + '）'
+            # Preserve the user's original settings. Do not start optional services
+            # when their persisted enable/disable choices cannot be read.
+            self.disabled = set(self.factories)
         for extension_id, factory in self.factories.items():
             if extension_id not in self.disabled:
                 try:
@@ -43,7 +51,9 @@ class ExtensionState:
         with self.condition:
             items = []
             for i in self.factories:
-                if i in self.errors:
+                if self.config_error:
+                    items.append(dict(id=i, enabled=False, state='error', error=self.config_error, configError=True))
+                elif i in self.errors:
                     items.append(dict(id=i, enabled=i not in self.disabled, state='error', error=self.errors[i]))
                 else:
                     items.append(dict(id=i, enabled=i not in self.disabled,
@@ -106,6 +116,8 @@ class ExtensionState:
             raise ValueError('enabled must be a boolean')
         # Serialize transitions, not ordinary plugin requests.
         with self.changes:
+            if self.config_error:
+                raise ValueError(self.config_error)
             if enabled:
                 if extension_id in self.disabled or extension_id in self.errors:
                     # A prior failed cleanup must finish before a new instance exists.

@@ -3,7 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
-from .album_meta import save_meta, read_saved_identifiers, remove_saved_identifiers
+from .album_meta import save_meta
 from .track_meta import album_tracks
 from .collection_exchange import export_collection, preview_import, MAX_FILE_BYTES
 from .file_locations import manage_location, RelocationRecoveryError
@@ -153,20 +153,12 @@ def create_app(test_config=None):
     def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),favorite=request.args.get('favorite')=='1',**paging()))
     @app.put('/api/albums/<album_id>/favorite')
     def album_favorite(album_id): return jsonify(lib.collections.favorite_album(album_id,body().get('favorite')))
-    @app.get('/api/albums/<album_id>/meta/identifiers')
-    def saved_album_identifiers(album_id): return jsonify(read_saved_identifiers(lib,album_id))
-    @app.delete('/api/albums/<album_id>/meta/identifiers')
-    def unlink_album_identifiers(album_id): return jsonify(remove_saved_identifiers(lib,album_id,body().get('expected')))
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
         v=body()
-        changes=v.get('links')
-        if changes is not None and changes != {}:
-            normalize=app.extensions.get('album_identifier_normalizer')
-            if normalize is None:
-                raise ValueError('无效平台商品关联')
-            changes=normalize(changes)
-        return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),changes,clear_tracks=v.get('clear_tracks',False)))
+        if set(v) - {'meta','sources','track_changes','clear_tracks','expected_identifiers'}:
+            raise ValueError('无效元数据保存参数')
+        return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),clear_tracks=v.get('clear_tracks',False),expected_identifiers=v.get('expected_identifiers')))
     @app.get('/api/albums/<album_id>/track-meta')
     def album_track_metadata(album_id): return jsonify(album_tracks(lib,album_id))
     @app.get('/api/tracks')

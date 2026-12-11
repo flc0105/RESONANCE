@@ -69,6 +69,11 @@ def updated_identifiers(c, album_id, changes):
     return result
 
 
+def _check_expected_identifiers(current, expected):
+    if expected is not None and (not isinstance(expected, dict) or current != expected):
+        raise ValueError('商品关联已变化，请重新读取后操作')
+
+
 def put(c, album_id, meta, sources, identifiers):
     if meta or sources or identifiers:
         c.execute('INSERT INTO album_meta(album_id,meta,sources,identifiers) VALUES(?,?,?,?) ON CONFLICT(album_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources,identifiers=excluded.identifiers',
@@ -82,34 +87,17 @@ def _require_saved_album(c, album_id):
         raise KeyError('专辑不存在')
 
 
-def read_saved_identifiers(library, album_id):
-    with library.lock, library.db() as c:
-        _require_saved_album(c, album_id)
-        return identifiers_for(c, album_id)
-
-
-def remove_saved_identifiers(library, album_id, expected):
-    """Explicit unlink, including unavailable albums; never rewrite metadata provenance."""
-    if not isinstance(expected, dict) or not expected or any(not isinstance(k, str) or not k or not isinstance(v, dict) or not v for k, v in expected.items()):
-        raise ValueError('无效平台商品关联')
-    with library.lock, library.db() as c:
-        c.execute('BEGIN IMMEDIATE')
-        _require_saved_album(c, album_id)
-        current = identifiers_for(c, album_id)
-        if any(current.get(k) != v for k, v in expected.items()):
-            raise ValueError('商品关联已变化，请重新读取后操作')
-        identifiers = updated_identifiers(c, album_id, dict.fromkeys(expected))
-        saved = get_meta(c, album_id)
-        put(c, album_id, saved['meta'], saved['sources'], identifiers)
-        return identifiers
-
-
-def save_identifiers(library, album_id, changes):
+def save_identifiers(library, album_id, changes, *, expected=None):
     """Commit an explicit association without modifying saved metadata values."""
     with library.lock, library.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
+        _require_saved_album(c, album_id)
+        if not isinstance(changes, dict):
+            raise ValueError('无效平台商品关联')
+        if any(value is not None for value in changes.values()) and not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
+        previous = identifiers_for(c, album_id)
+        _check_expected_identifiers(previous, expected)
         identifiers = updated_identifiers(c, album_id, changes)
         current = get_meta(c, album_id)
         put(c, album_id, current['meta'], current['sources'], identifiers)
@@ -139,7 +127,7 @@ def validate_meta(meta, sources):
     return cleaned, provenance
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False):
+def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False, expected_identifiers=None):
     if type(clear_tracks) is not bool:
         raise ValueError('无效清空操作')
     cleaned, provenance = validate_meta(meta, sources)
@@ -147,6 +135,8 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
         c.execute('BEGIN IMMEDIATE')
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
+        previous = identifiers_for(c, album_id)
+        _check_expected_identifiers(previous, expected_identifiers)
         identifiers = updated_identifiers(c, album_id, identifier_changes)
         if clear_tracks:
             c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
@@ -154,7 +144,10 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
             from .track_meta import save_changes
             save_changes(c, album_id, track_changes)
         put(c, album_id, cleaned, provenance, identifiers)
-    return {'meta': cleaned, 'sources': provenance}
+    result = {'meta': cleaned, 'sources': provenance}
+    if expected_identifiers is not None:
+        result['identifiers'] = identifiers
+    return result
 
 
 def snapshot(c, album_id):
