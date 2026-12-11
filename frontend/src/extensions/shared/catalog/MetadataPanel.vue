@@ -10,7 +10,7 @@ import {defaultGenres} from './genre.js'
 import {albumFields,trackFields} from '../../../metadata-fields.js'
 import {FieldStatus,MetadataAction,ProductMatch} from './contracts.js'
 import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
-const props=defineProps({context:{type:Object,required:true},selectYear:Boolean,headerActions:Object})
+const props=defineProps({context:{type:Object,required:true},selectYear:Boolean,headerActions:Object,footerActions:Object})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
 const fieldLabels=Object.fromEntries([...albumFields.map(f=>[f.key,f.label]),...trackFields.map(f=>[f.action,f.label])])
@@ -54,7 +54,7 @@ async function showNotice(message,isError=false,retry=null){
   if(retryNotice.value&&!retry)return
   dismissNotice();const version=noticeVersion;noticeError.value=isError;notice.value=message;retryNotice.value=retry
   await nextTick();if(version!==noticeVersion||!valid())return
-  if(!retry){top.value?.closest('dialog')?.scrollTo({top:0});noticeTimer=setTimeout(()=>{if(version===noticeVersion)dismissNotice()},3000)}
+  if(!retry){top.value?.closest(associationMode&&props.footerActions?'.ui-dialog-content':'dialog')?.scrollTo({top:0});noticeTimer=setTimeout(()=>{if(version===noticeVersion)dismissNotice()},3000)}
 }
 // Each platform owns its request and draft. Only the visible tab updates the visible refs.
 function patchTab(p,patch){
@@ -374,12 +374,13 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <label v-if="!storedOnly">{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong class="org-product-title"><span>{{c.title}} · {{c.artist}}</span><small v-if="matchLabel(c)" class="pill org-match-tag" :class="{'org-match-exact':c.match===ProductMatch.EXACT}">{{matchLabel(c)}}</small></strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><small v-if="!descriptor.audioDetails&&catalogAudioSpec(c)" class="muted">{{catalogAudioSpec(c)}}</small><small v-if="c.upc" class="muted">UPC：{{c.upc}}</small><small v-if="c.firstIsrc" class="muted">首曲 ISRC：{{c.firstIsrc}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
+    <Teleport :to="footerActions||'body'" :disabled="!associationMode||!footerActions"><div class="org-actions" :class="{'org-actions-in-footer':associationMode&&footerActions}"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div></Teleport>
     <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
+.org-actions-in-footer{display:contents}.org-actions-in-footer>.btn{height:38px;min-height:38px;max-width:100%;white-space:nowrap}
 .org-raw-section{position:relative;min-width:0}.org-raw-section summary{padding-right:78px}.org-raw-copy{position:absolute;top:0;right:0;padding:0 2px;border:0;background:transparent;color:var(--muted);font-size:11px;line-height:1.5;cursor:pointer}.org-raw-copy:hover,.org-raw-copy:focus-visible{color:var(--accent);text-decoration:underline}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
 

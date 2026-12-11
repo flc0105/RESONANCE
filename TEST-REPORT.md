@@ -1,3 +1,9 @@
+## v0.1.245 — Fixed association footer
+
+- Metadata editor/panel Node suite: 69/69 passed; full Node suite: 374 passed, 1 existing FLAC import-path failure (reproduced on v244). Both changed Vue script syntax checks passed.
+- Chromium layout fixture using the actual dialog and catalog CSS: 12 cases, 0/1/100 candidates at 320×480, 390×640, 740×600 and 1280×800. Footer and header stay in place; long content scrolls independently, all three action buttons stay visible. This is a rendered structure fixture, not a mounted Vue application. Vite build blocked by missing Vite. Backend unchanged; Python suite not rerun.
+- Incremental ZIP: 6 modified files, no additions or deletions; 347 project files byte-identical after independent overlay. apply_rch_patch.py unavailable.
+
 ## v0.1.244 — Qobuz search recall
 
 - Qobuz provider, downloader, product details and Metadata Manager: 40 tests passed (`PYTHONPATH=tests python -m unittest test_qobuz_metadata test_qobuz test_catalog_product_details test_metadata_manager -q`). Eight new search regression tests cover track-to-album recall, artist release pagination and summary mapping, catalog pagination and repeated pages, artist-only search, combined queries, supplemental failure, returned track evidence, and same-name artist ambiguity. Python syntax checks passed.

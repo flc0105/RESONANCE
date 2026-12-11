@@ -4,14 +4,20 @@ import UiDialog from '../../components/ui/UiDialog.vue'
 import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
 const props=defineProps({context:{type:Object,required:true}})
 const emit=defineEmits(['result','close'])
-const headerActions=ref(null)
+const headerActions=ref(null),footerActions=ref(null)
 </script>
 <template>
-  <UiDialog :model-value="true" title="平台商品关联" dialog-class="organizer-dialog" @update:model-value="value=>{if(!value)emit('close')}">
+  <UiDialog :model-value="true" title="平台商品关联" dialog-class="organizer-dialog association-dialog" @update:model-value="value=>{if(!value)emit('close')}">
     <template #header-actions><span ref="headerActions" class="association-header-actions"/></template>
-    <MetadataPanel :context="{...props.context,field:'identifiers'}" :header-actions="headerActions" @result="emit('result',$event)" @close="emit('close')"/>
+    <MetadataPanel :context="{...props.context,field:'identifiers'}" :header-actions="headerActions" :footer-actions="footerActions" @result="emit('result',$event)" @close="emit('close')"/>
+    <template #footer><div ref="footerActions" class="association-footer-actions"/></template>
   </UiDialog>
 </template>
 <style scoped>
 .association-header-actions{display:flex;align-items:center;flex:none}
+.association-footer-actions{display:contents}
+:global(.ui-dialog.organizer-dialog.association-dialog){overflow:hidden}
+:global(.association-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}
+:global(.association-dialog .ui-dialog-head),:global(.association-dialog .ui-dialog-footer){flex:none}
+:global(.association-dialog .ui-dialog-content){min-height:0;overflow:auto;overscroll-behavior:contain}
 </style>
