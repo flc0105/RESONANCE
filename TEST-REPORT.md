@@ -1,3 +1,20 @@
+## v0.1.242 — Association toolbar placement
+
+- Metadata editor/panel Node suite: 68/68 passed; full Node suite: 373 passed, 1 historical FLAC import failure reproduced on v241. Shared UiTabs, raw copy and previous scope tests pass. Changed Vue script syntax passed. Vite build blocked by missing Vite; browser rendering not tested. Backend unchanged; Python tests not rerun.
+- Incremental ZIP: 5 modified files, no additions or deletions; all 347 project files verified byte-identical after overlay.
+
+## v0.1.241 — Shared tabs and metadata editor toolbar
+
+- Metadata editor/panel Node suite: 68 passed. Expanded Node discovery: 374 tests, 373 passed, 1 historical FLAC import-path failure also reproduced on v240. Three changed Vue script syntax checks passed. Vite build attempted: vite not found; mounted browser alignment not tested.
+- Album editor and Metadata Manager settings share UiTabs, with existing dialog header-actions slot for association, current-page bulk actions and explicit track-field acquisition. Keyboard navigation, pending tokens, lazy track loading and settings busy-state behavior covered. Existing v239 search controls and v240 raw copy/folder notice tests pass.
+- Identity lifecycle Python suite: 19 passed. Additional temporary SQLite cross-album merge verified both cached product rows unchanged, target identifier retained, and saved album/track metadata transferred with sources. Backend unchanged; full Python suite not rerun.
+- Incremental ZIP coverage checked against reconstructed v240: 7 files (1 new, 6 changed), 347 project files byte-identical after applying, no deletions.
+
+## v0.1.240 — Directory footer, raw copy and editor tabs
+
+- Metadata editor/panel Node suite: 67 passed, including 4 added tests for accessible keyboard tabs with pending edits and lazy track loading, full JSON/JSONP clipboard payloads, local HTTP clipboard fallback and failure feedback, and removal of all folder notice styles. Expanded Node discovery: 373 tests, 372 passed, 1 historical FLAC import-path failure reproduced on v239. Changed Vue script syntax checks passed.
+- Shared Catalog preview copies metadata.raw directly, preserves the download action and does not toggle the raw details. No backend changes; Python suite not rerun. Vite build attempted: vite not found; mounted browser layout and actual system clipboard permissions not tested. Top toolbar redesign remains a proposal only.
+
 ## v0.1.239 — Association dialog controls
 
 - Metadata editor/panel Node suite: 63 passed. Expanded Node discovery: 368 passed, 1 historical FLAC import-path failure, 369 total. Coverage includes shared keyword, parallel search, cancellation, field-mode isolation, icon header placement and lightweight fill-only buttons. Changed JS and Vue script syntax checks passed.

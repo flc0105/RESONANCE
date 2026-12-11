@@ -250,7 +250,6 @@ onUnmounted(()=>{seq++;folderSearch.cancel();stopDismiss?.();window.removeEventL
         </div>
       </div>
     </div>
-    <p class="folder-readonly muted small">浏览目录不会修改原始文件。</p>
   </template>
   <Teleport to="body"><div v-if="menu" ref="menuBox" class="menu-pop folder-context-menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @contextmenu.prevent>
     <div class="folder-menu-title" :title="menu.name">{{menu.name}}</div>

@@ -4,6 +4,7 @@ import {MetadataAction} from '../shared/catalog/contracts.js'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {ChevronRight} from 'lucide-vue-next'
 import UiDialog from '../../components/ui/UiDialog.vue'
+import UiTabs from '../../components/ui/UiTabs.vue'
 import UiSelect from '../../components/ui/UiSelect.vue'
 import QobuzSettings from '../shared/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
@@ -15,11 +16,6 @@ const tabs=[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Pro
 const qobuzSettings=ref(null),qobuzVisited=ref(false)
 const dialogBusy=computed(()=>busy.value||Boolean(qobuzSettings.value?.busy))
 function selectTab(id){if(!dialogBusy.value){tab.value=id;if(id==='qobuz')qobuzVisited.value=true}}
-function tabKey(event,index){
-  const next=({ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1})[event.key]
-  if(next===undefined||dialogBusy.value)return
-  event.preventDefault();selectTab(tabs[next].id);event.currentTarget.parentElement.children[next]?.focus()
-}
 function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.sourceLabel||providerDetails.value.find(p=>p.id===id)?.label||id}
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))
@@ -40,9 +36,7 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
 </script>
 <template>
   <UiDialog :model-value="true" title="Metadata Manager" :busy="dialogBusy" dialog-class="metadata-settings-dialog" @update:model-value="v=>{if(!v)emit('close')}">
-    <div class="mm-tabs" role="tablist" aria-label="Metadata Manager 设置">
-      <button v-for="(item,index) in tabs" :key="item.id" :id="'mm-tab-'+item.id" type="button" class="mm-tab" role="tab" :aria-selected="tab===item.id" :aria-controls="'mm-panel-'+item.id" :tabindex="tab===item.id?0:-1" :disabled="dialogBusy" @click="selectTab(item.id)" @keydown="tabKey($event,index)">{{item.label}}</button>
-    </div>
+    <UiTabs class="mm-tabs" :items="tabs" :model-value="tab" id-prefix="mm" label="Metadata Manager 设置" :disabled="dialogBusy" @update:model-value="selectTab"/>
     <section v-show="tab==='qobuz'" id="mm-panel-qobuz" role="tabpanel" aria-labelledby="mm-tab-qobuz"><QobuzSettings v-if="qobuzVisited" ref="qobuzSettings" :request="qobuzRequest" metadata-only embedded/></section>
     <section v-show="tab==='providers'" id="mm-panel-providers" role="tabpanel" aria-labelledby="mm-tab-providers">
       <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p></div><span class="muted small">{{p.enabled?'已启用':'已停用'}}</span></section>
@@ -64,7 +58,7 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
           </div>
         </div>
       </section>
-      <p class="muted small">单项获取默认选中首选平台，一键获取和批量补全按此顺序获取。</p>
+      <p class="muted small">单项获取默认选中首选平台，获取本页和批量补全按此顺序获取。</p>
     </template><p v-else-if="busy" class="muted">正在加载…</p>
     </section>
     <p v-if="error&&tab!=='qobuz'" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run(SettingsAction.GET)">重试</button></p><p v-if="status&&tab!=='qobuz'" class="muted" role="status">{{status}}</p>
@@ -72,5 +66,5 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
   </UiDialog>
 </template>
 <style scoped>
-:global(.ui-dialog.metadata-settings-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.metadata-settings-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.metadata-settings-dialog .ui-dialog-head),:global(.metadata-settings-dialog .ui-dialog-footer){flex:none}:global(.metadata-settings-dialog .ui-dialog-content){min-height:0;overflow:auto}.mm-tabs{position:sticky;top:0;z-index:2;background:var(--surface);display:flex;gap:0;align-items:stretch;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}.mm-tab{flex:1 0 auto;min-height:42px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:13px;white-space:nowrap;cursor:pointer}.mm-tab[aria-selected=true]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}.mm-tab:hover:not(:disabled){color:var(--text)}.mm-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.mm-tab:disabled{opacity:.55;cursor:default}@media(max-width:480px){.mm-tab{padding:0 7px;font-size:12px;min-height:40px}}.mm-scope{display:grid;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.mm-row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;align-items:center}.mm-label{font-size:13px}.mm-chain{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}.mm-chip{display:flex;align-items:center;gap:3px;border:1px solid var(--line2);background:var(--surface2);border-radius:6px;padding:4px 6px;font-size:12px;white-space:nowrap}.mm-chip{min-width:0;width:auto;height:30px}.mm-arrow{width:12px;height:12px}.mm-arrow{color:var(--muted)}.mm-add{width:auto;min-width:0;font-size:12px;height:30px;padding:4px 7px}@media(max-width:480px){.mm-row{grid-template-columns:1fr;gap:5px}}
+:global(.ui-dialog.metadata-settings-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.metadata-settings-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.metadata-settings-dialog .ui-dialog-head),:global(.metadata-settings-dialog .ui-dialog-footer){flex:none}:global(.metadata-settings-dialog .ui-dialog-content){min-height:0;overflow:auto}.mm-tabs{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);margin-bottom:16px}.mm-tabs :deep(.ui-tab){flex:1 0 auto}.mm-scope{display:grid;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.mm-row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;align-items:center}.mm-label{font-size:13px}.mm-chain{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}.mm-chip{display:flex;align-items:center;gap:3px;border:1px solid var(--line2);background:var(--surface2);border-radius:6px;padding:4px 6px;font-size:12px;white-space:nowrap}.mm-chip{min-width:0;width:auto;height:30px}.mm-arrow{width:12px;height:12px}.mm-arrow{color:var(--muted)}.mm-add{width:auto;min-width:0;font-size:12px;height:30px;padding:4px 7px}@media(max-width:480px){.mm-row{grid-template-columns:1fr;gap:5px}}
 .mm-provider-list{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.mm-provider-list p{margin:4px 0 0}.mm-provider-path{overflow-wrap:anywhere;margin:12px 0}</style>

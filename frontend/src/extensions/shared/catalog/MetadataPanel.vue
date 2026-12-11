@@ -34,6 +34,7 @@ const providers=ref([]),provider=ref('')
 const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
 const storedOnly=computed(()=>local.value?.storedOnlyProviders?.includes(provider.value)||false)
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
+const copyStatus=ref('copy')
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
 const tabStates=new Map(),loadedProviders=new Set(),pending=ref({}),globalBusy=ref(false)
@@ -112,6 +113,7 @@ const batchGenres=computed(()=>[...new Set(matchedGenreTracks.value.flatMap(trac
 const multiDisc=computed(()=>(metadata.value?.trackCredits||[]).some(t=>Number(t.disc)>1))
 function trackNumber(t){return multiDisc.value?`${t.disc||1}-${t.track||'—'}`:String(t.track||'—')}
 function setMetadata(data){
+  copyStatus.value='copy'
   metadata.value=data
   if(trackKey)selectedTracks.value=(data?.trackCredits||[]).filter(t=>t.matched&&trackValues(t).length).map(t=>t.id)
   if(field==='genre')selectedGenres.value=defaultGenres(genreOptions(data))
@@ -231,6 +233,26 @@ async function fetchMetadata(value,refresh=false){
     if(provider.value===p)await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)
   }
 }
+async function copyMetadata(){
+  const data=metadata.value
+  if(!data?.raw)return
+  try{
+    let copied=false
+    if(globalThis.navigator?.clipboard?.writeText){
+      try{await navigator.clipboard.writeText(data.raw);copied=true}catch{}
+    }
+    if(!copied){
+      if(!valid()||metadata.value!==data)return
+      const active=document.activeElement, input=document.createElement('textarea')
+      input.value=data.raw;input.readOnly=true;input.style.cssText='position:fixed;left:-9999px;top:0;opacity:0'
+      // Keep the selectable text inside the modal rather than the inert document body.
+      ;(top.value||document.body).appendChild(input)
+      try{input.select();input.setSelectionRange(0,input.value.length);if(!document.execCommand('copy'))throw new Error('Copy failed')}
+      finally{input.remove();active?.focus?.({preventScroll:true})}
+    }
+    if(valid()&&metadata.value===data)copyStatus.value='copied'
+  }catch{if(valid()&&metadata.value===data)copyStatus.value='copy failed'}
+}
 function downloadMetadata(){
   if(!metadata.value?.raw)return
   const objectUrl=URL.createObjectURL(new Blob([metadata.value.raw],{type:metadata.value.format==='json'?'application/json':'application/octet-stream'}))
@@ -338,7 +360,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
         </ol>
         <ol v-else><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol>
       </details>
-      <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
+      <div class="org-raw-section"><details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details><button v-if="metadata.raw" type="button" class="org-raw-copy" title="复制完整原始元数据" @click="copyMetadata"><span aria-live="polite">{{copyStatus}}</span></button></div>
     </div>
     <div v-if="!storedOnly" class="org-keyword-field">
       <div v-if="associationMode&&local" class="org-search-caption">
@@ -359,6 +381,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
+.org-raw-section{position:relative;min-width:0}.org-raw-section summary{padding-right:78px}.org-raw-copy{position:absolute;top:0;right:0;padding:0 2px;border:0;background:transparent;color:var(--muted);font-size:11px;line-height:1.5;cursor:pointer}.org-raw-copy:hover,.org-raw-copy:focus-visible{color:var(--accent);text-decoration:underline}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
 
 .org-keyword-field{display:grid;gap:7px;min-width:0}

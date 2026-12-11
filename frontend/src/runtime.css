@@ -56,7 +56,6 @@
 .folder-file-row .folder-menu-trigger{opacity:.7}.folder-file-row:hover .folder-menu-trigger,.folder-file-row .folder-menu-trigger:focus-visible{opacity:1}
 .folder-context-menu{position:fixed;z-index:200;right:auto;bottom:auto;min-width:165px;max-width:240px;color:var(--text);overflow:hidden}
 .folder-menu-title{font-size:11px;color:var(--muted);padding:6px 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-bottom:1px solid var(--line)}
-.live-app .folder-readonly{margin-top:13px;padding:0 3px}
 .live-app .preview-play{margin-top:12px}
 .live-app .now-body{min-width:0;display:flex;flex-direction:column;align-items:center;gap:16px;width:100%}
 .live-app .playback-panel .now-cover{aspect-ratio:1;object-fit:cover;flex-shrink:0}
@@ -133,12 +132,11 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 /* v0.1.4: bounded folder workspace; only the two explorer panes scroll. */
 .live-app.folders-view-active .main{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
 .live-app.folders-view-active #folders{display:flex!important;flex-direction:column;flex:1;width:100%;min-height:0;min-width:0;margin:0 auto}
-.live-app.folders-view-active #folders .section-head,.live-app.folders-view-active #folders .compact-path,.live-app.folders-view-active #folders .folder-readonly{flex:0 0 auto}
+.live-app.folders-view-active #folders .section-head,.live-app.folders-view-active #folders .compact-path{flex:0 0 auto}
 .live-app.folders-view-active .resizable-folders{flex:1;min-height:0;align-items:stretch;grid-template-rows:minmax(0,1fr)}
 .live-app.folders-view-active .resizable-folders .tree{min-height:0;max-height:none;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable}
 .live-app.folders-view-active .folder-content{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
 .live-app.folders-view-active .file-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable}
-.live-app.folders-view-active .folder-readonly{margin:10px 0 0;padding:0 3px}
 /* Keep controls aligned to a shared right edge and avoid a duplicate seek bar. */
 .live-app .playback-panel .lyric-header,.live-app .playback-panel .lyric-footer{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;justify-items:start;gap:10px;padding-inline:0;margin:0;width:100%}
 .live-app .playback-panel .lyric-header{min-height:36px}
@@ -165,7 +163,6 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
  .live-app.folders-view-active .resizable-folders{grid-template-rows:minmax(0,1fr);gap:0;margin-top:10px}
  .live-app.folders-view-active .resizable-folders:not(.tree-hidden){grid-template-rows:minmax(0,min(27%,150px)) minmax(0,1fr);gap:8px}
  .live-app.folders-view-active .resizable-folders .tree{height:100%;max-height:none}
- .live-app.folders-view-active .folder-readonly{font-size:10px;line-height:1.35}
  .live-app .playback-panel .lyrics-stage{min-height:0;padding:15px;gap:10px}
  .live-app .playback-panel .lyric-right{min-height:0}
  .live-app .playback-panel .lyric-left{align-self:stretch;flex-shrink:0}
