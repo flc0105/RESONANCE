@@ -272,6 +272,8 @@ Metadata Manager 设置提供「来源获取规范」「Providers」与「Qobuz 
 
 Apple Catalog 固定使用 JP storefront，日文与英文响应分别缓存。曲目部分返回时按实际有效 Song 资源提取，缺失曲目留白，商品声明总数独立保留。英文曲目 Genre 通过 Apple Song ID 关联；Genre 默认选中首个非 Music 根类别，可手动增删。Release Type 根据 Apple `isCompilation` 和标题后缀决定，Compilation 优先，其次 Single、EP，其余有效标题为 Album。版权保留原文。
 
+Qobuz 商品搜索使用账号所属市场的综合目录，合并专辑及曲目所属商品；结合本地专辑艺人查询发行目录，补充相关版本。艺人搜索可查看其发行商品，目录查询支持分页，候选按商品 ID 去重。商品预览使用所选商品的完整响应。
+
 OTOTOY 是专辑介绍补充来源，在 Description 单字段获取窗口手动使用。读取商品页 Open Graph 字段及曲目 API 数据，保存结构化原始响应供预览和缓存。补充来源与核心自动获取流程分别管理。
 
 #### 曲目匹配与商品标记

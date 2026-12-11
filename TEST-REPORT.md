@@ -1,3 +1,9 @@
+## v0.1.244 — Qobuz search recall
+
+- Qobuz provider, downloader, product details and Metadata Manager: 40 tests passed (`PYTHONPATH=tests python -m unittest test_qobuz_metadata test_qobuz test_catalog_product_details test_metadata_manager -q`). Eight new search regression tests cover track-to-album recall, artist release pagination and summary mapping, catalog pagination and repeated pages, artist-only search, combined queries, supplemental failure, returned track evidence, and same-name artist ambiguity. Python syntax checks passed.
+- Live search not tested in this environment (no DNS resolution for www.qobuz.com or configured account); fixtures follow user terminal results and documented release-list structure. Existing account/market, product matching, cache and download paths retained. Full Python discovery stopped after 15 seconds without a final result. Frontend unchanged; Node and browser tests not rerun.
+- Incremental ZIP independently checked against reconstructed v243; 6 changed files, no additions or deletions; 347 project files byte-identical after overlay. apply_rch_patch.py unavailable.
+
 ## v0.1.243 — Hidden media paths and copy cleanup
 
 - Python targeted suite (file locations, organizer, library, scan, collections, FLAC manager): 89 tests, 87 passed, 2 skipped. Covers hidden directories, AppleDouble generated during copy, direct hidden paths, stale hidden index rows, visible conflicts, empty directory moves, and rollback. Full Python discovery exceeded execution time limit; no complete result.
