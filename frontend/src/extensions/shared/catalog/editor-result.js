@@ -5,24 +5,28 @@ import {defaultGenres} from './genre.js'
 
 const sessions=new WeakMap()
 export function catalogSession(session){
-  if(!session)return {candidates:{},links:{}}
-  if(!sessions.has(session))sessions.set(session,{candidates:{},links:{}})
+  if(!session)return {candidates:{},links:{},expected:{}}
+  if(!sessions.has(session))sessions.set(session,{candidates:{},links:{},expected:{}})
   return sessions.get(session)
 }
 export function committedAssociation(session,links,identifiers){
   const state=catalogSession(session)
-  for(const id of Object.keys(links)){delete state.candidates[id];delete state.links[id]}
+  for(const id of Object.keys(links)){delete state.candidates[id];delete state.links[id];delete state.expected[id]}
   state.lastAssociation=Object.keys(links).at(-1)
   return {committedLinks:links,...(identifiers!==undefined?{committedIdentifiers:identifiers}:{})}
 }
 // Stage only accepted edits; the editor receives an opaque transaction callback.
-export function stagedEditorResult(result,session,save){
+export function stagedEditorResult(result,session,save,snapshot={}){
   const state=catalogSession(session)
   return {...result,stage(){
     const links=result.links||{}
     if(!Object.keys(links).length)return
     Object.assign(state.links,links)
-    return (payload,signal,saveStandard)=>Object.keys(state.links).length?save({...payload,links:{...state.links}},signal):saveStandard(payload,signal)
+    for(const id of Object.keys(links)){
+      if(Object.hasOwn(snapshot,id))state.expected[id]=snapshot[id]
+      else delete state.expected[id]
+    }
+    return (payload,signal,saveStandard)=>Object.keys(state.links).length?save({...payload,links:{...state.links},expected_identifiers:{...state.expected}},signal):saveStandard(payload,signal)
   }}
 }
 export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'

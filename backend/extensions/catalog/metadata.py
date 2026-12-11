@@ -5,7 +5,7 @@ from threading import RLock
 from urllib.parse import urlsplit, urljoin, urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
-from ...metadata_cache import MetadataCache
+from ..metadata_cache import MetadataCache
 from .registry import registry_for
 from .handlers import resolve_handler, create_adapter
 from .identifiers import cache_key, product_ref

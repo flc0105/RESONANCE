@@ -1,3 +1,16 @@
+## v0.1.239 — Association dialog controls
+
+- Metadata editor/panel Node suite: 63 passed. Expanded Node discovery: 368 passed, 1 historical FLAC import-path failure, 369 total. Coverage includes shared keyword, parallel search, cancellation, field-mode isolation, icon header placement and lightweight fill-only buttons. Changed JS and Vue script syntax checks passed.
+- Metadata Manager Python targeted tests: 4 passed. Full Python discovery attempted but timed out without a final result; no backend changes. Vite build attempted: vite not found; mounted UI alignment and browser behavior not tested.
+- Generic optional dialog header-actions slot and existing extension-owned dialog/Teleport mechanisms used; no changes to matching, provider calls, saved associations or core data paths.
+
+## v0.1.238 — Extension ownership cleanup
+
+- Python full discovery: 419 tests, 382 passed, 37 skipped, no failures. Node expanded discovery: 369 tests, 368 passed, 1 historical FLAC format import-path failure reproduced on v237. Python compileall and changed JS/Vue script syntax checks passed.
+- Regression coverage: plain album query/save without association payload, extension-owned staged snapshots and explicit association/unlink, standard merge without product conflict choices or stale product signatures, target association retention, last association-only source cleanup and retention when source tracks remain, physical relocation behavior, shared cache initialization and existing cache reuse, source descriptors and extension-owned batch feedback. v237 matching and partial Apple tests passed in full discovery.
+- Isolated copy with entire backend/extensions directory removed: 67 selected standard business tests, 66 passed, 1 skipped (Library, dates, file locations, collections, identity lifecycle, sources/artwork). Core no longer creates metadata_cache; extension opens the existing database and creates the same table when needed.
+- Vite build attempted: vite not found. Flask/Werkzeug unavailable; HTTP integration skipped, mounted Vue and live provider interaction unverified. Tests used temporary databases and fixture responses. No database migration or change to user data. The cache Python module moved; remove the old backend/metadata_cache.py when applying the increment.
+
 ## v0.1.237 — Remove excessive metadata restrictions
 
 - Python full discovery: 414 tests, 377 passed, 37 skipped. Expanded Node discovery: 369 tests, 368 passed, 1 historical FLAC import-path failure (also reproduced on v236). Regression coverage: same-provider draft replacement, explicit association/unlink with pending fields, scoped stale checks, lossless track merge, album field/identifier choices, cross-root FLAC relocation, partial/empty Apple Song lists and fixed JP cache, strong identity matching with duration differences, empty automatic source policy.

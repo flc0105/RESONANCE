@@ -156,9 +156,9 @@ def create_app(test_config=None):
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
         v=body()
-        if set(v) - {'meta','sources','track_changes','clear_tracks','expected_identifiers'}:
+        if set(v) - {'meta','sources','track_changes','clear_tracks'}:
             raise ValueError('无效元数据保存参数')
-        return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),clear_tracks=v.get('clear_tracks',False),expected_identifiers=v.get('expected_identifiers')))
+        return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),clear_tracks=v.get('clear_tracks',False)))
     @app.get('/api/albums/<album_id>/track-meta')
     def album_track_metadata(album_id): return jsonify(album_tracks(lib,album_id))
     @app.get('/api/tracks')

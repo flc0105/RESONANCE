@@ -42,7 +42,8 @@ class ApiTests(unittest.TestCase):
         self.assertIn(self.c.delete(url+'/identifiers',headers=h,json={}).status_code,(404,405))
         self.assertEqual(self.c.put('/api/extensions/manage/metadata-manager',headers=h,json={'enabled':False}).status_code,200)
         self.assertNotEqual(commit(payload).status_code,200)
-        self.assertEqual(self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{},'expected_identifiers':before}).status_code,200)
+        self.assertEqual(self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{},'expected_identifiers':before}).status_code,400)
+        self.assertEqual(self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{}}).status_code,200)
         with self.lib.db() as c:self.assertEqual(identifiers_for(c,aid),before)
 
     def test_collection_exchange_routes(self):

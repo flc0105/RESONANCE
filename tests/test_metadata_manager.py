@@ -8,7 +8,7 @@ from backend.extensions.catalog.identifiers import normalize_links
 from backend.library import Library
 from backend.album_meta import save_meta, get_meta, identifiers_for, relocate_meta
 from backend.extensions.metadata_manager.service import MetadataManager, POLICY_PRESET
-from backend.metadata_cache import MetadataCache
+from backend.extensions.metadata_cache import MetadataCache
 
 
 class MetadataManagerTests(unittest.TestCase):

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links, cache_key
-from backend.metadata_cache import MetadataCache
+from backend.extensions.metadata_cache import MetadataCache
 from backend.extensions.catalog.results import CatalogError
 from backend.library import Library
 from backend.album_meta import save_meta, relocate_meta
@@ -29,6 +29,16 @@ class PersistedAssociationTests(unittest.TestCase):
         self.lib=Library(self.data,self.data/'config.json')
         with self.lib.db() as c:
             self.lib.index_track(c,dict(id='song',root='root',rel='song.flac',album_id='local',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,available=1,duration=100,tags='[]',search='Song'))
+
+    def test_cache_table_belongs_to_extension_consumer_and_survives_restart(self):
+        with self.lib.db() as c:
+            self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='metadata_cache'").fetchone())
+        cache=MetadataCache(self.data)
+        cache.save('apple','123','catalog','jp',b'{"test":1}')
+        reopened=Library(self.data,self.data/'config.json')
+        with reopened.db() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],1)
+        self.assertEqual(MetadataCache(self.data).load('apple','123','catalog','jp')[0],b'{"test":1}')
 
     def test_obsolete_file_cache_is_never_loaded_or_migrated(self):
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)

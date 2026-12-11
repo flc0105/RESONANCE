@@ -159,7 +159,7 @@ class IdentityLifecycleTests(unittest.TestCase):
     def test_remove_saved_identifiers_preserves_sources_without_blocking_merge(self):
         p = self.setup_merge(True)
         self.assertTrue(p['album_plan']['can_merge'])
-        self.assertEqual(p['album_plan']['identifier_conflicts'],['apple'])
+        self.assertNotIn('identifier_conflicts',p['album_plan'])
         with self.lib.db() as c:
             before={aid:album_meta.snapshot(c,aid) for aid in ('old','new')}
         with self.assertRaises(ValueError):
@@ -172,7 +172,7 @@ class IdentityLifecycleTests(unittest.TestCase):
             if aid=='old':
                 partial=self.lib.merge_preview('a','b')
                 self.assertTrue(partial['album_plan']['can_merge'])
-                self.assertEqual(partial['album_plan']['identifier_conflicts'],[])
+                self.assertNotIn('identifier_conflicts',partial['album_plan'])
         with self.lib.db() as c:
             self.assertEqual(track_meta.saved(c,'a')['sources']['isrc'],'apple')
         p=self.lib.merge_preview('a','b'); self.assertTrue(p['album_plan']['can_merge'])
@@ -232,12 +232,11 @@ class IdentityLifecycleTests(unittest.TestCase):
     def test_cross_album_track_fields_survive_different_product_associations(self):
         p=self.setup_merge(True)
         self.assertTrue(p['album_plan']['can_merge'])
-        self.assertEqual(p['album_plan']['identifier_conflicts'],['apple'])
+        self.assertNotIn('identifier_conflicts',p['album_plan'])
         self.assertNotIn('provenance_conflicts',p)
-        with self.assertRaisesRegex(ValueError,'冲突商品关联'): self.merge(p,album_choice='merge')
-        self.merge(p,album_choice='keep')
+        self.merge(p,album_choice='merge')
         with self.lib.db() as c:
-            self.assertEqual(album_meta.snapshot(c,'old')['meta'],{'description':'old'})
+            self.assertEqual(album_meta.snapshot(c,'old')['meta'],{})
             self.assertEqual(track_meta.saved(c,'b')['meta'],{'composer':['A'],'isrc':['ZZTST9900001']})
             self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
             self.assertEqual(album_meta.snapshot(c,'new')['identifiers']['apple']['id'],'456')
@@ -254,13 +253,55 @@ class IdentityLifecycleTests(unittest.TestCase):
             self.assertEqual(album_meta.identifiers_for(c,'new')['apple']['id'],'456')
             self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
 
-    def test_merge_album_with_different_associations_uses_selected_side(self):
+    def test_merge_album_field_choice_does_not_change_target_association(self):
         p=self.setup_merge(True)
         self.merge(p,album_choice='merge',album_metadata_choice='source')
         with self.lib.db() as c:
             self.assertEqual(album_meta.snapshot(c,'new')['meta'],{'description':'old','record_label':'label'})
-            self.assertEqual(album_meta.identifiers_for(c,'new')['apple']['id'],'123')
+            self.assertEqual(album_meta.identifiers_for(c,'new')['apple']['id'],'456')
             self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
+
+    def test_merge_preview_ignores_association_changes_and_keeps_latest_target(self):
+        p=self.setup_merge(True)
+        with self.lib.db() as c:
+            album_meta.put(c,'old',{'description':'old'},{'description':'apple'},{'mora':{'url':'old-only'}})
+            album_meta.put(c,'new',{'record_label':'label'},{'record_label':'custom'},{'apple':{'id':'789'}})
+        self.assertEqual(self.lib.merge_preview('a','b')['signature'],p['signature'])
+        self.merge(p,album_choice='merge')
+        with self.lib.db() as c:
+            self.assertEqual(album_meta.identifiers_for(c,'old'),{})
+            self.assertEqual(album_meta.identifiers_for(c,'new'),{'apple':{'id':'789'}})
+            self.assertEqual(album_meta.get_meta(c,'new')['meta'],{'description':'old','record_label':'label'})
+
+    def test_last_unavailable_album_with_only_association_merges_without_choice(self):
+        self.add('a','old',available=0); self.add('b','new')
+        with self.lib.db() as c:
+            album_meta.put(c,'old',{}, {},{'mora':{'url':'old-only'}})
+            album_meta.put(c,'new',{}, {},{'apple':{'id':'123'}})
+        p=self.lib.merge_preview('a','b')
+        self.assertFalse(p['album_plan']['has_data'])
+        self.assertNotIn('identifiers',p['album_plan']['source'])
+        self.merge(p)
+        with self.lib.db() as c:
+            self.assertFalse(c.execute("SELECT 1 FROM album_meta WHERE album_id='old'").fetchone())
+            self.assertEqual(album_meta.identifiers_for(c,'new'),{'apple':{'id':'123'}})
+
+    def test_merge_with_remaining_tracks_keeps_old_album_data(self):
+        self.setup_merge(True); self.add('remaining','old',available=0)
+        p=self.lib.merge_preview('a','b'); self.assertEqual(p['album_plan']['remaining'],1)
+        self.merge(p)
+        with self.lib.db() as c:
+            self.assertEqual(album_meta.identifiers_for(c,'old')['apple']['id'],'123')
+            self.assertEqual(album_meta.get_meta(c,'old')['meta'],{'description':'old'})
+
+    def test_standard_album_query_and_save_do_not_expose_associations(self):
+        self.add('a','album')
+        album_meta.save_identifiers(self.lib,'album',{'apple':{'id':'123'}})
+        self.assertNotIn('album_identifiers',self.lib.tracks(album='album'))
+        album_meta.save_identifiers(self.lib,'album',{'apple':{'id':'456'}})
+        result=album_meta.save_meta(self.lib,'album',{'description':'Manual'},{'description':'custom'})
+        self.assertEqual(result,{'meta':{'description':'Manual'},'sources':{'description':'custom'}})
+        with self.lib.db() as c:self.assertEqual(album_meta.identifiers_for(c,'album'),{'apple':{'id':'456'}})
 
     def test_unrelated_concurrent_association_change_is_preserved(self):
         self.add('a','album')

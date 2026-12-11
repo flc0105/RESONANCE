@@ -11,7 +11,7 @@ import {albumFields as fields,trackFields,releaseTypes} from '../metadata-fields
 import {Mount} from '../extension-contracts.js'
 import {EditOperation} from '../metadata-editor.js'
 const props=defineProps({album:{type:Object,required:true}})
-const emit=defineEmits(['close','saved','association-changed'])
+const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
 const initial=props.album.album_meta||{}
 const draft=ref({...initial.meta}),sources=ref({...initial.sources}),busy=ref(false),error=ref('')
@@ -70,14 +70,9 @@ function adoptDisplayedTags(){
 }
 let alive=true
 const editorSession={}
-let expectedIdentifiers=props.album.album_identifiers,commitDraft
-function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession,expectedIdentifiers}}
-function applyCommittedLinks(result){
-  // Explicit association commits update the editor snapshot independently of field edits.
-  if(result?.committedIdentifiers!==undefined){expectedIdentifiers=result.committedIdentifiers;emit('association-changed',expectedIdentifiers)}
-}
+let commitDraft
+function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession}}
 function applyEdits(result,scope,onlyField){
-  applyCommittedLinks(result)
   const applied=[],accepted=[]
   const allowed=scope==='album'?fields:trackFields
   const rows=new Map(trackRows.value.map(t=>[t.id,t]))
@@ -115,10 +110,7 @@ function fetchTrackField(action){
   })
 }
 function editAssociation(action){
-  extensions.open(action,{...editorContext(),field:'identifiers'},result=>{
-    if(!alive||busy.value)return
-    applyCommittedLinks(result)
-  })
+  extensions.open(action,editorContext())
 }
 const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
 const controller=new AbortController()
@@ -148,26 +140,15 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
   if(!action||busy.value||trackLoading.value)return
   commitTokens();busy.value=true;fetchingAll.value=true;error.value='';allNotice.value='';allMissing.value=[]
   try{
-    const data=await extensions.invoke(action,{...editorContext(),scope,sourceLabels:Object.fromEntries(suppliedSources.value.map(p=>[p.value,p.label]))},controller.signal)
+    const data=await extensions.invoke(action,{...editorContext(),scope},controller.signal)
     if(!alive||!data)return
-    applyCommittedLinks(data)
     if(data.error){error.value=data.error;return}
     if(!data.edits)return
     if(scope==='track')await loadTracks()
     if(!alive)return
-    const applied=applyEdits(data,scope),missing=[]
-    for(const f of scope==='album'?fields:trackFields){
-      const issue=data.issues?.[f.key]
-      if(scope==='album'){
-        if(!applied.some(c=>c.field===f.key))missing.push(`${f.label}：${issue?.message||'未提供此字段'}`)
-      }else{
-        if(!trackLoaded.value){missing.push(`${f.label}：${trackError.value||'曲目加载失败'}`);continue}
-        const filled=new Set(applied.filter(c=>c.field===f.key).map(c=>c.trackId))
-        for(const t of trackRows.value)if(!filled.has(t.id))missing.push(`${f.label} · ${t.title}：${issue?.tracks?.[t.id]||issue?.message||'未提供此字段'}`)
-      }
-    }
-    allNotice.value=scope==='album'?`已填充 ${applied.length}/${fields.length} 项专辑信息，未保存`:`已填充 ${applied.length}/${trackRows.value.length*trackFields.length} 项曲目信息，未保存`
-    allMissing.value=missing
+    const applied=applyEdits(data,scope)
+    const feedback=data.feedback?.({applied,tracks:trackRows.value.map(t=>({id:t.id,title:t.title})),trackLoaded:trackLoaded.value,trackError:trackError.value})
+    allNotice.value=feedback?.notice||'';allMissing.value=feedback?.details||[]
   }catch(e){if(alive)error.value=e.message}
   finally{if(alive){busy.value=false;fetchingAll.value=false}}
 }
@@ -187,10 +168,10 @@ async function save(){
   if(busy.value||trackLoading.value)return
   commitTokens();adoptDisplayedTags();busy.value=true;error.value=''
   try{
-    const payload={meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(expectedIdentifiers!==undefined?{expected_identifiers:expectedIdentifiers}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})}
+    const payload={meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})}
     const saveStandard=(body,signal)=>api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',body,signal)
     const data=await (commitDraft?commitDraft(payload,controller.signal,saveStandard):saveStandard(payload,controller.signal))
-    if(alive)emit('saved',data,clearTracks.value||trackChanges.value.length>0)
+    if(alive)emit('saved',{meta:data.meta,sources:data.sources},clearTracks.value||trackChanges.value.length>0)
   }catch(e){if(alive)error.value=e.message}
   finally{if(alive)busy.value=false}
 }

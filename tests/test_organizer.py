@@ -175,7 +175,7 @@ class OrganizerTests(unittest.TestCase):
         context=manager.metadata_context(album)
         self.assertEqual(context.pop('providers'),['apple','mora','qobuz','ototoy'])
         self.assertEqual(context['providerDetails'].pop()['role'], 'supplemental')
-        self.assertEqual(dict(local,links={},preferredProvider='qobuz',providerDetails=local['providerDetails']),dict(context,providers=local['providers']))
+        self.assertEqual(dict(local,links={},preferredProvider='qobuz',providerDetails=local['providerDetails'],identifiers={}),dict(context,providers=local['providers']))
         for action, params in ((self.svc.search_metadata,dict(scope,provider='ototoy',keyword='Album')),
                                (self.svc.fetch_metadata,dict(scope,provider='ototoy',url='1266083'))):
             with self.assertRaises(ValueError): action(params)

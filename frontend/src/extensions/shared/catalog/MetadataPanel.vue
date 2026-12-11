@@ -10,7 +10,7 @@ import {defaultGenres} from './genre.js'
 import {albumFields,trackFields} from '../../../metadata-fields.js'
 import {FieldStatus,MetadataAction,ProductMatch} from './contracts.js'
 import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
-const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
+const props=defineProps({context:{type:Object,required:true},selectYear:Boolean,headerActions:Object})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
 const fieldLabels=Object.fromEntries([...albumFields.map(f=>[f.key,f.label]),...trackFields.map(f=>[f.action,f.label])])
@@ -26,7 +26,7 @@ const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
-const {editorSession,pendingLinks:preflightLinks,preflightMissing,expectedIdentifiers,...requestContext}=props.context
+const {editorSession,pendingLinks:preflightLinks,preflightMissing,...requestContext}=props.context
 const pendingLinks=preflightLinks??session.links
 const providerDetails=ref([])
 const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
@@ -265,7 +265,7 @@ function trackStatus(t){const state=t.fieldResult;return state?.status===FieldSt
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
 const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
-  const snapshot=expectedIdentifiers??local.value?.identifiers
+  const snapshot=local.value?.identifiers
   const data=await request(MetadataAction.ASSOCIATE,{links,...(snapshot!==undefined?{expectedIdentifiers:snapshot}:{})})
   if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links,data.identifiers))
 }
@@ -285,13 +285,14 @@ function acceptField(){
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
   }
   const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value)
-  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>dispatchAction(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal))))
+  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>dispatchAction(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal),local.value?.identifiers)))
 }
 onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
-    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small><button v-if="associationMode" type="button" class="org-association-search-all" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/>一键搜索</button></div>
+    <Teleport v-if="associationMode&&headerActions" :to="headerActions"><button type="button" class="icon-btn" title="一键搜索" aria-label="一键搜索" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/></button></Teleport>
+    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
     <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 暂不提供 {{fieldLabels[field]}}</p>
@@ -342,8 +343,8 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <div v-if="!storedOnly" class="org-keyword-field">
       <div v-if="associationMode&&local" class="org-search-caption">
         <label for="association-search-keyword">搜索关键词</label>
-        <span class="org-search-links">
-          <button v-for="(option,i) in searchOptions" :key="i" type="button" class="org-search-link" :disabled="busy||!option.term" @click="keyword=option.term">{{option.label}}</button>
+        <span class="org-search-shortcuts">
+          <button v-for="(option,i) in searchOptions" :key="i" type="button" class="org-search-shortcut" :disabled="busy||!option.term" @click="keyword=option.term">{{option.label}}</button>
         </span>
       </div>
       <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||storedOnly||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
@@ -358,20 +359,15 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
-.org-association-search-all{appearance:none;display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;padding:0 4px;background:none;border:0;border-radius:4px;font:inherit;font-size:13px;font-weight:550;line-height:1.5;color:var(--accent);white-space:nowrap;cursor:pointer}
-.org-association-search-all .ic{width:14px;height:14px;flex:none}
-.org-association-search-all:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
-.org-association-search-all:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.org-association-search-all:disabled{opacity:.5;cursor:default}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
 
 .org-keyword-field{display:grid;gap:7px;min-width:0}
-.org-search-caption{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;font-size:13px}
-.org-search-links{display:inline-flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;min-width:0}
-.org-search-link{appearance:none;background:none;border:0;padding:0;font:inherit;font-size:12px;line-height:1.8;color:var(--accent);cursor:pointer;white-space:nowrap}
-.org-search-link:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
-.org-search-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.org-search-link:disabled{opacity:.5;cursor:default}
+.org-search-caption{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px}
+.org-search-shortcuts{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.org-search-shortcut{appearance:none;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font:inherit;font-size:12px;line-height:1.4;color:var(--muted);cursor:pointer;white-space:nowrap}
+.org-search-shortcut:not(:disabled):hover{color:var(--accent);border-color:var(--accent)}
+.org-search-shortcut:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.org-search-shortcut:disabled{opacity:.5;cursor:default}
 
 .org-product-title{display:flex;align-items:center;gap:6px;min-width:0}
 .org-product-title>span{min-width:0;overflow-wrap:anywhere}
