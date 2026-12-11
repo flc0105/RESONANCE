@@ -11,7 +11,7 @@ export function catalogSession(session){
 }
 export function committedAssociation(session,links,identifiers){
   const state=catalogSession(session)
-  for(const id of Object.keys(links))delete state.candidates[id]
+  for(const id of Object.keys(links)){delete state.candidates[id];delete state.links[id]}
   state.lastAssociation=Object.keys(links).at(-1)
   return {committedLinks:links,...(identifiers!==undefined?{committedIdentifiers:identifiers}:{})}
 }
@@ -20,10 +20,9 @@ export function stagedEditorResult(result,session,save){
   const state=catalogSession(session)
   return {...result,stage(){
     const links=result.links||{}
-    if(Object.entries(links).some(([p,ref])=>Object.hasOwn(state.links,p)&&state.links[p]!==ref))throw new Error('草稿包含不同商品的来源，请先保存当前元数据草稿')
     if(!Object.keys(links).length)return
     Object.assign(state.links,links)
-    return (payload,signal)=>save({...payload,links:{...state.links}},signal)
+    return (payload,signal,saveStandard)=>Object.keys(state.links).length?save({...payload,links:{...state.links}},signal):saveStandard(payload,signal)
   }}
 }
 export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'

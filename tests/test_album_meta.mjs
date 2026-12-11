@@ -214,13 +214,18 @@ test('manual lookup never falls back on a missing field or connection failure',a
  }
 })
 
-test('explicit association confirmation preserves pending draft field evidence',async()=>{
+test('explicit association changes clear only affected draft links while preserving edited fields',async()=>{
  const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],events=[]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,editorSession,applyEdits,draft,error')
- vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('description','mora','https://mora.jp/package/old/id/','Intro')),'album')
- vm.editAssociation(vm.associationActions.value[0]);opened[0][2]({committedLinks:{mora:'https://mora.jp/package/old/id/'},committedIdentifiers:{mora:{url:'https://mora.jp/package/old/id/'}}});assert.equal(calls.length,0);assert.deepEqual(catalogSession(vm.editorSession).links,{mora:'https://mora.jp/package/old/id/'})
- assert.deepEqual(events[0],['association-changed',{mora:{url:'https://mora.jp/package/old/id/'}}]);vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('copyright','mora','https://mora.jp/package/new/id/','Wrong')),'album');assert.equal(vm.draft.value.copyright,undefined);assert.match(vm.error.value,/不同商品/)
- await vm.save();assert.deepEqual(calls[0][2].params.links,{mora:'https://mora.jp/package/old/id/'})
+ const old='https://mora.jp/package/old/id/',replacement='https://mora.jp/package/new/id/'
+ vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('description','mora',old,'Intro')),'album')
+ vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('copyright','apple','123','Rights')),'album')
+ vm.editAssociation(vm.associationActions.value[0]);opened[0][2](editorResult.committedAssociation(vm.editorSession,{mora:replacement},{mora:{url:replacement}}));assert.equal(calls.length,0);assert.deepEqual(catalogSession(vm.editorSession).links,{apple:'123'})
+ assert.deepEqual(events[0],['association-changed',{mora:{url:replacement}}]);assert.deepEqual(vm.draft.value,{description:'Intro',copyright:'Rights'})
+ await vm.save();assert.deepEqual(calls[0][2].params.links,{apple:'123'})
+ // Unlinking the remaining staged platform switches the outer save back to the standard API.
+ vm.editAssociation(vm.associationActions.value[0]);opened[1][2](editorResult.committedAssociation(vm.editorSession,{apple:null},{mora:{url:replacement}}));assert.deepEqual(catalogSession(vm.editorSession).links,{})
+ await vm.save();assert.equal(calls[1][0],'/albums/a/meta');assert.equal(calls[1][1],'PUT');assert.deepEqual(calls[1][2].meta,{description:'Intro',copyright:'Rights'});assert.equal('links' in calls[1][2],false)
 })
 
 test('association panel preserves fetched products across tabs and saves all changes atomically, including from an empty tab',async()=>{
@@ -512,9 +517,9 @@ test('shared field order and labels; a singleton source is replaceable and fallb
  const profile={album:{description:['apple']},track:{lyricist:['mora']}}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineEmits:()=>()=>{},dispatch:async()=>({profile,fieldProviders:{album:{description:['apple','qobuz','mora']},track:{lyricist:['mora']}}})},'profile,chipOptions,chipAction,options,add')
  await mount();const values=vm.profile.value.album.description
- const opts=vm.chipOptions(values,0,'apple','album','description');assert.deepEqual(opts.filter(x=>!x.disabled).map(x=>x.value),['apple','replace:qobuz','replace:mora']);assert.equal(opts.find(x=>x.value==='action:remove').disabled,true)
- vm.chipAction(values,0,'replace:qobuz','album','description');assert.deepEqual(values,['qobuz']);vm.add(values,'apple');vm.chipAction(values,1,'action:up','album','description');assert.deepEqual(values,['apple','qobuz']);vm.chipAction(values,0,'action:remove','album','description');assert.deepEqual(values,['qobuz']);vm.chipAction(values,0,'replace:unknown','album','description');assert.deepEqual(values,['qobuz'])
- assert.deepEqual(vm.options('track','lyricist'),[]);assert.deepEqual(vm.chipOptions(['mora'],0,'mora','track','lyricist').filter(x=>!x.disabled).map(x=>x.value),['mora']);dispose()
+ const opts=vm.chipOptions(values,0,'apple','album','description');assert.deepEqual(opts.filter(x=>!x.disabled).map(x=>x.value),['apple','replace:qobuz','replace:mora','action:remove']);assert.ok(!opts.find(x=>x.value==='action:remove').disabled)
+ vm.chipAction(values,0,'replace:qobuz','album','description');assert.deepEqual(values,['qobuz']);vm.add(values,'apple');vm.chipAction(values,1,'action:up','album','description');assert.deepEqual(values,['apple','qobuz']);vm.chipAction(values,0,'action:remove','album','description');assert.deepEqual(values,['qobuz']);vm.chipAction(values,0,'replace:unknown','album','description');assert.deepEqual(values,['qobuz']);vm.chipAction(values,0,'action:remove','album','description');assert.deepEqual(values,[]);vm.add(values,'apple');assert.deepEqual(values,['apple'])
+ assert.deepEqual(vm.options('track','lyricist'),[]);assert.deepEqual(vm.chipOptions(['mora'],0,'mora','track','lyricist').filter(x=>!x.disabled).map(x=>x.value),['mora','action:remove']);dispose()
 })
 
 test('association preflight uses current configured candidates and live provider labels, including newly registered providers',async()=>{
@@ -832,20 +837,20 @@ test('existing association panel unlinks a saved-only provider without network l
   try{await mount();assert.equal(vm.provider.value,'unknown');assert.equal(vm.storedOnly.value,true);assert.equal(vm.savedLink('unknown'),'123');await vm.searchAll();await vm.fetchMetadata('456');assert.equal(calls.length,1);await vm.unlink();assert.deepEqual(calls.at(-1),{ext:'metadata-manager',action:MetadataAction.ASSOCIATE,params:{albumId:'old',field:'identifiers',links:{unknown:null},expectedIdentifiers:snapshot}});assert.deepEqual(events.at(-1)[1].committedIdentifiers,{})}finally{dispose()}
 })
 
-test('one draft cannot silently mix different products for one provider, and committed snapshot advances',async()=>{
+test('one draft can adopt different products for one provider, latest association wins',async()=>{
   const text=await read('components/AlbumMetaDialog.vue'),calls=[],opened=[],initial={apple:{id:'123',storefront:'jp'}},committed={...initial,mora:{url:'m'}}
   const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_identifiers:initial}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'applyEdits,applyCommittedLinks,draft,editorSession,error,editorContext,save')
   vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('description','apple','123','Intro')),'album');assert.equal(vm.draft.value.description,'Intro')
-  vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('copyright','apple','456','Wrong')),'album');assert.equal(vm.draft.value.copyright,undefined);assert.deepEqual(catalogSession(vm.editorSession).links,{apple:'123'});assert.match(vm.error.value,/不同商品/)
+  vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('copyright','apple','456','Rights')),'album');assert.equal(vm.draft.value.copyright,'Rights');assert.equal(vm.draft.value.description,'Intro');assert.deepEqual(catalogSession(vm.editorSession).links,{apple:'456'});assert.equal(vm.error.value,'')
   vm.applyCommittedLinks({committedLinks:{mora:'m'},committedIdentifiers:committed});assert.deepEqual(vm.editorContext().expectedIdentifiers,committed)
-  await vm.save();assert.deepEqual(calls.at(-1)[2].params.expected_identifiers,committed)
+  await vm.save();assert.deepEqual(calls.at(-1)[2].params.expected_identifiers,committed);assert.deepEqual(calls.at(-1)[2].params.links,{apple:'456'})
 })
 
-test('association panel cannot commit a product conflicting with pending field evidence',async()=>{
+test('association panel commits replacement and unlink despite pending field edits',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
- const old={apple:{id:'123'}},ctx={albumId:'a',field:'identifiers',pendingLinks:{apple:'123'},expectedIdentifiers:old}
+ const old={apple:{id:'123'}},session={},ctx={albumId:'a',field:'identifiers',editorSession:session,expectedIdentifiers:old};catalogSession(session).links.apple='123'
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:ctx}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,p)=>{calls.push({action,p});if(action==='metadata.context')return {artist:'A',album:'B',providers:['apple'],links:{apple:'123'}};if(action==='metadata.fetch')return {url:p.url,productRef:p.url,meta:{}};return {association:true,links:p.links,identifiers:old}}},'commitAssociation,error,fetchMetadata')
- try{await mount();await vm.fetchMetadata('456');await vm.commitAssociation({apple:'456'});assert.match(vm.error.value,/先保存/);assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0);await vm.commitAssociation({apple:null});assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0);await vm.commitAssociation({apple:'123'});assert.deepEqual(calls.at(-1).p,{albumId:'a',field:'identifiers',links:{apple:'123'},expectedIdentifiers:old});assert.deepEqual(events.at(-1)[1].committedIdentifiers,old)}finally{dispose()}
+ try{await mount();await vm.fetchMetadata('456');await vm.commitAssociation({apple:'456'});assert.equal(vm.error.value,'');assert.deepEqual(calls.at(-1).p,{albumId:'a',field:'identifiers',links:{apple:'456'},expectedIdentifiers:old});assert.deepEqual(catalogSession(session).links,{});catalogSession(session).links.apple='789';await vm.commitAssociation({apple:null});assert.deepEqual(calls.at(-1).p.links,{apple:null});assert.deepEqual(catalogSession(session).links,{});assert.equal(calls.filter(c=>c.action==='metadata.associate').length,2);assert.deepEqual(events.at(-1)[1].committedIdentifiers,old)}finally{dispose()}
 })
 
 test('description labels derive from lightweight preset presentation without a plugin call',async()=>{

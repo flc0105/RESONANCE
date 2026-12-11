@@ -153,7 +153,9 @@ def matched_rows(cfg, result, rows, remote, *, use_isrc=True):
             else:
                 candidates=[i for i in positions if compatible(l,remote[i]) and
                             (duration_matches(l,remote[i]) or (same_title(l,remote[i]) and not identity_conflict(l,remote[i])))]
-        if len(candidates)==1 and compatible(l,remote[candidates[0]]):
+        # Native IDs and unique ISRCs identify recordings independently of duration.
+        # Positional and title fallbacks above already check duration compatibility.
+        if len(candidates)==1:
             pending[l['id']]=candidates[0]
     counts = Counter(pending.values())
     return [(l, remote[i] if (i := pending.get(l['id'])) is not None and counts[i] == 1 else None)

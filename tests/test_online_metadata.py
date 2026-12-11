@@ -37,15 +37,53 @@ class OnlineMetadataTests(unittest.TestCase):
         exported=json.loads(result['raw']);self.assertEqual(exported['data'][0]['attributes']['upc'],'0123456789');self.assertEqual(exported['data'][0]['relationships']['tracks'],{'data':[song(1),song(2)]})
         self.assertEqual(request.call_args_list[1].args[1],'albums/123/tracks?offset=1&l=ja')
 
-    def test_reject_bad_pagination_and_incomplete_results(self):
+    def test_reject_bad_pagination_but_accept_partial_results(self):
         service=AppleMetadata()
         for next_page in ('https://evil.test/v1/catalog/jp/albums/123/tracks?offset=1','/v1/catalog/us/albums/123/tracks?offset=1','/v1/catalog/jp/albums/456/tracks?offset=1'):
             with patch.object(service.client,'catalog',return_value={'data':[album(next_page)]}) as request:
                 with self.assertRaises(ValueError):service.candidate('123')
                 self.assertEqual(request.call_count,1)
         a=album();a['attributes']['trackCount']=5
-        with patch.object(service.client,'catalog',return_value={'data':[a]}):
-            with self.assertRaises(ValueError):service.candidate('123')
+        with patch.object(service.client,'catalog',return_value={'data':[a]}) as request:
+            result=service.candidate('123')
+            self.assertEqual(result['tracks'],5);self.assertEqual(result['trackTitles'],['Song 1','Song 2'])
+            self.assertEqual(request.call_count,1);self.assertEqual(request.call_args.args[0],'jp')
+            self.assertEqual(json.loads(result['raw']),{'data':[a]})
         next_page='/v1/catalog/jp/albums/123/tracks?offset=1'
         with patch.object(service.client,'catalog',side_effect=[{'data':[album(next_page)]},{'data':[song(2)],'next':next_page}]):
             with self.assertRaises(ValueError):service.candidate('123')
+
+    def test_partial_apple_rows_and_empty_response_project_available_fields(self):
+        from backend.extensions.catalog.track_credits import match
+        from backend.extensions.catalog.results import FieldStatus
+        import tempfile
+        a=album();a['attributes']['editorialNotes']={'standard':'Album intro'}
+        s=song(2);s['attributes'].update(discNumber=1,trackNumber=2,durationInMillis=100000,composerName='Composer')
+        video={'id':'mv','type':'music-videos','attributes':{'name':'Song 1','discNumber':1,'trackNumber':1,'durationInMillis':100000,'composerName':'Do not use'}}
+        a['relationships']['tracks']['data']=[video,s]
+        def row(i):
+            return dict(id=str(i),title=f'Song {i}',disc=1,track=i,duration=100,source='mora',tags='[]')
+        with tempfile.TemporaryDirectory() as d:
+            from pathlib import Path
+            from backend.library import Library
+            Library(Path(d),Path(d)/'config.json')
+            service=OnlineMetadata(Path(d))
+            with patch.object(service.adapter('apple').client,'catalog',return_value={'data':[a]}) as request:
+                result=service.candidate({'provider':'apple','url':'123','field':'description'},None)
+                cached=service.candidate({'provider':'apple','url':'123','field':'description'},None,cache_only=True)
+                self.assertEqual(request.call_count,1)
+            self.assertEqual(result['meta']['description'],'Album intro')
+            self.assertEqual(result['tracks'],2);self.assertEqual(result['trackTitles'],['Song 2'])
+            self.assertEqual(cached['cacheOrigin'],'cache')
+            self.assertEqual(json.loads(result['raw'])['data'][0]['relationships']['tracks']['data'],[video,s])
+            rows=match('apple',result,[row(1),row(2)],field='composer')
+            self.assertFalse(rows[0]['matched']);self.assertEqual(rows[0]['composer'],[])
+            self.assertEqual(rows[0]['fieldResult'].status,FieldStatus.UNAVAILABLE)
+            self.assertTrue(rows[1]['matched']);self.assertEqual(rows[1]['composer'],['Composer'])
+            a['relationships']['tracks']['data']=[]
+            with patch.object(service.adapter('apple').client,'catalog',return_value={'data':[a]}) as request:
+                result=service.candidate({'provider':'apple','url':'123','field':'description','refresh':True},None)
+                self.assertEqual(request.call_count,1)
+                self.assertEqual(result['meta']['description'],'Album intro')
+                self.assertEqual(result['tracks'],2);self.assertEqual(result['trackTitles'],[])
+                self.assertTrue(all(not r['matched'] for r in match('apple',result,[row(1),row(2)])))

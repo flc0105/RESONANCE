@@ -34,6 +34,12 @@ def match_title(value):
     return text(re.sub(r'\s[-–—]\s*(Single|EP)\s*$', '', value, flags=re.I)) if isinstance(value, str) else ''
 
 
+def song_rows(tracks):
+    """Only Song resources contain per-track Apple metadata."""
+    return [t for t in tracks if isinstance(t, dict) and t.get('type') == 'songs'
+            and isinstance(t.get('attributes'), dict)]
+
+
 def summary_details(attributes, tracks=()):
     details = {}
     traits = attributes.get('audioTraits')
@@ -45,7 +51,7 @@ def summary_details(attributes, tracks=()):
             details['audioQuality'] = labels
     if upc := product_upc(attributes.get('upc')):
         details['upc'] = upc
-    attrs = [t['attributes'] for t in tracks if isinstance(t, dict) and t.get('type') == 'songs' and isinstance(t.get('attributes'), dict)]
+    attrs = [t['attributes'] for t in song_rows(tracks)]
     if isrc := first_track_isrc(attrs, lambda t: (positive(t.get('discNumber')), positive(t.get('trackNumber'))), lambda t: t.get('isrc')):
         details['firstIsrc'] = isrc
     return details
@@ -137,7 +143,7 @@ class AppleMetadata:
                 raise ValueError('Apple Music 专辑身份不匹配')
             if tracks:
                 self.summarize(aid,data,raw)
-                ids=[str(t['id']) for t in albums[0]['relationships']['tracks']['data']]
+                ids=[str(t['id']) for t in song_rows(albums[0]['relationships']['tracks']['data'])]
                 if len(ids)!=len(set(ids)): raise ValueError('Apple Music 曲目身份重复')
             return data
         old=None
@@ -182,10 +188,11 @@ class AppleMetadata:
         a = album['attributes']
         rel = album['relationships']['tracks']
         tracks = rel['data']
-        if rel.get('next') or not tracks or len(tracks) != a.get('trackCount') or any(t.get('type') != 'songs' for t in tracks):
+        if rel.get('next') or not isinstance(tracks, list):
             raise ValueError('Apple Music 曲目数据不完整')
+        tracks = song_rows(tracks)
         if len(raw.encode('utf-8')) > META_LIMIT:
             raise ValueError('Apple Music 元数据超过 16 MiB')
-        return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=len(tracks),
+        return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=positive(a.get('trackCount')) or len(tracks),
                     catalogs=[aid], trackTitles=[t.get('attributes', {}).get('name') or '' for t in tracks],
                     raw=raw, filename=aid+'.json', format='json', **summary_details(a, tracks))

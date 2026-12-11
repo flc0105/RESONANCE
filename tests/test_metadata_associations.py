@@ -81,6 +81,13 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{'apple':'123','qobuz':'q1'})
             self.assertEqual(get_meta(c,'local')['meta'],{'copyright':'Edited'})
 
+    def test_unlink_pending_only_known_provider_is_a_noop(self):
+        svc=MetadataManager(self.lib)
+        result=svc.associate_metadata({'albumId':'local','links':{'apple':None},'expectedIdentifiers':{}})
+        self.assertEqual(result,{'association':True,'links':{'apple':None},'identifiers':{}})
+        with self.lib.db() as c:
+            self.assertEqual(identifiers_for(c,'local'),{})
+
     def test_plugin_save_is_atomic_and_allows_product_replacement(self):
         from backend.album_meta import get_meta
         svc=MetadataManager(self.lib)

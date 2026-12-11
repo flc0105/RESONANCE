@@ -239,11 +239,11 @@ class TrackMetaTests(unittest.TestCase):
         self.assertFalse(resolve([track,dict(track,musicId='m2',title='Other',discNo=2)])[0]['matched'])
         self.assertEqual(resolve([dict(track,composer=None)])[0]['composer'],[])
         self.assertTrue(resolve([dict(track,composer=None)])[0]['matched'])
-        # A trusted ID still works on a multi-disc album, subject to duration validation.
+        # A trusted ID still works on a multi-disc album independently of duration.
         tagged = dict(row,disc=2,tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_PRODUCT,'CAT-S01001'),(MORA_TRACK,'1234')]))
         native = dict(track,materialNo=1234,distPartNo='CAT-S01001')
         self.assertTrue(resolve([native],[tagged])[0]['matched'])
-        self.assertFalse(resolve([dict(native,duration=104)],[tagged])[0]['matched'])
+        self.assertTrue(resolve([dict(native,duration=104)],[tagged])[0]['matched'])
 
     def test_qobuz_composer_field_only(self):
         row=local('q','Q',1)
@@ -342,7 +342,11 @@ class TrackMetaTests(unittest.TestCase):
         row=local('a','A',4,[('ISRC','JP123')]); remote=apple_response([apple_song('1','A',2,'X',isrc='JP123')])
         self.assertTrue(match('apple',{'raw':json.dumps(remote),'catalogs':['123']},[row])[0]['matched'])
         row['duration']=120
-        self.assertFalse(match('apple',{'raw':json.dumps(remote),'catalogs':['123']},[row])[0]['matched'])
+        self.assertTrue(match('apple',{'raw':json.dumps(remote),'catalogs':['123']},[row])[0]['matched'])
+        # Duplicate identities remain ambiguous; duration alone cannot resolve them.
+        duplicate=apple_response([apple_song('1','A',2,'X',isrc='JP123'),apple_song('2','B',3,'Y',isrc='JP123')])
+        self.assertFalse(match('apple',{'raw':json.dumps(duplicate),'catalogs':['123']},[row])[0]['matched'])
+        self.assertTrue(all(not r['matched'] for r in match('apple',{'raw':json.dumps(remote),'catalogs':['123']},[row,dict(row,id='other')])))
 
 
     def test_lyricist_uses_mora_lyrics_and_shared_cache(self):
@@ -692,7 +696,8 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(sum(r['matched'] for r in resolve(rows)), 10)
         self.assertTrue(all(r['genre'] == ['Rock','Music'] for r in resolve(rows)))
         # Matching track position and duration outweigh title and cross-provider ISRC differences.
-        self.assertFalse(resolve([dict(rows[4], duration=422)])[0]['matched'])
+        self.assertTrue(resolve([dict(rows[4], duration=422)])[0]['matched'])
+        self.assertFalse(resolve([dict(rows[4], duration=422,tags='[]')])[0]['matched'])
         self.assertTrue(resolve([dict(rows[4], tags=json.dumps([('ISRC','WRONG')]))])[0]['matched'])
         songs[4]['attributes']['name'] = 'white silence (single version)'
         self.assertTrue(resolve(rows)[4]['matched'])

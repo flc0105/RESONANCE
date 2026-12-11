@@ -1,3 +1,8 @@
+## v0.1.237 — Remove excessive metadata restrictions
+
+- Python full discovery: 414 tests, 377 passed, 37 skipped. Expanded Node discovery: 369 tests, 368 passed, 1 historical FLAC import-path failure (also reproduced on v236). Regression coverage: same-provider draft replacement, explicit association/unlink with pending fields, scoped stale checks, lossless track merge, album field/identifier choices, cross-root FLAC relocation, partial/empty Apple Song lists and fixed JP cache, strong identity matching with duration differences, empty automatic source policy.
+- Vite build attempted: vite not found. No mounted browser or live Apple request tests. Tests used temporary databases/files and fixture responses. No database migration.
+
 ## v0.1.236 — Restore metadata saving
 
 - Reproduced the exact mora old-source exception through metadata.save on v235 before removing the transition guard. The same regression now saves the new product and edited album/track fields, retains untouched values and source labels, and permits explicit association replacement. Covers unlinked records, unavailable tracks, stale snapshots and atomic rollback. Python targeted 84/84, full 408 tests: 371 passed, 37 skipped. Node expanded suite: 368 passed, 1 existing FLAC import-path failure, 369 total. Python syntax checks passed.

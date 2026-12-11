@@ -41,11 +41,21 @@ class MetadataManagerTests(unittest.TestCase):
         self.assertEqual(info['fieldProviders']['track']['lyricist'], ['mora'])
         self.assertNotIn('defaults', info)
         self.assertNotIn('capabilities', info)
-        for invalid in ([], ['mora','mora'], ['tag'], ['custom'], [None], [{}], ['bad id']):
+        for invalid in (['mora','mora'], ['tag'], ['custom'], [None], [{}], ['bad id']):
             profile = self.svc.get_settings({})['profile']; profile['album']['description'] = invalid
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
         for old in ({'allowed':POLICY_PRESET,'defaults':POLICY_PRESET}, {'profile':POLICY_PRESET}):
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':old})
+        profile = self.svc.get_settings({})['profile']; profile['album']['description'] = []
+        self.svc.save_settings({'profile':profile})
+        self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['description'],[])
+        context=self.svc.metadata_context({'albumId':'a','field':'description'})
+        self.assertEqual(context['preferredProvider'],'')
+        self.assertTrue(context['providers'])
+        with patch.object(self.svc.metadata,'candidate') as fetch:
+            batch=self.svc.batch_metadata({'albumId':'a','scope':'album'},only_fields=['description'])
+            self.assertNotIn('description',batch['results'])
+            fetch.assert_not_called()
         # Only the active source-policy file determines preferences.
         legacy = self.svc.policy_path.with_name('settings.json')
         profile = self.svc.get_settings({})['profile']; profile['track']['composer'] = ['qobuz','mora']

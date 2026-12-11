@@ -142,6 +142,31 @@ class FileLocationTests(unittest.TestCase):
         self.assertEqual(self.lib.collections.state()['favorites'],[renamed]);self.assertTrue(dest.with_suffix('.lrc').exists())
         self.assertFalse(dest.exists());self.assertEqual(hashlib.sha256(dest.with_name('Renamed.flac').read_bytes()).hexdigest(),digest)
 
+    @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg required')
+    def test_cross_library_move_preserves_fields_and_target_product(self):
+        from backend.album_meta import identifiers_for, get_meta
+        from backend.track_meta import saved
+        for root,name in ((self.a,'Old'),(self.b,'Target')):
+            path=root/(name+'.flac')
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1','-c:a','flac',str(path)],check=True)
+            tags=FLAC(path);tags['artist']='Artist';tags['album']='Album';tags['title']=name;tags.save()
+        self.lib.scan()
+        old=ident(self.r,'Old.flac');target=ident(self.t,'Target.flac')
+        a=self.lib.track(old)['album_id'];b=self.lib.track(target)['album_id']
+        self.assertNotEqual(a,b)
+        save_meta(self.lib,a,{'description':'Old intro'},{'description':'apple'},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}],{'apple':{'id':'123'}})
+        save_meta(self.lib,b,{'copyright':'Rights'},{'copyright':'apple'},identifier_changes={'apple':{'id':'456'}})
+        digest=hashlib.sha256((self.a/'Old.flac').read_bytes()).hexdigest()
+        self.op('move','Old.flac',False,target_root=self.t,target_path='')
+        new=ident(self.t,'Old.flac')
+        self.assertFalse((self.a/'Old.flac').exists())
+        self.assertEqual(hashlib.sha256((self.b/'Old.flac').read_bytes()).hexdigest(),digest)
+        with self.lib.db() as c:
+            self.assertEqual(identifiers_for(c,b),{'apple':{'id':'456'}})
+            self.assertEqual(get_meta(c,b)['meta'],{'description':'Old intro','copyright':'Rights'})
+            self.assertEqual(saved(c,new),{'meta':{'composer':['Composer']},'sources':{'composer':'apple'}})
+            self.assertEqual(get_meta(c,a)['meta'],{})
+
     def test_unindexed_audio_keeps_unindexed_status(self):
         (self.a/'bad.flac').write_bytes(b'not parsed yet')
         result=self.op('move','bad.flac',False,target_root=self.t,target_path='')

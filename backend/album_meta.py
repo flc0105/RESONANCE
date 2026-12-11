@@ -69,8 +69,10 @@ def updated_identifiers(c, album_id, changes):
     return result
 
 
-def _check_expected_identifiers(current, expected):
-    if expected is not None and (not isinstance(expected, dict) or current != expected):
+def _check_expected_identifiers(current, expected, changes):
+    if expected is not None and (not isinstance(expected, dict) or any(
+        current.get(key) != expected.get(key) for key in (changes or {})
+    )):
         raise ValueError('商品关联已变化，请重新读取后操作')
 
 
@@ -97,7 +99,7 @@ def save_identifiers(library, album_id, changes, *, expected=None):
         if any(value is not None for value in changes.values()) and not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
         previous = identifiers_for(c, album_id)
-        _check_expected_identifiers(previous, expected)
+        _check_expected_identifiers(previous, expected, changes)
         identifiers = updated_identifiers(c, album_id, changes)
         current = get_meta(c, album_id)
         put(c, album_id, current['meta'], current['sources'], identifiers)
@@ -136,8 +138,8 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
         if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
         previous = identifiers_for(c, album_id)
-        _check_expected_identifiers(previous, expected_identifiers)
         identifiers = updated_identifiers(c, album_id, identifier_changes)
+        _check_expected_identifiers(previous, expected_identifiers, identifier_changes)
         if clear_tracks:
             c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
         if track_changes is not None:
@@ -162,23 +164,15 @@ def merge_plan(c, old, target):
                      if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
     identifier_conflicts=sorted(k for k in a['identifiers'].keys() & b['identifiers'].keys()
                                 if a['identifiers'][k]!=b['identifiers'][k])
-    # A newly adopted reference must not silently become evidence for previously
-    # unlinked data from the opposite release.
-    evidence_conflicts=set()
-    for side,other,aid in ((a,b,old),(b,a,target)):
-        providers=set(side['sources'].values())
-        for row in c.execute('SELECT m.sources FROM track_meta m JOIN tracks t ON t.id=m.track_id WHERE t.album_id=?',(aid,)):
-            providers.update(json.loads(row[0]).values())
-        evidence_conflicts.update(p for p in providers if p not in ('custom','tag') and p not in side['identifiers'] and p in other['identifiers'])
-    return dict(source=a,target=b,conflicts=conflicts,identifier_conflicts=identifier_conflicts,evidence_conflicts=sorted(evidence_conflicts))
+    return dict(source=a,target=b,conflicts=conflicts,identifier_conflicts=identifier_conflicts)
 
 
 def merge_values(plan, choice=None):
-    if plan['identifier_conflicts'] or plan['evidence_conflicts']:
-        raise ValueError('目标专辑已有不同平台商品关联，请先处理冲突')
     if plan['conflicts'] and choice not in ('source','target'):
         raise ValueError('请选择保留的冲突专辑元数据')
     a,b=plan['source'],plan['target']
+    # Complete file moves keep the target product on association-only conflicts.
+    # An explicit merge may select either side; non-conflicting values always survive.
     first,second=(b,a) if choice=='source' else (a,b)
     meta={**first['meta'],**second['meta']}
     sources={}
