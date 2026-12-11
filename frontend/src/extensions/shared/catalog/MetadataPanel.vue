@@ -10,7 +10,7 @@ import {defaultGenres} from './genre.js'
 import {albumFields,trackFields} from '../../../metadata-fields.js'
 import {FieldStatus,MetadataAction,ProductMatch} from './contracts.js'
 import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
-const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
+const props=defineProps({context:{type:Object,required:true},selectYear:Boolean,headerActions:Object})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
 const fieldLabels=Object.fromEntries([...albumFields.map(f=>[f.key,f.label]),...trackFields.map(f=>[f.action,f.label])])
@@ -26,7 +26,7 @@ const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
-const {editorSession,pendingLinks:preflightLinks,preflightMissing,expectedIdentifiers,...requestContext}=props.context
+const {editorSession,pendingLinks:preflightLinks,preflightMissing,...requestContext}=props.context
 const pendingLinks=preflightLinks??session.links
 const providerDetails=ref([])
 const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
@@ -34,6 +34,7 @@ const providers=ref([]),provider=ref('')
 const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
 const storedOnly=computed(()=>local.value?.storedOnlyProviders?.includes(provider.value)||false)
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
+const copyStatus=ref('copy')
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
 const tabStates=new Map(),loadedProviders=new Set(),pending=ref({}),globalBusy=ref(false)
@@ -112,6 +113,7 @@ const batchGenres=computed(()=>[...new Set(matchedGenreTracks.value.flatMap(trac
 const multiDisc=computed(()=>(metadata.value?.trackCredits||[]).some(t=>Number(t.disc)>1))
 function trackNumber(t){return multiDisc.value?`${t.disc||1}-${t.track||'—'}`:String(t.track||'—')}
 function setMetadata(data){
+  copyStatus.value='copy'
   metadata.value=data
   if(trackKey)selectedTracks.value=(data?.trackCredits||[]).filter(t=>t.matched&&trackValues(t).length).map(t=>t.id)
   if(field==='genre')selectedGenres.value=defaultGenres(genreOptions(data))
@@ -231,6 +233,26 @@ async function fetchMetadata(value,refresh=false){
     if(provider.value===p)await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)
   }
 }
+async function copyMetadata(){
+  const data=metadata.value
+  if(!data?.raw)return
+  try{
+    let copied=false
+    if(globalThis.navigator?.clipboard?.writeText){
+      try{await navigator.clipboard.writeText(data.raw);copied=true}catch{}
+    }
+    if(!copied){
+      if(!valid()||metadata.value!==data)return
+      const active=document.activeElement, input=document.createElement('textarea')
+      input.value=data.raw;input.readOnly=true;input.style.cssText='position:fixed;left:-9999px;top:0;opacity:0'
+      // Keep the selectable text inside the modal rather than the inert document body.
+      ;(top.value||document.body).appendChild(input)
+      try{input.select();input.setSelectionRange(0,input.value.length);if(!document.execCommand('copy'))throw new Error('Copy failed')}
+      finally{input.remove();active?.focus?.({preventScroll:true})}
+    }
+    if(valid()&&metadata.value===data)copyStatus.value='copied'
+  }catch{if(valid()&&metadata.value===data)copyStatus.value='copy failed'}
+}
 function downloadMetadata(){
   if(!metadata.value?.raw)return
   const objectUrl=URL.createObjectURL(new Blob([metadata.value.raw],{type:metadata.value.format==='json'?'application/json':'application/octet-stream'}))
@@ -265,7 +287,7 @@ function trackStatus(t){const state=t.fieldResult;return state?.status===FieldSt
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
 const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
-  const snapshot=expectedIdentifiers??local.value?.identifiers
+  const snapshot=local.value?.identifiers
   const data=await request(MetadataAction.ASSOCIATE,{links,...(snapshot!==undefined?{expectedIdentifiers:snapshot}:{})})
   if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links,data.identifiers))
 }
@@ -285,13 +307,14 @@ function acceptField(){
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
   }
   const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value)
-  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>dispatchAction(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal))))
+  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>dispatchAction(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal),local.value?.identifiers)))
 }
 onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
-    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small><button v-if="associationMode" type="button" class="org-association-search-all" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/>一键搜索</button></div>
+    <Teleport v-if="associationMode&&headerActions" :to="headerActions"><button type="button" class="icon-btn" title="一键搜索" aria-label="一键搜索" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/></button></Teleport>
+    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
     <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 暂不提供 {{fieldLabels[field]}}</p>
@@ -337,13 +360,13 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
         </ol>
         <ol v-else><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol>
       </details>
-      <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
+      <div class="org-raw-section"><details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details><button v-if="metadata.raw" type="button" class="org-raw-copy" title="复制完整原始元数据" @click="copyMetadata"><span aria-live="polite">{{copyStatus}}</span></button></div>
     </div>
     <div v-if="!storedOnly" class="org-keyword-field">
       <div v-if="associationMode&&local" class="org-search-caption">
         <label for="association-search-keyword">搜索关键词</label>
-        <span class="org-search-links">
-          <button v-for="(option,i) in searchOptions" :key="i" type="button" class="org-search-link" :disabled="busy||!option.term" @click="keyword=option.term">{{option.label}}</button>
+        <span class="org-search-shortcuts">
+          <button v-for="(option,i) in searchOptions" :key="i" type="button" class="org-search-shortcut" :disabled="busy||!option.term" @click="keyword=option.term">{{option.label}}</button>
         </span>
       </div>
       <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||storedOnly||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
@@ -358,20 +381,16 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
-.org-association-search-all{appearance:none;display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;padding:0 4px;background:none;border:0;border-radius:4px;font:inherit;font-size:13px;font-weight:550;line-height:1.5;color:var(--accent);white-space:nowrap;cursor:pointer}
-.org-association-search-all .ic{width:14px;height:14px;flex:none}
-.org-association-search-all:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
-.org-association-search-all:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.org-association-search-all:disabled{opacity:.5;cursor:default}
+.org-raw-section{position:relative;min-width:0}.org-raw-section summary{padding-right:78px}.org-raw-copy{position:absolute;top:0;right:0;padding:0 2px;border:0;background:transparent;color:var(--muted);font-size:11px;line-height:1.5;cursor:pointer}.org-raw-copy:hover,.org-raw-copy:focus-visible{color:var(--accent);text-decoration:underline}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
 
 .org-keyword-field{display:grid;gap:7px;min-width:0}
-.org-search-caption{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;font-size:13px}
-.org-search-links{display:inline-flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;min-width:0}
-.org-search-link{appearance:none;background:none;border:0;padding:0;font:inherit;font-size:12px;line-height:1.8;color:var(--accent);cursor:pointer;white-space:nowrap}
-.org-search-link:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
-.org-search-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.org-search-link:disabled{opacity:.5;cursor:default}
+.org-search-caption{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px}
+.org-search-shortcuts{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.org-search-shortcut{appearance:none;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font:inherit;font-size:12px;line-height:1.4;color:var(--muted);cursor:pointer;white-space:nowrap}
+.org-search-shortcut:not(:disabled):hover{color:var(--accent);border-color:var(--accent)}
+.org-search-shortcut:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.org-search-shortcut:disabled{opacity:.5;cursor:default}
 
 .org-product-title{display:flex;align-items:center;gap:6px;min-width:0}
 .org-product-title>span{min-width:0;overflow-wrap:anywhere}

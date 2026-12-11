@@ -598,7 +598,7 @@ class Library:
             album=album_meta.merge_plan(c,a,b)
             album['source_id']=a;album['target_id']=b
             album['remaining']=c.execute('SELECT count(*) FROM tracks WHERE album_id=? AND id<>?',(a,old['id'])).fetchone()[0]
-            album['has_data']=bool(album['source']['meta'] or album['source']['identifiers'] or album['source']['favorite'] is not None)
+            album['has_data']=bool(album['source']['meta'] or album['source']['favorite'] is not None)
             album['can_merge']=bool(a and b and not album['remaining'])
             result['album_plan']=album
         result['signature']=ident(old,new,result,self.collections.track_data_snapshot(c,[old['id'],new['id']]))
@@ -635,8 +635,6 @@ class Library:
                 if album and not album['remaining'] and album['has_data'] and album_choice is None:
                     raise ValueError('请选择如何处理旧专辑资料')
                 if merge_album:
-                    if album['identifier_conflicts'] and album_metadata_choice not in ('source','target'):
-                        raise ValueError('请选择保留的冲突商品关联')
                     album_meta.merge_values(album,album_metadata_choice)
                 a,b=old['offset_ms'],new['offset_ms']
                 if offsets!=[a,b]: raise ValueError('歌词偏移已变化，请重新预览')
@@ -651,7 +649,11 @@ class Library:
                 c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(old['added_at'],target))
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))
                 if merge_album:
-                    self.collections.transfer_album_favorites(c,album_meta.relocate_meta(c,{old['album_id']:{new['album_id']}},album_metadata_choice))
+                    album_meta.merge_track_album(c,album,album_metadata_choice)
+                    self.collections.transfer_album_favorites(c,{old['album_id']:new['album_id']})
+                elif album and not album['remaining'] and not album['has_data']:
+                    # No standard album data to retain after the last record is merged.
+                    c.execute('DELETE FROM album_meta WHERE album_id=?',(old['album_id'],))
                 track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None)
                 result=self._merge_summary(c,target)
             self.events.publish(**{'collection.changed': {'source':id,'target':target}})
@@ -703,7 +705,6 @@ class Library:
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             summary=self.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
             album_metadata=get_meta(c,album) if album else None
-            album_identifiers=album_meta.identifiers_for(c,album) if album else None
             album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
             composer_name=self.artists.require(c,composer_id)['name'] if composer_id else ''
@@ -713,7 +714,6 @@ class Library:
             result['year']=summary[0]['year'] if summary else ''
             result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
             result['album_meta']=album_metadata
-            result['album_identifiers']=album_identifiers
             result['effective_album_meta']=album_effective
         if artist_id: result['artist_name']=artist_name
         if composer_id: result['composer_name']=composer_name

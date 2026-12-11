@@ -120,7 +120,7 @@ class MetadataManager:
             qobuz_ids.append(qobuz_tag_id(fields))
         providers=self.providers(params)
         links={p:ref for p,ref in links.items() if not self.metadata.registry.is_supplemental(p) or p in providers}
-        result=dict(artist=rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),album=rows[0]['album'] if rows else (old['album'] if old else params.get('name','')),catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=providers,registrySignature=self.metadata.registry.signature())
+        result=dict(artist=rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),album=rows[0]['album'] if rows else (old['album'] if old else params.get('name','')),catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=providers,registrySignature=self.metadata.registry.signature(),identifiers=identifiers)
         if params.get('field') != 'identifiers':
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
@@ -129,7 +129,6 @@ class MetadataManager:
             result['providerDetails']=self.metadata.registry.describe(scope,key)
         else:
             result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
-            result['identifiers']=identifiers
             result['storedOnlyProviders']=[p for p in identifiers if not rows or p not in providers]
             if not rows: result['providers']=[]
         if qobuz_ids and qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
@@ -360,7 +359,7 @@ class MetadataManager:
                 if provider in used:
                     preview = isrc_preview(self.metadata, provider, candidate, rows)
                     conflicts.extend(dict(row, provider=provider) for row in preview.get('isrcConflicts', []))
-        return dict(results=results, missing=missing, isrcConflicts=conflicts)
+        return dict(results=results, missing=missing, isrcConflicts=conflicts, **({} if cache_only else {'identifiers':local['identifiers'],'providerLabels':{p['id']:p.get('sourceLabel') or p['label'] for p in local['providerDetails']}}))
 
     def fill_list(self, params):
         from .batch_fill import list_albums

@@ -6,7 +6,7 @@ from datetime import datetime
 from contextlib import nullcontext
 from threading import RLock
 from urllib.request import getproxies
-from ...metadata_cache import read_raw, MetadataCache
+from ..metadata_cache import read_raw, MetadataCache
 from .client import META_LIMIT, album_id, validate_catalog
 
 _LOCK = RLock()

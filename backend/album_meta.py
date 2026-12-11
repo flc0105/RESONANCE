@@ -159,20 +159,17 @@ def snapshot(c, album_id):
 
 
 def merge_plan(c, old, target):
-    a,b=snapshot(c,old),snapshot(c,target)
+    from .collections import Collections
+    a,b=(dict(get_meta(c,aid),favorite=Collections.album_favorite(c,aid)) for aid in (old,target))
     conflicts=sorted(k for k in a['meta'].keys() & b['meta'].keys()
                      if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
-    identifier_conflicts=sorted(k for k in a['identifiers'].keys() & b['identifiers'].keys()
-                                if a['identifiers'][k]!=b['identifiers'][k])
-    return dict(source=a,target=b,conflicts=conflicts,identifier_conflicts=identifier_conflicts)
+    return dict(source=a,target=b,conflicts=conflicts)
 
 
 def merge_values(plan, choice=None):
     if plan['conflicts'] and choice not in ('source','target'):
         raise ValueError('请选择保留的冲突专辑元数据')
     a,b=plan['source'],plan['target']
-    # Complete file moves keep the target product on association-only conflicts.
-    # An explicit merge may select either side; non-conflicting values always survive.
     first,second=(b,a) if choice=='source' else (a,b)
     meta={**first['meta'],**second['meta']}
     sources={}
@@ -180,7 +177,15 @@ def merge_values(plan, choice=None):
         source=(second if k in second['meta'] else first)['sources']
         if k in source:
             sources[k]=source[k]
-    return dict(meta=meta,sources=sources,identifiers={**first['identifiers'],**second['identifiers']})
+    return dict(meta=meta,sources=sources)
+
+
+def merge_track_album(c, plan, choice=None):
+    """Merge standard album data; source product links do not follow record merges."""
+    merged=merge_values(plan,choice)
+    target=plan['target_id']
+    put(c,target,merged['meta'],merged['sources'],identifiers_for(c,target))
+    c.execute('DELETE FROM album_meta WHERE album_id=?',(plan['source_id'],))
 
 
 def relocate_meta(c, moves, choice=None):
@@ -191,7 +196,10 @@ def relocate_meta(c, moves, choice=None):
             continue
         target = next(iter(destinations))
         merged=merge_values(merge_plan(c,old,target),choice)
-        put(c,target,merged['meta'],merged['sources'],merged['identifiers'])
+        # Physical relocation preserves the existing association migration policy.
+        a,b=identifiers_for(c,old),identifiers_for(c,target)
+        identifiers={**b,**a} if choice=='source' else {**a,**b}
+        put(c,target,merged['meta'],merged['sources'],identifiers)
         c.execute('DELETE FROM album_meta WHERE album_id=?', (old,))
         moved[old] = target
     return moved

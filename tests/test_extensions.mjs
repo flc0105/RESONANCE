@@ -460,11 +460,11 @@ test('Metadata Manager contributes settings only at plugin management, independe
 // Run the actual extension action and host, including dismissal, retry and abort.
 test('extension invocation owns confirmation and cancellation without returning unconfirmed metadata',async()=>{
   const conflict={provider:'apple',title:'Song',tagIsrc:'JPABC2512345',remoteIsrc:'USABC2512345'}
-  const data={results:{description:{meta:{description:'New'},source:'apple'}},isrcConflicts:[conflict]}
+  const data={results:{description:{meta:{description:'New'},source:'apple'}},isrcConflicts:[conflict],providerLabels:{apple:'Apple Music'}}
   const dispatched=[]
   const {host,calls,loads,access,dispose}=await hostFixture(async(...args)=>{dispatched.push(args);return data})
   access(true);calls[0].resolve(['metadata-manager']);await flush()
-  const action=host.actions('album.meta.batch')[0],context={albumId:'a',scope:'album',sourceLabels:{apple:'Apple Music'}}
+  const action=host.actions('album.meta.batch')[0],context={albumId:'a',scope:'album'}
   const invoke=(signal)=>host.invoke(action,context,signal)
   let pending=invoke();await flush();assert.equal(host.active.value.action.mount,'metadata-manager.batch.confirm');assert.equal(host.active.value.context.conflicts[0].providerLabel,'Apple Music')
   assert.deepEqual(dispatched[0].slice(0,3),['metadata-manager','metadata.batch',{albumId:'a',scope:'album'}])
