@@ -924,3 +924,20 @@ test('folder workspace removes the readonly notice and all reserved notice styli
  assert.doesNotMatch(await read('views/FoldersView.vue'),/浏览目录不会修改原始文件|folder-readonly/)
  assert.doesNotMatch(await read('runtime.css'),/folder-readonly/)
 })
+
+
+test('association footer stays outside the scrolling content and keeps the existing actions',async()=>{
+ const panel=await read('extensions/shared/catalog/MetadataPanel.vue'),wrapper=await read('extensions/metadata-manager/AssociationPanel.vue'),dialog=await read('components/ui/UiDialog.vue')
+ assert.match(wrapper,/:footer-actions="footerActions"/)
+ assert.match(wrapper,/<template #footer><div ref="footerActions" class="association-footer-actions"\/><\/template>/)
+ assert.match(dialog,/<div class="ui-dialog-content"><slot\/><\/div><footer v-if="\$slots.footer" class="ui-dialog-footer">/)
+ assert.match(wrapper,/association-dialog\)\{overflow:hidden\}/)
+ assert.match(wrapper,/association-dialog \.ui-dialog-inner\)\{[^}]*max-height:calc\(100dvh - 34px\)/)
+ assert.match(wrapper,/association-dialog \.ui-dialog-content\)\{min-height:0;overflow:auto/)
+ assert.match(wrapper,/association-dialog \.ui-dialog-footer\)\{flex:none\}/)
+ assert.match(panel,/<Teleport :to="footerActions\|\|'body'" :disabled="!associationMode\|\|!footerActions">/)
+ const actions=panel.match(/<div class="org-actions"[^>]*>([^\n]*?)<\/div><\/Teleport>/)?.[1]
+ assert.ok(actions);assert.match(actions,/@click="unlink">解除关联/);assert.match(actions,/@click="emit\('close'\)"/);assert.match(actions,/@click="acceptField"/)
+ assert.match(actions,/:disabled="busy\|\|!candidateField\|\|\(associationMode&&anyBusy\)"/)
+ assert.match(panel,/closest\(associationMode&&props.footerActions\?'\.ui-dialog-content':'dialog'\)/)
+})
