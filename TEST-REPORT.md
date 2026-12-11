@@ -1,3 +1,14 @@
+## v0.1.236 — Restore metadata saving
+
+- Reproduced the exact mora old-source exception through metadata.save on v235 before removing the transition guard. The same regression now saves the new product and edited album/track fields, retains untouched values and source labels, and permits explicit association replacement. Covers unlinked records, unavailable tracks, stale snapshots and atomic rollback. Python targeted 84/84, full 408 tests: 371 passed, 37 skipped. Node expanded suite: 368 passed, 1 existing FLAC import-path failure, 369 total. Python syntax checks passed.
+- Only production file changed: backend/album_meta.py. No frontend changes, no database migration. Flask/Werkzeug unavailable; HTTP integration skipped. No actual remote fetch or mounted application test.
+
+## v0.1.235 — Association ownership boundary
+
+- Expanded Node discovery: 368 passed, 1 historical FLAC import failure, 369 total. Python full discovery: 370 passed, 37 skipped, 407 total. Python association tests: 6 passed; editor/panel fixture tests: 63 passed. Python compileall and changed JS/Vue script syntax passed.
+- Covers plugin-only atomic metadata/association commit, stale snapshot and old-source rejection, invalid track rollback, saved-only unavailable albums, reused association panel, disabled-plugin manual edit, and post-panel-close draft submission. Core standard PUT rejects raw link parameters; dedicated identifier routes and redundant dialog removed.
+- Production build attempted: vite not found. Flask HTTP and mounted Vue tests unavailable in this environment. No database migration or supplied database changes.
+
 ## v0.1.234 — Metadata evidence and extension startup isolation
 
 - Expanded Node discovery (`node --test tests/*.mjs frontend/tests/*.test.js`): 367 passed, 1 failed, 368 total. The sole failure is the existing `frontend/tests/flac-format.test.js` import of the removed v225 path, reproduced on v232/v233. Python full discovery: 406 tests, 368 passed, 38 skipped, no failures.

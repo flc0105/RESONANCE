@@ -18,46 +18,32 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
-    def test_album_metadata_link_normalization_keeps_http_contract_and_atomicity(self):
-        from unittest.mock import patch
+    def test_online_metadata_commit_is_plugin_owned_and_atomic(self):
         from backend.album_meta import identifiers_for, get_meta
         from backend.track_meta import saved
         h={'Authorization':'Bearer '+self.token}
         aid=self.track['album_id'];tid=self.track['id'];url='/api/albums/'+aid+'/meta'
-        payload={'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'links':{'apple':'https://music.apple.com/jp/album/test/123','mora':'https://mora.jp/package/123/CAT/'},'track_changes':[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'tag'}}]}
-        self.assertEqual(self.c.put(url,headers=h,json=payload).json,{'meta':payload['meta'],'sources':payload['sources']})
+        payload={'albumId':aid,'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'links':{'apple':'https://music.apple.com/jp/album/test/123','mora':'https://mora.jp/package/123/CAT/'},'track_changes':[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'tag'}}]}
+        commit=lambda value:self.dispatch('metadata-manager','metadata.save',value,headers=h)
+        self.assertEqual(commit(payload).json['data'],{'meta':payload['meta'],'sources':payload['sources']})
         with self.lib.db() as c:
             before=identifiers_for(c,aid)
             self.assertEqual(before,{'apple':{'id':'123','storefront':'jp'},'mora':{'url':'https://mora.jp/package/123/CAT/'}})
         bad={**payload,'meta':{'copyright':'Invalid'},'links':{'apple':'456','mora':'https://evil.example/package/123/CAT/'}}
-        self.assertEqual(self.c.put(url,headers=h,json=bad).status_code,400)
-        # Valid new link with invalid track changes must also roll back.
+        self.assertEqual(commit(bad).status_code,400)
         bad={**payload,'meta':{'copyright':'Invalid'},'links':{'apple':'456'},'track_changes':[{'id':'missing','meta':{},'sources':{}}]}
-        self.assertEqual(self.c.put(url,headers=h,json=bad).status_code,400)
+        self.assertEqual(commit(bad).status_code,400)
         with self.lib.db() as c:
             self.assertEqual(identifiers_for(c,aid),before)
             self.assertEqual(get_meta(c,aid)['meta'],payload['meta'])
             self.assertEqual(saved(c,tid)['sources']['isrc'],'tag')
-        # Standard save with absent/empty links must not call Catalog even if it is broken.
-        with patch.dict(self.app.extensions,{'album_identifier_normalizer':lambda _: self.fail('unexpected Catalog lookup')}):
-            for changes in ({},{'links':{}}):
-                result=self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{},**changes})
-                self.assertEqual(result.status_code,200)
+        self.assertEqual(self.c.put(url,headers=h,json={'meta':{},'sources':{},'links':{'apple':'456'}}).status_code,400)
+        self.assertEqual(self.c.get(url+'/identifiers',headers=h).status_code,404)
+        self.assertIn(self.c.delete(url+'/identifiers',headers=h,json={}).status_code,(404,405))
+        self.assertEqual(self.c.put('/api/extensions/manage/metadata-manager',headers=h,json={'enabled':False}).status_code,200)
+        self.assertNotEqual(commit(payload).status_code,200)
+        self.assertEqual(self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{},'expected_identifiers':before}).status_code,200)
         with self.lib.db() as c:self.assertEqual(identifiers_for(c,aid),before)
-
-    def test_core_saved_identifier_removal_without_catalog(self):
-        from unittest.mock import patch
-        from backend.album_meta import save_meta, get_meta
-        h={'Authorization':'Bearer '+self.token};aid=self.track['album_id'];url='/api/albums/'+aid+'/meta/identifiers'
-        record={'id':'123','storefront':'jp'}
-        save_meta(self.lib,aid,{'description':'Original'},{'description':'unknown'},identifier_changes={'unknown':record})
-        with patch.dict(self.app.extensions,{'album_identifier_normalizer':lambda _:self.fail('Catalog must not be called')}):
-            self.assertEqual(self.c.get(url,headers=h).json,{'unknown':record})
-            payload={'expected':{'unknown':record}}
-            self.assertEqual(self.c.delete(url,headers=h,json=payload).status_code,200)
-            self.assertEqual(self.c.get(url,headers=h).json,{})
-            self.assertEqual(self.c.delete(url,headers=h,json=payload).status_code,400)
-        with self.lib.db() as c:self.assertEqual(get_meta(c,aid),{'meta':{'description':'Original'},'sources':{'description':'unknown'}})
 
     def test_collection_exchange_routes(self):
         import json

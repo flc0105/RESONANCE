@@ -1,6 +1,6 @@
 import {isSupplemental} from '../shared/catalog/providers.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
-import {batchEditorResult} from '../shared/catalog/editor-result.js'
+import {batchEditorResult,catalogSession,stagedEditorResult} from '../shared/catalog/editor-result.js'
 import {Mount,SettingsAction} from '../../extension-contracts.js'
 
 export const BATCH_CONFIRM_MOUNT='metadata-manager.batch.confirm'
@@ -12,9 +12,9 @@ export async function loadSources(_, {call}){
 
 export async function acquireBatch(context,{call,request}){
   const {albumId,scope,sourceLabels:labels={},editorSession,name,source}=context
-  const pendingLinks={...context.pendingLinks},committedLinks={}
+  const pendingLinks={...catalogSession(editorSession).links},committedLinks={}
   let expectedIdentifiers=context.expectedIdentifiers,committedIdentifiers
-  const params={albumId,scope,...(context.pendingLinks?{pendingLinks}:{})}
+  const params={albumId,scope,...(editorSession?{pendingLinks}:{})}
   const committed=()=>Object.keys(committedLinks).length?{committedLinks,...(committedIdentifiers!==undefined?{committedIdentifiers}:{})}:undefined
   try{
     let data=await call(MetadataAction.BATCH,params)
@@ -33,6 +33,6 @@ export async function acquireBatch(context,{call,request}){
     }
     const conflicts=data.isrcConflicts||[]
     if(conflicts.length&&!await request(BATCH_CONFIRM_MOUNT,{conflicts:conflicts.map(t=>({...t,providerLabel:labels[t.provider]||t.provider}))}))return committed()
-    return {...batchEditorResult(scope,data,editorSession),...committed()}
+    return {...stagedEditorResult(batchEditorResult(scope,data,editorSession),editorSession,payload=>call(MetadataAction.SAVE,{albumId,...payload})),...committed()}
   }catch(e){if(Object.keys(committedLinks).length)return {...committed(),error:e.message};throw e}
 }

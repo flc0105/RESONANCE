@@ -69,34 +69,9 @@ def updated_identifiers(c, album_id, changes):
     return result
 
 
-def _source_fields(c, album_id, album_sources):
-    fields = {(None, key): provider for key, provider in album_sources.items()}
-    for row in c.execute('SELECT m.track_id,m.sources FROM track_meta m JOIN tracks t ON t.id=m.track_id WHERE t.album_id=?', (album_id,)):
-        fields.update({(row[0], key): provider for key, provider in json.loads(row[1]).items()})
-    return fields
-
-
-def _check_identifier_transition(previous, identifiers, before, after):
-    # A field retained under its old provider cannot acquire a different product
-    # identity. Explicit removal or reassignment of the field resolves the conflict.
-    changed = {p for p, record in identifiers.items() if previous.get(p) != record}
-    conflicts = sorted({provider for key, provider in before.items()
-                        if provider in changed and after.get(key) == provider})
-    if conflicts:
-        raise ValueError('商品关联变化，仍有旧来源字段：' + '、'.join(conflicts) + '。请先移除这些字段或将来源改为自定义，再重新获取。')
-
-
 def _check_expected_identifiers(current, expected):
     if expected is not None and (not isinstance(expected, dict) or current != expected):
         raise ValueError('商品关联已变化，请重新读取后操作')
-
-
-def _checked_unlinks(current, expected):
-    if not isinstance(expected, dict) or not expected or any(not isinstance(k, str) or not k or not isinstance(v, dict) or not v for k, v in expected.items()):
-        raise ValueError('无效平台商品关联')
-    if any(current.get(k) != v for k, v in expected.items()):
-        raise ValueError('商品关联已变化，请重新读取后操作')
-    return dict.fromkeys(expected)
 
 
 def put(c, album_id, meta, sources, identifiers):
@@ -112,36 +87,19 @@ def _require_saved_album(c, album_id):
         raise KeyError('专辑不存在')
 
 
-def read_saved_identifiers(library, album_id):
-    with library.lock, library.db() as c:
-        _require_saved_album(c, album_id)
-        return identifiers_for(c, album_id)
-
-
-def remove_saved_identifiers(library, album_id, expected):
-    """Explicit unlink, including unavailable albums; never rewrite metadata provenance."""
-    with library.lock, library.db() as c:
-        c.execute('BEGIN IMMEDIATE')
-        _require_saved_album(c, album_id)
-        current = identifiers_for(c, album_id)
-        identifiers = updated_identifiers(c, album_id, _checked_unlinks(current, expected))
-        saved = get_meta(c, album_id)
-        put(c, album_id, saved['meta'], saved['sources'], identifiers)
-        return identifiers
-
-
 def save_identifiers(library, album_id, changes, *, expected=None):
     """Commit an explicit association without modifying saved metadata values."""
     with library.lock, library.db() as c:
         c.execute('BEGIN IMMEDIATE')
-        if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
+        _require_saved_album(c, album_id)
+        if not isinstance(changes, dict):
+            raise ValueError('无效平台商品关联')
+        if any(value is not None for value in changes.values()) and not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
             raise KeyError('专辑不存在')
         previous = identifiers_for(c, album_id)
         _check_expected_identifiers(previous, expected)
         identifiers = updated_identifiers(c, album_id, changes)
         current = get_meta(c, album_id)
-        fields = _source_fields(c, album_id, current['sources'])
-        _check_identifier_transition(previous, identifiers, fields, fields)
         put(c, album_id, current['meta'], current['sources'], identifiers)
         return identifiers
 
@@ -169,7 +127,7 @@ def validate_meta(meta, sources):
     return cleaned, provenance
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False, unlink_expected=None, expected_identifiers=None):
+def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False, expected_identifiers=None):
     if type(clear_tracks) is not bool:
         raise ValueError('无效清空操作')
     cleaned, provenance = validate_meta(meta, sources)
@@ -180,22 +138,11 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
         previous = identifiers_for(c, album_id)
         _check_expected_identifiers(previous, expected_identifiers)
         identifiers = updated_identifiers(c, album_id, identifier_changes)
-        if unlink_expected is not None:
-            removals = _checked_unlinks(previous, unlink_expected)
-            if set(removals) & set(identifier_changes or {}):
-                raise ValueError('同一商品关联不能同时修改和解除')
-            for provider in removals:
-                identifiers.pop(provider, None)
-        changed = any(previous.get(p) != record for p, record in identifiers.items())
-        if changed:
-            before = _source_fields(c, album_id, get_meta(c, album_id)['sources'])
         if clear_tracks:
             c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
         if track_changes is not None:
             from .track_meta import save_changes
             save_changes(c, album_id, track_changes)
-        if changed:
-            _check_identifier_transition(previous, identifiers, before, _source_fields(c, album_id, provenance))
         put(c, album_id, cleaned, provenance, identifiers)
     result = {'meta': cleaned, 'sources': provenance}
     if expected_identifiers is not None:

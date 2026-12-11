@@ -7,7 +7,8 @@ import UiDialog from './ui/UiDialog.vue'
 import Cover from './Cover.vue'
 import UiCheckbox from './ui/UiCheckbox.vue'
 import TrackRemoveDialog from './TrackRemoveDialog.vue'
-import SavedIdentifiersDialog from './SavedIdentifiersDialog.vue'
+import {useExtensions} from '../extensions/host.js'
+import {Mount} from '../extension-contracts.js'
 import {albumFields,trackFields} from '../metadata-fields.js'
 const props=defineProps({sourceId:String}),emit=defineEmits(['close'])
 const l=useLibrary(),source=ref(null),target=ref(null),rows=ref([]),total=ref(0),page=ref(0),filter=ref(''),search=ref(''),searching=ref(false),candidatePage=ref(0),candidateTotal=ref(0),loading=ref(false),busy=ref(false),error=ref(''),choice=ref(''),metadataChoice=ref(''),metadataConflicts=ref([])
@@ -26,9 +27,19 @@ const conflict=computed(()=>source.value?.offset_ms!=null&&target.value?.offset_
 const metadataLabels=Object.fromEntries(trackFields.map(f=>[f.key,f.label])),albumLabels=Object.fromEntries(albumFields.map(f=>[f.key,f.label]))
 const mergePlan=ref(null),albumChoice=ref(''),albumMetadataChoice=ref(''),discardFields=ref(false)
 const albumPlan=computed(()=>mergePlan.value?.album_plan)
-const associationTarget=ref(null)
-function openSavedIdentifiers(side){associationTarget.value={albumId:albumPlan.value[side+'_id'],name:(side==='source'?source.value:target.value).album}}
-async function associationSaved(){associationTarget.value=null;if(target.value)await select(target.value.id)}
+const extensions=useExtensions()
+const associationActions=computed(()=>extensions?.actions(Mount.ALBUM_META_IDENTIFIERS)||[])
+let associationContext
+function openAssociation(action,side){
+  const album=side==='source'?source.value:target.value,oldId=source.value.id,targetId=target.value.id
+  const context={albumId:albumPlan.value[side+'_id'],name:album.album,source:album.source,field:'identifiers'}
+  associationContext=context
+  extensions.open(action,context,result=>{
+    if(associationContext!==context)return
+    associationContext=null
+    if(result&&source.value?.id===oldId&&target.value?.id===targetId)select(targetId)
+  },()=>{if(associationContext===context)associationContext=null})
+}
 const provenanceConflicts=computed(()=>{const fields=mergePlan.value?.[albumChoice.value==='merge'?'merged_provenance_conflicts':'provenance_conflicts']||[];return fields.filter(f=>!(f in (target.value?.saved_track_meta?.meta||{}))||(metadataConflicts.value.includes(f)&&metadataChoice.value==='source'))})
 const needsAlbumChoice=computed(()=>albumPlan.value?.has_data&&!albumPlan.value.remaining&&!albumChoice.value)
 const mergeBlocked=computed(()=>needsAlbumChoice.value||(albumChoice.value==='merge'&&albumPlan.value?.conflicts.length&&!albumMetadataChoice.value)||(provenanceConflicts.value.length&&!discardFields.value))
@@ -79,7 +90,7 @@ async function merge(){
   if(props.sourceId)emit('close');else{selected.value=selected.value.filter(id=>id!==source.value.id);await list(page.value)}
 }
 onMounted(()=>props.sourceId?openSource(props.sourceId):list())
-onBeforeUnmount(()=>{serial++;controller?.abort()})
+onBeforeUnmount(()=>{serial++;controller?.abort();if(associationContext&&extensions?.active.value?.context===associationContext)extensions.close();associationContext=null})
 </script>
 <template>
   <UiDialog :model-value="true" :title="source||sourceId?'合并记录':'失效曲目'" :dialog-class="source||sourceId?'track-merge-dialog merge-detail-dialog':'track-merge-dialog merge-index-dialog'" :busy="busy" @update:model-value="emit('close')">
@@ -121,7 +132,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
           </template>
           <details><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="merge-album-values"><strong>{{side==='source'?'旧专辑':'目标专辑'}}</strong><div v-for="(v,k) in albumPlan[side].meta" :key="k" class="small">{{albumLabels[k]||k}}：{{albumValue(albumPlan[side],k)}} · {{albumPlan[side].sources[k]}}</div><div v-for="(v,k) in albumPlan[side].identifiers" :key="k" class="small muted">{{k}}：{{Object.values(v).join(' / ')}}</div></div></details>
         </section>
-        <div v-if="albumPlan&&(albumPlan.identifier_conflicts.length||albumPlan.evidence_conflicts?.length||provenanceConflicts.length)" class="merge-offset"><template v-for="side in ['source','target']" :key="side"><button v-if="Object.keys(albumPlan[side].identifiers).length" class="btn" :disabled="busy||loading" @click="openSavedIdentifiers(side)">{{side==='source'?'旧专辑':'目标专辑'}}商品关联</button></template></div>
+        <div v-if="associationActions.length&&albumPlan&&(albumPlan.identifier_conflicts.length||albumPlan.evidence_conflicts?.length||provenanceConflicts.length)" class="merge-offset"><template v-for="side in ['source','target']" :key="side"><template v-if="Object.keys(albumPlan[side].identifiers).length"><button v-for="action in associationActions" :key="action.key" class="btn" :disabled="busy||loading" @click="openAssociation(action,side)">{{side==='source'?'旧专辑':'目标专辑'}}商品关联</button></template></template></div>
         <div v-if="provenanceConflicts.length" class="merge-album-plan"><strong class="error-text">曲目元数据的商品关联不一致</strong><p class="small">{{provenanceConflicts.map(k=>metadataLabels[k]).join('、')}} 的旧值无法沿用当前商品关联。</p><UiCheckbox v-model="discardFields" :disabled="busy">舍弃上述旧字段，保留目标值</UiCheckbox></div>
       </template>
       <p v-if="loading" class="muted small" role="status">正在加载…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
@@ -129,7 +140,6 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
     </div>
     <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)||mergeBlocked" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
   </UiDialog>
-  <SavedIdentifiersDialog v-if="associationTarget" :album-id="associationTarget.albumId" :name="associationTarget.name" @close="associationTarget=null" @saved="associationSaved"/>
   <TrackRemoveDialog v-if="removal" :ids="removal.ids" @close="removal=null" @removed="removed"/>
 </template>
 <style scoped>

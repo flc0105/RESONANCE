@@ -5,8 +5,8 @@ import {defaultGenres} from './genre.js'
 
 const sessions=new WeakMap()
 export function catalogSession(session){
-  if(!session)return {candidates:{}}
-  if(!sessions.has(session))sessions.set(session,{candidates:{}})
+  if(!session)return {candidates:{},links:{}}
+  if(!sessions.has(session))sessions.set(session,{candidates:{},links:{}})
   return sessions.get(session)
 }
 export function committedAssociation(session,links,identifiers){
@@ -14,6 +14,17 @@ export function committedAssociation(session,links,identifiers){
   for(const id of Object.keys(links))delete state.candidates[id]
   state.lastAssociation=Object.keys(links).at(-1)
   return {committedLinks:links,...(identifiers!==undefined?{committedIdentifiers:identifiers}:{})}
+}
+// Stage only accepted edits; the editor receives an opaque transaction callback.
+export function stagedEditorResult(result,session,save){
+  const state=catalogSession(session)
+  return {...result,stage(){
+    const links=result.links||{}
+    if(Object.entries(links).some(([p,ref])=>Object.hasOwn(state.links,p)&&state.links[p]!==ref))throw new Error('草稿包含不同商品的来源，请先保存当前元数据草稿')
+    if(!Object.keys(links).length)return
+    Object.assign(state.links,links)
+    return (payload,signal)=>save({...payload,links:{...state.links}},signal)
+  }}
 }
 export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'
 export const availableTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.AVAILABLE

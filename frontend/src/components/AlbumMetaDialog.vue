@@ -2,7 +2,6 @@
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Puzzle,RotateCcw,Trash2} from 'lucide-vue-next'
 import UiDialog from './ui/UiDialog.vue'
-import SavedIdentifiersDialog from './SavedIdentifiersDialog.vue'
 import {metadataSourceLabel} from '../metadata-source-labels.js'
 import UiTokenInput from './ui/UiTokenInput.vue'
 import UiSelect from './ui/UiSelect.vue'
@@ -70,24 +69,16 @@ function adoptDisplayedTags(){
   for(const t of trackRows.value)if(!Object.hasOwn(t.meta,key)&&!t.removedFields.has(key))adoptTag(t,key)
 }
 let alive=true
-const editorSession={},links={}
-let expectedIdentifiers=props.album.album_identifiers
-const savedAssociationOpen=ref(false),pendingUnlinks=ref({})
-function stageUnlinks(expected){pendingUnlinks.value=expected;savedAssociationOpen.value=false;error.value=''}
-function canAcquire(){if(!Object.keys(pendingUnlinks.value).length)return true;error.value='请先保存或撤销待解除的商品关联';return false}
-function openSavedAssociations(){if(Object.keys(links).length){error.value='请先保存当前元数据草稿';return}savedAssociationOpen.value=true}
-function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession,pendingLinks:links,expectedIdentifiers}}
+const editorSession={}
+let expectedIdentifiers=props.album.album_identifiers,commitDraft
+function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession,expectedIdentifiers}}
 function applyCommittedLinks(result){
   // Retain draft field evidence even when its association was committed separately.
   if(result?.committedIdentifiers!==undefined){expectedIdentifiers=result.committedIdentifiers;emit('association-changed',expectedIdentifiers)}
 }
 function applyEdits(result,scope,onlyField){
   applyCommittedLinks(result)
-  if(Object.entries(result?.links||{}).some(([p,ref])=>Object.hasOwn(links,p)&&links[p]!==ref)){
-    error.value='草稿包含不同商品的来源，请先保存当前元数据草稿';return []
-  }
-  const applied=[]
-  let changed=false
+  const applied=[],accepted=[]
   const allowed=scope==='album'?fields:trackFields
   const rows=new Map(trackRows.value.map(t=>[t.id,t]))
   for(const change of result?.edits||[]){
@@ -96,18 +87,25 @@ function applyEdits(result,scope,onlyField){
     if(operation===EditOperation.SET&&(typeof source!=='string'||!source.trim()))continue
     if(scope==='album'){
       if(operation!==EditOperation.SET||(field==='genre'?(!Array.isArray(value)||!value.length||value.some(v=>typeof v!=='string'||!v.trim())):(typeof value!=='string'||!value.trim())))continue
-      draft.value[field]=Array.isArray(value)?[...value]:value;sources.value[field]=source;applied.push(change);changed=true
+      accepted.push(change)
+    }else if(rows.has(trackId)&&(operation===EditOperation.CLEAR||operation===EditOperation.SET&&Array.isArray(value)&&value.length&&value.every(v=>typeof v==='string'&&v.trim())))accepted.push(change)
+  }
+  if(accepted.length&&result.stage){
+    try{commitDraft=result.stage()||commitDraft}catch(e){error.value=e.message;return []}
+  }
+  for(const change of accepted){
+    const {field,operation,value,source,trackId}=change
+    if(scope==='album'){
+      draft.value[field]=Array.isArray(value)?[...value]:value;sources.value[field]=source;applied.push(change)
     }else{
-      const t=rows.get(trackId);if(!t)continue
-      if(operation===EditOperation.CLEAR){clearTrackValue(t,field);changed=true}
-      else if(operation===EditOperation.SET&&Array.isArray(value)&&value.length&&value.every(v=>typeof v==='string'&&v.trim())){t.meta[field]=[...value];t.sources[field]=source;t.dirty=true;applied.push(change);changed=true}
+      const t=rows.get(trackId)
+      if(operation===EditOperation.CLEAR)clearTrackValue(t,field)
+      else{t.meta[field]=[...value];t.sources[field]=source;t.dirty=true;applied.push(change)}
     }
   }
-  if(changed)Object.assign(links,result.links||{})
   return applied
 }
 function fetchTrackField(action){
-  if(!canAcquire())return
   commitTokens()
   const f=currentField.value
   extensions.open(action,{...editorContext(),field:f.action},result=>{
@@ -117,7 +115,6 @@ function fetchTrackField(action){
   })
 }
 function editAssociation(action){
-  if(!canAcquire())return
   extensions.open(action,{...editorContext(),field:'identifiers'},result=>{
     if(!alive||busy.value)return
     applyCommittedLinks(result)
@@ -140,7 +137,6 @@ function fieldSourceOptions(value){return suppliedSources.value.some(p=>p.value=
 onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
-  if(!canAcquire())return
   commitTokens()
   extensions.open(action,{...editorContext(),field},result=>{
     if(!alive||busy.value)return
@@ -148,7 +144,6 @@ function fetchField(field,action){
   })
 }
 async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
-  if(!canAcquire())return
   const action=batchActions.value[0]
   if(!action||busy.value||trackLoading.value)return
   commitTokens();busy.value=true;fetchingAll.value=true;error.value='';allNotice.value='';allMissing.value=[]
@@ -192,7 +187,8 @@ async function save(){
   if(busy.value||trackLoading.value)return
   commitTokens();adoptDisplayedTags();busy.value=true;error.value=''
   try{
-    const data=await api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',{meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(Object.keys(links).length?{links}:{}),...(Object.keys(pendingUnlinks.value).length?{unlink_expected:pendingUnlinks.value}:{}),...(expectedIdentifiers!==undefined?{expected_identifiers:expectedIdentifiers}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})},controller.signal)
+    const payload={meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(expectedIdentifiers!==undefined?{expected_identifiers:expectedIdentifiers}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})}
+    const data=await (commitDraft?commitDraft(payload,controller.signal):api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',payload,controller.signal))
     if(alive)emit('saved',data,clearTracks.value||trackChanges.value.length>0)
   }catch(e){if(alive)error.value=e.message}
   finally{if(alive)busy.value=false}
@@ -203,7 +199,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
   <UiDialog :model-value="true" title="编辑专辑元数据" dialog-class="album-meta-dialog" :description="album.album+' · '+(album.albumartist||album.artist||'')" :busy="busy" @update:model-value="v=>{if(!v)emit('close')}">
     <div class="album-meta-toolbar">
       <div class="album-meta-tabs" role="group" aria-label="元数据范围"><button class="btn" :class="{primary:tab==='album'}" :aria-pressed="tab==='album'" :disabled="busy" @click="switchTab('album')">专辑</button><button class="btn" :class="{primary:tab==='tracks'}" :aria-pressed="tab==='tracks'" :disabled="busy" @click="switchTab('tracks')">曲目</button></div>
-      <div class="album-associations"><button type="button" class="btn" :disabled="busy" @click="openSavedAssociations">{{associationActions.length?'已保存关联':'平台商品关联'}}<small v-if="Object.keys(pendingUnlinks).length" class="muted"> · 待解除 {{Object.keys(pendingUnlinks).length}}</small></button><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><div class="album-meta-bulk-actions"><button v-if="batchActions.length" type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button><button type="button" class="btn" :disabled="busy||trackLoading||(tab==='tracks'&&!trackLoaded)" @click="clearAll"><Trash2 class="ic"/>一键清空</button></div></div>
+      <div class="album-associations"><button v-for="a in associationActions" :key="a.key" type="button" class="btn" :disabled="busy" @click="editAssociation(a)">{{a.label}}</button><div class="album-meta-bulk-actions"><button v-if="batchActions.length" type="button" class="btn" :disabled="busy||trackLoading" @click="fetchAll()"><Puzzle class="ic"/>{{fetchingAll?'获取中…':'一键获取'}}</button><button type="button" class="btn" :disabled="busy||trackLoading||(tab==='tracks'&&!trackLoaded)" @click="clearAll"><Trash2 class="ic"/>一键清空</button></div></div>
     </div>
     <div v-if="allNotice" class="album-meta-batch" role="status"><span>{{allNotice}}</span><details v-if="allMissing.length"><summary>未获取 {{allMissing.length}} 项</summary><ul><li v-for="(item,i) in allMissing" :key="i">{{item}}</li></ul></details></div>
     <template v-if="tab==='album'">
@@ -240,7 +236,6 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
     <template #footer><button class="btn" :disabled="busy" @click="emit('close')">取消</button><button class="btn primary" :disabled="busy||trackLoading" @click="save">{{busy&&!fetchingAll?'保存中…':'保存'}}</button></template>
   </UiDialog>
-  <SavedIdentifiersDialog v-if="savedAssociationOpen" :album-id="albumId" :name="album.album" :source-options="suppliedSources" :draft-unlinks="pendingUnlinks" @close="savedAssociationOpen=false" @stage="stageUnlinks"/>
 </template>
 <style scoped>
 :global(.ui-dialog.album-meta-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.album-meta-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.album-meta-dialog .ui-dialog-head),:global(.album-meta-dialog .ui-dialog-footer){flex:none}:global(.album-meta-dialog .ui-dialog-content){min-height:0;overflow:auto}

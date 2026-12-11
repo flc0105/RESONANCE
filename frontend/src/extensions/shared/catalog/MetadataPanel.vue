@@ -9,7 +9,7 @@ import {dispatch} from '../../dispatch.js'
 import {defaultGenres} from './genre.js'
 import {albumFields,trackFields} from '../../../metadata-fields.js'
 import {FieldStatus,MetadataAction,ProductMatch} from './contracts.js'
-import {catalogSession,committedAssociation,singleEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
+import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
 const props=defineProps({context:{type:Object,required:true},selectYear:Boolean})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
@@ -26,11 +26,13 @@ const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
-const {editorSession,pendingLinks,preflightMissing,expectedIdentifiers,...requestContext}=props.context
+const {editorSession,pendingLinks:preflightLinks,preflightMissing,expectedIdentifiers,...requestContext}=props.context
+const pendingLinks=preflightLinks??session.links
 const providerDetails=ref([])
 const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
 const providers=ref([]),provider=ref('')
 const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
+const storedOnly=computed(()=>local.value?.storedOnlyProviders?.includes(provider.value)||false)
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
@@ -42,7 +44,8 @@ const searchOptions=computed(()=>{
 })
 const controller=new AbortController();let noticeTimer=null,noticeVersion=0
 const valid=()=>!controller.signal.aborted
-const call=(action,params={},signal=controller.signal)=>dispatch(fieldMode?'metadata-manager':'organizer',action,{...requestContext,...params},signal)
+const dispatchAction=(action,params,signal)=>dispatch(fieldMode?'metadata-manager':'organizer',action,params,signal)
+const call=(action,params={},signal=controller.signal)=>dispatchAction(action,{...requestContext,...params},signal)
 const providerName=computed(()=>descriptor.value.sourceLabel||descriptor.value.label||provider.value)
 function nameOf(p){const d=providerDetails.value.find(d=>d.id===p);return d?.sourceLabel||d?.label||p}
 function dismissNotice(){noticeVersion++;clearTimeout(noticeTimer);notice.value='';retryNotice.value=null}
@@ -139,14 +142,15 @@ async function useCached(value,ref){
   if(fieldMode&&!associationMode&&data.requestedField!==field&&data.albumFieldResults?.[field]?.status===FieldStatus.UNAVAILABLE){await fetchMetadata(data.url);return true}
   setMetadata(data);return true
 }
-function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]}
+function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]|| (associationMode&&local.value?.identifiers?.[value]?Object.values(local.value.identifiers[value]).join(' / '):'')}
 function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||local.value?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||''}
 async function initial(){
   const data=await request(MetadataAction.CONTEXT,{})
   if(!valid()||!data)return
   local.value=data;keyword.value=associationMode?searchOptions.value[0].term:`${data.artist} ${data.album}`
   providerDetails.value=data.providerDetails||[]
-  providers.value=data.providers||[]
+  providers.value=[...new Set([...(data.providers||[]),...(associationMode?data.storedOnlyProviders||[]:[])])]
+  if(associationMode)for(const id of data.storedOnlyProviders||[])if(!providerDetails.value.some(p=>p.id===id))providerDetails.value.push({id,label:id})
   const source=String(props.context.source||'').toLowerCase()
   const native=providerDetails.value.find(p=>p.enabled&&p.nativeSources?.includes(source))?.id
   provider.value=associationMode
@@ -165,6 +169,7 @@ async function loadProvider(){
   const current=provider.value
   if(!current)return
   loadedProviders.add(current)
+  if(storedOnly.value){url.value=savedLink(current);return}
   if(associationMode&&cancelledAssociations.has(current)){url.value='';return}
   const selected=associationMode&&associationCandidates.value[current]
   if(selected){url.value=selected.url;setMetadata(selected);return}
@@ -187,7 +192,7 @@ async function search(value=keyword.value){
   return searchProvider(provider.value,typeof value==='string'?value:keyword.value)
 }
 async function searchProvider(p,term){
-  if(!valid()||globalBusy.value||Object.hasOwn(pending.value,p)||!local.value||!p||!term.trim())return
+  if(!valid()||globalBusy.value||Object.hasOwn(pending.value,p)||!local.value||!p||local.value.storedOnlyProviders?.includes(p)||!term.trim())return
   patchTab(p,{keyword:term,candidates:[]});if(!associationMode)setMetadata(null)
   const params={provider:p,keyword:term}
   const data=await request(MetadataAction.SEARCH,params,retryLookup(p,MetadataAction.SEARCH,params))
@@ -203,11 +208,11 @@ async function searchProvider(p,term){
 async function searchAll(){
   if(!associationMode||anyBusy.value||!local.value||!keyword.value.trim())return
   const term=keyword.value
-  await Promise.all(providers.value.map(p=>searchProvider(p,term)))
+  await Promise.all(providers.value.filter(p=>!local.value.storedOnlyProviders?.includes(p)).map(p=>searchProvider(p,term)))
 }
 async function fetchMetadata(value,refresh=false){
   const p=provider.value
-  if(busy.value||!local.value||!p||!value.trim())return
+  if(busy.value||storedOnly.value||!local.value||!p||!value.trim())return
   if(!associationMode)setMetadata(null);url.value=value
   const params={provider:p,url:value,...(refresh?{refresh:true}:{})}
   const data=await request(MetadataAction.FETCH,params,retryLookup(p,MetadataAction.FETCH,params))
@@ -263,7 +268,8 @@ async function commitAssociation(links){
   if(Object.entries(links).some(([p,ref])=>pendingLinks&&Object.hasOwn(pendingLinks,p)&&pendingLinks[p]!==ref&&(ref===null||pendingLinks[p]!==associationCandidates.value[p]?.url))){
     error.value='请先保存当前元数据草稿';return
   }
-  const data=await request(MetadataAction.ASSOCIATE,{links,...(expectedIdentifiers!==undefined?{expectedIdentifiers}:{})})
+  const snapshot=expectedIdentifiers??local.value?.identifiers
+  const data=await request(MetadataAction.ASSOCIATE,{links,...(snapshot!==undefined?{expectedIdentifiers:snapshot}:{})})
   if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links,data.identifiers))
 }
 // Discard this dialog's selection without unlinking the saved product or changing other tabs.
@@ -282,16 +288,17 @@ function acceptField(){
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
   }
   const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value)
-  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',result))
+  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>dispatchAction(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal))))
 }
 onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})
 </script>
 <template>
   <div ref="top" class="organizer">
-    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small><button v-if="associationMode" type="button" class="org-association-search-all" :disabled="anyBusy||!providers.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/>一键搜索</button></div>
-    <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&local?.links?.[p]" class="muted"> · 已关联</small></button></div>
+    <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small><button v-if="associationMode" type="button" class="org-association-search-all" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/>一键搜索</button></div>
+    <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 暂不提供 {{fieldLabels[field]}}</p>
+    <div v-if="storedOnly" class="org-card"><span>{{savedLink(provider)}}</span><small class="muted">仅可解除已保存关联</small></div>
     <div v-if="metadata" class="org-card">
       <div class="org-status org-product-head"><strong class="org-product-title"><span>{{metadata.artist}} — {{metadata.title}}</span><small v-if="matchLabel(metadata)" class="pill org-match-tag" :class="{'org-match-exact':metadata.match===ProductMatch.EXACT}">{{matchLabel(metadata)}}</small></strong><div class="org-product-actions"><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button><button v-if="associationMode" type="button" class="icon-btn" title="取消选择" aria-label="取消选择" :disabled="busy" @click="cancelAssociationSelection"><X class="ic"/></button></div></div>
       <span>{{descriptor.dateLabel||'发行日期'}}：{{metadata.date||'—'}}</span>
@@ -335,19 +342,19 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
       </details>
       <details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details>
     </div>
-    <div class="org-keyword-field">
+    <div v-if="!storedOnly" class="org-keyword-field">
       <div v-if="associationMode&&local" class="org-search-caption">
         <label for="association-search-keyword">搜索关键词</label>
         <span class="org-search-links">
           <button v-for="(option,i) in searchOptions" :key="i" type="button" class="org-search-link" :disabled="busy||!option.term" @click="keyword=option.term">{{option.label}}</button>
         </span>
       </div>
-      <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
+      <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||storedOnly||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
     </div>
-    <label>{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
+    <label v-if="!storedOnly">{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong class="org-product-title"><span>{{c.title}} · {{c.artist}}</span><small v-if="matchLabel(c)" class="pill org-match-tag" :class="{'org-match-exact':c.match===ProductMatch.EXACT}">{{matchLabel(c)}}</small></strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><small v-if="!descriptor.audioDetails&&catalogAudioSpec(c)" class="muted">{{catalogAudioSpec(c)}}</small><small v-if="c.upc" class="muted">UPC：{{c.upc}}</small><small v-if="c.firstIsrc" class="muted">首曲 ISRC：{{c.firstIsrc}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <p v-if="associationMode" class="muted small">保存或解除关联立即生效，不随外层草稿取消。</p>
+    <p v-if="associationMode" class="muted small">保存或解除关联立即生效，不随外层草稿取消。解除后保留元数据及来源名称，移除商品证据。</p>
     <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
     <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>

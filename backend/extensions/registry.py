@@ -24,16 +24,7 @@ EXTENSIONS = {
 }
 
 
-def normalize_identifiers(library, changes):
-    from .catalog.identifiers import normalize_links
-    from .catalog.registry import registry_for
-    return normalize_links(changes, registry_for(library.data))
-
-
 def register_extensions(app, library):
-    # The standard metadata route accepts opaque identifier records. Only the
-    # extension boundary interprets the external product-reference payload.
-    app.extensions['album_identifier_normalizer'] = lambda changes: normalize_identifiers(library, changes)
     state = ExtensionState(library.data / 'extensions.json', EXTENSIONS, library)
 
     @app.get('/api/extensions')

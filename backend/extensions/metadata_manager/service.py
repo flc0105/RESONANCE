@@ -6,14 +6,14 @@ from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from ...library import atomic_json, norm
 from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
-from ...album_meta import save_identifiers, FIELDS as ALBUM_FIELDS
+from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
 from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
-from ..catalog.identifiers import product_ref, links_for, links_from_identifiers, normalize_links
+from ..catalog.identifiers import product_ref, links_from_identifiers, normalize_links
 from ..catalog.registry import ID
 
 POLICY_PRESET = json.loads(Path(__file__).with_name('source-policy.json').read_text(encoding='utf-8'))
@@ -47,7 +47,7 @@ class MetadataManager:
         self.metadata = OnlineMetadata(library.data)
         qobuz = self.metadata.adapter('qobuz')
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
-                        MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
+                        MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
                         MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply, MetadataAction.AUDIT: self.audit,
                         MetadataAction.QOBUZ_SETTINGS_GET: qobuz.connection.get_settings, MetadataAction.QOBUZ_SETTINGS_SAVE: qobuz.connection.save_settings,
                         MetadataAction.QOBUZ_SETTINGS_DISCOVER: qobuz.connection.discover, MetadataAction.QOBUZ_SETTINGS_TEST: qobuz.connection.test_connection}
@@ -102,9 +102,13 @@ class MetadataManager:
         if not isinstance(album_id,str) or not album_id:
             raise ValueError('请选择专辑')
         with self.library.db() as c:
-            links=links_for(c,album_id,self.metadata.registry)
+            identifiers=identifiers_for(c,album_id)
+            links=links_from_identifiers(identifiers,self.metadata.registry)
             rows=c.execute('SELECT id,albumartist,album,title,disc,track,source,codec,bits,rate,channels,duration,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
-        if not rows: raise KeyError('专辑不存在')
+            if not rows and params.get('field') == 'identifiers' and not include_tracks:
+                old=c.execute('SELECT albumartist,album FROM tracks WHERE album_id=? LIMIT 1',(album_id,)).fetchone()
+            else: old=None
+        if not rows and (params.get('field') != 'identifiers' or include_tracks or not identifiers): raise KeyError('专辑不存在')
         catalogs,ids=set(),set()
         qobuz_ids=[]
         for row in rows:
@@ -116,7 +120,7 @@ class MetadataManager:
             qobuz_ids.append(qobuz_tag_id(fields))
         providers=self.providers(params)
         links={p:ref for p,ref in links.items() if not self.metadata.registry.is_supplemental(p) or p in providers}
-        result=dict(artist=rows[0]['albumartist'],album=rows[0]['album'],catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=providers,registrySignature=self.metadata.registry.signature())
+        result=dict(artist=rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),album=rows[0]['album'] if rows else (old['album'] if old else params.get('name','')),catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=providers,registrySignature=self.metadata.registry.signature())
         if params.get('field') != 'identifiers':
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
@@ -124,22 +128,45 @@ class MetadataManager:
             result['preferredProvider'] = next((p for p in order if p in result['providers'] and self.metadata.registry.supports(p, scope, key)), '')
             result['providerDetails']=self.metadata.registry.describe(scope,key)
         else:
-            result['providerDetails']=self.metadata.registry.describe()
-        if qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
+            result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
+            result['identifiers']=identifiers
+            result['storedOnlyProviders']=[p for p in identifiers if not rows or p not in providers]
+            if not rows: result['providers']=[]
+        if qobuz_ids and qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
         if include_tracks: result['trackRows']=[dict(row) for row in rows]
         return result
 
     def associate_metadata(self, params):
         changes = params.get('links')
-        if not isinstance(changes, dict) or not changes or set(changes) - set(self.providers({'field': 'identifiers'})):
-            raise ValueError('无效平台商品关联')
         album_id = params.get('albumId')
         if not isinstance(album_id, str) or not album_id:
             raise ValueError('请选择专辑')
+        if not isinstance(changes, dict) or not changes:
+            raise ValueError('无效平台商品关联')
         registry = self.metadata.registry
-        identifiers = save_identifiers(self.library, album_id, normalize_links(changes, registry), expected=params.get('expectedIdentifiers'))
+        with self.library.db() as c:
+            current = identifiers_for(c, album_id)
+        additions = {p: ref for p, ref in changes.items() if ref is not None}
+        removals = {p: None for p, ref in changes.items() if ref is None}
+        if set(additions) - set(self.providers({'field': 'identifiers'})) or set(removals) - set(current):
+            raise ValueError('无效平台商品关联')
+        records = {**normalize_links(additions, registry), **removals}
+        expected = params.get('expectedIdentifiers')
+        identifiers = save_identifiers(self.library, album_id, records, expected=current if expected is None else expected)
         links = links_from_identifiers(identifiers, registry)
         return {'association': True, 'links': {provider: links.get(provider) for provider in changes}, 'identifiers': identifiers}
+
+    def save_metadata(self, params):
+        """Commit adopted online fields and canonical product evidence together."""
+        album_id = params.get('albumId')
+        if not isinstance(album_id, str) or not album_id:
+            raise ValueError('请选择专辑')
+        changes = params.get('links')
+        if not isinstance(changes, dict) or not changes or any(ref is None for ref in changes.values()):
+            raise ValueError('无效平台商品关联')
+        records = normalize_links(changes, self.metadata.registry)
+        return save_meta(self.library, album_id, params.get('meta'), params.get('sources'), params.get('track_changes'), records,
+                         clear_tracks=params.get('clear_tracks', False), expected_identifiers=params.get('expected_identifiers'))
 
     def search_metadata(self,params):
         self.check_provider(params)
