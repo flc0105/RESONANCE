@@ -1,3 +1,10 @@
+## v0.1.243 — Hidden media paths and copy cleanup
+
+- Python targeted suite (file locations, organizer, library, scan, collections, FLAC manager): 89 tests, 87 passed, 2 skipped. Covers hidden directories, AppleDouble generated during copy, direct hidden paths, stale hidden index rows, visible conflicts, empty directory moves, and rollback. Full Python discovery exceeded execution time limit; no complete result.
+- Full Node suite: 374 tests, 373 passed, 1 existing FLAC import-path failure (`frontend/tests/flac-format.test.js`). Syntax checks passed for all 24 changed Python/Vue source and test files. Vite build attempted: vite not found; browser validation unavailable.
+- Reviewed approved A/B copy changes; retained A10 and existing confirmation behavior. Rewrote both README files; historical CHANGELOG and TEST-REPORT entries retained.
+- Incremental ZIP verified by CRC and independent overlay against v242: 28 changed files, no additions or deletions, 347 project files byte-identical.
+
 ## v0.1.242 — Association toolbar placement
 
 - Metadata editor/panel Node suite: 68/68 passed; full Node suite: 373 passed, 1 historical FLAC import failure reproduced on v241. Shared UiTabs, raw copy and previous scope tests pass. Changed Vue script syntax passed. Vite build blocked by missing Vite; browser rendering not tested. Backend unchanged; Python tests not rerun.

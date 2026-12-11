@@ -70,7 +70,7 @@ onMounted(refresh)
       <div v-if="filtered.length>pageSize" class="downloads-toolbar downloads-pagination"><button class="btn" :disabled="localPage===0" @click="localPage--">上一页</button><span class="muted small">{{localPage+1}} / {{Math.ceil(filtered.length/pageSize)}}</span><button class="btn" :disabled="(localPage+1)*pageSize>=filtered.length" @click="localPage++">下一页</button></div>
     </div>
     <p v-if="error" class="notice error-text downloads-error" role="alert">{{error}}</p>
-    <UiDialog :model-value="!!deleteIds.length" title="删除下载" description="只删除本设备下载，不影响服务器文件。" :busy="deleting" @update:model-value="v=>{if(!v)deleteIds=[]}"><p>删除 {{deleteIds.length}} 首曲目？</p><template #footer><button class="btn" :disabled="deleting" @click="deleteIds=[]">取消</button><button class="btn primary" :disabled="deleting" @click="confirmDelete">删除</button></template></UiDialog>
+    <UiDialog :model-value="!!deleteIds.length" title="删除下载" description="删除本设备的下载文件。" :busy="deleting" @update:model-value="v=>{if(!v)deleteIds=[]}"><p>删除 {{deleteIds.length}} 首曲目？</p><template #footer><button class="btn" :disabled="deleting" @click="deleteIds=[]">取消</button><button class="btn primary" :disabled="deleting" @click="confirmDelete">删除</button></template></UiDialog>
   </section>
 </template>
 <style scoped>

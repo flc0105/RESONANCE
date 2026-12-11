@@ -123,7 +123,7 @@ def apply_layout(audio, s, layout):
     actual_layout=[r for r in requested if r['code']!=1]+[{'index':None,'code':1}]
     original_pads=[{'index':i,'length':len(b.data)} for i,b in enumerate(s.blocks) if b.code==1]
     if len(pads)!=1 or requested[-1]['code']!=1 or len(original_pads)!=1 or original_pads[0]['index']!=len(s.blocks)-1:
-        diff['padding_layout']={'before':original_pads,'requested':pads,'after':[{'position':len(actual_layout),'length':length}], 'note':'Mutagen writes one terminal Padding block (0 bytes when removed).'}
+        diff['padding_layout']={'before':original_pads,'requested':pads,'after':[{'position':len(actual_layout),'length':length}], 'note':'保存为末尾单个 Padding（全部删除时为 0 bytes）。'}
     if 'block_layout' in diff:
         diff['block_layout']['after']=[dict(r, name=NAMES.get(r['code'],'UNKNOWN')) for r in actual_layout]
         diff['block_layout']['before']=[dict(r,name=NAMES.get(r['code'],'UNKNOWN')) for r in before]

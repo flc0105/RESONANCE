@@ -57,7 +57,7 @@ onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);controller?.abort();if(sc
 </script>
 <template>
   <div class="scan-report">
-    <div class="scan-report-scope"><ShieldCheck :size="24"/><div><strong>{{context.name||(context.albumId?'专辑':'目录')}}</strong><p class="muted">{{context.albumId?'整个专辑':'当前目录及子目录'}} · 已索引曲目 · 只读检查</p></div></div>
+    <div class="scan-report-scope"><ShieldCheck :size="24"/><div><strong>{{context.name||(context.albumId?'专辑':'目录')}}</strong><p class="muted">{{context.albumId?'整个专辑':'当前目录及子目录'}} · 已索引曲目</p></div></div>
     <div v-if="!report" class="scan-report-intro"><p>{{intro}}</p><button class="btn primary" :disabled="busy" @click="start">{{busy?'正在准备…':'开始检查'}}</button></div>
     <template v-else>
       <div class="scan-report-progress" role="status">

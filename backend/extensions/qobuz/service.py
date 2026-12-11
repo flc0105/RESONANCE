@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from mutagen.flac import FLAC
 
 from ...library import atomic_json, safe_path
+from ...media_paths import hidden_media_path
 from ..qobuz_provider.client import Client, Cancelled, ProviderError, album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
@@ -29,7 +30,7 @@ FORMATS = (6, 7, 27)
 
 
 def leaf(value):
-    if (not isinstance(value, str) or not value.strip() or value.startswith('.') or value != value.strip()
+    if (not isinstance(value, str) or not value.strip() or hidden_media_path(value) or value in ('.', '..') or value != value.strip()
             or value.endswith('.') or re.search(r'[/\\:*?"<>|\x00-\x1f\x7f]',value)
             or len(value.encode('utf-8')) > 240):
         raise ValueError('无效目录名或文件名')

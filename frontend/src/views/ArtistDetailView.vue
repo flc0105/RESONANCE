@@ -167,9 +167,9 @@ async function saveAliases(){
         <div v-for="(alias,i) in aliasDraft" :key="alias" class="alias-chip"><span>{{alias}}</span><button type="button" class="icon-btn" :aria-label="'移除 '+alias" :disabled="aliasBusy" @click="removeAlias(i)"><X class="ic"/></button></div>
       </div>
       <div class="alias-entry"><input v-model="aliasInput" data-autofocus class="field" aria-label="别名" placeholder="输入别名" :disabled="aliasBusy" @input="aliasMerges=[];aliasMergePlan=null;aliasChoices={};aliasError=''" @keydown.enter.prevent="addAlias"><button type="button" class="btn" :disabled="aliasBusy||!aliasInput.trim()||aliasInput.trim()===artist.name||aliasDraft.includes(aliasInput.trim())" @click="addAlias"><Plus class="ic"/>添加</button></div>
-      <p class="alias-hint">这些名称用于艺术家归类及搜索，不修改原始音乐标签。</p>
+      <p class="alias-hint">别名用于艺术家归类及搜索。</p>
       <ArtistMergePreview v-if="aliasMergePlan" :plan="aliasMergePlan" v-model:choices="aliasChoices" :busy="aliasBusy"/>
-      <p v-if="aliasMerges.length" class="alias-hint alias-merge" role="status">{{aliasMerges.join('、')}} 已是独立艺术家。确认后将其归并到 {{artist.name}}，原音乐标签不变。</p>
+      <p v-if="aliasMerges.length" class="alias-hint alias-merge" role="status">{{aliasMerges.join('、')}} 已是独立艺术家。确认后将其归并到 {{artist.name}}。</p>
       <p v-if="aliasError" class="error-text" role="alert">{{aliasError}}</p>
     </div>
     <template #footer><button type="button" class="btn" :disabled="aliasBusy" @click="aliasOpen=false">取消</button><button type="button" class="btn primary" :disabled="aliasBusy||l.scan?.running" @click="saveAliases">{{aliasMerges.length?'确认归并':'保存'}}</button></template>

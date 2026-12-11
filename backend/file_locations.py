@@ -34,17 +34,17 @@ def file_stamp(path):
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
-def location(root, relative, *, exists=False, allow_hidden=False):
+def location(root, relative, *, exists=False):
     base = Path(root['path']).resolve(strict=True)
     rel = Path(relative)
-    if not relative or rel.is_absolute() or '..' in rel.parts or rel == Path('.') or (not allow_hidden and hidden_media_path(rel)):
+    if not relative or rel.is_absolute() or '..' in rel.parts or rel == Path('.') or hidden_media_path(rel):
         raise ValueError('无效文件位置')
     p = base
     for part in rel.parts:
         p = p / part
         if p.is_symlink():
             raise ValueError(f'不支持符号链接：{p}')
-    if exists and not allow_hidden:
+    if exists:
         return safe_path(base, rel)
     if not p.resolve(strict=exists).is_relative_to(base):
         raise ValueError('目标超出音乐库')
@@ -100,7 +100,7 @@ def same_location(source, dest):
     return not (source.name in names and dest.name in names)
 
 
-def validate_locations(library, entries, c=None, *, allow_hidden=False):
+def validate_locations(library, entries, c=None):
     """Validate an immutable plan without writing. Return resolved paths."""
     result = []
     destinations = set()
@@ -115,8 +115,8 @@ def validate_locations(library, entries, c=None, *, allow_hidden=False):
             st = directory.stat()
             if not directory.is_dir() or [st.st_dev, st.st_ino] != entry['target_stamp']:
                 raise ValueError('目标目录已变化，请重新预览')
-        source = location(r, entry['rel'], exists=True, allow_hidden=allow_hidden)
-        dest = location(target, entry['target'], exists=False, allow_hidden=allow_hidden)
+        source = location(r, entry['rel'], exists=True)
+        dest = location(target, entry['target'], exists=False)
         if file_stamp(source) != entry['stamp']:
             raise ValueError(f'源文件已变化，请重新预览：{source}')
         unchanged = same_location(source, dest)
@@ -129,7 +129,7 @@ def validate_locations(library, entries, c=None, *, allow_hidden=False):
         for parent in dest.parents:
             if parent.exists() and not parent.is_dir():
                 raise ValueError(f'目标上级不是目录：{parent}')
-        if c is not None and source.suffix.lower() in EXT and not hidden_media_path(entry['rel']):
+        if c is not None and source.suffix.lower() in EXT:
             tid = ident(target['id'], entry['target'])
             if c.execute('SELECT 1 FROM tracks WHERE id=? OR (root=? AND rel=?)',
                          (tid, target['id'], entry['target'])).fetchone():
@@ -157,21 +157,21 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
         try:
             with library.db() as c:
                 c.execute('BEGIN IMMEDIATE')
-                plan = validate_locations(library, entries, c, allow_hidden=tree is not None)
+                plan = validate_locations(library, entries, c)
                 if tree is not None:
                     # Exclusive directory creation prevents merging into another tree.
                     for source, dest, stamp in tree.directories:
                         if directory_stamp(tree.target_base) != tree.target_stamp:
                             raise ValueError('目标目录已变化，请重试')
                         # Revalidate destination containment and symlink policy.
-                        location(tree.target_root, dest.relative_to(Path(tree.target_root['path']).resolve()).as_posix(), allow_hidden=True)
+                        location(tree.target_root, dest.relative_to(Path(tree.target_root['path']).resolve()).as_posix())
                         if directory_stamp(source) != stamp:
                             raise ValueError('源目录已变化，请重试')
                         dest.mkdir()
                         created_dirs.append(dest)
                 for entry, source, dest, target in plan:
                     # Recheck immediately before creating destination directories.
-                    validate_locations(library,[entry],c,allow_hidden=tree is not None)
+                    validate_locations(library,[entry],c)
                     missing = []
                     parent = dest.parent
                     while not parent.exists():
@@ -187,7 +187,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                 metadata_moves = []
                 # Artwork and sidecars must be in place before audio indexing.
                 for entry, source, dest, target in plan:
-                    if source.suffix.lower() not in EXT or hidden_media_path(entry['rel']):
+                    if source.suffix.lower() not in EXT:
                         continue
                     if entry.get('copy'):
                         raise ValueError('音频必须移动而非复制')
@@ -226,13 +226,23 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                         source.unlink()
                         removed.append((source, dest))
                 if tree is not None:
-                    # Remove only empty directories, deepest first. A newly added
-                    # file stops the operation instead of being silently discarded.
+                    # Remove empty directories deepest first. Keep ignored entries at
+                    # their original locations; new visible files still abort the move.
+                    retained = set()
                     for source, dest, stamp in reversed(tree.directories):
                         if directory_stamp(source) != stamp:
                             raise ValueError('源目录已变化，请重试')
-                        source.rmdir()
-                        removed_dirs.append((source, dest))
+                        try:
+                            source.rmdir()
+                        except OSError as exc:
+                            if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                                raise
+                            remaining = list(source.iterdir())
+                            if not remaining or any(not hidden_media_path(p.name) and p not in retained for p in remaining):
+                                raise
+                            retained.add(source)
+                        else:
+                            removed_dirs.append((source, dest))
                     # A stale missing track under the old tree remains recoverable,
                     # but it can no longer be advertised as an available file.
                     prefix = tree.relative + '/'
@@ -292,7 +302,7 @@ def _directory(root, rel):
 
 def _name(value):
     if (not isinstance(value, str) or not value.strip() or value in ('.', '..')
-            or value.startswith('.') or any(c in value for c in ('/', '\\', '\x00'))):
+            or hidden_media_path(value) or any(c in value for c in ('/', '\\', '\x00'))):
         raise ValueError('请输入有效的文件或目录名称（不含路径分隔符）')
     return value
 
@@ -366,6 +376,7 @@ def manage_location(library, request):
         def add_directory(src, dst):
             dirs.append((src, dst, directory_stamp(src)))
             for child in src.iterdir():
+                if hidden_media_path(child.name): continue
                 if child.is_symlink():
                     raise ValueError(f'不支持移动包含符号链接的目录：{child.name}')
                 if child.is_dir(): add_directory(child, dst/child.name)
@@ -375,7 +386,9 @@ def manage_location(library, request):
             # Refuse stale target index records even if the destination is absent.
             prefix = target_rel+'/'
             with library.db() as c:
-                if c.execute('SELECT 1 FROM tracks WHERE root=? AND rel>=? AND rel<? LIMIT 1', (target['id'],prefix,prefix[:-1]+'0')).fetchone():
+                if any(not hidden_media_path(row[0]) for row in c.execute(
+                        'SELECT rel FROM tracks WHERE root=? AND rel>=? AND rel<?',
+                        (target['id'],prefix,prefix[:-1]+'0'))):
                     raise ValueError('目标目录存在旧索引记录，请先处理失效曲目')
         else:
             add_file(source, dest)

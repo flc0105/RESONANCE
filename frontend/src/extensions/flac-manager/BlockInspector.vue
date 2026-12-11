@@ -52,7 +52,7 @@ function padding(value){const n=Number(value);if(value.trim()===''||!Number.isIn
       <div :inert="!compatible"><TagEditor :drafts="drafts" @changed="changed"/></div>
     </div>
     <ArtworkEditor v-if="block?.code===6" :key="block.id" :block="block" :snapshot="snapshot" :drafts="drafts" :editable="compatible" @changed="changed"/>
-    <div v-if="block?.code===1" class="fm-tab fm-form"><label>Padding Length (bytes)<input class="field" type="number" min="0" max="16777215" step="1" :disabled="!compatible" :value="padValues.length===1?padValues[0]:''" :placeholder="padValues.length>1?'≪Multivalued≫':''" @change="padding($event.target.value)"></label><p class="muted small">Mutagen 保存时将 Padding 合并为末尾单块；全部删除后为 0 bytes。预览会展示最终布局。</p></div>
+    <div v-if="block?.code===1" class="fm-tab fm-form"><label>Padding Length (bytes)<input class="field" type="number" min="0" max="16777215" step="1" :disabled="!compatible" :value="padValues.length===1?padValues[0]:''" :placeholder="padValues.length>1?'≪Multivalued≫':''" @change="padding($event.target.value)"></label><p class="muted small">保存时合并为末尾单个 Padding；删除全部 Padding 时长度为 0 bytes。</p></div>
     <div v-if="block?.code===3&&original" class="fm-tab fm-detail">
       <dl class="kv">
         <div><dt>Seekpoints</dt><dd>{{original.detail.seekpoints}}</dd></div>

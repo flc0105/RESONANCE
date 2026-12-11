@@ -42,7 +42,7 @@ onBeforeUnmount(()=>{serial++;controller.abort()})
       <template v-if="candidate">
         <div class="online-lyrics-preview-head"><button type="button" class="btn" :disabled="busy" @click="back"><ArrowLeft class="ic"/>返回结果</button><span class="pill">v{{candidate.metadata.version}}</span></div>
         <div class="online-lyrics-preview" tabindex="0"><pre>{{candidate.text}}</pre></div>
-        <div class="online-lyrics-destination"><strong>保存至独立歌词目录</strong><code>{{context?.filename||'尚未读取本地文件名'}}</code><small class="muted">{{context?.directory||'请先在设置中配置可用的独立歌词目录。临时使用不需要目录。'}}</small><UiCheckbox v-if="context?.existing" class="online-lyrics-overwrite" v-model="overwrite" :disabled="busy">已存在同名歌词，确认覆盖</UiCheckbox></div>
+        <div class="online-lyrics-destination"><strong>保存至独立歌词目录</strong><code>{{context?.filename||'尚未读取本地文件名'}}</code><small class="muted">{{context?.directory||'保存歌词前，请在设置中配置独立歌词目录。'}}</small><UiCheckbox v-if="context?.existing" class="online-lyrics-overwrite" v-model="overwrite" :disabled="busy">已存在同名歌词，确认覆盖</UiCheckbox></div>
       </template>
       <div v-else class="online-lyrics-results" aria-label="搜索结果">
         <button v-for="item in results" :key="item.id" type="button" class="online-lyrics-result" :disabled="busy" @click="choose(item)"><span><strong>{{item.title}}</strong><small>{{item.artist}} · {{item.album}}</small></span><small>{{time(item.duration)}}</small></button>

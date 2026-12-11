@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mutagen.flac import FLAC
-from backend.file_locations import manage_location
+from backend.file_locations import manage_location, _stage, file_stamp, validate_locations
 from backend.library import Library, ident
 from backend.album_meta import save_meta
 from backend.lyrics import save_lyric_offset, lyric_offset
@@ -54,16 +54,57 @@ class FileLocationTests(unittest.TestCase):
     def test_whole_tree_empty_hidden_and_cross_device_copy(self):
         src = self.a/'Album'; src.mkdir(); (src/'Empty').mkdir(); (src/'.extra').mkdir()
         (src/'.extra'/'data').write_bytes(b'hidden'); (src/'.DS_Store').write_bytes(b'finder'); (src/'cover.jpg').write_bytes(b'cover')
+        disc=src/'Disc'; disc.mkdir(); (disc/'01.flac').write_bytes(b'unindexed audio'); (disc/'._01.flac').write_bytes(b'AppleDouble')
+        (src/'.link').symlink_to(self.outside,target_is_directory=True)
         (self.b/'Music').mkdir()
         with patch('backend.file_locations.os.link',side_effect=OSError(errno.EXDEV,'different device')):
             result=self.op('move','Album',target_root=self.t,target_path='Music')
-        dest=self.b/'Music'/'Album';self.assertFalse(src.exists());self.assertEqual(result['moved'],3)
-        self.assertTrue((dest/'Empty').is_dir()); self.assertEqual((dest/'.extra'/'data').read_bytes(),b'hidden')
-        self.assertEqual((dest/'.DS_Store').read_bytes(),b'finder'); self.assertEqual((dest/'cover.jpg').read_bytes(),b'cover')
-        self.assertEqual([x['name'] for x in self.lib.folder(self.t,'Music/Album')],['Empty','cover.jpg'])
+        dest=self.b/'Music'/'Album';self.assertEqual(result['moved'],2)
+        self.assertTrue((dest/'Empty').is_dir()); self.assertEqual((dest/'cover.jpg').read_bytes(),b'cover')
+        self.assertEqual((dest/'Disc'/'01.flac').read_bytes(),b'unindexed audio')
+        self.assertFalse((src/'Empty').exists()); self.assertFalse((src/'cover.jpg').exists()); self.assertFalse((disc/'01.flac').exists())
+        self.assertEqual((src/'.extra'/'data').read_bytes(),b'hidden'); self.assertEqual((src/'.DS_Store').read_bytes(),b'finder')
+        self.assertEqual((disc/'._01.flac').read_bytes(),b'AppleDouble'); self.assertTrue((src/'.link').is_symlink())
+        self.assertFalse((dest/'.extra').exists()); self.assertFalse((dest/'.DS_Store').exists()); self.assertFalse((dest/'Disc'/'._01.flac').exists())
+        self.assertEqual([x['name'] for x in self.lib.folder(self.t,'Music/Album')],['Disc','Empty','cover.jpg'])
         self.op('rename','Music/Album',root=self.t,name='Album Renamed');self.assertFalse(dest.exists());self.assertTrue((self.b/'Music'/'Album Renamed'/'Empty').is_dir())
         self.op('move','Music/Album Renamed/Empty',root=self.t,target_root=self.r,target_path='')
         self.assertTrue((self.a/'Empty').is_dir())
+
+    def test_appledouble_created_during_copy_is_not_a_second_move(self):
+        src=self.a/'Album';src.mkdir();audio=src/'01.flac';audio.write_bytes(b'audio');sidecar=src/'._01.flac';sidecar.write_bytes(b'old resource fork')
+        dest=self.b/'Album'; calls=[]
+        def stage(source,target,**kwargs):
+            calls.append(source.name)
+            _stage(source,target,copy_only=True)
+            # Model a filesystem creating an AppleDouble companion during a copy.
+            target.with_name('._'+target.name).write_bytes(b'filesystem-generated companion')
+        with patch('backend.file_locations._stage',side_effect=stage):
+            result=self.op('move','Album',target_root=self.t,target_path='')
+        self.assertEqual(calls,['01.flac']);self.assertEqual(result['moved'],1)
+        self.assertEqual((dest/'01.flac').read_bytes(),b'audio');self.assertEqual((dest/'._01.flac').read_bytes(),b'filesystem-generated companion')
+        self.assertEqual(sidecar.read_bytes(),b'old resource fork');self.assertFalse(audio.exists())
+        self.assertEqual([x['name'] for x in self.lib.folder(self.t,'Album')],['01.flac'])
+
+    def test_hidden_paths_cannot_enter_direct_operations_or_plans(self):
+        src=self.a/'Album';src.mkdir();(src/'._01.flac').write_bytes(b'AppleDouble');(src/'visible.txt').write_bytes(b'visible')
+        for path in ('Album/._01.flac','Album/.DS_Store'):
+            with self.assertRaises(ValueError):self.op('rename',path,False,name='new.txt')
+        for rel,target in [('Album/._01.flac','file.flac'),('Album/visible.txt','._file.txt')]:
+            entry=dict(root=self.r,rel=rel,target_root=self.t,target=target,stamp=file_stamp(self.a/rel))
+            with self.assertRaises(ValueError):validate_locations(self.lib,[entry])
+        self.assertEqual((src/'._01.flac').read_bytes(),b'AppleDouble')
+
+    def test_hidden_stale_target_index_is_not_a_directory_conflict(self):
+        src=self.a/'Album';src.mkdir();(src/'note.txt').write_text('original')
+        with self.lib.db() as c:
+            for rel in ('Album/._01.flac','Album/.hidden/02.flac','Album/03.flac'):
+                c.execute('INSERT INTO tracks(id,root,rel,available) VALUES(?,?,?,0)',(ident(self.t,rel),self.t,rel))
+        with self.assertRaisesRegex(ValueError,'旧索引'):self.op('move','Album',target_root=self.t,target_path='')
+        with self.lib.db() as c:
+            c.execute('DELETE FROM tracks WHERE id=?',(ident(self.t,'Album/03.flac'),))
+        result=self.op('move','Album',target_root=self.t,target_path='')
+        self.assertEqual(result['moved'],1);self.assertEqual((self.b/'Album'/'note.txt').read_text(),'original')
 
     def test_reject_conflicts_invalid_paths_and_busy_library(self):
         src=self.a/'Album';src.mkdir();(src/'Child').mkdir();(src/'song.txt').write_text('original')

@@ -15,14 +15,13 @@ const deviceOptions=[{value:'default',label:'跟随服务器默认音质'},...qu
 async function refresh(clear=false){working.value=true;try{stats.value=await api('/cache/audio',clear?'DELETE':'GET');if(clear)l.notify('未使用缓存已清理')}catch(e){l.fail(e)}finally{working.value=false}}
 onMounted(()=>refresh())
 </script>
-<template><SettingsPanel title="音质与转码缓存" description="完整文件按需转码，默认单个 FFmpeg 工作线程。">
+<template><SettingsPanel title="音质与转码缓存" description="按需转码并缓存音频。">
   <SettingField label="服务器默认音质"><UiSelect v-model="config.default_quality" :options="qualityOptions" aria-label="服务器默认音质"/></SettingField>
   <SettingField label="本设备音质" description="本浏览器独立保存，立即生效"><UiSelect :model-value="p.qualityOverride||'default'" :options="deviceOptions" aria-label="本设备音质" @update:model-value="p.setQuality($event==='default'?null:$event)"/></SettingField>
-  <SettingField label="缓存容量上限" description="LRU；正在使用的文件可能暂时超过上限"><UiSelect v-model="config.max_cache_mib" :options="caps" aria-label="缓存容量上限"/></SettingField>
+  <SettingField label="缓存容量上限" description="优先回收最久未使用的缓存，播放中的缓存可暂时超出上限。"><UiSelect v-model="config.max_cache_mib" :options="caps" aria-label="缓存容量上限"/></SettingField>
   <SettingField label="缓存有效期" description="最后访问时间"><UiSelect v-model="config.ttl_hours" :options="ttls" aria-label="缓存有效期"/></SettingField>
   <SettingField label="下一首预转码"><UiCheckbox v-model="config.prefetch">启用</UiCheckbox></SettingField>
   <SettingField label="自动清理过期缓存"><UiCheckbox v-model="config.auto_clean">启用</UiCheckbox></SettingField>
   <div v-if="stats" class="stream-cache-status"><div><strong>{{fileSize(stats.bytes)}} · {{stats.files}} 个缓存</strong><p class="note-small">{{stats.running}} 转码中 · {{stats.queued}} 等待 · {{stats.protected}} 受保护</p></div><span class="pill">{{stats.ffmpeg&&stats.ffprobe?'FFmpeg Ready':'FFmpeg / FFprobe 未就绪'}}</span></div>
-  <p class="note-small">缓存位于 data/cache/audio。</p>
   <template #footer><button class="btn" :disabled="working" @click="refresh()">刷新缓存统计</button><button class="btn" :disabled="working" @click="refresh(true)">清理未使用缓存</button><button class="btn primary" :disabled="busy" @click="emit('save')">保存设置</button></template>
 </SettingsPanel></template>

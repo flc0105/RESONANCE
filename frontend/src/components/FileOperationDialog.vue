@@ -36,7 +36,7 @@ async function execute(){
       <label v-if="action==='move'">目标目录<MusicLibraryPicker v-model="destination" :roots="roots" :disabled="busy"/></label>
       <label v-else>{{action==='mkdir'?'目录名称':'新名称'}}<input v-model="name" class="field" required data-autofocus :disabled="busy" @focus="$event.target.select()"/></label>
       <div v-if="targetLabel"><small class="muted">{{action==='mkdir'?'新目录':'目标位置'}}</small><div class="file-operation-path">{{targetLabel}}</div></div>
-      <p v-if="action!=='mkdir'" class="muted small">{{selection.directory?(action==='move'?'目录及其全部内容将一同移动。':'目录内的文件和子目录名称保持原样。'):'只操作所选文件，同目录中的其他文件保持原样。'}}</p>
+      <p v-if="selection.directory&&action==='move'" class="muted small">移动目录及其可见内容。</p>
       <p v-if="error" class="error-text" role="alert">{{error}}</p>
       <div class="ui-dialog-actions"><button type="button" class="btn" :disabled="busy" @click="close">取消</button><button class="btn primary" :disabled="!canSubmit">{{busy?'正在处理…':action==='mkdir'?'创建':action==='rename'?'保存':'确认移动'}}</button></div>
     </form>

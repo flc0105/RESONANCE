@@ -34,7 +34,7 @@ onBeforeUnmount(()=>controller?.abort())
 </script>
 <template>
   <div class="demo-library">
-    <div class="demo-toolbar"><p class="muted">已配置的音乐库及一级子目录 · 只读</p><button class="btn" type="button" :disabled="loading" @click="load">刷新</button></div>
+    <div class="demo-toolbar"><p class="muted">已配置的音乐库及一级子目录</p><button class="btn" type="button" :disabled="loading" @click="load">刷新</button></div>
     <p v-if="loading" class="muted" role="status">正在读取目录库…</p>
     <p v-else-if="error" class="error-text" role="alert">{{error}}</p>
     <p v-else-if="!roots.length" class="empty-state">尚未配置音乐库目录</p>

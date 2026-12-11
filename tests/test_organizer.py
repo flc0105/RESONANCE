@@ -97,6 +97,22 @@ class OrganizerTests(unittest.TestCase):
     def execute(self,plan):
         self.svc.execute({'planId':plan['id']});self.svc.worker.join(10);return self.svc.report({})
 
+    def test_hidden_entries_excluded_from_scan_preview_and_execution(self):
+        (self.source/'._01.flac').write_bytes(b'AppleDouble')
+        (self.source/'.DS_Store').write_bytes(b'Finder')
+        hidden=self.source/'.hidden';hidden.mkdir();shutil.copy2(self.file,hidden/'02.flac')
+        self.lib.scan()
+        self.assertEqual(self.lib.scan_status()['error_count'],0)
+        self.assertEqual(self.lib.scan_status()['processed'],1)
+        scan=self.scan();self.assertEqual(scan['errors'],[]);self.assertEqual(len(scan['groups']),1)
+        self.assertEqual(scan['groups'][0]['count'],1)
+        plan=self.preview(scan);self.assertTrue(plan['ready'],plan)
+        self.assertEqual([f['rel'] for g in plan['groups'] for f in g['files']],['incoming/01.flac'])
+        job=self.execute(plan);self.assertEqual(job['state'],'completed',job)
+        self.assertFalse(self.file.exists());self.assertEqual((self.source/'._01.flac').read_bytes(),b'AppleDouble')
+        self.assertEqual((self.source/'.DS_Store').read_bytes(),b'Finder');self.assertTrue((hidden/'02.flac').is_file())
+        self.assertEqual(self.lib.scan_status()['error_count'],0)
+
     def test_product_isrc_preview_uses_unindexed_scan_tags(self):
         from backend.sources import MORA_ISRC
         from test_track_meta import apple_response, apple_song
