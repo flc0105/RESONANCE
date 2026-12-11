@@ -1,3 +1,21 @@
+## v0.1.232 — Batch audit refinement
+
+- Node full suite: 331/331 passed (batch UI targeted: 13/13); Python audit suite: 4/4 passed. Restored per-album and per-item expansion, retained shared controls and every evidence field.
+- Chromium static layout fixture using project CSS: light/dark at 1366, 900, 800, 390 and 320 px; no horizontal overflow in tested containers, equal metric columns and aligned evidence values, native summary toggle passed. Static fixture only, not a mounted Vue application.
+- Production build attempted: vite not found. Full application and Python full suite not run. Audit backend and batch page unchanged.
+
+## v0.1.231 — Batch audit layout
+
+- Node full suite: 331/331 passed, including new shared-control, expansion, stable detail columns and filter tests. Python audit suite: 4/4 passed. Changed Vue script syntax passed.
+- Chromium static layout fixture using actual project theme and revised scoped CSS (not a mounted Vue application): light/dark at 1366, 900, 800, 390 and 320 px; no horizontal overflow in tested containers; desktop header and data column widths equal. Inspected desktop dark and mobile light screenshots.
+- Vite production build attempted: vite not found; npm registry DNS unavailable. Real Vue/browser integration and Python full discovery not run. Audit backend, Dispatch, batch page and previous search-matching implementation unchanged.
+
+## v0.1.230 — Read-only batch catalog audit
+
+- Python targeted: 120/120 passed, including four new audit tests, batch fill, Catalog product matching, Metadata Manager, mora Catalog, Qobuz metadata, Track Metadata, Provider Registry and Organizer. Covers independent pairing without ISRC, native mora ISRC tags, platform-only ISRC comparison, GTIN normalization, mixed Qobuz track specs, AAC/FLAC differences, OTOTOY single-disc inference, count/position coverage, date-only differences, missing/invalid evidence and account-scoped cache isolation. Tests assert no network calls and identical database rows before/after audit.
+- Node full suite: 330/330 passed. Tests cover adjacent entry, selected/all scope, date excluded from main differences, filtering, and disposal. Python compileall and both changed Vue script syntax checks passed. Vite build attempted: vite not found; browser visual/HTTP integration and Python full discovery not run.
+- Actual service replay against a temporary copy of the supplied SQLite: 222 albums / 1745 tracks; 152 cached albums / 1250 tracks; 46 albums with main evidence differences. Audio 129 same / 22 different / 1 partial; UPC 111 same / 19 different / 22 insufficient; ISRC 145 same / 2 different / 1 partial / 4 insufficient; track structure 145 same / 7 different; album date 104 same / 48 different. All 14 ISRC disagreements from JELEE BAG and マリーゴールド reproduced. 3.79 seconds for local service replay including fixture initialization, not a browser benchmark. Original DB SHA-256 unchanged; temporary DB table snapshots unchanged during audit; remote calls blocked. The uploaded DB lacks the user's active account settings, so replay uses the existing accountless Qobuz cache policy.
+
 ## v0.1.229 — Apple/Qobuz staged search matching
 
 - Python targeted: 120/120 passed (nine product-details/matching tests, including three new cases; Apple/Qobuz transport and cache, Metadata Manager, Organizer, Track Metadata, mora Catalog, batch fill and Provider Registry). Tests exercise summary-only and reference-only candidates, mixed Qobuz maxima, partial ISRC/format conflicts, complete-response conflicts, real SQLite cache validation and scope isolation, UPC tie-breaking, no detail requests, and unchanged preview/native matching.
