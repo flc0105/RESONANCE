@@ -108,7 +108,7 @@ export function provideExtensions(enabled,router){
       if(!controller.signal.aborted&&!management.value)updateAvailable(Array.isArray(ids)?ids:[])
     }).catch(e=>{if(!controller.signal.aborted&&!management.value){status.value='error';console.warn('Extensions unavailable:',e.message)}})
   },{immediate:true,flush:'sync'})
-  const host={active,status,actions,pages,location,open,close,retry,invoke,management,managing,managementError,manage}
+  const host={active,status,isAvailable:id=>available.value.includes(id),actions,pages,location,open,close,retry,invoke,management,managing,managementError,manage}
   provide(extensionHost,host)
   return host
 }

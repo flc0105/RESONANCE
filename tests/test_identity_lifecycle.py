@@ -156,6 +156,30 @@ class IdentityLifecycleTests(unittest.TestCase):
             self.assertEqual(track_meta.saved(c,'b')['sources'],{'composer':'custom','isrc':'apple'})
             self.assertEqual(track_meta.saved(c,'a')['meta'],{})
 
+    def test_remove_saved_identifiers_preserves_sources_and_unlocks_explicit_merge(self):
+        p = self.setup_merge(True)
+        self.assertFalse(p['album_plan']['can_merge'])
+        with self.lib.db() as c:
+            before={aid:album_meta.snapshot(c,aid) for aid in ('old','new')}
+        with self.assertRaises(ValueError):
+            album_meta.remove_saved_identifiers(self.lib,'old',{'apple':{'id':'stale'}})
+        self.assertEqual(album_meta.read_saved_identifiers(self.lib,'old'),before['old']['identifiers'])
+        for aid, snapshot in before.items():
+            self.assertEqual(album_meta.remove_saved_identifiers(self.lib,aid,snapshot['identifiers']),{})
+            with self.lib.db() as c:
+                self.assertEqual(album_meta.snapshot(c,aid),{**snapshot,'identifiers':{}})
+            if aid=='old':
+                partial=self.lib.merge_preview('a','b')
+                self.assertFalse(partial['album_plan']['can_merge'])
+                self.assertEqual(partial['provenance_conflicts'],['isrc'])
+        with self.lib.db() as c:
+            self.assertEqual(track_meta.saved(c,'a')['sources']['isrc'],'apple')
+        p=self.lib.merge_preview('a','b'); self.assertTrue(p['album_plan']['can_merge'])
+        self.merge(p,album_choice='merge')
+        with self.lib.db() as c:
+            self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
+            self.assertEqual(album_meta.snapshot(c,'new')['meta'],{'description':'old','record_label':'label'})
+
     def test_cross_album_provenance_conflict(self):
         p=self.setup_merge(True); self.assertFalse(p['album_plan']['can_merge']); self.assertEqual(p['provenance_conflicts'],['isrc'])
         with self.assertRaises(ValueError): self.merge(p,album_choice='merge')

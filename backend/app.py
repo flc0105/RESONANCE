@@ -3,7 +3,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, session, send_file, abort, Response
 from werkzeug.exceptions import HTTPException
 from .library import Library, DuplicatePlaylistTrack
-from .album_meta import save_meta
+from .album_meta import save_meta, read_saved_identifiers, remove_saved_identifiers
 from .track_meta import album_tracks
 from .collection_exchange import export_collection, preview_import, MAX_FILE_BYTES
 from .file_locations import manage_location, RelocationRecoveryError
@@ -153,6 +153,10 @@ def create_app(test_config=None):
     def albums(): return jsonify(lib.albums(request.args.get('q',''),sort=request.args.get('sort',''),favorite=request.args.get('favorite')=='1',**paging()))
     @app.put('/api/albums/<album_id>/favorite')
     def album_favorite(album_id): return jsonify(lib.collections.favorite_album(album_id,body().get('favorite')))
+    @app.get('/api/albums/<album_id>/meta/identifiers')
+    def saved_album_identifiers(album_id): return jsonify(read_saved_identifiers(lib,album_id))
+    @app.delete('/api/albums/<album_id>/meta/identifiers')
+    def unlink_album_identifiers(album_id): return jsonify(remove_saved_identifiers(lib,album_id,body().get('expected')))
     @app.put('/api/albums/<album_id>/meta')
     def album_metadata(album_id):
         v=body()

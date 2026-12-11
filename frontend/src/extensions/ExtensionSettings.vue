@@ -9,7 +9,7 @@ const {management,managing,managementError,manage,actions,open}=useExtensions()
 const settingsActions=computed(()=>actions(Mount.EXTENSION_SETTINGS))
 onMounted(()=>manage())
 function stateLabel(item){
-  return item.state==='stopping'?'停用中':item.state==='enabled'?'已启用':'已停用'
+  return item.state==='error'?'初始化失败':item.state==='stopping'?'停用中':item.state==='enabled'?'已启用':'已停用'
 }
 </script>
 <template>
@@ -18,7 +18,7 @@ function stateLabel(item){
       <div v-for="item in management" :key="item.id" class="extension-row">
         <span class="extension-symbol"><Puzzle class="ic"/></span>
         <div class="extension-identity"><strong>{{extensionName(item.id)}}</strong><small>{{item.id}}</small></div>
-        <div class="extension-controls"><button v-for="action in settingsActions.filter(a=>a.extensionId===item.id&&item.state==='enabled')" :key="action.key" type="button" class="icon-btn extension-config" :title="action.label" :aria-label="action.label" :disabled="managing" @click="open(action,{})"><Settings class="ic"/></button><span class="extension-state" :class="{pending:item.state==='stopping',enabled:item.state==='enabled'}" role="status">{{stateLabel(item)}}</span></div>
+        <div class="extension-controls"><button v-for="action in settingsActions.filter(a=>a.extensionId===item.id&&item.state==='enabled')" :key="action.key" type="button" class="icon-btn extension-config" :title="action.label" :aria-label="action.label" :disabled="managing" @click="open(action,{})"><Settings class="ic"/></button><button v-if="item.state==='error'" class="btn" :disabled="managing" @click="manage(item.id,true)">重试</button><span class="extension-state" :class="{pending:item.state==='stopping',enabled:item.state==='enabled',failed:item.state==='error'}" :title="item.error" role="status">{{stateLabel(item)}}</span></div>
         <button type="button" class="extension-toggle" role="switch" :aria-checked="item.enabled" :aria-label="extensionName(item.id)+' 启用'" :disabled="managing" @click="manage(item.id,!item.enabled)"><span/></button>
       </div>
     </div>
@@ -38,6 +38,7 @@ function stateLabel(item){
 .extension-identity small{font-size:11px;color:var(--muted)}
 .extension-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}.extension-config{flex:none;width:30px;height:30px}.extension-state{justify-self:end;border-radius:5px;padding:4px 7px;background:var(--surface2);color:var(--muted);font-size:11px;line-height:1.3;white-space:nowrap}
 .extension-state.enabled{color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent)}
+.extension-state.failed{color:var(--red)}
 .extension-state.pending{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .extension-toggle{display:flex;align-items:center;width:36px;height:22px;padding:3px;border:1px solid var(--line2);border-radius:12px;background:var(--surface2);cursor:pointer;transition:background .15s,border-color .15s}
 .extension-toggle span{display:block;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .15s}

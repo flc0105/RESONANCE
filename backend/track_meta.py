@@ -162,10 +162,14 @@ def metadata_conflicts(a, b):
 
 
 def provenance_conflicts(overlay, source_ids, target_ids):
-    """Saved online values retain evidence only when the product reference agrees."""
+    """Never transfer a value under a different product reference.
+
+    Two unlinked sides carry no product evidence to misattribute; retain the
+    saved value and source label, as standard file relocation already does.
+    """
     return sorted(field for field, provider in overlay['sources'].items()
                   if provider not in ('custom','tag') and
-                  (provider not in source_ids or source_ids[provider]!=target_ids.get(provider)))
+                  source_ids.get(provider)!=target_ids.get(provider))
 
 
 def transfer_values(a,b,choice=None,discard=()):

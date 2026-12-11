@@ -3,7 +3,7 @@ import {MetadataAction} from '../shared/catalog/contracts.js'
 import {batchEditorResult} from '../shared/catalog/editor-result.js'
 import {Mount,SettingsAction} from '../../extension-contracts.js'
 
-export const BATCH_CONFIRM_MOUNT=Mount.METADATA_BATCH_CONFIRM
+export const BATCH_CONFIRM_MOUNT='metadata-manager.batch.confirm'
 // Translate catalog-specific source roles into the editor's generic option contract.
 export async function loadSources(_, {call}){
   const data=await call(SettingsAction.GET,{})

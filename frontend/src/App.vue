@@ -10,7 +10,7 @@ import SidebarLyrics from './components/SidebarLyrics.vue'
 import QueueSummary from './components/QueueSummary.vue'
 import {api} from './api'
 import {createSearchCache,searchCacheKey,searchKeyword} from './global-search.js'
-import {useSyncedLyrics} from './synced-lyrics'
+import {useSyncedLyrics,createLyricSession,lyricSessionKey} from './synced-lyrics'
 import {streamLabel} from './stream-quality'
 import {describeSignalToast} from './audio-diagnostics'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
@@ -68,6 +68,8 @@ onUnmounted(()=>document.removeEventListener('pointerdown',outsideSearch,true))
 const {ready,auth,mustChange,username,password,newPassword,confirmation,busy,error,login,changePassword,logout,switchMode}=workspace.useSession({p,l,storage,onKey:key})
 watch([auth,mustChange],([allowed,change])=>{if(!allowed||change){searchCache.clear();search.value='';searchOpen.value=false}else if(r.path==='/search'){search.value=searchKeyword(r.query.q);searchOpen.value=true}},{flush:'sync'})
 const extensions=provideExtensions(()=>!offline&&ready.value&&auth.value&&!mustChange.value,router)
+const lyricSession=createLyricSession(p,extensions.isAvailable)
+provide(lyricSessionKey,lyricSession)
 const artistCreditLookup=createArtistCreditLookup((ids,signal)=>api('/tracks/artist-credits','POST',{track_ids:ids},signal))
 provide(artistCreditLookupKey,artistCreditLookup)
 watch(auth,allowed=>{if(!allowed)artistCreditLookup.invalidate()})
@@ -77,8 +79,8 @@ onUnmounted(()=>artistCreditLookup.invalidate())
 // The clock is consumed only by the mounted lyrics view, never by the queue.
 const sidebarTarget=computed(()=>ready.value&&auth.value&&!mustChange.value&&!wide.value&&rightVisible.value&&rightbarDesktop.value&&(sidebarView.value==='lyrics'||!p.upNext.length)?p.current?.id||null:null)
 const sidebarIsCurrent=computed(()=>Boolean(sidebarTarget.value))
-const {lyrics:sidebarLyricData,follow:sidebarFollow,active:sidebarActive,loadedLyricId:sidebarLoadedId,resetLyrics:resetSidebarLyrics,loadLyrics:loadSidebarLyrics,seekLine:sidebarSeekLine}=useSyncedLyrics({target:sidebarTarget,isCurrent:sidebarIsCurrent,player:p,workspace,api})
-watch([sidebarTarget,()=>p.lyricOverride],async ([id])=>{
+const {lyrics:sidebarLyricData,follow:sidebarFollow,active:sidebarActive,loadedLyricId:sidebarLoadedId,resetLyrics:resetSidebarLyrics,loadLyrics:loadSidebarLyrics,seekLine:sidebarSeekLine}=useSyncedLyrics({target:sidebarTarget,isCurrent:sidebarIsCurrent,player:p,workspace,api,session:lyricSession})
+watch([sidebarTarget,lyricSession.override],async ([id])=>{
   resetSidebarLyrics()
   if(!id)return
   try{await loadSidebarLyrics(id)}catch{/* An unsuccessful read is not a confirmed empty lyric. */}

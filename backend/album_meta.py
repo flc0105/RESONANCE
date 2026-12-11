@@ -77,6 +77,33 @@ def put(c, album_id, meta, sources, identifiers):
         c.execute('DELETE FROM album_meta WHERE album_id=?', (album_id,))
 
 
+def _require_saved_album(c, album_id):
+    if not c.execute('SELECT 1 FROM tracks WHERE album_id=? UNION ALL SELECT 1 FROM album_meta WHERE album_id=? LIMIT 1', (album_id, album_id)).fetchone():
+        raise KeyError('专辑不存在')
+
+
+def read_saved_identifiers(library, album_id):
+    with library.lock, library.db() as c:
+        _require_saved_album(c, album_id)
+        return identifiers_for(c, album_id)
+
+
+def remove_saved_identifiers(library, album_id, expected):
+    """Explicit unlink, including unavailable albums; never rewrite metadata provenance."""
+    if not isinstance(expected, dict) or not expected or any(not isinstance(k, str) or not k or not isinstance(v, dict) or not v for k, v in expected.items()):
+        raise ValueError('无效平台商品关联')
+    with library.lock, library.db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        _require_saved_album(c, album_id)
+        current = identifiers_for(c, album_id)
+        if any(current.get(k) != v for k, v in expected.items()):
+            raise ValueError('商品关联已变化，请重新读取后操作')
+        identifiers = updated_identifiers(c, album_id, dict.fromkeys(expected))
+        saved = get_meta(c, album_id)
+        put(c, album_id, saved['meta'], saved['sources'], identifiers)
+        return identifiers
+
+
 def save_identifiers(library, album_id, changes):
     """Commit an explicit association without modifying saved metadata values."""
     with library.lock, library.db() as c:

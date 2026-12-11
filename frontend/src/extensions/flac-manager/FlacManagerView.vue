@@ -1,5 +1,5 @@
 <script setup>
-import {Mount} from '../../extension-contracts.js'
+import {FLAC_VALIDATION_MOUNT} from '../shared/flac-contracts.js'
 import {ref,computed,watch,onMounted,onBeforeUnmount} from 'vue'
 import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
 import {ArrowLeft,FileAudio,RefreshCw,ShieldCheck,Calculator,ChevronDown,ChevronRight,CheckSquare,XSquare} from 'lucide-vue-next'
@@ -23,12 +23,12 @@ onMounted(()=>{const update=()=>{split.value=(layoutEl.value?.clientWidth||0)>=8
 onBeforeUnmount(()=>layoutObserver?.disconnect())
 const computedOpen=ref(false)
 const extensions=useExtensions()
-const validationActions=computed(()=>extensions?.actions(Mount.FLAC_VALIDATION)||[])
+const validationActions=computed(()=>extensions?.actions(FLAC_VALIDATION_MOUNT)||[])
 function openValidation(action){
   const s=snapshot.value
   if(s&&!loading.value&&!saving.value&&!review.value)extensions.open(action,{trackId:s.id,token:s.token,rel:s.rel})
 }
-function closeValidation(){if(extensions?.active.value?.action.mount===Mount.FLAC_VALIDATION)extensions.close()}
+function closeValidation(){if(extensions?.active.value?.action.mount===FLAC_VALIDATION_MOUNT)extensions.close()}
 const snapshot=computed(()=>drafts.value[0]?.original)
 function createDraft(s){return {id:s.id,original:s,tags:clone(s.tags),vendor:s.vendor,layout:s.blocks.map(b=>({id:'b'+b.index,index:b.index,code:b.code}))}}
 function changes(d){

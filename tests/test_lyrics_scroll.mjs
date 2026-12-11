@@ -54,13 +54,13 @@ test('floating mobile tool leaves the scroll viewport intact and clears the last
 // Exercise the actual shared view handlers and ordered online resource writes.
 import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/lyrics-resource.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
-function sharedFixture({workspace,target,player,isCurrent,onError,api}){
+function sharedFixture({workspace,target,player,isCurrent,onError,api,session={override:ref(null)}}){
  let dispose
- const useSyncedLyrics=new Function('ref','computed','onScopeDispose',shared.replace(/^import[^\n]*\n/m,'').replaceAll('export function','function')+'\nreturn useSyncedLyrics')(ref,computed,fn=>dispose=fn)
- return {...useSyncedLyrics({workspace,target,player,isCurrent,onError,api}),dispose:()=>dispose()}
+ const useSyncedLyrics=new Function('ref','computed','onScopeDispose',shared.replace(/^import[^\n]*\n/m,'').replaceAll('export function','function').replace('export const lyricSessionKey','const lyricSessionKey')+'\nreturn useSyncedLyrics')(ref,computed,fn=>dispose=fn)
+ return {...useSyncedLyrics({workspace,target,player,isCurrent,onError,api,session}),session,dispose:()=>dispose()}
 }
 function offsetFixture(workspace){
- const target=ref('a'),errors=[],p={lyricOverride:null,position:0,seek:()=>{}}
+ const target=ref('a'),errors=[],p={position:0,seek:()=>{}}
  const api=()=>assert.fail('unexpected network')
  const state=sharedFixture({target,isCurrent:ref(true),player:p,workspace,api,onError:e=>errors.push(e.message)})
  return {...state,target,p,errors,load(){state.resetLyrics();return state.loadLyrics(target.value)}}
@@ -70,10 +70,10 @@ test('stored adjustment restores per track, preserves lyric replacement and rese
  const f=offsetFixture({lyrics:async id=>({lines:[{time_ms:1000,text:id}],offset_ms:stored[id]||0}),saveLyricOffset:async(id,ms)=>{calls.push([id,ms]);stored[id]=ms}})
  await f.load();assert.equal(f.offset.value,.5)
  f.adjustOffset(.25);f.adjustOffset(.25);assert.equal(f.offset.value,1);assert.deepEqual(calls,[['a',750],['a',1000]])
- f.applyOnlineLyrics({lines:[{time_ms:500,text:'temporary'}],offset_ms:500});assert.equal(f.offset.value,1)
+ f.applyLyricsResult({lines:[{time_ms:500,text:'temporary'}],offset_ms:500});assert.equal(f.offset.value,1)
  f.adjustOffset(-.25);await f.load();assert.equal(f.offset.value,.75);assert.equal(f.lyrics.value.lines[0].text,'temporary')
  f.target.value='b';await f.load();assert.equal(f.offset.value,-.25);f.adjustOffset(.25);assert.equal(stored.b,0)
- f.p.lyricOverride=null;f.target.value='a';await f.load();assert.equal(f.offset.value,.75)
+ f.session.override.value=null;f.target.value='a';await f.load();assert.equal(f.offset.value,.75)
 })
 test('late lyric loads cannot overwrite the selected track and offline uses snapshot only',async()=>{
  let finish;const slow=new Promise(r=>finish=r)
@@ -98,14 +98,15 @@ test('save failure is visible without discarding current adjustment',async()=>{
 function sidebarFixture({workspace,p}){
  const ready=ref(true),auth=ref(true),mustChange=ref(false),wide=ref(false),rightVisible=ref(true),rightbarDesktop=ref(true),sidebarView=ref('queue');let run,state
  const watch=(sources,fn)=>{run=()=>fn(sources.map(get=>typeof get==='function'?get():get.value))}
+ const lyricSession={override:ref(null)}
  const useSyncedLyrics=args=>{state=sharedFixture(args);return state}
  const setup=app.slice(app.indexOf('const sidebarTarget='),app.indexOf('const groups=computed'))
- const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','ready','auth','mustChange','wide','rightVisible','rightbarDesktop','sidebarView',setup+'\nreturn {sidebarTarget,sidebarHasLines,sidebarBothEmpty,sidebarActive,sidebarFollow,sidebarSeekLine}')(computed,watch,p,workspace,()=>{},useSyncedLyrics,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView)
+ const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','ready','auth','mustChange','wide','rightVisible','rightbarDesktop','sidebarView','lyricSession',setup+'\nreturn {sidebarTarget,sidebarHasLines,sidebarBothEmpty,sidebarActive,sidebarFollow,sidebarSeekLine}')(computed,watch,p,workspace,()=>{},useSyncedLyrics,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView,lyricSession)
  return {...result,sidebarView,rightVisible,rightbarDesktop,wide,auth,run:()=>run(),state}
 }
 test('sidebar loads only visible lyrics or an empty queue, with no playback clock in queue mode',async()=>{
  const calls=[],seeks=[];let pos=0,positionReads=0
- const p={current:{id:'a'},upNext:[{id:'b'}],lyricOverride:null,get position(){positionReads++;return pos},seek:v=>seeks.push(v)}
+ const p={current:{id:'a'},upNext:[{id:'b'}],get position(){positionReads++;return pos},seek:v=>seeks.push(v)}
  const workspace={lyrics:async id=>{calls.push(id);return {offset_ms:500,lines:id==='empty'?[]:[{time_ms:1000,text:id},{time_ms:2000,text:'next'}]}}}
  const f=sidebarFixture({workspace,p})
  await f.run();assert.deepEqual(calls,[]);assert.equal(f.sidebarBothEmpty.value,false)
@@ -124,13 +125,13 @@ test('sidebar loads only visible lyrics or an empty queue, with no playback cloc
  assert.match(app,/<div v-else class="right-queue-scroll"/)
 })
 test('signal card waits for confirmed lyric absence, rejects late/error results and reacts to an override',async()=>{
- let finish;const p={current:{id:'old'},upNext:[],lyricOverride:null,position:0,seek(){}}
+ let finish;const p={current:{id:'old'},upNext:[],position:0,seek(){}}
  const workspace={lyrics:id=>id==='old'?new Promise(r=>finish=r):id==='error'?Promise.reject(Error('offline')):Promise.resolve({lines:[]})}
  const f=sidebarFixture({workspace,p});const old=f.run();assert.equal(f.sidebarBothEmpty.value,false)
  p.current={id:'new'};await f.run();assert.equal(f.sidebarBothEmpty.value,true)
  finish({lines:[{time_ms:0,text:'late'}]});await old;assert.equal(f.sidebarBothEmpty.value,true)
- p.lyricOverride={id:'new',data:{lines:[{time_ms:0,text:'override'}]}};await f.run();assert.equal(f.sidebarBothEmpty.value,false)
- p.lyricOverride=null;p.current={id:'error'};await f.run();assert.equal(f.sidebarBothEmpty.value,false)
+ f.state.session.override.value={id:'new',data:{lines:[{time_ms:0,text:'override'}]}};await f.run();assert.equal(f.sidebarBothEmpty.value,false)
+ f.state.session.override.value=null;p.current={id:'error'};await f.run();assert.equal(f.sidebarBothEmpty.value,false)
  f.state.dispose()
 })
 
@@ -227,4 +228,20 @@ test('sidebar-only lyric spacing and inactive opacity preserve the full lyrics l
  assert.match(styles,/\.compact-lyrics\.live-lyrics \.lyric-line\{[^}]*padding:6px 4px;[^}]*opacity:1;/)
  assert.match(styles,/\.compact-lyrics \.lyric-line small,\.compact-lyrics \.lyric-line\.current small\{[^}]*margin-top:2\.3px;/)
  assert.match(styles,/\.compact-lyrics\.live-lyrics \.lyric-line:not\(\.current\)\{opacity:\.65\}/)
+})
+
+
+test('lyrics session follows playback actions and provider availability without Player Store state',()=>{
+ let action,unsubscribed=false,watcher,dispose,available=true
+ const player={queue:[{id:'a'},{id:'b'}],index:0,$onAction:fn=>{action=fn;return ()=>unsubscribed=true}}
+ const create=new Function('ref','watch','onScopeDispose',shared.replace(/^import[^\n]*\n/m,'').replaceAll('export function','function').replace('export const lyricSessionKey','const lyricSessionKey')+'\nreturn createLyricSession')(ref,(get,fn)=>watcher=()=>fn(get()),fn=>dispose=fn)
+ const state=create(player,()=>available),value={id:'a',data:{lines:[]},owner:'provider'}
+ state.override.value=value;action({name:'select',args:[0]});assert.equal(state.override.value,value)
+ action({name:'remove',args:[1]});assert.equal(state.override.value,value)
+ action({name:'select',args:[1]});assert.equal(state.override.value,null)
+ state.override.value=value;action({name:'remove',args:[0]});assert.equal(state.override.value,null)
+ state.override.value=value;action({name:'reset',args:[]});assert.equal(state.override.value,null)
+ state.override.value=value;available=false;watcher();assert.equal(state.override.value,null)
+ dispose();assert.ok(unsubscribed)
+ const store=readFileSync(new URL('../frontend/src/stores/player.js',import.meta.url),'utf8');assert.doesNotMatch(store,/lyricOverride|lyricSession/)
 })

@@ -1,5 +1,6 @@
 """Persist extension choices and own the live services and their dispatch leases."""
 import json
+import logging
 from collections import Counter
 from threading import Condition, Lock
 from ..library import atomic_json
@@ -13,6 +14,7 @@ class ExtensionState:
         self.condition = Condition()
         self.changes = Lock()
         self.services = {}
+        self.errors = {}
         self.inflight = Counter()
         try:
             config = json.loads(path.read_text(encoding='utf-8'))
@@ -24,17 +26,30 @@ class ExtensionState:
         self.disabled = set(disabled)
         for extension_id, factory in self.factories.items():
             if extension_id not in self.disabled:
-                self.services[extension_id] = factory(library)
+                try:
+                    self.services[extension_id] = factory(library)
+                except Exception as exc:
+                    self._initialization_failed(extension_id, exc)
 
     def available(self):
         with self.condition:
             return [i for i in self.factories if i in self.services and i not in self.disabled]
 
+    def _initialization_failed(self, extension_id, exc):
+        logging.getLogger(__name__).exception('Extension %s initialization failed', extension_id)
+        self.errors[extension_id] = type(exc).__name__
+
     def items(self):
         with self.condition:
-            return [dict(id=i, enabled=i not in self.disabled,
-                         state='enabled' if i not in self.disabled else
-                         'stopping' if i in self.services else 'disabled') for i in self.factories]
+            items = []
+            for i in self.factories:
+                if i in self.errors:
+                    items.append(dict(id=i, enabled=i not in self.disabled, state='error', error=self.errors[i]))
+                else:
+                    items.append(dict(id=i, enabled=i not in self.disabled,
+                                      state='enabled' if i not in self.disabled else
+                                      'stopping' if i in self.services else 'disabled'))
+            return items
 
     def request_limit(self, extension_id, action, default):
         if not isinstance(extension_id, str) or not extension_id or not isinstance(action, str) or not action:
@@ -92,19 +107,26 @@ class ExtensionState:
         # Serialize transitions, not ordinary plugin requests.
         with self.changes:
             if enabled:
-                if extension_id in self.disabled:
+                if extension_id in self.disabled or extension_id in self.errors:
                     # A prior failed cleanup must finish before a new instance exists.
                     self._stop(extension_id)
-                    service = self.factories[extension_id](self.library)
+                    try:
+                        service = self.factories[extension_id](self.library)
+                    except Exception as exc:
+                        with self.condition:
+                            self._initialization_failed(extension_id, exc)
+                        raise
                     try:
                         with self.condition:
                             self._save(self.disabled - {extension_id})
                             self.services[extension_id] = service
+                            self.errors.pop(extension_id, None)
                     except Exception:
                         service.close()
                         raise
             else:
                 with self.condition:
                     self._save(self.disabled | {extension_id})
+                    self.errors.pop(extension_id, None)
                 self._stop(extension_id)
             return self.items()
