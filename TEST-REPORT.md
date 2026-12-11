@@ -1,3 +1,15 @@
+## v0.1.232 — Batch audit refinement
+
+- Node full suite: 331/331 passed (batch UI targeted: 13/13); Python audit suite: 4/4 passed. Restored per-album and per-item expansion, retained shared controls and every evidence field.
+- Chromium static layout fixture using project CSS: light/dark at 1366, 900, 800, 390 and 320 px; no horizontal overflow in tested containers, equal metric columns and aligned evidence values, native summary toggle passed. Static fixture only, not a mounted Vue application.
+- Production build attempted: vite not found. Full application and Python full suite not run. Audit backend and batch page unchanged.
+
+## v0.1.231 — Batch audit layout
+
+- Node full suite: 331/331 passed, including new shared-control, expansion, stable detail columns and filter tests. Python audit suite: 4/4 passed. Changed Vue script syntax passed.
+- Chromium static layout fixture using actual project theme and revised scoped CSS (not a mounted Vue application): light/dark at 1366, 900, 800, 390 and 320 px; no horizontal overflow in tested containers; desktop header and data column widths equal. Inspected desktop dark and mobile light screenshots.
+- Vite production build attempted: vite not found; npm registry DNS unavailable. Real Vue/browser integration and Python full discovery not run. Audit backend, Dispatch, batch page and previous search-matching implementation unchanged.
+
 ## v0.1.230 — Read-only batch catalog audit
 
 - Python targeted: 120/120 passed, including four new audit tests, batch fill, Catalog product matching, Metadata Manager, mora Catalog, Qobuz metadata, Track Metadata, Provider Registry and Organizer. Covers independent pairing without ISRC, native mora ISRC tags, platform-only ISRC comparison, GTIN normalization, mixed Qobuz track specs, AAC/FLAC differences, OTOTOY single-disc inference, count/position coverage, date-only differences, missing/invalid evidence and account-scoped cache isolation. Tests assert no network calls and identical database rows before/after audit.
