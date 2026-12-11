@@ -63,7 +63,7 @@ onBeforeUnmount(()=>{stop.value=true;controller.abort()})
 </script>
 
 <template>
-  <UiDialog :model-value="true" title="批量审计" description="比较本地原始信息与已关联的平台缓存（只读）。" dialog-class="metadata-audit-dialog" :busy="running" @update:model-value="v=>{if(!v)emit('close')}">
+  <UiDialog :model-value="true" title="批量审计" description="比较本地原始信息与已关联的平台缓存。" dialog-class="metadata-audit-dialog" :busy="running" @update:model-value="v=>{if(!v)emit('close')}">
     <div class="audit-layout">
       <div class="audit-controls">
         <div class="audit-scope">
@@ -87,7 +87,6 @@ onBeforeUnmount(()=>{stop.value=true;controller.abort()})
             <UiSelect v-model="filter" :options="filterOptions" aria-label="审计筛选"/>
             <UiCheckbox v-model="showAll" class="audit-check">显示全部明细</UiCheckbox>
           </div>
-          <p class="muted audit-note">日期仅供参考；部分收录、版本差异或字段缺失不一定是关联错误。</p>
         </template>
       </div>
       <div v-if="results.length" class="audit-results">

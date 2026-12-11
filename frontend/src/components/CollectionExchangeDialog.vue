@@ -77,7 +77,7 @@ async function commit(){
         <p v-if="!filtered.length" class="muted small">没有符合条件的曲目</p>
         <button v-if="filtered.length>limit" class="btn load-more" :disabled="busy" @click="limit+=50">加载更多 · {{limit}} / {{filtered.length}}</button>
       </div>
-      <p class="muted small">未匹配和未选择版本的曲目不导入，重复曲目自动跳过。</p>
+      <p class="muted small">导入已匹配及已选定版本的曲目，自动跳过重复项。</p>
     </div>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
     <template #footer>

@@ -117,7 +117,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
         </section>
       </template>
       <p v-if="loading" class="muted small" role="status">正在加载…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
-      <p v-if="target" class="muted small">将失效记录的收藏、歌单、播放记录、歌词偏移及已保存的曲目元数据合并到所选曲目，并移除失效索引。音乐文件不变。原文件若重新入库，将作为独立曲目。</p>
+      <p v-if="target" class="muted small">将收藏、歌单、播放记录、歌词偏移及曲目元数据合并至目标曲目，移除失效记录。原文件重新入库时将作为独立曲目。</p>
     </div>
     <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)||mergeBlocked" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
   </UiDialog>

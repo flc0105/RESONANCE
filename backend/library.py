@@ -974,7 +974,7 @@ class Library:
         for t in ids:
             if t in requested or t in existing:
                 if skip_duplicates: continue
-                raise DuplicatePlaylistTrack('歌单中已有相同曲目或本次选择包含重复曲目，不允许重复添加。此次未添加任何曲目。')
+                raise DuplicatePlaylistTrack('存在重复曲目，本次添加已取消。')
             requested.add(t)
             if not c.execute('SELECT 1 FROM tracks WHERE id=?',(t,)).fetchone(): raise KeyError('Track not found')
             insert.append(t)
