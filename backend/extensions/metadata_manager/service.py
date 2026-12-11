@@ -48,7 +48,7 @@ class MetadataManager:
         qobuz = self.metadata.adapter('qobuz')
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
                         MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
-                        MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply, MetadataAction.AUDIT: self.audit,
+                        MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
                         MetadataAction.QOBUZ_SETTINGS_GET: qobuz.connection.get_settings, MetadataAction.QOBUZ_SETTINGS_SAVE: qobuz.connection.save_settings,
                         MetadataAction.QOBUZ_SETTINGS_DISCOVER: qobuz.connection.discover, MetadataAction.QOBUZ_SETTINGS_TEST: qobuz.connection.test_connection}
 
@@ -372,7 +372,3 @@ class MetadataManager:
     def fill_apply(self, params):
         from .batch_fill import apply
         return apply(self, params)
-
-    def audit(self, params):
-        from .audit import audit_album
-        with self.lock: return audit_album(self, params)

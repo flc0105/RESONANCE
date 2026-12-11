@@ -11,7 +11,6 @@ import UiCheckbox from '../../components/ui/UiCheckbox.vue'
 import AlbumMetaDialog from '../../components/AlbumMetaDialog.vue'
 import {api,query} from '../../api.js'
 import UiDialog from '../../components/ui/UiDialog.vue'
-import MetadataAudit from './MetadataAudit.vue'
 import IsrcConfirmDialog from '../shared/catalog/IsrcConfirmDialog.vue'
 import {useIsrcConfirmation} from '../shared/catalog/isrc-confirmation.js'
 import {metadataFields} from '../shared/catalog/fields.js'
@@ -26,10 +25,10 @@ const tab=ref('fillable'),keyword=ref(''),page=ref(0),pageSize=25
 const editing=ref(null),editorLoading=ref(false)
 const dialogs=ref(false),preparing=ref(false),running=ref(false),stop=ref(false),plans=ref([]),fields=ref({album:[],track:[]}),previewFields=ref({album:[],track:[]}),failures=ref([]),progress=ref({done:0,total:0,title:''}),completed=ref(null)
 const {conflicts:isrcConflicts,run:confirmIsrc,settle:finishIsrcConfirmation}=useIsrcConfirmation()
-const confirming=ref(false),auditOpen=ref(false)
+const confirming=ref(false)
 const scopeExpanded=ref({album:false,track:false})
 function toggleScopeExpanded(s){scopeExpanded.value={...scopeExpanded.value,[s]:!scopeExpanded.value[s]}}
-const busy=computed(()=>auditOpen.value||loading.value||preparing.value||running.value||confirming.value||editorLoading.value||!!editing.value)
+const busy=computed(()=>loading.value||preparing.value||running.value||confirming.value||editorLoading.value||!!editing.value)
 const cached=a=>Object.values(a.status).includes('cached')
 const count=a=>a.counts.album+a.counts.track
 const isCompleted=a=>cached(a)&&count(a)===0
@@ -178,9 +177,8 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfi
       <tr role="row" v-if="!shown.length&&!loading"><td role="cell" :colspan="6+providers.length" class="batch-empty muted">{{tab==='fillable'&&!keyword?'暂无可补全的专辑':'未找到专辑'}}</td></tr>
     </tbody></table></div>
     <div class="batch-inline batch-pagination"><small class="muted">{{filtered.length}} 张专辑<span v-if="shown.length"> · {{page*pageSize+1}}–{{page*pageSize+shown.length}}</span></small><div class="batch-inline"><button class="icon-btn" title="上一页" aria-label="上一页" :disabled="busy||page===0" @click="page--"><ChevronLeft class="ic"/></button><small>{{page+1}} / {{pages}}</small><button class="icon-btn" title="下一页" aria-label="下一页" :disabled="busy||page>=pages-1" @click="page++"><ChevronRight class="ic"/></button></div></div>
-    <div class="batch-bottom"><div><strong>已选 {{chosen.length}} 张专辑</strong><small class="muted">可补全 · Album {{sum(chosen,'album')}} / Track {{sum(chosen,'track')}}</small></div><div class="batch-bottom-actions"><button class="btn" :disabled="busy||!rows.length" @click="auditOpen=true">批量审计</button><button class="btn primary" :disabled="busy||!chosen.some(a=>count(a)>0)" @click="preview()">预览补全</button></div></div>
+    <div class="batch-bottom"><div><strong>已选 {{chosen.length}} 张专辑</strong><small class="muted">可补全 · Album {{sum(chosen,'album')}} / Track {{sum(chosen,'track')}}</small></div><div class="batch-bottom-actions"><button class="btn primary" :disabled="busy||!chosen.some(a=>count(a)>0)" @click="preview()">预览补全</button></div></div>
   </div>
-  <MetadataAudit v-if="auditOpen" :selected="chosen" :albums="rows" @close="auditOpen=false"/>
   <AlbumMetaDialog v-if="editing" :key="editing.album_id" :album="editing" @close="closeEditor()" @saved="closeEditor(true)"/>
   <UiDialog :model-value="dialogs" title="补全预览" description="补齐缺失字段，保留已有信息。" dialog-class="metadata-fill-dialog" :busy="preparing||running||confirming" @update:model-value="v=>{if(!v)closePreview()}">
     <div v-if="preparing||running" class="batch-progress" role="status"><strong>{{running?'正在写入':'正在预览'}} · {{progress.done}} / {{progress.total}}</strong><progress :max="Math.max(1,progress.total)" :value="progress.done"/><small>{{progress.title}}</small></div>

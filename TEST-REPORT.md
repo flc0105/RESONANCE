@@ -1,3 +1,10 @@
+## v0.1.247 — Remove batch metadata audit
+
+- Python 元数据补全、管理、曲目元数据、关联及缓存、Qobuz 和商品详情专项：89 项通过。
+- Node 元数据补全与编辑专项：81 项通过；全量 373 项通过、1 项失败（既有 `frontend/tests/flac-format.test.js` 导入缺失模块，在 v246 复现）。
+- 运行时注册表确认审计 Action 已删除，三项补全 Action 可调用；生产代码、测试、契约和 README 无审计引用。Python 与 Vue script 语法通过。
+- Python 全量运行 25 秒超时，未取得完整结果；未运行 Vite 构建及浏览器联调。
+
 ## v0.1.246 — Persist viewed tag recommendations
 
 - Metadata editor/panel Node suite: 70/70 passed. Covers field/tab switches, both recommendations, unviewed fields, delayed loading, explicit removal/clear, and online replacement of saved or unsaved recommendations. Full Node suite: 375 passed, 1 existing FLAC import-path failure (reproduced on v245). Vue script syntax check passed.

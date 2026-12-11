@@ -16,7 +16,6 @@
     "FILL_LIST": "metadata.fill.list",
     "FILL_PREVIEW": "metadata.fill.preview",
     "FILL_APPLY": "metadata.fill.apply",
-    "AUDIT": "metadata.audit",
     "QOBUZ_SETTINGS_GET": "qobuz.settings.get",
     "QOBUZ_SETTINGS_SAVE": "qobuz.settings.save",
     "QOBUZ_SETTINGS_DISCOVER": "qobuz.settings.discover",
