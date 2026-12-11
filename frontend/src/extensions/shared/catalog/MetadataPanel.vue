@@ -265,9 +265,6 @@ function trackStatus(t){const state=t.fieldResult;return state?.status===FieldSt
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
 const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
-  if(Object.entries(links).some(([p,ref])=>pendingLinks&&Object.hasOwn(pendingLinks,p)&&pendingLinks[p]!==ref&&(ref===null||pendingLinks[p]!==associationCandidates.value[p]?.url))){
-    error.value='请先保存当前元数据草稿';return
-  }
   const snapshot=expectedIdentifiers??local.value?.identifiers
   const data=await request(MetadataAction.ASSOCIATE,{links,...(snapshot!==undefined?{expectedIdentifiers:snapshot}:{})})
   if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links,data.identifiers))

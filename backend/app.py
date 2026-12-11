@@ -181,7 +181,7 @@ def create_app(test_config=None):
     def merge_preview(id): return jsonify(lib.merge_preview(id,request.args.get('target')))
     @app.post('/api/tracks/<id>/merge')
     def merge_tracks(id):
-        v=body(); return jsonify(lib.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview'),v.get('signature'),v.get('album_choice'),v.get('album_metadata_choice'),v.get('discard_source_fields',False)))
+        v=body(); return jsonify(lib.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview'),v.get('signature'),v.get('album_choice'),v.get('album_metadata_choice')))
     @app.get('/api/tracks/<id>')
     def track(id): return jsonify(lib.track(id,True))
     @app.get('/api/tracks/<id>/artist-cover')

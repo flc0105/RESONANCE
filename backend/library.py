@@ -599,12 +599,8 @@ class Library:
             album['source_id']=a;album['target_id']=b
             album['remaining']=c.execute('SELECT count(*) FROM tracks WHERE album_id=? AND id<>?',(a,old['id'])).fetchone()[0]
             album['has_data']=bool(album['source']['meta'] or album['source']['identifiers'] or album['source']['favorite'] is not None)
-            album['can_merge']=bool(a and b and not album['remaining'] and not album['identifier_conflicts'] and not album['evidence_conflicts'])
+            album['can_merge']=bool(a and b and not album['remaining'])
             result['album_plan']=album
-            source_ids,target_ids=album['source']['identifiers'],album['target']['identifiers']
-            result['provenance_conflicts']=track_meta.provenance_conflicts(old['saved_track_meta'],source_ids,target_ids)
-            if album['can_merge']:
-                result['merged_provenance_conflicts']=track_meta.provenance_conflicts(old['saved_track_meta'],source_ids,{**source_ids,**target_ids})
         result['signature']=ident(old,new,result,self.collections.track_data_snapshot(c,[old['id'],new['id']]))
         return result
 
@@ -620,7 +616,7 @@ class Library:
             if aliases: result['same_file_targets']=aliases
             return result
 
-    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None, discard_source_fields=False):
+    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None):
         if not isinstance(target,str) or not target or target==id: raise ValueError('Invalid target track')
         if not isinstance(offsets,list) or len(offsets)!=2 or any(v is not None and type(v) is not int for v in offsets): raise ValueError('Invalid preview offsets')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
@@ -639,11 +635,9 @@ class Library:
                 if album and not album['remaining'] and album['has_data'] and album_choice is None:
                     raise ValueError('请选择如何处理旧专辑资料')
                 if merge_album:
+                    if album['identifier_conflicts'] and album_metadata_choice not in ('source','target'):
+                        raise ValueError('请选择保留的冲突商品关联')
                     album_meta.merge_values(album,album_metadata_choice)
-                provenance=plan.get('merged_provenance_conflicts' if merge_album else 'provenance_conflicts',[])
-                selected_conflicts=[f for f in provenance if f not in new['saved_track_meta']['meta'] or (f in plan['metadata_conflicts'] and metadata_choice=='source')]
-                if selected_conflicts and discard_source_fields is not True:
-                    raise ValueError('曲目元数据的商品关联不同，请确认舍弃不兼容的旧字段')
                 a,b=old['offset_ms'],new['offset_ms']
                 if offsets!=[a,b]: raise ValueError('歌词偏移已变化，请重新预览')
                 if a is not None and b is not None and a!=b:
@@ -658,7 +652,7 @@ class Library:
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))
                 if merge_album:
                     self.collections.transfer_album_favorites(c,album_meta.relocate_meta(c,{old['album_id']:{new['album_id']}},album_metadata_choice))
-                track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None,selected_conflicts)
+                track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None)
                 result=self._merge_summary(c,target)
             self.events.publish(**{'collection.changed': {'source':id,'target':target}})
             return result

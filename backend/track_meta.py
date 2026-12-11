@@ -161,26 +161,13 @@ def metadata_conflicts(a, b):
                   if {name_key(v) for v in a['meta'][field]} != {name_key(v) for v in b['meta'][field]} or a['sources'].get(field)!=b['sources'].get(field))
 
 
-def provenance_conflicts(overlay, source_ids, target_ids):
-    """Never transfer a value under a different product reference.
-
-    Two unlinked sides carry no product evidence to misattribute; retain the
-    saved value and source label, as standard file relocation already does.
-    """
-    return sorted(field for field, provider in overlay['sources'].items()
-                  if provider not in ('custom','tag') and
-                  source_ids.get(provider)!=target_ids.get(provider))
-
-
-def transfer_values(a,b,choice=None,discard=()):
+def transfer_values(a,b,choice=None):
     conflicts=metadata_conflicts(a,b)
     if conflicts and choice not in ('source','target'):
         raise ValueError('请选择保留的曲目元数据')
     result={'meta':{},'sources':{}}
     for field in a['meta'].keys() | b['meta'].keys():
         selected=a if field not in b['meta'] or (field in conflicts and choice=='source') else b
-        if selected is a and field in discard:
-            selected=b
         if field in selected['meta']:
             for key in result:
                 result[key][field]=selected[key][field]
@@ -190,5 +177,5 @@ def transfer_values(a,b,choice=None,discard=()):
 def transfer(c, old, target, choice=None, discard=()):
     if old == target:
         return
-    put(c,target,transfer_values(saved(c,old),saved(c,target),choice,discard))
+    put(c,target,transfer_values(saved(c,old),saved(c,target),choice))
     c.execute('DELETE FROM track_meta WHERE track_id=?', (old,))

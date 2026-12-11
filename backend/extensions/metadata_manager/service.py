@@ -30,7 +30,7 @@ def validate_profile(profile):
             raise ValueError('无效来源获取规范字段')
         for key in fields:
             providers = values[key]
-            if (not isinstance(providers, list) or not providers or
+            if (not isinstance(providers, list) or
                 any(not isinstance(v, str) or not ID.fullmatch(v) or v in ('tag', 'custom') for v in providers) or
                 len(set(providers)) != len(providers)):
                 raise ValueError('无效来源获取规范来源')
@@ -148,7 +148,7 @@ class MetadataManager:
             current = identifiers_for(c, album_id)
         additions = {p: ref for p, ref in changes.items() if ref is not None}
         removals = {p: None for p, ref in changes.items() if ref is None}
-        if set(additions) - set(self.providers({'field': 'identifiers'})) or set(removals) - set(current):
+        if set(additions) - set(self.providers({'field': 'identifiers'})) or set(removals) - (set(current) | set(self.providers({'field': 'identifiers'}))):
             raise ValueError('无效平台商品关联')
         records = {**normalize_links(additions, registry), **removals}
         expected = params.get('expectedIdentifiers')

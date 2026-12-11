@@ -6,8 +6,8 @@ import shutil
 import stat
 from pathlib import Path
 from dataclasses import dataclass
-from .album_meta import relocate_meta, identifiers_for
-from .track_meta import transfer as transfer_track_meta, saved as saved_track_meta
+from .album_meta import relocate_meta
+from .track_meta import transfer as transfer_track_meta
 from .library import EXT, ident, norm, safe_path
 from .media_paths import hidden_media_path
 
@@ -184,7 +184,6 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     staged.append((source, dest))
                     staged_stamps[dest] = file_stamp(dest)[:4]
                 album_moves = {}
-                provenance = []
                 metadata_moves = []
                 # Artwork and sidecars must be in place before audio indexing.
                 for entry, source, dest, target in plan:
@@ -202,8 +201,6 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                         track['added_at'] = original['added_at']
                         if original['album_id'] and track['album_id']:
                             album_moves.setdefault(original['album_id'],set()).add(track['album_id'])
-                    if original is not None and original['album_id']!=track['album_id']:
-                        provenance.append((saved_track_meta(c,old), identifiers_for(c,original['album_id']), track['album_id']))
                     library.index_track(c, track)
                     offset = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (old,)).fetchone()
                     metadata_moves.append((old,new))
@@ -211,10 +208,6 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     c.execute('DELETE FROM tracks WHERE id=?', (old,))
                     moved_audio += 1
                 library.collections.transfer_album_favorites(c, relocate_meta(c, album_moves))
-                for overlay,source_ids,aid in provenance:
-                    target_ids=identifiers_for(c,aid)
-                    if any(p not in ('custom','tag') and source_ids.get(p)!=target_ids.get(p) for p in overlay['sources'].values()):
-                        raise ValueError('移动后曲目元数据的商品关联不同，请先处理专辑关联')
                 for old,new in metadata_moves:
                     transfer_track_meta(c,old,new)
                 if tree is not None:

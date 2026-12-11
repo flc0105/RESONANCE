@@ -73,7 +73,7 @@ const editorSession={}
 let expectedIdentifiers=props.album.album_identifiers,commitDraft
 function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession,expectedIdentifiers}}
 function applyCommittedLinks(result){
-  // Retain draft field evidence even when its association was committed separately.
+  // Explicit association commits update the editor snapshot independently of field edits.
   if(result?.committedIdentifiers!==undefined){expectedIdentifiers=result.committedIdentifiers;emit('association-changed',expectedIdentifiers)}
 }
 function applyEdits(result,scope,onlyField){
@@ -188,7 +188,8 @@ async function save(){
   commitTokens();adoptDisplayedTags();busy.value=true;error.value=''
   try{
     const payload={meta:draft.value,sources:sources.value,...(clearTracks.value?{clear_tracks:true}:{}),...(expectedIdentifiers!==undefined?{expected_identifiers:expectedIdentifiers}:{}),...(trackChanges.value.length?{track_changes:trackChanges.value}:{})}
-    const data=await (commitDraft?commitDraft(payload,controller.signal):api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',payload,controller.signal))
+    const saveStandard=(body,signal)=>api('/albums/'+encodeURIComponent(albumId)+'/meta','PUT',body,signal)
+    const data=await (commitDraft?commitDraft(payload,controller.signal,saveStandard):saveStandard(payload,controller.signal))
     if(alive)emit('saved',data,clearTracks.value||trackChanges.value.length>0)
   }catch(e){if(alive)error.value=e.message}
   finally{if(alive)busy.value=false}

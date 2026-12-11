@@ -31,10 +31,10 @@ async function run(action,params={}){
   catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted)busy.value=false}
 }
 function move(values,i,step){const j=i+step;if(j<0||j>=values.length)return;[values[i],values[j]]=[values[j],values[i]];status.value=''}
-function remove(values,i){if(values.length>1){values.splice(i,1);status.value=''}}
+function remove(values,i){values.splice(i,1);status.value=''}
 function add(values,value){if(!values.includes(value)){values.push(value);status.value=''}}
 function chipAction(values,i,action,scope,key){if(action==='action:up')move(values,i,-1);else if(action==='action:down')move(values,i,1);else if(action==='action:remove')remove(values,i);else if(action.startsWith('replace:')){const id=action.slice(8);if(options(scope,key).some(p=>p.value===id)){values[i]=id;status.value=''}}}
-function chipOptions(values,i,provider,scope,key){return [{value:provider,label:nameOf(provider),disabled:!fieldProviders.value[scope][key].includes(provider)},...options(scope,key).map(p=>({value:'replace:'+p.value,label:p.label})),{value:'action:up',label:'提高优先级',disabled:i===0},{value:'action:down',label:'降低优先级',disabled:i===values.length-1},{value:'action:remove',label:'移除来源',disabled:values.length===1}]}
+function chipOptions(values,i,provider,scope,key){return [{value:provider,label:nameOf(provider),disabled:!fieldProviders.value[scope][key].includes(provider)},...options(scope,key).map(p=>({value:'replace:'+p.value,label:p.label})),{value:'action:up',label:'提高优先级',disabled:i===0},{value:'action:down',label:'降低优先级',disabled:i===values.length-1},{value:'action:remove',label:'移除来源'}]}
 function options(scope,key){return fieldProviders.value[scope][key].filter(p=>!profile.value[scope][key].includes(p)).map(p=>({value:p,label:nameOf(p)}))}
 onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
 </script>
