@@ -8,7 +8,7 @@ from backend.library import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.qobuz.service import QobuzDownloader
-from backend.extensions.qobuz_provider.client import Client, validate_catalog
+from backend.extensions.qobuz_provider.client import Client, ProviderError, validate_catalog
 from backend.extensions.qobuz_provider.catalog_cache import CatalogCache, scope
 from backend.extensions.catalog.qobuz import QobuzMetadata
 from backend.album_meta import save_meta
@@ -53,7 +53,7 @@ class MetadataTests(unittest.TestCase):
             client=factory.return_value.__enter__.return_value
             client.catalog.return_value=(data,raw,ctx);client.search.return_value=[data,data,{'id':'../bad'}]
             results=self.call('metadata.search',dict(self.params,keyword=' TK egomaniac feedback '))
-            self.assertEqual(len(results),1);self.assertEqual(results[0]['url'],URL);client.search.assert_called_once_with('TK egomaniac feedback')
+            self.assertEqual(len(results),1);self.assertEqual(results[0]['url'],URL);client.search.assert_called_once_with('TK egomaniac feedback', artist='TK', title='egomaniac feedback')
             result=self.call('metadata.fetch',self.params)
             self.assertEqual(result['meta'],{'description':DESC.replace('<br /><br />','\n\n'),'release_date':'2021-10-13','copyright':'(P) 2021 Sony Music Labels Inc.'})
             self.assertEqual(result['raw'].encode(),raw);self.assertEqual(result['descriptionLanguage'],'ja')
@@ -130,7 +130,7 @@ class MetadataTests(unittest.TestCase):
         data,raw,ctx=response()
         client=Client.__new__(Client);client.config=CFG
         with patch.object(client,'api',return_value=({'albums':{'items':[data]}},b'',None)) as api:
-            self.assertEqual(client.search('TK'),[data]);api.assert_called_once_with('album/search',query='TK',limit=25)
+            self.assertEqual(client.search('TK'),[data]);api.assert_called_once_with('catalog/search',method='GET',query='TK',limit=100,offset=0)
         with patch.object(client,'api',return_value=(data,raw,'ja')) as api:
             self.assertEqual(client.catalog(AID)[1],raw);api.assert_called_once_with('album/get',album_id=AID,offset=0,limit=500)
         data['tracks']['total']=2
@@ -193,3 +193,102 @@ with tempfile.TemporaryDirectory() as directory:
 """
             run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
+
+class QobuzSearchTests(unittest.TestCase):
+    @staticmethod
+    def page(albums=(), tracks=(), artists=(), total=None):
+        return {'albums': {'items': list(albums), 'total': len(albums) if total is None else total},
+                'tracks': {'items': list(tracks), 'total': len(tracks)},
+                'artists': {'items': list(artists), 'total': len(artists)}}
+
+    @staticmethod
+    def client():
+        client = Client.__new__(Client)
+        client.log = lambda _: None
+        return client
+
+    def test_catalog_track_album_recall_and_dedup(self):
+        target = {'id':'v3dn54t2a69ic','title':'unravel','artist':{'name':'TK from 凛として時雨'}}
+        wrong = {'id':'other','title':'unravel cover'}
+        page = self.page([wrong], [{'id':123, 'title':'unravel (Acoustic Version)', 'album':target},
+                                  {'id':456, 'album':wrong}])
+        client = self.client()
+        with patch.object(client, 'api', return_value=(page,b'',None)):
+            hits = client.search('unravel (Acoustic Version)')
+        self.assertEqual({h['id'] for h in hits}, {'other','v3dn54t2a69ic'})
+        self.assertNotIn('123', [h['id'] for h in hits])
+
+    def test_local_artist_releases_recall_missing_titles_and_pagination(self):
+        cases = [('MYTH & ROID','NOX LUX(English Version)','NOX LUX（English Version）','k550024t3j4kc',7660031),
+                 ('『ユイカ』','17さいのうた。','17さいのうた。','stodkoyiysv3b',7724635)]
+        for artist,title,remote,aid,artist_id in cases:
+            with self.subTest(title=title):
+                client=self.client()
+                wrong={'id':'wrong','title':'Unrelated'}
+                release={'id':aid,'title':remote,'artist':{'name':{'display':artist}}, 'tracks_count':1,
+                         'audio_info':{'maximum_bit_depth':24,'maximum_sampling_rate':48},
+                         'dates':{'original':'2024-12-02'},
+                         'tracks':{'items':[{'id':319209345,'title':remote}], 'has_more':False}}
+                responses=[self.page([wrong]), {'artists':{'items':[{'id':artist_id,'name':artist}]}},
+                           {'items':[wrong], 'has_more':True}, {'items':[release], 'has_more':False}]
+                with patch.object(client,'api',side_effect=[(p,b'',None) for p in responses]) as api:
+                    hits=client.search(title,artist=artist,title=title)
+                self.assertEqual([h['id'] for h in hits],[aid,'wrong'])
+                self.assertEqual(hits[0]['artist']['name'],artist)
+                self.assertEqual(hits[0]['maximum_sampling_rate'],48)
+                self.assertEqual(hits[0]['release_date_original'],'2024-12-02')
+                self.assertNotIn('tracks',hits[0]);self.assertNotIn('319209345',[h['id'] for h in hits])
+                self.assertEqual(api.call_args_list[-1].kwargs['offset'],1)
+                self.assertEqual(api.call_args_list[-1].args[0],'artist/getReleasesList')
+
+    def test_explicit_artist_search_uses_catalog_artist_and_all_releases(self):
+        artist='TK from 凛として時雨'; target={'id':'v3dn54t2a69ic','title':'unravel','artist':{'name':{'display':artist}}}
+        client=self.client(); responses=[self.page(artists=[{'id':3562817,'name':artist}]),{'items':[target],'has_more':False}]
+        with patch.object(client,'api',side_effect=[(p,b'',None) for p in responses]) as api:
+            self.assertEqual(client.search(artist)[0]['id'],target['id'])
+        self.assertEqual(api.call_count,2)
+        self.assertEqual(api.call_args_list[1].kwargs['artist_id'],3562817)
+
+    def test_catalog_pages_and_duplicate_page_stop(self):
+        client=self.client(); first=self.page([{'id':'first','title':'First'}],total=301)
+        second=self.page([{'id':'second','title':'Second'}],total=301)
+        with patch.object(client,'api',side_effect=[(p,b'',None) for p in [first,second,second]]) as api:
+            hits=client.search('Album')
+        self.assertEqual([h['id'] for h in hits],['first','second'])
+        self.assertEqual([c.kwargs['offset'] for c in api.call_args_list],[0,100,200])
+
+    def test_combined_keyword_preserves_manual_query_and_local_title(self):
+        client=self.client(); artist='MYTH & ROID'; title='NOX LUX(English Version)'
+        release={'id':'k550024t3j4kc','title':'NOX LUX（English Version）','artist':{'name':{'display':artist}}}
+        responses=[self.page(), {'artists':{'items':[{'id':7660031,'name':artist}]}}, {'items':[release],'has_more':False}]
+        with patch.object(client,'api',side_effect=[(p,b'',None) for p in responses]) as api:
+            hits=client.search(artist+' '+title,artist=artist,title=title)
+        self.assertEqual([h['id'] for h in hits],[release['id']])
+        self.assertEqual(api.call_args_list[0].kwargs['query'],artist+' '+title)
+
+    def test_optional_artist_failure_preserves_direct_candidates(self):
+        client = self.client()
+        album = {'id':'direct','title':'Album'}
+        with patch.object(client,'api',side_effect=[(self.page([album]),b'',None),ProviderError('artist unavailable')]):
+            self.assertEqual(client.search('Album',artist='Artist',title='Album'),[album])
+        with patch.object(client,'api',side_effect=[(self.page(),b'',None),ProviderError('artist unavailable')]):
+            with self.assertRaises(ProviderError):
+                client.search('Album',artist='Artist',title='Album')
+
+    def test_track_candidate_later_album_page_retains_returned_evidence(self):
+        client = self.client()
+        data,_,_ = response()
+        first = self.page(tracks=[{'id':12,'album':{'id':AID,'title':data['title']}}],total=101)
+        second = self.page([data],total=101)
+        with patch.object(client,'api',side_effect=[(first,b'',None),(second,b'',None)]):
+            hits=client.search('Album')
+        self.assertEqual(hits,[data])
+
+    def test_local_title_wins_over_unrelated_artist_with_same_name(self):
+        client=self.client(); release={'id':'correct','title':'HIKARI','artist':{'name':'内田真礼'}}
+        responses=[self.page(artists=[{'id':99,'name':'HIKARI'}]),
+                   {'artists':{'items':[{'id':11,'name':'内田真礼'}]}}, {'items':[release],'has_more':False}]
+        with patch.object(client,'api',side_effect=[(p,b'',None) for p in responses]) as api:
+            self.assertEqual(client.search('HIKARI',artist='内田真礼',title='HIKARI'),[release])
+        self.assertEqual(api.call_args_list[-1].kwargs['artist_id'],11)

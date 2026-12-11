@@ -9,6 +9,9 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit
 
+from ...artist_index import name_key
+from .product import display_title, name
+
 from PIL import Image
 from io import BytesIO
 
@@ -129,6 +132,68 @@ def proxy_url(value):
     return value
 
 
+def search_key(value):
+    # Punctuation is irrelevant for candidate retrieval, not for identity matching.
+    return re.sub(r'[\W_]+', '', name_key(value)) if isinstance(value, str) else ''
+
+
+def artist_name(item):
+    value = item.get('name') if isinstance(item, dict) else None
+    return value.get('display') if isinstance(value, dict) else value
+
+
+def album_summary(item, *, release=False):
+    if not isinstance(item, dict) or not isinstance(item.get('title'), str):
+        return None
+    value = item.get('id')
+    try:
+        aid = album_id(str(value) if type(value) is int else value)
+    except ValueError:
+        return None
+    result = dict(item, id=aid)
+    artist = item.get('artist')
+    if isinstance(artist, dict):
+        result['artist'] = dict(artist, name=artist_name(artist))
+    audio = item.get('audio_info')
+    for key in ('maximum_bit_depth', 'maximum_sampling_rate', 'maximum_channel_count'):
+        if result.get(key) is None and isinstance(audio, dict) and audio.get(key) is not None:
+            result[key] = audio[key]
+    if not result.get('release_date_original') and isinstance(item.get('dates'), dict):
+        result['release_date_original'] = item['dates'].get('original')
+    # Release-list tracks are embedded previews in a different schema, not album/get evidence.
+    if release:
+        result.pop('tracks', None)
+    return result
+
+
+def search_items(page, key):
+    group = page.get(key)
+    if not isinstance(group, dict) or not isinstance(group.get('items'), list):
+        return []
+    return [item for item in group['items'] if isinstance(item, dict)]
+
+
+def search_total(page, key):
+    group = page.get(key)
+    value = group.get('total') if isinstance(group, dict) else None
+    return value if type(value) is int and value > 0 else 0
+
+
+def search_page_key(page):
+    return tuple(tuple(str(item.get('id')) for item in search_items(page, key))
+                 for key in ('albums', 'tracks'))
+
+
+def release_relevant(item, wanted):
+    if not wanted:
+        return False
+    values = [display_title(item)]
+    group = item.get('tracks')
+    if isinstance(group, dict) and isinstance(group.get('items'), list):
+        values.extend(display_title(t) for t in group['items'] if isinstance(t, dict))
+    return any(key and (wanted in key or key in wanted) for key in map(search_key, values))
+
+
 class Client:
     def __init__(self, config=None, stop=None, log=None):
         self.config = config or {}
@@ -233,11 +298,11 @@ class Client:
         with self.request('GET', bundle_url(html), web=True, retries=0) as r:
             return self.read(r).decode('utf-8')
 
-    def api(self, endpoint, **params):
+    def api(self, endpoint, *, method='POST', **params):
         if not self.config.get('app_id') or not self.config.get('token'):
             raise ValueError('请先填写 App ID 和 App Token')
         headers = {'X-App-Id': self.config['app_id'], 'X-User-Auth-Token': self.config['token']}
-        with self.request('POST', API + endpoint, headers=headers, params=params) as r:
+        with self.request(method, API + endpoint, headers=headers, params=params) as r:
             if r.status_code != 200: raise ProviderError(f'Qobuz HTTP {r.status_code}')
             raw = self.read(r)
             language = r.headers.get('X-Language-Code')
@@ -247,12 +312,117 @@ class Client:
             raise ValueError('Qobuz API 返回错误')
         return data, raw, language
 
-    def search(self, keyword):
-        data, _, _ = self.api('album/search', query=keyword, limit=25)
-        albums = data.get('albums')
-        if not isinstance(albums, dict) or not isinstance(albums.get('items'), list):
-            raise ValueError('Qobuz 返回无效搜索结果')
-        return albums['items']
+    def search(self, keyword, *, artist=None, title=None):
+        """Collect album candidates from the catalog and the relevant artist's releases."""
+        hits, artists = {}, {}
+        track_matches = set()
+        query = search_key(keyword)
+        local_artist, local_title = search_key(artist), search_key(title)
+        local_title_query = bool(local_title and query in
+                                 (local_title, local_artist + local_title, local_title + local_artist))
+        wanted = local_title if local_title_query else query
+        artist_only = bool(local_artist and query == local_artist)
+
+        def add(item, *, release=False):
+            item = album_summary(item, release=release)
+            if item is None:
+                return
+            aid = item['id']
+            if aid not in hits:
+                hits[aid] = item
+            else:
+                # Fill missing summary fields for the same product; keep original track evidence intact.
+                for key, value in item.items():
+                    if hits[aid].get(key) in (None, '', {}):
+                        hits[aid][key] = value
+            return aid
+
+        def collect(page):
+            for item in search_items(page, 'albums'):
+                add(item)
+            for track in search_items(page, 'tracks'):
+                aid = add(track.get('album'))
+                if aid and search_key(display_title(track)) == wanted:
+                    track_matches.add(aid)
+            for item in search_items(page, 'artists'):
+                if item.get('id'):
+                    artists[str(item['id'])] = item
+
+        # The first page also supplies artist IDs. Use the release directory before broad paging.
+        limit = 100
+        page, _, _ = self.api('catalog/search', method='GET', query=keyword, limit=limit, offset=0)
+        collect(page)
+        release_ids = set()
+        try:
+            exact = ([] if local_title_query and not artist_only else
+                     [a for a in artists.values() if search_key(artist_name(a)) == query])
+            if exact:
+                artist_only = True
+            elif local_artist:
+                exact = [a for a in artists.values() if search_key(artist_name(a)) == local_artist]
+                if not exact:
+                    result, _, _ = self.api('artist/search', method='GET', query=artist, limit=10, offset=0)
+                    choices = search_items(result, 'artists')
+                    exact = [a for a in choices if search_key(artist_name(a)) == local_artist]
+                    # Localized artist names can differ from the original query.
+                    if not exact:
+                        exact = choices[:1]
+            for candidate in exact:
+                artist_id = candidate.get('id')
+                if not artist_id:
+                    continue
+                for release in self.artist_releases(artist_id):
+                    if artist_only or release_relevant(release, wanted):
+                        if aid := add(release, release=True):
+                            release_ids.add(aid)
+        except ValueError as exc:
+            if not hits:
+                raise
+            self.log(f'Qobuz artist lookup: {exc}')
+
+        # Respect the catalog's reported result window; detect repeated pages rather than
+        # assuming that every response contains the requested number of items.
+        offset = limit
+        seen_pages = {search_page_key(page)}
+        while any(search_total(page, key) > offset for key in ('albums', 'tracks')):
+            try:
+                page, _, _ = self.api('catalog/search', method='GET', query=keyword, limit=limit, offset=offset)
+            except ValueError as exc:
+                if not hits:
+                    raise
+                self.log(f'Qobuz search page: {exc}')
+                break
+            signature = search_page_key(page)
+            if not any(signature) or signature in seen_pages:
+                break
+            seen_pages.add(signature)
+            collect(page)
+            offset += limit
+
+        # Keep direct search results even when the local title or artist differs.
+        # Put relevant releases and title matches first; identity labels are assigned later.
+        return sorted(hits.values(), key=lambda item: (
+            not (search_key(display_title(item)) == wanted or item['id'] in track_matches or item['id'] in release_ids),
+            not (local_artist and search_key(name(item, 'artist')) == local_artist)))
+
+    def artist_releases(self, artist_id):
+        offset, seen = 0, set()
+        while True:
+            page, _, _ = self.api('artist/getReleasesList', method='GET', artist_id=artist_id,
+                                  release_type='all', limit=100, offset=offset)
+            items = page.get('items')
+            if not isinstance(items, list):
+                raise ValueError('Qobuz 返回无效艺人发行列表')
+            if not items:
+                return
+            signature = tuple(str(item.get('id')) for item in items if isinstance(item, dict))
+            if not signature or signature in seen:
+                return
+            seen.add(signature)
+            yield from (item for item in items if isinstance(item, dict))
+            if not page.get('has_more'):
+                return
+            offset += len(items)
 
     def catalog(self, aid):
         data, raw, language = self.api('album/get', album_id=aid, offset=0, limit=500)

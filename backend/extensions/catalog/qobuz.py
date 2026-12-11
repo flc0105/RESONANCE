@@ -56,7 +56,7 @@ class QobuzMetadata:
         connection = self.connection.snapshot()
         require_metadata_credentials(connection)
         with Client(connection) as client:
-            items = client.search(keyword)
+            items = client.search(keyword, artist=(local or {}).get('artist'), title=(local or {}).get('album'))
         hits, seen = [], set()
         for item in items:
             try:
