@@ -95,8 +95,16 @@ class ExtensionStateTests(unittest.TestCase):
     def test_corrupt_configuration_is_not_silently_ignored(self):
         for bad in ('{', '[]', '{}', '{"disabled":"demo"}', '{"disabled":[false]}'):
             self.path.write_text(bad)
-            with self.assertRaises(ValueError): self.make()
+            with self.assertLogs('backend.extensions.state', level='ERROR'):
+                state=self.make()
+            self.assertEqual(state.available(), [])
+            self.assertEqual(state.services, {})
+            self.assertTrue(all(not item['enabled'] and item['configError'] for item in state.items()))
+            with self.assertRaises(ValueError): state.set_enabled('demo',True)
+            with self.assertRaises(ValueError): state.set_enabled('demo',False)
             self.assertEqual(self.path.read_text(), bad)
+        self.path.write_text('{"disabled":["demo"]}')
+        self.assertEqual(self.make().available(), ['integrity','mora'])
 
     def test_explicit_actions_only_and_invalid_arguments(self):
         state=self.make()

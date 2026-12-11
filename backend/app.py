@@ -166,7 +166,7 @@ def create_app(test_config=None):
             if normalize is None:
                 raise ValueError('无效平台商品关联')
             changes=normalize(changes)
-        return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),changes,clear_tracks=v.get('clear_tracks',False)))
+        return jsonify(save_meta(lib,album_id,v.get('meta'),v.get('sources'),v.get('track_changes'),changes,clear_tracks=v.get('clear_tracks',False),unlink_expected=v.get('unlink_expected'),expected_identifiers=v.get('expected_identifiers')))
     @app.get('/api/albums/<album_id>/track-meta')
     def album_track_metadata(album_id): return jsonify(album_tracks(lib,album_id))
     @app.get('/api/tracks')

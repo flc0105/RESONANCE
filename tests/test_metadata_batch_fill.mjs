@@ -8,7 +8,9 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
-import {registeredPages,registeredActions} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,registeredPages,registeredActions} from '../frontend/src/extensions/registry.js'
+await loadExtensions()
+
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const confirmationSource=await readFile(new URL('../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)

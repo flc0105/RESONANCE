@@ -26,7 +26,7 @@ const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
   .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
-const {editorSession,pendingLinks,preflightMissing,...requestContext}=props.context
+const {editorSession,pendingLinks,preflightMissing,expectedIdentifiers,...requestContext}=props.context
 const providerDetails=ref([])
 const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
 const providers=ref([]),provider=ref('')
@@ -260,8 +260,11 @@ function trackStatus(t){const state=t.fieldResult;return state?.status===FieldSt
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
 const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
 async function commitAssociation(links){
-  const data=await request(MetadataAction.ASSOCIATE,{links})
-  if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links))
+  if(Object.entries(links).some(([p,ref])=>pendingLinks&&Object.hasOwn(pendingLinks,p)&&pendingLinks[p]!==ref&&(ref===null||pendingLinks[p]!==associationCandidates.value[p]?.url))){
+    error.value='请先保存当前元数据草稿';return
+  }
+  const data=await request(MetadataAction.ASSOCIATE,{links,...(expectedIdentifiers!==undefined?{expectedIdentifiers}:{})})
+  if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links,data.identifiers))
 }
 // Discard this dialog's selection without unlinking the saved product or changing other tabs.
 function cancelAssociationSelection(){
@@ -344,6 +347,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <label>{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><strong class="org-product-title"><span>{{c.title}} · {{c.artist}}</span><small v-if="matchLabel(c)" class="pill org-match-tag" :class="{'org-match-exact':c.match===ProductMatch.EXACT}">{{matchLabel(c)}}</small></strong><small class="muted">{{c.catalog||'—'}} · {{c.tracks||'—'}} 首 · {{descriptor.audioDetails?moraSpec(c):c.date||'—'}}</small><small v-if="!descriptor.audioDetails&&catalogAudioSpec(c)" class="muted">{{catalogAudioSpec(c)}}</small><small v-if="c.upc" class="muted">UPC：{{c.upc}}</small><small v-if="c.firstIsrc" class="muted">首曲 ISRC：{{c.firstIsrc}}</small><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
+    <p v-if="associationMode" class="muted small">保存或解除关联立即生效，不随外层草稿取消。</p>
     <div class="org-actions"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
     <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>

@@ -4,11 +4,12 @@ import {computed,onMounted} from 'vue'
 import {Puzzle,Settings} from 'lucide-vue-next'
 import SettingsPanel from '../components/ui/SettingsPanel.vue'
 import {useExtensions} from './host.js'
-import {extensionName} from './registry.js'
+import {extensionName,extensionLoadError} from './registry.js'
 const {management,managing,managementError,manage,actions,open}=useExtensions()
 const settingsActions=computed(()=>actions(Mount.EXTENSION_SETTINGS))
 onMounted(()=>manage())
 function stateLabel(item){
+  if(item.enabled&&extensionLoadError(item.id))return '界面加载失败'
   return item.state==='error'?'初始化失败':item.state==='stopping'?'停用中':item.state==='enabled'?'已启用':'已停用'
 }
 </script>
@@ -18,12 +19,14 @@ function stateLabel(item){
       <div v-for="item in management" :key="item.id" class="extension-row">
         <span class="extension-symbol"><Puzzle class="ic"/></span>
         <div class="extension-identity"><strong>{{extensionName(item.id)}}</strong><small>{{item.id}}</small></div>
-        <div class="extension-controls"><button v-for="action in settingsActions.filter(a=>a.extensionId===item.id&&item.state==='enabled')" :key="action.key" type="button" class="icon-btn extension-config" :title="action.label" :aria-label="action.label" :disabled="managing" @click="open(action,{})"><Settings class="ic"/></button><button v-if="item.state==='error'" class="btn" :disabled="managing" @click="manage(item.id,true)">重试</button><span class="extension-state" :class="{pending:item.state==='stopping',enabled:item.state==='enabled',failed:item.state==='error'}" :title="item.error" role="status">{{stateLabel(item)}}</span></div>
-        <button type="button" class="extension-toggle" role="switch" :aria-checked="item.enabled" :aria-label="extensionName(item.id)+' 启用'" :disabled="managing" @click="manage(item.id,!item.enabled)"><span/></button>
+        <div class="extension-controls"><button v-for="action in settingsActions.filter(a=>a.extensionId===item.id&&item.state==='enabled'&&!extensionLoadError(item.id))" :key="action.key" type="button" class="icon-btn extension-config" :title="action.label" :aria-label="action.label" :disabled="managing" @click="open(action,{})"><Settings class="ic"/></button><button v-if="item.state==='error'&&!item.configError" class="btn" :disabled="managing" @click="manage(item.id,true)">重试</button><span class="extension-state" :class="{pending:item.state==='stopping',enabled:item.state==='enabled'&&!extensionLoadError(item.id),failed:item.state==='error'||(item.enabled&&extensionLoadError(item.id))}" :title="item.error||extensionLoadError(item.id)" role="status">{{stateLabel(item)}}</span></div>
+        <button type="button" class="extension-toggle" role="switch" :aria-checked="item.enabled" :aria-label="extensionName(item.id)+' 启用'" :disabled="managing||item.configError" @click="manage(item.id,!item.enabled)"><span/></button>
       </div>
     </div>
     <p v-else-if="managing" class="muted" role="status">正在加载…</p>
     <p v-else-if="management" class="muted">暂无插件</p>
+    <p v-if="management?.some(item=>item.configError)" class="error-text" role="alert">{{management.find(item=>item.configError).error}}</p>
+    <p v-if="management?.some(item=>item.enabled&&extensionLoadError(item.id))" class="error-text" role="alert">部分插件界面加载失败，请重新加载页面。</p>
     <div v-if="managementError" class="extension-error"><p class="error-text" role="alert">{{managementError}}</p><button class="btn" :disabled="managing" @click="manage()">重试</button></div>
   </SettingsPanel>
 </template>

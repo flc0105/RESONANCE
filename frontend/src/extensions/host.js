@@ -1,7 +1,7 @@
 import {inject,provide,shallowRef,watch} from 'vue'
 import {api} from '../api.js'
 import {dispatch} from './dispatch.js'
-import {registeredActions,registeredPages,pageContext} from './registry.js'
+import {registeredActions,registeredPages,pageContext,extensionLoadError} from './registry.js'
 
 const extensionHost=Symbol('extensionHost')
 
@@ -12,6 +12,7 @@ export function provideExtensions(enabled,router){
   let session=null
   function close(){const previous=active.value;active.value=null;previous?.onDismiss?.()}
   function updateAvailable(ids){
+    ids=ids.filter(id=>!extensionLoadError(id))
     if(active.value&&!ids.includes(active.value.action.extensionId))close()
     if(ids.length!==available.value.length||ids.some((id,i)=>id!==available.value[i]))available.value=ids
     status.value='ready'

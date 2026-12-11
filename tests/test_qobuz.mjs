@@ -3,7 +3,9 @@ import {MetadataAction} from '../frontend/src/extensions/shared/catalog/contract
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {registeredPages,registeredActions,extensionName,pageContext} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,registeredPages,registeredActions,extensionName,pageContext} from '../frontend/src/extensions/registry.js'
+await loadExtensions()
+
 import {activeStates,writeStates,publishStates,stepFor,queueRows} from '../frontend/src/extensions/qobuz/workspace.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const source=async name=>(await readFile(new URL('../frontend/src/extensions/'+(name==='QobuzSettings'?'shared/':'qobuz/')+name+'.vue',import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')

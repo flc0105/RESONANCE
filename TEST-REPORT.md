@@ -1,3 +1,9 @@
+## v0.1.234 — Metadata evidence and extension startup isolation
+
+- Expanded Node discovery (`node --test tests/*.mjs frontend/tests/*.test.js`): 367 passed, 1 failed, 368 total. The sole failure is the existing `frontend/tests/flac-format.test.js` import of the removed v225 path, reproduced on v232/v233. Python full discovery: 406 tests, 368 passed, 38 skipped, no failures.
+- Tests cover unlink/merge/rebind and direct replacement conflicts, unavailable track evidence, atomic rollback and stale identifier snapshots, staged unlink/cancel/undo, mixed product drafts, preserved draft evidence after explicit association, lightweight source labels, corrupted global settings without overwrite, rejected and malformed frontend declarations.
+- Production build attempted: vite not found. Flask/Werkzeug unavailable; HTTP integration and mounted Vue interaction unverified. Node module-rejection isolation does not establish isolation for build errors or the offline shell with inlined modules. No schema migration or modification of the supplied database.
+
 ## v0.1.233 — Extension isolation
 
 - Node full suite: 334/334 passed. Python full discovery: 403 tests, 365 passed, 38 skipped, no failures. Identity lifecycle targeted: 9/9 passed. Tests cover isolated factory failure, dispatch denial and retry, explicit stale association rejection, unavailable old album, one-sided evidence conflict, clearing both identifiers while retaining field values and source labels, lyrics session lifecycle, private mounts and source-name fallback. Existing audit and matching tests passed.

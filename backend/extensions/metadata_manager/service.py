@@ -137,9 +137,9 @@ class MetadataManager:
         if not isinstance(album_id, str) or not album_id:
             raise ValueError('请选择专辑')
         registry = self.metadata.registry
-        identifiers = save_identifiers(self.library, album_id, normalize_links(changes, registry))
+        identifiers = save_identifiers(self.library, album_id, normalize_links(changes, registry), expected=params.get('expectedIdentifiers'))
         links = links_from_identifiers(identifiers, registry)
-        return {'association': True, 'links': {provider: links.get(provider) for provider in changes}}
+        return {'association': True, 'links': {provider: links.get(provider) for provider in changes}, 'identifiers': identifiers}
 
     def search_metadata(self,params):
         self.check_provider(params)

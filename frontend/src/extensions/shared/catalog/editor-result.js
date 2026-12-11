@@ -9,11 +9,11 @@ export function catalogSession(session){
   if(!sessions.has(session))sessions.set(session,{candidates:{}})
   return sessions.get(session)
 }
-export function committedAssociation(session,links){
+export function committedAssociation(session,links,identifiers){
   const state=catalogSession(session)
   for(const id of Object.keys(links))delete state.candidates[id]
   state.lastAssociation=Object.keys(links).at(-1)
-  return {committedLinks:links}
+  return {committedLinks:links,...(identifiers!==undefined?{committedIdentifiers:identifiers}:{})}
 }
 export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'
 export const availableTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.AVAILABLE

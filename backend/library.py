@@ -709,6 +709,7 @@ class Library:
             rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             summary=self.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
             album_metadata=get_meta(c,album) if album else None
+            album_identifiers=album_meta.identifiers_for(c,album) if album else None
             album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
             composer_name=self.artists.require(c,composer_id)['name'] if composer_id else ''
@@ -718,6 +719,7 @@ class Library:
             result['year']=summary[0]['year'] if summary else ''
             result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
             result['album_meta']=album_metadata
+            result['album_identifiers']=album_identifiers
             result['effective_album_meta']=album_effective
         if artist_id: result['artist_name']=artist_name
         if composer_id: result['composer_name']=composer_name

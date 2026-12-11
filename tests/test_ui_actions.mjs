@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {Mount} from '../frontend/src/extension-contracts.js'
-import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
+await loadExtensions()
+
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const instantiate=(text,args,result)=>new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))

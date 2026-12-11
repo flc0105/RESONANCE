@@ -3,7 +3,9 @@ import {FLAC_VALIDATION_MOUNT} from '../frontend/src/extensions/shared/flac-cont
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {registeredActions,registeredPages,pageContext,extensionName,explicitPageRoutes} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,readExtensionDeclarations,extensionLoadError,registeredActions,registeredPages,pageContext,extensionName,explicitPageRoutes} from '../frontend/src/extensions/registry.js'
+
+await loadExtensions()
 
 const src=file=>readFile(new URL('../frontend/src/extensions/'+file,import.meta.url),'utf8')
 const ref=value=>({value})
@@ -27,7 +29,7 @@ async function hostFixture(dispatch=async()=>{}){
     inject:()=>provided,provide:(_,value)=>provided=value,shallowRef:ref,
     watch:(get,fn)=>{callback=()=>{cleanup?.();cleanup=undefined;fn(get(),undefined,f=>cleanup=f)};callback()},
     api:(path,method,data,signal)=>{const d=deferred();calls.push({...d,path,method,data,signal});return d.promise},
-    registeredPages,pageContext,dispatch,
+    registeredPages,pageContext,extensionLoadError,dispatch,
     registeredActions:(ids,mount,context)=>registeredActions(ids,mount,context).map(a=>({...a,component:()=>{const d=deferred();loads.push(d);return d.promise}}))
   }
   const {provideExtensions,useExtensions}=new Function(...Object.keys(dependencies),source+'\nreturn {provideExtensions,useExtensions}')(...Object.values(dependencies))
@@ -327,7 +329,7 @@ test('manager handles immediate enable, errors, session invalidation and empty r
 })
 test('management labels describe the actual lifecycle states, and management remains available outside the plugin registry',async()=>{
   const source=(await src('ExtensionSettings.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-  const deps={Mount,computed:fn=>({get value(){return fn()}}),onMounted:()=>{},useExtensions:()=>({actions:()=>[]}),extensionName}
+  const deps={Mount,computed:fn=>({get value(){return fn()}}),onMounted:()=>{},useExtensions:()=>({actions:()=>[]}),extensionName,extensionLoadError}
   const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
   assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
   assert.equal(extensionName('mora'),'mora 标准标签检查');assert.equal(extensionName('other'),'other')
@@ -508,3 +510,11 @@ test('FLAC original picture transport preserves bytes and constrains Blob MIME',
   assert.equal(registeredActions(['mora'],FLAC_VALIDATION_MOUNT).length,1)
   assert.equal(registeredActions(['metadata-manager'],'metadata-manager.batch.confirm').length,1)
  })
+
+test('declaration import rejection and malformed manifest are isolated from valid plugins',async()=>{
+ const valid={id:'valid',name:'Valid',actions:[],pages:[]}
+ const result=await readExtensionDeclarations({broken:()=>import('data:text/javascript,throw new Error("manifest startup failed")'),invalid:async()=>({default:{id:'invalid',name:'Invalid',actions:[null]}}),valid:async()=>({default:valid})})
+ assert.deepEqual(result.extensions,[valid]);assert.match(result.errors.broken,/manifest startup failed/);assert.match(result.errors.invalid,/Invalid extension declaration/)
+ assert.equal(extensionLoadError('demo'),'');assert.equal(registeredActions(['demo'],'track.actions').length,2)
+ assert.equal(registeredPages(['flac-manager']).length,1)
+})

@@ -53,7 +53,7 @@ class MetadataAssociationTests(unittest.TestCase):
         svc=MetadataManager(self.lib)
         save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':MORA_URL,'qobuz':'https://play.qobuz.com/album/q1'}})
-        self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'}})
+        self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'},'identifiers':{'apple':{'id':'123','storefront':'jp'},'mora':{'url':MORA_URL},'qobuz':{'id':'q1'}}})
         # Closing the editor without saving, then reopening or restarting.
         svc=MetadataManager(Library(self.data,self.data/'config.json'))
         expected={'apple':'123','mora':MORA_URL,'qobuz':'q1'}

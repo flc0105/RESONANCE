@@ -7,7 +7,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
-import {registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
+await loadExtensions()
+
 const root='../frontend/src/extensions/organizer/'
 const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
 const panel=await readFile(new URL(root+'../shared/catalog/MetadataPanel.vue',import.meta.url),'utf8')

@@ -1,4 +1,4 @@
-import {metadataSourceLabel} from '../frontend/src/metadata-source-labels.js'
+import {metadataSourceLabel,sourceLabelsFrom} from '../frontend/src/metadata-source-labels.js'
 import {BATCH_CONFIRM_MOUNT} from '../frontend/src/extensions/metadata-manager/editor-actions.js'
 import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
 import {EditOperation} from '../frontend/src/metadata-editor.js'
@@ -20,7 +20,9 @@ import {defaultGenres} from '../frontend/src/extensions/shared/catalog/genre.js'
 import {albumFields as fields,trackFields} from '../frontend/src/metadata-fields.js'
 import {metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {ProviderRole,isSupplemental} from '../frontend/src/extensions/shared/catalog/providers.js'
-import {registeredActions} from '../frontend/src/extensions/registry.js'
+import {loadExtensions,registeredActions} from '../frontend/src/extensions/registry.js'
+await loadExtensions()
+
 const root='../frontend/src/'
 const read=file=>readFile(new URL(root+file,import.meta.url),'utf8')
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
@@ -210,12 +212,13 @@ test('manual lookup never falls back on a missing field or connection failure',a
  }
 })
 
-test('explicit association confirmation is saved by the panel and clears older draft overrides',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[]
- const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,links')
- vm.links.mora='https://mora.jp/package/old/id/';vm.links.qobuz='old-q'
- vm.editAssociation(vm.associationActions.value[0]);acceptFixture(opened[0],{association:true,links:{mora:'https://mora.jp/package/new/id/',qobuz:'q1'}});assert.equal(calls.length,0);assert.deepEqual(vm.links,{})
- vm.editAssociation(vm.associationActions.value[0]);assert.equal(opened[1][1].pendingLinks.mora,undefined);acceptFixture(opened[1],{association:true,links:{mora:null}});await vm.save();assert.deepEqual(calls[0][2],{meta:{},sources:{}})
+test('explicit association confirmation preserves pending draft field evidence',async()=>{
+ const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],events=[]
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,links,applyEdits,draft,error')
+ vm.applyEdits(singleEditorResult('description','mora','https://mora.jp/package/old/id/','Intro'),'album')
+ vm.editAssociation(vm.associationActions.value[0]);opened[0][2]({committedLinks:{mora:'https://mora.jp/package/old/id/'},committedIdentifiers:{mora:{url:'https://mora.jp/package/old/id/'}}});assert.equal(calls.length,0);assert.deepEqual(vm.links,{mora:'https://mora.jp/package/old/id/'})
+ assert.deepEqual(events[0],['association-changed',{mora:{url:'https://mora.jp/package/old/id/'}}]);vm.applyEdits(singleEditorResult('copyright','mora','https://mora.jp/package/new/id/','Wrong'),'album');assert.equal(vm.draft.value.copyright,undefined);assert.match(vm.error.value,/不同商品/)
+ await vm.save();assert.deepEqual(calls[0][2].links,{mora:'https://mora.jp/package/old/id/'})
 })
 
 test('association panel preserves fetched products across tabs and saves all changes atomically, including from an empty tab',async()=>{
@@ -812,5 +815,41 @@ test('core editor can remove saved opaque association without an extension and p
   const merge=await read('components/TrackMergeDialog.vue');assert.match(merge,/SavedIdentifiersDialog/);assert.match(merge,/await select\(target.value.id\)/)
   assert.equal(metadataSourceLabel('test-provider',[{value:'test-provider',label:'Registered label'}]),'Registered label')
   assert.equal(metadataSourceLabel('unknown'),'unknown');assert.equal(metadataSourceLabel('custom'),'自定义')
-  const summary=await read('components/AlbumMetaSummary.vue');assert.match(summary,/metadataSourceLabel/);assert.match(summary,/Mount.ALBUM_META_SOURCES/);assert.doesNotMatch(summary,/mora:|apple:|qobuz:/)
+  const summary=await read('components/AlbumMetaSummary.vue');assert.match(summary,/metadataSourceLabel/);assert.doesNotMatch(summary,/Mount.ALBUM_META_SOURCES|useExtensions|settings\.get/);assert.doesNotMatch(summary,/mora:|apple:|qobuz:/)
+})
+
+test('saved association dialog stages an unlink and outer save commits the expected records atomically',async()=>{
+  const dialog=await read('components/SavedIdentifiersDialog.vue'),editor=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],record={id:'123',storefront:'jp'},snapshot={apple:record},opened=[];let mount,dispose
+  const makeDialog=(draftUnlinks={})=>make(dialog,{ref,onMounted:f=>mount=f,onBeforeUnmount:()=>{},defineProps:()=>({albumId:'a',draftUnlinks}),defineEmits:()=> (...args)=>events.push(args),api:async(...args)=>{calls.push(args);return snapshot}},'select,unlink,selected')
+  let d=makeDialog();await mount();d.select('apple',true);await d.unlink();assert.deepEqual(events.at(-1),['stage',snapshot]);assert.deepEqual(calls.map(c=>c[1]),['GET'])
+  const makeEditor=()=>make(editor,{ref,computed,onBeforeUnmount:f=>dispose=f,defineProps:()=>({album:{album_id:'a',album_identifiers:snapshot,album_meta:{meta:{description:'Keep'},sources:{description:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'stageUnlinks,pendingUnlinks,save,fetchField,draft,error,actions,edit,openSavedAssociations,savedAssociationOpen')
+  let vm=makeEditor();vm.stageUnlinks(snapshot);vm.edit('description','Edited');vm.fetchField('description',vm.actions.value.description[0]);assert.equal(opened.length,0);assert.match(vm.error.value,/待解除/);dispose();assert.deepEqual(calls.map(c=>c[1]),['GET'])
+  vm=makeEditor();vm.stageUnlinks(snapshot);d=makeDialog(vm.pendingUnlinks.value);await mount();assert.deepEqual(d.selected.value,['apple']);d.select('apple',false);await d.unlink();assert.deepEqual(events.at(-1),['stage',{}]);vm.stageUnlinks(events.at(-1)[1]);assert.deepEqual(vm.pendingUnlinks.value,{})
+  vm.stageUnlinks(snapshot);vm.edit('description','Edited');await vm.save();assert.deepEqual(calls.at(-1).slice(0,3),['/albums/a/meta','PUT',{meta:{description:'Edited'},sources:{description:'apple'},unlink_expected:snapshot,expected_identifiers:snapshot}]);assert.equal(calls.some(c=>c[1]==='DELETE'),false)
+})
+
+test('one draft cannot silently mix different products for one provider, and committed snapshot advances',async()=>{
+  const text=await read('components/AlbumMetaDialog.vue'),calls=[],opened=[],initial={apple:{id:'123',storefront:'jp'}},committed={...initial,mora:{url:'m'}}
+  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_identifiers:initial}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['metadata-manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'applyEdits,applyCommittedLinks,draft,links,error,editorContext,save')
+  vm.applyEdits(singleEditorResult('description','apple','123','Intro'),'album');assert.equal(vm.draft.value.description,'Intro')
+  vm.applyEdits(singleEditorResult('copyright','apple','456','Wrong'),'album');assert.equal(vm.draft.value.copyright,undefined);assert.deepEqual(vm.links,{apple:'123'});assert.match(vm.error.value,/不同商品/)
+  vm.applyCommittedLinks({committedLinks:{mora:'m'},committedIdentifiers:committed});assert.deepEqual(vm.editorContext().expectedIdentifiers,committed)
+  await vm.save();assert.deepEqual(calls.at(-1)[2].expected_identifiers,committed)
+})
+
+test('association panel cannot commit a product conflicting with pending field evidence',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
+ const old={apple:{id:'123'}},ctx={albumId:'a',field:'identifiers',pendingLinks:{apple:'123'},expectedIdentifiers:old}
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:ctx}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,p)=>{calls.push({action,p});if(action==='metadata.context')return {artist:'A',album:'B',providers:['apple'],links:{apple:'123'}};if(action==='metadata.fetch')return {url:p.url,productRef:p.url,meta:{}};return {association:true,links:p.links,identifiers:old}}},'commitAssociation,error,fetchMetadata')
+ try{await mount();await vm.fetchMetadata('456');await vm.commitAssociation({apple:'456'});assert.match(vm.error.value,/先保存/);assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0);await vm.commitAssociation({apple:null});assert.equal(calls.filter(c=>c.action==='metadata.associate').length,0);await vm.commitAssociation({apple:'123'});assert.deepEqual(calls.at(-1).p,{albumId:'a',field:'identifiers',links:{apple:'123'},expectedIdentifiers:old});assert.deepEqual(events.at(-1)[1].committedIdentifiers,old)}finally{dispose()}
+})
+
+test('description labels derive from lightweight preset presentation without a plugin call',async()=>{
+ assert.deepEqual(sourceLabelsFrom(presets),{apple:'Apple Music',mora:'mora',qobuz:'Qobuz'})
+ const summary=await read('components/AlbumMetaSummary.vue');assert.doesNotMatch(summary,/useExtensions|settings\.get|dispatch\(|api\(/)
+ const helper=await read('metadata-source-labels.js');assert.match(helper,/import\.meta\.glob/)
+ // Execute the Vite-resolved equivalent of the glob with the actual preset JSON data.
+ const mapped=Object.fromEntries(presets.map(p=>[p.id,p])),source=helper.replace('import.meta.glob(\'../../backend/extensions/catalog/presets/*.json\',{eager:true,import:\'default\'})','presets').replace('typeof import.meta.glob', '"undefined"').replace(/export function /g,'function ')
+ const label=new Function('presets',source+'\nreturn metadataSourceLabel')(mapped)
+ assert.equal(label('apple'),'Apple Music');assert.equal(label('other'),'other');assert.equal(label('apple',[{value:'apple',label:'Override'}]),'Override')
 })
