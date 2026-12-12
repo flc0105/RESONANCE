@@ -4,7 +4,7 @@ from pathlib import Path, PurePosixPath
 from contextlib import contextmanager
 from mutagen import File, MutagenError
 from mutagen.flac import FLAC
-from mutagen.mp4 import MP4
+from .audio_info import read_audio
 from .collections import Collections
 from .media_paths import hidden_media_path
 from .events import EventBus
@@ -22,9 +22,6 @@ EXT = {'.flac', '.m4a', '.mp4', '.mp3', '.aac', '.wav', '.ogg', '.opus', '.aiff'
 def norm(s): return unicodedata.normalize('NFC', str(s)).casefold()
 def ident(*parts): return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()[:32]
 def scan_stamp(path, priority, memo=None): return f"{SOURCE_POLICY_VERSION}:{index_stamp(path,priority,memo)}"
-def number(s):
-    m = re.match(r'\s*(\d+)', str(s or ''))
-    return int(m.group(1)) if m else 0
 
 
 def album_year_key(raw_tags, date, rel):
@@ -213,32 +210,15 @@ class Library:
         stamp=stamp if stamp is not None else scan_stamp(p,priority)
         a=File(p)
         if a is None or not getattr(a,'info',None): raise ValueError('Unsupported audio')
-        tags=a.tags or []; raw=[]; fields={}
-        if isinstance(a,FLAC):
-            for k,v in tags: raw.append([k,str(v)]); fields.setdefault(norm(k),[]).append(str(v))
-        else:
-            aliases={'©nam':'title','©ART':'artist','aART':'albumartist','©alb':'album','©day':'date','trkn':'tracknumber','disk':'discnumber','TIT2':'title','TPE1':'artist','TPE2':'albumartist','TALB':'album','TDRC':'date','TRCK':'tracknumber','TPOS':'discnumber','COMM':'comment','©cmt':'comment'}
-            if hasattr(tags,'items'):
-                for k,v in tags.items():
-                    if k=='covr' or str(k).startswith('APIC'): continue
-                    values=getattr(v,'text',v); values=values if isinstance(values,list) else [values]
-                    for val in values:
-                        if isinstance(val,bytes): continue
-                        val='/'.join(map(str,val)) if isinstance(val,tuple) else str(val)
-                        raw.append([str(k),val]); fields.setdefault(norm(aliases.get(k,k)),[]).append(val)
-        def get(*keys, default=''):
-            return next((fields[k][0] for k in keys if fields.get(k) and fields[k][0]),default)
-        artist=' / '.join(fields.get('artist',[])) or 'Unknown Artist'; title=get('title',default=p.stem)
-        album=get('album'); aa=get('albumartist','album artist',default=artist); date=get('date','year','originaldate')
-        info=a.info; bits=int(getattr(info,'bits_per_sample',0) or 0); rate=int(getattr(info,'sample_rate',0) or 0)
-        codec='FLAC' if isinstance(a,FLAC) else ('ALAC' if 'alac' in str(getattr(info,'codec','')).lower() else 'AAC') if isinstance(a,MP4) else p.suffix[1:].upper()
-        duration=float(getattr(info,'length',0) or 0); bitrate=int(getattr(info,'bitrate',0) or (st.st_size*8/duration if duration else 0))
+        audio=read_audio(a,p,st.st_size); fields=audio.fields; get=audio.first
+        artist=audio.track['artist']; title=audio.track['title']; date=audio.track['date']
+        album=get('album'); aa=get('albumartist','album artist',default=artist)
         source=detect_source(fields,rel)
         release=get('musicbrainz_albumid','albumid','album_id','upc','barcode')
         # Metadata-driven grouping, no required directory naming. Missing album becomes a single.
         album_id=ident(r['id'],norm(aa),norm(album),source,release) if album else ident(r['id'],rel)
         album=album or title
-        return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,title=title,artist=artist,album=album,albumartist=aa,date=date,disc=number(get('discnumber','disc')),track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),tags=json.dumps(raw,ensure_ascii=False),lyrics_artist=get('artist',default=artist),available=1)
+        return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,**audio.track,album=album,albumartist=aa,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),lyrics_artist=get('artist',default=artist),available=1)
     def _update(self, **v):
         with self.status_lock:
             self.status.update(v)

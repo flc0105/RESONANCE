@@ -9,9 +9,10 @@ from collections import defaultdict
 from pathlib import Path
 from mutagen.flac import FLAC
 from ...artwork import NAMES as COVER_NAMES
-from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT, qobuz_tag_id
+from ...audio_info import read_audio
+from ...local_music import LocalRelease
 from ...file_locations import file_stamp, validate_locations, relocate_files
-from ...library import EXT, atomic_json, norm, ident, number
+from ...library import EXT, atomic_json, norm, ident
 from ..catalog.identifiers import product_ref, links_for
 from ...media_paths import hidden_media_path
 from ...lyrics import find_exact
@@ -41,15 +42,6 @@ def album_base(path):
     if re.fullmatch(r'(?:CD|Disc|Disk)[ _-]*\d+',path.parent.name,re.I):
         return path.parent.parent
     return path.parent
-
-
-def fields_of(audio):
-    fields=defaultdict(list)
-    for key,value in audio.tags or []:
-        fields[norm(key)].append(str(value))
-    return fields
-
-
 
 
 class AlbumOrganizer:
@@ -130,7 +122,7 @@ class AlbumOrganizer:
                     path=Path(parent)/name
                     if hidden_media_path(name) or path.suffix.lower()!='.flac' or path.is_symlink(): continue
                     try:
-                        stamp=file_stamp(path); audio=FLAC(path); fields=fields_of(audio)
+                        stamp=file_stamp(path); audio=read_audio(FLAC(path),path,stamp[2]); fields=audio.fields
                         if file_stamp(path)!=stamp: raise ValueError('读取期间文件发生变化')
                         rel=path.relative_to(base).as_posix()
                         source=source_for(fields,rules)
@@ -144,24 +136,16 @@ class AlbumOrganizer:
                         key=(groupbase,artist,album)
                         if key not in grouped:
                             grouped[key]=dict(id=uuid.uuid4().hex,artist=artist,album=album,base=groupbase,
-                                              sources=set(),years=set(),specs=set(),catalogs=set(),trackIds=set(),qobuzIds=set(),files=[],warnings=[],trackRows=[])
+                                              sources=set(),years=set(),files=[],warnings=[],release=LocalRelease(artist,album,first_tag_only=True))
                         g=grouped[key]; owners[path.parent].add(g['id'])
                         g['sources'].add(source)
                         year=year_for(fields,source)
                         if year: g['years'].add(year)
-                        info=audio.info
-                        if not info.bits_per_sample or not info.sample_rate: raise ValueError('STREAMINFO 规格缺失')
-                        g['specs'].add((info.bits_per_sample,info.sample_rate))
-                        if first(fields,PRODUCT):g['catalogs'].add(first(fields,PRODUCT))
-                        if first(fields,TRACK):g['trackIds'].add(first(fields,TRACK))
-                        g['qobuzIds'].add(qobuz_tag_id(fields))
+                        track=audio.track
+                        if not track['bits'] or not track['rate']: raise ValueError('STREAMINFO 规格缺失')
                         g['files'].append(dict(rel=rel,stamp=stamp,subpath=path.relative_to(groupbase).as_posix(),audio=True,copy=False))
-                        # Preserve scan-time tag evidence even for files not yet indexed by Library.
-                        g['trackRows'].append(dict(id=ident(root_id,rel), title=first(fields,'title') or path.stem,
-                            disc=number(first(fields,'discnumber') or first(fields,'disc')),
-                            track=number(first(fields,'tracknumber') or first(fields,'track')),
-                            duration=info.length, source=source, codec='FLAC', bits=info.bits_per_sample, rate=info.sample_rate, channels=info.channels,
-                            tags=json.dumps(list(audio.tags or []),ensure_ascii=False)))
+                        # Preserve scan-time evidence even for files not yet indexed by Library.
+                        g['release'].add(dict(id=ident(root_id,rel), source=source, albumartist=artist, album=album, **track), fields)
                     except Exception as exc: errors.append(f'{path.relative_to(base)}：{exc}')
             # Companion files are explicitly represented in the preview. Copy shared cover art;
             # move only unambiguous, same-stem LRC. Other files and source directories are left alone.
@@ -196,14 +180,12 @@ class AlbumOrganizer:
                     g['warnings'].append('专辑内来源不一致，请确认来源：'+' / '.join(sorted(source or '未识别' for source in g['sources'])))
                 g['year']=next(iter(g['years'])) if len(g['years'])==1 and len(g['sources'])==1 else ''
                 if len(g['years'])>1:g['warnings'].append('标签年份不一致，请确认发行年份')
-                g['spec']=spec_label(g['specs'])
-                g['count']=sum(f['audio'] for f in g['files'])
-                g['catalogs']=sorted(g['catalogs']);g['trackIds']=sorted(g['trackIds'])
-                if len(g['qobuzIds'])==1 and None not in g['qobuzIds']:g['qobuzId']=next(iter(g['qobuzIds']))
-                del g['qobuzIds']
+                g.update(g.pop('release').context())
+                g['spec']=spec_label((r['bits'],r['rate']) for r in g['trackRows'])
+                g['count']=len(g['trackRows'])
                 g['warnings']=list(dict.fromkeys(g['warnings']))
                 g['base']=g['base'].relative_to(base).as_posix()
-                del g['sources'],g['years'],g['specs']
+                del g['sources'],g['years']
             groups=sorted((g for g in grouped.values() if g['count']),key=lambda g:(g['artist'].casefold(),g['album'].casefold(),g['base']))
             sid=uuid.uuid4().hex
             destination={'rootId':root_id,'rel':str(Path(relative).parent) if relative else ''}
@@ -253,7 +235,7 @@ class AlbumOrganizer:
     def fetch_metadata(self,params):
         with self.lock:
             local=self.metadata_context(params, include_tracks=True)
-            rows=self._group(params)['trackRows']
+            rows=local['trackRows']
         request={k:params.get(k) for k in ('provider','url','refresh')}
         provider=request['provider']
         linked=local.get('links',{}).get(provider)

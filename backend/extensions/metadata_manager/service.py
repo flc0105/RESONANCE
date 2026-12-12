@@ -4,8 +4,8 @@ from collections import defaultdict
 from threading import RLock
 from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
-from ...library import atomic_json, norm
-from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT, qobuz_tag_id
+from ...library import atomic_json
+from ...local_music import LocalRelease, LOCAL_TRACK_COLUMNS
 from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
@@ -104,23 +104,18 @@ class MetadataManager:
         with self.library.db() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
-            rows=c.execute('SELECT id,albumartist,album,title,disc,track,source,codec,bits,rate,channels,duration,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel',(album_id,)).fetchall()
+            rows=c.execute(f"SELECT {','.join(LOCAL_TRACK_COLUMNS)} FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
                 old=c.execute('SELECT albumartist,album FROM tracks WHERE album_id=? LIMIT 1',(album_id,)).fetchone()
             else: old=None
         if not rows and (params.get('field') != 'identifiers' or include_tracks or not identifiers): raise KeyError('专辑不存在')
-        catalogs,ids=set(),set()
-        qobuz_ids=[]
-        for row in rows:
-            fields=defaultdict(list)
-            for key,value in json.loads(row['tags'] or '[]'):
-                fields[norm(key)].append(value)
-                if norm(key)==PRODUCT and value: catalogs.add(value)
-                if norm(key)==TRACK and value: ids.add(value)
-            qobuz_ids.append(qobuz_tag_id(fields))
+        release=LocalRelease(rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),
+                             rows[0]['album'] if rows else (old['album'] if old else params.get('name','')))
+        for row in rows: release.add(row)
+        result=release.context(include_tracks=include_tracks)
         providers=self.providers(params)
         links={p:ref for p,ref in links.items() if not self.metadata.registry.is_supplemental(p) or p in providers}
-        result=dict(artist=rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),album=rows[0]['album'] if rows else (old['album'] if old else params.get('name','')),catalogs=sorted(catalogs),trackIds=sorted(ids),links=links,providers=providers,registrySignature=self.metadata.registry.signature(),identifiers=identifiers)
+        result.update(links=links,providers=providers,registrySignature=self.metadata.registry.signature(),identifiers=identifiers)
         if params.get('field') != 'identifiers':
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
@@ -131,8 +126,6 @@ class MetadataManager:
             result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
             result['storedOnlyProviders']=[p for p in identifiers if not rows or p not in providers]
             if not rows: result['providers']=[]
-        if qobuz_ids and qobuz_ids[0] and len(set(qobuz_ids))==1: result['qobuzId']=qobuz_ids[0]
-        if include_tracks: result['trackRows']=[dict(row) for row in rows]
         return result
 
     def associate_metadata(self, params):

@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from ...audio_info import tag_fields
 from ...sources import mora_track_identity, mora_local_track_id
 from ...artist_index import name_key
 from .contracts import ProductMatch
@@ -124,11 +125,7 @@ def audio_spec(row):
 
 
 def row_identity(row):
-    tags = defaultdict(set)
-    for key, value in json.loads(row.get('tags') or '[]'):
-        tags[key.casefold()].add(value)
-    return mora_local_track_id(tags)
-
+    return mora_local_track_id(tag_fields(json.loads(row.get('tags') or '[]')))
 
 def same_name(a, b):
     return isinstance(a, str) and isinstance(b, str) and bool(name_key(a)) and name_key(a) == name_key(b)

@@ -1,3 +1,9 @@
+## v0.1.258 — Shared local audio facts
+
+- Baseline v247 + v256 + v257: Python 393 passed, 37 skipped, 159 subtests passed. Candidate: 395 passed, 37 skipped, 159 subtests passed. Root Node suite: 347/347 on both. Existing business assertions unchanged.
+- Two new tests cover real mixed-specification FLAC files through index and Organizer paths, original tags and ISRC, unchanged audio bytes, and preservation of all-value versus first-value native tag selection. Seven audio fixtures compared across old and new indexers (FLAC, MP3, AAC, ALAC, WAV, Ogg Vorbis, Opus) with a fixed Python hash seed; existing fields equal. Existing local catalog context fields and Organizer scan results equal on the differential fixture (excluding random group ID).
+- No schema, frontend or online matching policy changes. Python syntax checked. Live APIs, production library and mounted browser not tested. Incremental ZIP independently checked against reconstructed baseline; apply_rch_patch.py unavailable.
+
 ## v0.1.257 — Local source and online provider boundary
 
 - Baseline v247 + v256: Python 390 passed, 37 skipped, 156 subtests passed. Candidate: 393 passed, 37 skipped, 159 subtests passed. Root Node suite: 347/347 on both. Existing business assertions retained; relocated identity tests use the canonical source functions.

@@ -1,7 +1,8 @@
 """Extract per-song metadata and match tracks within the selected release."""
 import json
 from collections import Counter
-from ...track_meta import name_key, isrc_value, isrc_tags
+from ...track_meta import name_key, isrc_value, isrc_tags, original_isrc
+from ...audio_info import tag_fields
 
 from .registry import preset_registry
 from .handlers import resolve_handler
@@ -50,9 +51,7 @@ def remote_rows(cfg, result, protected, field, resource=None):
 
 
 def local_row(row, cfg, catalogs):
-    tags = {}
-    for key, value in json.loads(row['tags'] or '[]'):
-        tags.setdefault(key.casefold(), []).append(value)
+    tags = tag_fields(json.loads(row['tags'] or '[]'))
     def unique(key):
         values = set(tags.get(key, [])) - {''}
         return next(iter(values)) if len(values) == 1 else ''
@@ -62,7 +61,7 @@ def local_row(row, cfg, catalogs):
     elif 'localProductTag' in spec and unique(spec['localProductTag']) in catalogs and (not spec.get('localSources') or text(row['source']) in spec['localSources']):
         pid=unique(spec['localTrackTag'])
     return dict(id=row['id'], provider_id=pid, title=row['title'], disc=row['disc'] or 1, track=row['track'],
-                duration=row['duration'], isrc=text(next(iter(isrc_tags(row)), '') or unique('isrc') or unique('tsrc')))
+                duration=row['duration'], isrc=text(next(iter(original_isrc(tags)), '') or unique('isrc') or unique('tsrc')))
 
 
 def disc_positions(rows):
