@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mutagen.flac import FLAC
-from backend.extensions.integrity import service
+from backend.extensions.audio_integrity import service
 from backend.extensions.scan import Scan
 from backend.extensions.scan import Scan, IDLE_TIMEOUT
 from backend.sources import MORA_MARKER as MARKER

@@ -24,7 +24,7 @@ class ApiTests(unittest.TestCase):
         h={'Authorization':'Bearer '+self.token}
         aid=self.track['album_id'];tid=self.track['id'];url='/api/albums/'+aid+'/meta'
         payload={'albumId':aid,'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'links':{'apple':'https://music.apple.com/jp/album/test/123','mora':'https://mora.jp/package/123/CAT/'},'track_changes':[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'tag'}}]}
-        commit=lambda value:self.dispatch('metadata-manager','metadata.save',value,headers=h)
+        commit=lambda value:self.dispatch('online_metadata_manager','metadata.save',value,headers=h)
         self.assertEqual(commit(payload).json['data'],{'meta':payload['meta'],'sources':payload['sources']})
         with self.lib.db() as c:
             before=identifiers_for(c,aid)
@@ -40,7 +40,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.put(url,headers=h,json={'meta':{},'sources':{},'links':{'apple':'456'}}).status_code,400)
         self.assertEqual(self.c.get(url+'/identifiers',headers=h).status_code,404)
         self.assertIn(self.c.delete(url+'/identifiers',headers=h,json={}).status_code,(404,405))
-        self.assertEqual(self.c.put('/api/extensions/manage/metadata-manager',headers=h,json={'enabled':False}).status_code,200)
+        self.assertEqual(self.c.put('/api/extensions/manage/online_metadata_manager',headers=h,json={'enabled':False}).status_code,200)
         self.assertNotEqual(commit(payload).status_code,200)
         self.assertEqual(self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{},'expected_identifiers':before}).status_code,400)
         self.assertEqual(self.c.put(url,headers=h,json={'meta':{'copyright':'Manual'},'sources':{}}).status_code,200)
@@ -206,7 +206,7 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.lib.scan_status()['running']);self.assertEqual(self.lib.scan_status()['processed'],1)
 
     def test_qobuz_extension_dispatch_and_enable(self):
-        h={'Authorization':'Bearer '+self.token};plugin='qobuz'
+        h={'Authorization':'Bearer '+self.token};plugin='qobuz_downloader'
         result=self.dispatch(plugin,'settings.get',{},h)
         self.assertEqual(result.status_code,200);self.assertFalse(result.json['data']['has_token'])
         cfg={'app_id':'798273057','app_secret':'fixture-secret','token':'fixture-token'}
@@ -230,7 +230,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','integrity','mora','apple-artist-artwork','qobuz','organizer','metadata-manager','online-lyrics','flac-manager'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','audio_integrity','mora_tag_validator','apple_artist_artwork','qobuz_downloader','album_organizer','online_metadata_manager','netease_lyrics','flac_manager'])
         with patch.object(self.lib,'track',wraps=self.lib.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])
@@ -250,15 +250,15 @@ class ApiTests(unittest.TestCase):
     def test_apple_artwork_dispatch(self):
         from unittest.mock import patch
         from PIL import Image
-        h={'Authorization':'Bearer '+self.token};plugin='apple-artist-artwork'
+        h={'Authorization':'Bearer '+self.token};plugin='apple_artist_artwork'
         artist=self.lib.facets('artist')[0]['id'];target='https://music.apple.com/jp/artist/test/123'
         meta={'data':[{'id':'123','type':'artists','attributes':{'name':'Test','url':target,'artwork':{'url':'https://is1.mzstatic.com/image/thumb/a/{w}x{h}bb.jpg','width':12,'height':8}}}]}
         params={'artistId':artist,'url':target};raw=io.BytesIO();Image.new('RGB',(12,8),'red').save(raw,'PNG')
         self.assertEqual(self.dispatch(plugin,'artist.preview',params).status_code,401)
-        with patch('backend.extensions.apple_artist_artwork.AppleArtistArtwork.catalog',return_value=meta):
+        with patch('backend.extensions.apple_artist_artwork.service.AppleArtistArtwork.catalog',return_value=meta):
             result=self.dispatch(plugin,'artist.preview',params,h)
         self.assertEqual(result.status_code,200);handle=result.json['data']['previewId'];self.assertTrue(handle)
-        with patch('backend.extensions.apple_artist_artwork.fetch',return_value=(raw.getvalue(),'')):
+        with patch('backend.extensions.apple_artist_artwork.service.fetch',return_value=(raw.getvalue(),'')):
             self.assertEqual(self.dispatch(plugin,'artist.apply',{'artistId':artist,'previewId':handle},h).status_code,200)
         self.assertEqual(self.c.get(f'/api/artists/{artist}/avatar',headers=h).data,raw.getvalue())
         self.assertEqual(self.c.put('/api/extensions/manage/'+plugin,headers=h,json={'enabled':False}).status_code,200)
@@ -288,32 +288,32 @@ class ApiTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('flac'),'flac required')
     def test_integrity_extension_scan(self):
         original=self.file.read_bytes();h={'Authorization':'Bearer '+self.token}
-        report,_=self.scan_report('integrity',h)
+        report,_=self.scan_report('audio_integrity',h)
         self.assertEqual(report['counts']['passed'],1);self.assertEqual(report['items'][0]['id'],self.track['id'])
         self.assertEqual(self.file.read_bytes(),original)
 
     def test_mora_extension_scan_skips_non_mora(self):
         original=self.file.read_bytes();h={'Authorization':'Bearer '+self.token}
-        report,params=self.scan_report('mora',h)
+        report,params=self.scan_report('mora_tag_validator',h)
         self.assertEqual(report['counts']['skipped'],1)
-        self.assertEqual(self.dispatch('mora','scan.report',{**params,'filter':'problems','q':'TEST'},h).json['data']['result_total'],0)
-        self.assertEqual(self.dispatch('integrity','scan.report',params,h).status_code,404)
+        self.assertEqual(self.dispatch('mora_tag_validator','scan.report',{**params,'filter':'problems','q':'TEST'},h).json['data']['result_total'],0)
+        self.assertEqual(self.dispatch('audio_integrity','scan.report',params,h).status_code,404)
         self.assertEqual(self.file.read_bytes(),original)
 
     def test_mora_structure_validation_dispatch(self):
         h={'Authorization':'Bearer '+self.token};id=self.track['id']
-        snap=self.dispatch('flac-manager','inspect',{'id':id},h).json['data']
+        snap=self.dispatch('flac_manager','inspect',{'id':id},h).json['data']
         self.assertNotIn('mora',snap);params={'trackId':id,'token':snap['token']}
-        self.assertEqual(self.dispatch('mora','structure.validate',params).status_code,401)
-        self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
-        self.assertEqual(self.c.put('/api/extensions/manage/mora',headers=h,json={'enabled':False}).status_code,200)
-        self.assertEqual(self.dispatch('mora','structure.validate',params,h).status_code,404)
-        self.assertEqual(self.dispatch('flac-manager','inspect',{'id':id},h).json['data'],snap)
-        self.assertEqual(self.c.put('/api/extensions/manage/mora',headers=h,json={'enabled':True}).status_code,200)
-        self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
-        self.assertEqual(self.c.put('/api/extensions/manage/flac-manager',headers=h,json={'enabled':False}).status_code,200)
-        self.assertEqual(self.dispatch('flac-manager','inspect',{'id':id},h).status_code,404)
-        self.assertEqual(self.dispatch('mora','structure.validate',params,h).json['data'],{'applicable':False})
+        self.assertEqual(self.dispatch('mora_tag_validator','structure.validate',params).status_code,401)
+        self.assertEqual(self.dispatch('mora_tag_validator','structure.validate',params,h).json['data'],{'applicable':False})
+        self.assertEqual(self.c.put('/api/extensions/manage/mora_tag_validator',headers=h,json={'enabled':False}).status_code,200)
+        self.assertEqual(self.dispatch('mora_tag_validator','structure.validate',params,h).status_code,404)
+        self.assertEqual(self.dispatch('flac_manager','inspect',{'id':id},h).json['data'],snap)
+        self.assertEqual(self.c.put('/api/extensions/manage/mora_tag_validator',headers=h,json={'enabled':True}).status_code,200)
+        self.assertEqual(self.dispatch('mora_tag_validator','structure.validate',params,h).json['data'],{'applicable':False})
+        self.assertEqual(self.c.put('/api/extensions/manage/flac_manager',headers=h,json={'enabled':False}).status_code,200)
+        self.assertEqual(self.dispatch('flac_manager','inspect',{'id':id},h).status_code,404)
+        self.assertEqual(self.dispatch('mora_tag_validator','structure.validate',params,h).json['data'],{'applicable':False})
 
     def test_extension_registration_can_be_removed(self):
         from unittest.mock import patch
@@ -352,7 +352,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertEqual(self.dispatch('demo','track.info',params,h,c).status_code,200)
         self.assertEqual(self.c.get('/api/extensions/demo/tracks/'+self.track['id'],headers=h).status_code,404)
-        self.assertEqual(self.c.post('/api/extensions/integrity/scans',headers=h,json={}).status_code,404)
+        self.assertEqual(self.c.post('/api/extensions/audio_integrity/scans',headers=h,json={}).status_code,404)
 
     def test_auth_range_and_original_bytes(self):
         path='/api/stream/'+self.track['id'];self.assertEqual(self.c.get(path).status_code,401);self.assertEqual(self.c.post('/api/login',json={'token':self.token},headers=self.h).status_code,401);self.assertEqual(self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h).status_code,200);self.assertTrue(self.c.get('/api/session').json['must_change_password']);self.assertEqual(self.c.get(path).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'}).status_code,403);self.assertEqual(self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h).status_code,200);self.assertFalse(self.c.get('/api/session').json['must_change_password']);r=self.c.get(path,headers={'Range':'bytes=0-99'});self.assertEqual(r.status_code,206);self.assertEqual(r.data,self.file.read_bytes()[:100]);self.assertEqual(r.headers['Content-Type'],'audio/flac');r.close();r=self.c.get(path);self.assertEqual(hashlib.sha256(r.data).hexdigest(),hashlib.sha256(self.file.read_bytes()).hexdigest());r.close()

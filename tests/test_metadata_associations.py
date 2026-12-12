@@ -8,7 +8,7 @@ from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library import Library
 from backend.album_meta import save_meta, relocate_meta, identifiers_for, save_identifiers
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 
 MORA_URL = 'https://mora.jp/package/43000074/TCJPR0000393903/'
 APPLE_URL = 'https://music.apple.com/jp/album/test/123'

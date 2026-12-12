@@ -1,6 +1,0 @@
-{
-  "id": "qobuz",
-  "module": ".qobuz.service",
-  "factory": "QobuzDownloader",
-  "order": 40
-}

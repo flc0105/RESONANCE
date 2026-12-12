@@ -5,12 +5,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.extensions.mora.service import MoraScanner, scan_track
+from backend.extensions.mora_tag_validator.service import MoraScanner, scan_track
 from backend.extensions.scan import Scan
 from backend.extensions.state import ExtensionState
 from backend.flac.reader import track_snapshot
 from backend.flac.reader import Block, read, read_metadata
-from backend.extensions.mora.validators import MARKER, ORDER_A, ORDER_B, BASES, validate_mora, padding_lengths
+from backend.extensions.mora_tag_validator.validators import MARKER, ORDER_A, ORDER_B, BASES, validate_mora, padding_lengths
 from mutagen.flac import VCFLACDict
 
 

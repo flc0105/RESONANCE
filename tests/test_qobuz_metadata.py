@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 from backend.library import Library
 from backend.extensions.state import ExtensionState
-from backend.extensions.metadata_manager.service import MetadataManager
-from backend.extensions.qobuz.service import QobuzDownloader
+from backend.extensions.online_metadata_manager.service import MetadataManager
+from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.client import Client, ProviderError, validate_catalog
 from backend.extensions.qobuz_provider.catalog_cache import CatalogCache, scope
 from backend.extensions.catalog.qobuz import QobuzMetadata
@@ -31,9 +31,9 @@ class MetadataTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         root=Path(tmp.name);self.lib=Library(root/'data',root/'config.json')
-        self.state=ExtensionState(self.lib.data/'extensions.json',{'metadata-manager':MetadataManager,'qobuz':QobuzDownloader},self.lib)
-        self.addCleanup(lambda:self.state.set_enabled('qobuz',False));self.addCleanup(lambda:self.state.set_enabled('metadata-manager',False))
-        self.call=lambda action,params={}:self.state.dispatch('metadata-manager',action,params)
+        self.state=ExtensionState(self.lib.data/'extensions.json',{'online_metadata_manager':MetadataManager,'qobuz_downloader':QobuzDownloader},self.lib)
+        self.addCleanup(lambda:self.state.set_enabled('qobuz_downloader',False));self.addCleanup(lambda:self.state.set_enabled('online_metadata_manager',False))
+        self.call=lambda action,params={}:self.state.dispatch('online_metadata_manager',action,params)
         self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':CFG})
         profile=self.call('settings.get')['profile']
         profile['album']['release_date']=['qobuz']
@@ -44,8 +44,8 @@ class MetadataTests(unittest.TestCase):
         self.params=dict(albumId='local',provider='qobuz',url=AID,field='description')
 
     def test_shared_settings_independent_plugin_and_raw_cache(self):
-        self.assertEqual(self.state.dispatch('qobuz','settings.get',{})['app_id'],CFG['app_id'])
-        self.state.set_enabled('qobuz',False)
+        self.assertEqual(self.state.dispatch('qobuz_downloader','settings.get',{})['app_id'],CFG['app_id'])
+        self.state.set_enabled('qobuz_downloader',False)
         self.assertEqual(self.call('metadata.context',{'albumId':'local','field':'description'})['native']['qobuzId'],AID)
         self.assertEqual(self.call('metadata.context',{'albumId':'local','field':'identifiers'})['native']['qobuzId'],AID)
         data,raw,ctx=response()
@@ -67,27 +67,27 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(refreshed['meta'],{'release_date':'2021-10-13','copyright':'(P) 2021 Sony Music Labels Inc.'})
             self.assertEqual(self.call('metadata.fetch',self.params)['meta'],refreshed['meta']);self.assertEqual(client.catalog.call_count,2)
         self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':{'token':'new-token'}})
-        self.state.set_enabled('qobuz',True)
-        self.assertEqual(self.state.dispatch('qobuz','settings.get',{})['has_token'],True)
-        self.assertEqual(self.state.services['qobuz'].connection.snapshot()['token'],'new-token')
-        self.state.set_enabled('metadata-manager',False)
+        self.state.set_enabled('qobuz_downloader',True)
+        self.assertEqual(self.state.dispatch('qobuz_downloader','settings.get',{})['has_token'],True)
+        self.assertEqual(self.state.services['qobuz_downloader'].connection.snapshot()['token'],'new-token')
+        self.state.set_enabled('online_metadata_manager',False)
         self.assertEqual(self.lib.tracks(album='local')['album_meta']['sources']['description'],'qobuz')
-        self.assertEqual(self.state.dispatch('qobuz','task.list',{}),[])
+        self.assertEqual(self.state.dispatch('qobuz_downloader','task.list',{}),[])
 
     def test_missing_credentials_point_to_plugin_management_without_network(self):
-        self.state.set_enabled('qobuz',False)
+        self.state.set_enabled('qobuz_downloader',False)
         self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':{'token':''}})
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             for action,params in [('metadata.search',dict(self.params,keyword='TK')),('metadata.fetch',dict(self.params,refresh=True))]:
-                with self.assertRaisesRegex(ValueError,'插件管理.*Metadata Manager.*Qobuz 连接设置'):
+                with self.assertRaisesRegex(ValueError,'插件管理.*Qobuz 连接设置'):
                     self.call(action,params)
             factory.assert_not_called()
 
     def test_downloader_preview_writes_shared_cache_and_refresh_bypasses(self):
-        with patch('backend.extensions.qobuz.service.Client') as factory:
+        with patch('backend.extensions.qobuz_downloader.service.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=response()
-            self.state.dispatch('qobuz','album.preview',{'target':AID})
-        self.state.set_enabled('qobuz',False)
+            self.state.dispatch('qobuz_downloader','album.preview',{'target':AID})
+        self.state.set_enabled('qobuz_downloader',False)
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache');factory.assert_not_called()
         # Corruption is not a hit and another token cannot silently reuse this scope.
@@ -105,7 +105,7 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache');factory.assert_not_called()
 
     def test_historical_evidence_is_read_only_and_promoted(self):
-        self.state.set_enabled('qobuz',False)
+        self.state.set_enabled('qobuz_downloader',False)
         cache=CatalogCache(self.lib.data);jobid='a'*32;dir=cache.tasks/jobid;path=dir/'.evidence'/(AID+'.json');path.parent.mkdir(parents=True)
         data,raw,ctx=response();path.write_bytes(raw);sidecar=path.with_suffix('.meta.json');sidecar.write_text(json.dumps(ctx));(dir/'task.json').write_text(json.dumps({'id':jobid,'album':{'id':AID}}))
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
@@ -142,10 +142,10 @@ class MetadataTests(unittest.TestCase):
         data['genres_list']=['Pop/Rock','Pop/Rock→Rock']
         raw=json.dumps(data,ensure_ascii=False).encode('utf-8')
         ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest()
-        with patch('backend.extensions.qobuz.service.Client') as factory:
+        with patch('backend.extensions.qobuz_downloader.service.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=(data,raw,ctx)
-            self.state.dispatch('qobuz','album.preview',{'target':AID})
-        self.state.set_enabled('qobuz',False)
+            self.state.dispatch('qobuz_downloader','album.preview',{'target':AID})
+        self.state.set_enabled('qobuz_downloader',False)
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             result=self.call('metadata.fetch',self.params)
             self.assertNotIn('genre',result['meta']);self.assertEqual(result['albumFieldResults']['genre']['status'],'unsupported')
@@ -166,18 +166,18 @@ class QobuzProviderIsolationTests(unittest.TestCase):
             target = Path(temp)
             shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
             shutil.copytree(root/'contracts',target/'contracts')
-            shutil.rmtree(target/'backend/extensions/qobuz')
+            shutil.rmtree(target/'backend/extensions/qobuz_downloader')
             code = """
 import importlib.util
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from backend.library import Library
-from backend.extensions.metadata_manager.service import MetadataManager
-from backend.extensions.organizer.service import AlbumOrganizer
+from backend.extensions.online_metadata_manager.service import MetadataManager
+from backend.extensions.album_organizer.service import AlbumOrganizer
 from backend.extensions.catalog.identifiers import product_ref
 from backend.extensions.qobuz_provider.product import qobuz_album_id
-assert importlib.util.find_spec('backend.extensions.qobuz') is None
+assert importlib.util.find_spec('backend.extensions.qobuz_downloader') is None
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)
     library=Library(path/'data',path/'config.json')

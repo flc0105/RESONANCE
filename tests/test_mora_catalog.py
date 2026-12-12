@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from backend.extensions.catalog import mora
 from backend.extensions.catalog.contracts import ProductMatch
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.library import Library
 from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
 

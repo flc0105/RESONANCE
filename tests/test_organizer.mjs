@@ -1,3 +1,4 @@
+import {ID} from '../frontend/src/extensions/album_organizer/index.js'
 import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
 import {EditOperation} from '../frontend/src/metadata-editor.js'
 import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
@@ -11,7 +12,7 @@ import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/
 import {extensionEntries} from './extension-fixture.mjs'
 await loadExtensions(await extensionEntries())
 
-const root='../frontend/src/extensions/organizer/'
+const root='../frontend/src/extensions/album_organizer/'
 const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
 const panel=await readFile(new URL(root+'../shared/catalog/MetadataPanel.vue',import.meta.url),'utf8')
 const productFacts=await readFile(new URL(root+'../shared/catalog/ProductFacts.vue',import.meta.url),'utf8')
@@ -23,7 +24,7 @@ const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,native:{catalogs:['CAT'],trackIds:['ID']},warnings:[]}
 function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
-  const deps={Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,ProductMatch,...editorResult,ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
+  const deps={ID,Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,ProductMatch,...editorResult,ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
       case 'report':return report
       case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
@@ -35,18 +36,18 @@ function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},se
       case 'settings.get':return {rules:[]}
       case 'settings.save':return {rules:params.rules}
     }}}
-  if(code===panel){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('organizer',action,params,signal)})}
+  if(code===panel){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('album_organizer',action,params,signal)})}
   const script=code.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
   const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))
   return {state,calls,events,mount:()=>mount(),dispose:()=>dispose()}
 }
 test('Organizer exposes only folder organization; manager exposes edit mounts',()=>{
-  assert.equal(registeredActions(['organizer'],'folder.actions')[0].label,'整理目录')
-  assert.deepEqual(registeredActions(['organizer','metadata-manager'],'album.actions'),[]);assert.equal(registeredActions(['metadata-manager'],'album.meta.description')[0].label,'获取在线元数据')
+  assert.equal(registeredActions(['album_organizer'],'folder.actions')[0].label,'整理目录')
+  assert.deepEqual(registeredActions(['album_organizer','online_metadata_manager'],'album.actions'),[]);assert.equal(registeredActions(['online_metadata_manager'],'album.meta.description')[0].label,'获取在线元数据')
   for(const mount of ['folder.actions','album.actions'])assert.deepEqual(registeredActions([],mount),[])
-  for(const mount of ['track.actions','artist.actions'])assert.deepEqual(registeredActions(['organizer'],mount),[])
-  assert.deepEqual(registeredPages(['organizer']),[])
+  for(const mount of ['track.actions','artist.actions'])assert.deepEqual(registeredActions(['album_organizer'],mount),[])
+  assert.deepEqual(registeredPages(['album_organizer']),[])
   assert.match(source,/MusicLibraryPicker/);assert.match(source,/UiDialog/);assert.match(source,/<MetadataPanel/)
 })
 test('preview invalidation and explicit metadata year selection',async()=>{

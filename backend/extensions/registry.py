@@ -6,41 +6,36 @@ import re
 from .state import ExtensionState
 
 
-def service_factory(module, name):
-    # Import within the isolated initialization boundary, including optional dependencies.
+def service_factory(extension_id):
     def create(library):
-        return getattr(import_module(module, __package__), name)(library)
+        return import_module(f'.{extension_id}.service', __package__).create(library)
+    return create
+
+
+def invalid_factory(reason):
+    def create(library):
+        raise ValueError(reason)
     return create
 
 
 def discover_extensions(root=None):
     root = Path(root) if root is not None else Path(__file__).parent
     entries = []
-    for path in sorted([*root.glob('*.extension.json'), *root.glob('*/extension.json')]):
+    for path in sorted(root.glob('*/extension.json')):
+        extension_id = path.parent.name
+        if not (path.parent / 'service.py').is_file():
+            continue
         try:
             spec = json.loads(path.read_text(encoding='utf-8'))
-            id, module, name = spec['id'], spec['module'], spec['factory']
-            if not re.fullmatch(r'[a-z][a-z0-9-]*', id) or not re.fullmatch(r'\.[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*', module) or not name.isidentifier():
+            if (not re.fullmatch(r'[a-z][a-z0-9_]*', extension_id)
+                    or spec['id'] != extension_id or set(spec) - {'id', 'name', 'order'}
+                    or not isinstance(spec['name'], str) or not spec['name'].strip()
+                    or type(spec.get('order', 100)) is not int):
                 raise ValueError('Invalid extension declaration')
-            target = root.joinpath(*module[1:].split('.'))
-            if not (target.with_suffix('.py').is_file() or (target/'__init__.py').is_file()):
-                continue  # physically removed implementation
-            entries.append((int(spec.get('order', 100)), id, service_factory(module, name)))
+            entries.append((spec.get('order', 100), extension_id, service_factory(extension_id)))
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
-            # A malformed installed declaration is visible as an isolated initialization error.
-            id = (path.parent.name if path.name == 'extension.json' else path.name.split('.')[0]).replace('_', '-')
-            def invalid(library, reason=str(exc)):
-                raise ValueError(reason)
-            entries.append((100, id, invalid))
-    factories = {}
-    for _, id, factory in sorted(entries, key=lambda item: item[:2]):
-        if id in factories:
-            def duplicate(library):
-                raise ValueError('Duplicate extension ID')
-            factories[id] = duplicate
-        else:
-            factories[id] = factory
-    return factories
+            entries.append((100, extension_id, invalid_factory(str(exc))))
+    return {extension_id: factory for _, extension_id, factory in sorted(entries, key=lambda item: item[:2])}
 
 
 def register_extensions(app, library):

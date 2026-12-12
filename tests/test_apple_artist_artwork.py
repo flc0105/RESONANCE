@@ -10,7 +10,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from PIL import Image
 from backend.library import Library
-from backend.extensions.apple_artist_artwork import AppleArtistArtwork, catalog_art, cdn_url, image_url, target_url, public_art
+from backend.extensions.apple_artist_artwork.service import AppleArtistArtwork, catalog_art, cdn_url, image_url, target_url, public_art
 from backend.extensions.apple_catalog import BASE, API, token_expiry
 from backend.extensions.state import ExtensionState
 from backend.artist_artwork import MAX_BYTES, MAX_PIXELS
@@ -49,7 +49,7 @@ class AppleArtworkTests(unittest.TestCase):
             with self.assertRaises(ValueError):cdn_url(url)
         with self.assertRaises(ValueError):catalog_art(catalog(), 'us','artist','123')
         with self.assertRaises(ValueError):catalog_art(catalog(), 'jp','artist','124')
-        with patch('backend.extensions.apple_artist_artwork.fetch') as request:
+        with patch('backend.extensions.apple_artist_artwork.service.fetch') as request:
             with self.assertRaises(ValueError):self.service.preview({'artistId':self.artist,'url':'https://127.0.0.1/'})
             request.assert_not_called()
 
@@ -61,7 +61,7 @@ class AppleArtworkTests(unittest.TestCase):
         self.assertEqual(len(hits),1);self.assertEqual(hits[0]['id'],'123');self.assertEqual(hits[0]['url'],ARTIST)
         self.assertIn('term=%E3%83%86',call.call_args.args[1]);self.assertIn('types=artists',call.call_args.args[1])
         payload={'results':[{'wrapperType':'artist','artistId':123,'artistName':'Test'},{'wrapperType':'artist','artistId':123,'artistName':'Test'}]}
-        with patch.object(self.service,'catalog',side_effect=ValueError('offline')),patch('backend.extensions.apple_artist_artwork.fetch',return_value=(json.dumps(payload).encode(),'')) as call:
+        with patch.object(self.service,'catalog',side_effect=ValueError('offline')),patch('backend.extensions.apple_artist_artwork.service.fetch',return_value=(json.dumps(payload).encode(),'')) as call:
             self.assertEqual(len(self.service.search({'term':'Test'})),1);self.assertIn('itunes.apple.com/search?',call.call_args.args[0])
 
     def test_preview_direct_and_album_and_public_unknown(self):
@@ -74,7 +74,7 @@ class AppleArtworkTests(unittest.TestCase):
         self.assertEqual((result['width'],result['height'],result['source']),(3000,2000,'direct'))
         self.assertIn('640x427',result['image'])
         html=f'<link rel="canonical" href="{ARTIST}"><meta property="og:image" content="{image_url(URL,1200,800)}">'
-        with patch.object(self.service,'catalog',side_effect=ValueError('offline')),patch('backend.extensions.apple_artist_artwork.fetch',return_value=(html.encode(),ARTIST)):
+        with patch.object(self.service,'catalog',side_effect=ValueError('offline')),patch('backend.extensions.apple_artist_artwork.service.fetch',return_value=(html.encode(),ARTIST)):
             result=self.service.preview({'artistId':self.artist,'url':ARTIST})
         self.assertIsNone(result['width']);self.assertIsNone(result['previewId']);self.assertEqual(result['source'],'public')
         result,_=self.preview(data=catalog(width=10001,height=10000));self.assertIsNone(result['previewId'])
@@ -91,10 +91,10 @@ class AppleArtworkTests(unittest.TestCase):
 
     def test_apply_original_and_preview_binding(self):
         result,_=self.preview();handle=result['previewId'];raw=png()
-        with patch('backend.extensions.apple_artist_artwork.fetch') as request:
+        with patch('backend.extensions.apple_artist_artwork.service.fetch') as request:
             with self.assertRaises(ValueError):self.service.apply({'artistId':self.other,'previewId':handle})
             request.assert_not_called()
-        with patch('backend.extensions.apple_artist_artwork.fetch',side_effect=[(png(fmt='JPEG'),''),(raw,'')]) as request:
+        with patch('backend.extensions.apple_artist_artwork.service.fetch',side_effect=[(png(fmt='JPEG'),''),(raw,'')]) as request:
             self.assertEqual(self.service.apply({'artistId':self.artist,'previewId':handle}),{'ok':True})
         self.assertTrue(request.call_args_list[0].args[0].endswith('/12x8bb-100.png'))
         self.assertTrue(request.call_args_list[1].args[0].endswith('/12x8bb.png'))
@@ -105,15 +105,15 @@ class AppleArtworkTests(unittest.TestCase):
     def test_failed_download_preserves_existing_and_disable_invalidates_preview(self):
         old=png((3,3));self.lib.artist_artwork.replace(self.artist,old,'old.png')
         result,_=self.preview();handle=result['previewId']
-        with patch('backend.extensions.apple_artist_artwork.fetch',return_value=(png((6,4)),'')):
+        with patch('backend.extensions.apple_artist_artwork.service.fetch',return_value=(png((6,4)),'')):
             with self.assertRaises(ValueError):self.service.apply({'artistId':self.artist,'previewId':handle})
         self.assertEqual(self.lib.artist_artwork.original(self.artist)[0].read_bytes(),old)
         self.service.close();self.assertFalse(self.service.previews)
-        state=ExtensionState(self.path/'extensions.json',{'apple-artist-artwork':AppleArtistArtwork},self.lib)
-        state.set_enabled('apple-artist-artwork',False)
-        with self.assertRaises(KeyError):state.dispatch('apple-artist-artwork','artist.search',{'term':'Test'})
-        state.set_enabled('apple-artist-artwork',True)
-        self.assertEqual(state.available(),['apple-artist-artwork'])
+        state=ExtensionState(self.path/'extensions.json',{'apple_artist_artwork':AppleArtistArtwork},self.lib)
+        state.set_enabled('apple_artist_artwork',False)
+        with self.assertRaises(KeyError):state.dispatch('apple_artist_artwork','artist.search',{'term':'Test'})
+        state.set_enabled('apple_artist_artwork',True)
+        self.assertEqual(state.available(),['apple_artist_artwork'])
         self.assertEqual(self.lib.artist_artwork.original(self.artist)[0].read_bytes(),old)
 
     def test_artist_limits_independent_and_large_png_original(self):

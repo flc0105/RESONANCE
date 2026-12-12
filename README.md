@@ -178,7 +178,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 在设置中配置同目录同名 LRC、独立歌词目录及优先级。独立目录使用 `ARTIST - TITLE.lrc` 文件名，支持 Unicode NFC 及大小写容错，歧义需手动处理。单个 LRC 内相邻两行时间戳相同且非空时，将第二行作为译文。支持 UTF-8/UTF-16 BOM、不同小数位时间戳及 `[offset:...]`。
 
-歌词提供跟随滚动、点击跳转、译文切换和按曲目保存的时间偏移。正值提前显示，负值延迟，零清除校准；校准与 LRC 自带 offset 分开处理。在线歌词工具见 [Online Lyrics](#online-lyrics)。
+歌词提供跟随滚动、点击跳转、译文切换和按曲目保存的时间偏移。正值提前显示，负值延迟，零清除校准；校准与 LRC 自带 offset 分开处理。在线歌词工具见 [NetEase Cloud Music Lyrics](#netease-cloud-music-lyrics)。
 
 ## 离线音乐
 
@@ -196,7 +196,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 原始标签是音乐库的基础数据，外置元数据为用户提供独立的字段覆盖及来源记录。扫描与普通元数据编辑操作使用索引及数据库；显式 FLAC Manager Save 才写入原始音频。在线歌词的保存目标是配置的独立歌词目录。
 
-在专辑详情的更多菜单选择「编辑专辑元数据」。编辑器使用专辑、曲目两个页签，共享草稿和保存操作；启用 Metadata Manager 后，页签同行提供平台商品关联及获取本页，字段旁可单独获取。清空本页作用于当前页签的外置字段草稿，恢复标签按钮移除指定曲目字段覆盖。
+在专辑详情的更多菜单选择「编辑专辑元数据」。编辑器使用专辑、曲目两个页签，共享草稿和保存操作；启用 Online Metadata Manager 后，页签同行提供平台商品关联及获取本页，字段旁可单独获取。清空本页作用于当前页签的外置字段草稿，恢复标签按钮移除指定曲目字段覆盖。
 
 | 专辑字段 | 曲目字段 |
 |---|---|
@@ -219,7 +219,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 专辑详情展示有效 Genre、音源、音质、介绍、日期、Release Type、曲目总数、时长及版权。Track Credits 展示 Primary Artist、有效创作者、Record Label 和 Copyright；版权展示按曲目外置、专辑外置及原始 COPYRIGHT 回退。有效 Composer 与 Genre 用于作曲家及流派关系索引。
 
-### Metadata Manager
+### Online Metadata Manager
 
 #### 获取与关联
 
@@ -231,7 +231,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 #### 来源获取规范
 
-Metadata Manager 设置提供「来源获取规范」「Providers」与「Qobuz 连接设置」。每个字段配置按优先级排列的来源数组，可增删、调整顺序或恢复默认；空数组表示仅手动获取。默认顺序：
+Online Metadata Manager 设置提供「来源获取规范」「Providers」与「Qobuz 连接设置」。每个字段配置按优先级排列的来源数组，可增删、调整顺序或恢复默认；空数组表示仅手动获取。默认顺序：
 
 | 字段 | 专辑 | 曲目 |
 |---|---|---|
@@ -293,7 +293,7 @@ OTOTOY 是专辑介绍补充来源，在 Description 单字段获取窗口手动
 
 #### 批量补全
 
-EXTENSIONS → 批量元数据补全。列表可按可补全、已缓存、未缓存、已补全、Partial、ISRC 不一致或全部专辑筛选，并跨页多选。Partial 根据本地可用曲目数及一致的核心来源缓存总数判断；ISRC 不一致分别比较原始标签与已保存值、多个已关联平台的缓存值，使用独立身份依据匹配曲目。Provider 配置、实现或缓存解析故障显示为读取失败。配置缺失的已关联来源保留原始记录，其中来源获取规范明确引用的来源显示错误列，其余不可用关联在专辑行单独展示，不进入自动补全。ISRC 比较按来源独立执行；比较失败的商品仍显示已缓存，并显示失败原因，暂不用于补全写入，其他来源可继续补全。未缓存筛选只包含未取得可用缓存且没有缓存读取故障的专辑。已补全筛选包含可补全数量为零、无缓存读取及 ISRC 比较故障，且有可用商品缓存或有当前来源规范内、与原始标签相符的已保存 Tag 字段的专辑。Tag 完成证据不足不影响已保存字段本身的有效性；仅有 Tag 补全结果的专辑仍按实际在线缓存状态进入未缓存筛选。
+EXTENSIONS → 批量元数据补全。主筛选为可补全、未补全、已补全、全部专辑；可补全表示存在可执行的缺失字段补写，未补全/已补全依据实际字段缺失数量判断，与在线缓存是否存在无关。保留平台缓存状态、读取失败提示及跨页多选。检查项独立筛选 Partial、ISRC 不一致、原商品差异，并与主筛选、搜索叠加。Partial 沿用本地可用曲目数与核心来源缓存总数判断。ISRC 不一致保留标签与已保存、平台间及全部三个子筛选，默认标签与已保存。原商品差异仅检查同源 mora / Qobuz 已关联商品的缓存：比较明确的原生商品身份及可验证的对应曲目音频规格；AAC 不比较位深，Qobuz 逐曲最大规格只用于确认较小上限冲突，不使用专辑最大规格冒充曲目规格。mora 曲目规格优先，缺失或零值仅从兼容交付格式的商品规格补足；明确不同格式不混用规格。无可靠证据不报告确定差异，不联网、不写入。Provider 配置、实现或缓存解析故障显示读取失败。配置缺失的已关联来源保留原始记录，其中来源获取规范明确引用的来源显示错误列，其余不可用关联在专辑行单独展示，不进入自动补全。ISRC 比较按来源独立执行；比较失败的商品仍显示已缓存，并显示失败原因，暂不用于补全写入，其他来源可继续补全。原商品检查失败独立报告，不影响写入计划或签名。检查失败总数不受当前筛选影响；「查看全部专辑」清除主筛选限制、检查项和搜索条件，以便查看失败原因，保留已选专辑。
 
 补全使用已关联的原始缓存、原始标签及来源规范，预览展示计划写入字段、值、来源与缺失原因。保留已有外置值，包括显式空值；Composer 和 ISRC 以外置字段是否已保存判断补全范围。写入前核对预览和实际相关状态，并对选定字段涉及的 ISRC 冲突确认。每张专辑独立事务提交，停止任务保留已完成结果。
 
@@ -353,17 +353,17 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 
 在设置的「插件管理」中启用、停用或重试插件。菜单及独立页面由启用的插件提供，停用时停止新的调用并按生命周期完成在途操作。
 
-| 插件 | ID | 用途 |
+| 插件（默认名称） | 固定 ID | 用途 |
 |---|---|---|
 | Demo | `demo` | 示例曲目信息对话框、页面及目录库 |
-| 音频完整性检查 | `integrity` | FLAC 音频帧和 PCM MD5 检查 |
-| mora 标准标签检查 | `mora` | mora 标签、Padding 及 Block 结构验证 |
-| Apple Music Artist Artwork | `apple-artist-artwork` | 搜索、预览及保存艺术家图片 |
-| Qobuz Downloader | `qobuz` | 下载、标签写入及专辑归档 |
-| Album Organizer | `organizer` | 专辑目录整理与迁移 |
-| Metadata Manager | `metadata-manager` | 在线商品关联、元数据获取、补全 |
-| Online Lyrics | `online-lyrics` | 在线歌词搜索、预览及保存 |
-| FLAC Manager | `flac-manager` | FLAC Metadata Block 查看、编辑及验证 |
+| Audio Integrity Checker | `audio_integrity` | FLAC 音频帧和 PCM MD5 检查 |
+| mora Tag Validator | `mora_tag_validator` | mora 标签、Padding 及 Block 结构验证 |
+| Apple Music Artist Artwork | `apple_artist_artwork` | 搜索、预览及保存艺术家图片 |
+| Qobuz Downloader | `qobuz_downloader` | 下载、标签写入及专辑归档 |
+| Album Organizer | `album_organizer` | 专辑目录整理与迁移 |
+| Online Metadata Manager | `online_metadata_manager` | 在线商品关联、元数据获取、补全 |
+| NetEase Cloud Music Lyrics | `netease_lyrics` | 在线歌词搜索、预览及保存 |
+| FLAC Manager | `flac_manager` | FLAC Metadata Block 查看、编辑及验证 |
 
 ### 音频检查
 
@@ -374,7 +374,7 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 
 ### Apple Music Artist Artwork
 
-通过艺术家头像菜单进入，搜索艺术家或输入 Apple Music 艺术家／专辑链接、指定尺寸的 Apple CDN URL。选择并预览图片后按目录声明的尺寸下载原始 PNG；直接 CDN 地址使用指定尺寸，未知尺寸的公开页面仅提供预览。默认 JP，可在该图片工具选择其他地区。使用可选 `AM_DEVELOPER_TOKEN` 或 Apple Music Web Token。图片查询地区独立于 Metadata Manager 的 JP Catalog。
+通过艺术家头像菜单进入，搜索艺术家或输入 Apple Music 艺术家／专辑链接、指定尺寸的 Apple CDN URL。选择并预览图片后按目录声明的尺寸下载原始 PNG；直接 CDN 地址使用指定尺寸，未知尺寸的公开页面仅提供预览。默认 JP，可在该图片工具选择其他地区。使用可选 `AM_DEVELOPER_TOKEN` 或 Apple Music Web Token。图片查询地区独立于 Online Metadata Manager 的 JP Catalog。
 
 ### Qobuz Downloader
 
@@ -408,7 +408,7 @@ AlbumArtist - Album (Year) [Source] [FLAC Bits-Rate]
 
 执行按专辑进行，使用共享文件迁移事务；归属明确的同名 LRC 随曲目移动，外置封面复制到目标。其他附属文件保留原处。已经位于同一实际目录项的文件标记为无需移动。确认计划、进度及结果保存在 Organizer 的 `last-plan.json`、`last-job.json`，普通失败回滚当前专辑，已完成专辑继续保留。进程中断时按记录核对实际文件。
 
-### Online Lyrics
+### NetEase Cloud Music Lyrics
 
 在同步歌词页进入在线搜索，默认关键词为原始 `ARTIST - TITLE`。预览网易云结果的完整双行 LRC，选择「仅本次使用」或「保存并使用」。保存使用配置中已存在、可写的独立歌词目录；同名文件需要确认覆盖。手动检查更新使用当前 LRC 中的 `song_id` / `version` 和远端版本。
 
@@ -470,9 +470,9 @@ tests/                     后端与跨模块回归测试
 frontend/tests/            前端单元测试
 ```
 
-标准曲库负责索引、有效元数据、个人数据、文件事务及资源读取；通用扩展宿主负责注册、启停、挂载和 Dispatch。Metadata Manager 负责在线获取策略、关联管理及草稿的在线提交，标准编辑器负责通用字段与保存。共享 Catalog / Provider 负责平台请求、映射及缓存。播放器核心负责 Audio 生命周期和队列，共享歌词会话负责歌词及临时覆盖；在线和离线通过各自资源策略接入。
+标准曲库负责索引、有效元数据、个人数据、文件事务及资源读取；通用扩展宿主负责注册、启停、挂载和 Dispatch。Online Metadata Manager 负责在线获取策略、关联管理及草稿的在线提交，标准编辑器负责通用字段与保存。共享 Catalog / Provider 负责平台请求、映射及缓存。播放器核心负责 Audio 生命周期和队列，共享歌词会话负责歌词及临时覆盖；在线和离线通过各自资源策略接入。
 
-后端发现实际存在的 `backend/extensions/*/extension.json` 或 `*.extension.json` 声明，声明包含 `id`、相对 `module`、`factory` 及可选 `order`；前端发现 `frontend/src/extensions/*/index.js`，使用相同 ID 声明菜单、页面、操作及顺序。物理移除插件实现及声明后，重启后端并重新构建前端，宿主按剩余声明注册；没有插件时不显示空插件管理面板。共享依赖仍由使用它的插件保留。公共挂载及设置操作定义见 [`contracts/extensions.json`](contracts/extensions.json)，Catalog 私有字段状态及操作定义见 [`backend/extensions/catalog/contract.json`](backend/extensions/catalog/contract.json)。扩展私有挂载由所属扩展管理。单个扩展初始化失败独立报告，其他服务继续运行。源码部署需包含 `contracts/` 和所安装插件的声明。
+后端发现实际存在的 `backend/extensions/<id>/extension.json` 与同目录 `service.py:create`；前端对应 `frontend/src/extensions/<id>/index.js`。声明仅包含固定 `id`（必须等于目录名，snake_case）、非空显示 `name` 和展示 `order`。显示名可修改，重启后端并重新构建前端后生效；ID 与目录为固定代码契约。启停状态按固定 ID 保存于 `DATA_DIR/extensions.json`。v0.1.276 一次性升级时迁移该文件中的旧禁用 ID，原有功能数据目录、Provider 身份、商品缓存及私有功能挂载保持不变。物理移除插件实现及声明后，重启后端并重新构建前端，宿主按剩余声明注册；没有插件时不显示空插件管理面板。共享依赖仍由使用它的插件保留。公共挂载及设置操作定义见 [`contracts/extensions.json`](contracts/extensions.json)，Catalog 私有字段状态及操作定义见 [`backend/extensions/catalog/contract.json`](backend/extensions/catalog/contract.json)。扩展私有挂载由所属扩展管理。单个扩展初始化失败独立报告，其他服务继续运行。源码部署需包含 `contracts/` 和所安装插件的声明。
 
 ### 认证与 API
 

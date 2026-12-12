@@ -24,7 +24,7 @@ from backend.extensions.contracts import SettingsAction
 from backend.extensions.catalog import ototoy
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.album_meta import save_meta, get_meta, identifiers_for
 from backend.track_meta import saved
 from test_track_meta import local
@@ -70,8 +70,8 @@ from backend.track_meta import isrc_tags
 from backend.extensions.catalog.contracts import MetadataAction
 from backend.extensions.catalog.results import CatalogError
 from backend.extensions.catalog.product_facts import local_row
-from backend.extensions.metadata_manager.service import MetadataManager
-from backend.extensions.organizer.service import AlbumOrganizer
+from backend.extensions.online_metadata_manager.service import MetadataManager
+from backend.extensions.album_organizer.service import AlbumOrganizer
 
 provider = sys.argv[1]
 with tempfile.TemporaryDirectory() as temp:

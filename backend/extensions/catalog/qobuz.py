@@ -5,10 +5,12 @@ from ..qobuz_provider.client import Client, ProviderError
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, tracks, qobuz_album_id
-from .release_match import product_match, search_product_match, unique_product_matches
-from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive
+from .release_match import native_pairs, product_match, search_product_match, unique_product_matches
+from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive, audio_differences
 from .results import CatalogError
 from ..contracts import SettingsAction
+from ...sources import qobuz_tag_id
+from ...audio_info import row_tag_fields
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':{'handler':'qobuz.title'}, 'positionHandler':'qobuz.position', 'isrc':'isrc'})
@@ -18,7 +20,7 @@ def require_metadata_credentials(cfg):
     try:
         require_credentials(cfg)
     except ValueError as exc:
-        raise CatalogError('auth_required',f'{exc}，请前往设置 → 插件管理 → Metadata Manager → Qobuz 连接设置') from exc
+        raise CatalogError('auth_required',f'{exc}，请前往设置 → 插件管理中的 Qobuz 连接设置') from exc
 
 
 def audio_spec(data):
@@ -39,6 +41,35 @@ def audio_spec(data):
     if channels := positive(data.get('maximum_channel_count')):
         result['channels'] = channels
     return result
+
+
+def original_product_differences(local, candidate, product):
+    rows = local.get('trackRows', [])
+    if not rows or {row['source'].casefold() for row in rows} != {'qobuz'}:
+        return []
+    original = local.get('native', {}).get('qobuzId')
+    catalogs = candidate.get('catalogs', [])
+    if not original or len(catalogs) != 1 or not catalogs[0]:
+        return []
+    differences = []
+    if original != catalogs[0]:
+        differences.append(dict(field='product', original=original, linked=catalogs[0]))
+    def identity(row):
+        tags = row_tag_fields(row)
+        ids = set(tags.get('trackid', ())) - {''}
+        return next(iter(ids)) if qobuz_tag_id(tags) == original and len(ids) == 1 else ''
+    data = (product.data if product is not None and product.raw == candidate['raw']
+            and product.cfg.get('handlers', {}).get('decode', 'json.decode') == 'json.decode'
+            else json.loads(candidate['raw']))
+    pairs = native_pairs(rows, [track for track in tracks(data) if isinstance(track, dict)], identity,
+                         lambda track: str(track.get('id') or ''))
+    for row, track in pairs:
+        # Qobuz exposes per-track advertised maximums, not the downloaded file
+        # specification. A smaller maximum proves a conflict; a larger one does not.
+        for difference in audio_differences(row, audio_spec(track)):
+            if difference['original'] > difference['linked']:
+                differences.append(dict(trackId=row['id'], title=row['title'], **difference, linkedMaximum=True))
+    return differences
 
 
 def summary_details(data):

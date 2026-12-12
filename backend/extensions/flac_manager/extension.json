@@ -1,6 +1,5 @@
 {
-  "id": "flac-manager",
-  "module": ".flac_manager.actions",
-  "factory": "FlacManager",
+  "id": "flac_manager",
+  "name": "FLAC Manager",
   "order": 80
 }

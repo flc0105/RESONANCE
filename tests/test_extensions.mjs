@@ -1,4 +1,7 @@
 import {Mount} from '../frontend/src/extension-contracts.js'
+import {ID as demoID} from '../frontend/src/extensions/demo/index.js'
+import {ID as moraID} from '../frontend/src/extensions/mora_tag_validator/index.js'
+import {ID as artworkID} from '../frontend/src/extensions/apple_artist_artwork/index.js'
 import {FLAC_VALIDATION_MOUNT} from '../frontend/src/extensions/shared/flac-contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -62,7 +65,7 @@ test('host opens selected context, ignores stale imports and retries errors',asy
 test('Demo requests selected ID, renders returned data and cancels stale requests',async()=>{
   const source=(await src('demo/DemoDialog.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'selected / B'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={ID:demoID,Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'selected / B'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {track,loading,error,load}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].extension,'demo');assert.equal(calls[0].action,'track.info');assert.deepEqual(calls[0].params,{trackId:'selected / B'});assert.equal(state.loading.value,true)
   calls[0].reject(new Error('not found'));await first;assert.equal(state.error.value,'not found');assert.equal(state.loading.value,false)
@@ -91,24 +94,24 @@ test('TrackTable mount forwards the clicked row without changing the playing tra
 test('integrity contributes only album and folder actions, without altering Demo',()=>{
   for(const mount of ['album.actions','folder.actions']){
     assert.deepEqual(registeredActions(['demo'],mount),[])
-    const [action]=registeredActions(['demo','integrity'],mount)
-    assert.equal(action.label,'音频完整性检查');assert.equal(action.dialogClass,'scan-report-dialog')
+    const [action]=registeredActions(['demo','audio_integrity'],mount)
+    assert.equal(action.label,'Audio Integrity Checker');assert.equal(action.dialogClass,'scan-report-dialog')
   }
-  assert.equal(registeredActions(['demo','integrity'],'track.actions')[0].key,'demo:track-info')
-  assert.deepEqual(registeredActions(['integrity'],'track.actions'),[])
+  assert.equal(registeredActions(['demo','audio_integrity'],'track.actions')[0].key,'demo:track-info')
+  assert.deepEqual(registeredActions(['audio_integrity'],'track.actions'),[])
 })
 
 test('album and folder menus forward the selected scope to the common host',async()=>{
   const albumText=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
   const section=albumText.slice(albumText.indexOf('const albumActions='),albumText.indexOf('async function action(kind)'))
-  const action=registeredActions(['integrity'],'album.actions')[0],opened=[]
+  const action=registeredActions(['audio_integrity'],'album.actions')[0],opened=[]
   const deps={Mount,computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',Pencil:'Pencil',editingAlbum:ref(''),albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
   const albumState=new Function(...Object.keys(deps),section+'return {albumActions,albumAction}')(...Object.values(deps))
   assert.equal(albumState.albumActions.value.at(-1).key,action.key);albumState.albumAction(action.key)
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])
   const folderText=await readFile(new URL('../frontend/src/views/FoldersView.vue',import.meta.url),'utf8')
   const folderFn=folderText.slice(folderText.indexOf('function closeMenu()'),folderText.indexOf('async function openMenu('))
-  const folderAction=registeredActions(['integrity'],'folder.actions')[0],menu=ref({root:'R',path:'sub/disc',name:'disc'})
+  const folderAction=registeredActions(['audio_integrity'],'folder.actions')[0],menu=ref({root:'R',path:'sub/disc',name:'disc'})
   const {extensionAction}=new Function('menu','extensions',folderFn+'return {extensionAction}')(menu,deps.extensions)
   extensionAction(folderAction);assert.equal(menu.value,null)
   assert.deepEqual(opened.at(-1),[folderAction,{rootId:'R',path:'sub/disc',name:'disc'}])
@@ -116,7 +119,7 @@ test('album and folder menus forward the selected scope to the common host',asyn
   assert.match(folderText,/<template v-if="!menu.track"><button v-for="a in folderExtensionActions\.filter/)
 })
 
-async function integrityFixture(extensionId='integrity'){
+async function integrityFixture(extensionId='audio_integrity'){
   const text=await src('shared/ScanReport.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let dispose;const calls=[],timers=[]
   const watchers=new Map(),observedRef=value=>({get value(){return value},set value(next){value=next;watchers.get(this)?.()}})
@@ -158,39 +161,39 @@ test('closing while scan creation is pending cancels the returned job',async()=>
 
 test('mora registers album, folder and FLAC validation actions',async()=>{
   for(const mount of ['album.actions','folder.actions']){
-    const actions=registeredActions(['integrity','mora'],mount)
-    assert.deepEqual(actions.map(a=>a.label),['音频完整性检查','mora 标准标签检查'])
-    assert.equal(registeredActions(['mora'],mount)[0].key,`mora:${mount}`)
+    const actions=registeredActions(['audio_integrity','mora_tag_validator'],mount)
+    assert.deepEqual(actions.map(a=>a.label),['Audio Integrity Checker','mora Tag Validator'])
+    assert.equal(registeredActions(['mora_tag_validator'],mount)[0].key,`mora_tag_validator:${mount}`)
   }
   assert.deepEqual(registeredActions([], 'flac-manager.validation'),[])
-  assert.deepEqual(registeredActions(['integrity','organizer'],'flac-manager.validation'),[])
-  const [validation]=registeredActions(['mora'],'flac-manager.validation')
+  assert.deepEqual(registeredActions(['audio_integrity','album_organizer'],'flac-manager.validation'),[])
+  const [validation]=registeredActions(['mora_tag_validator'],'flac-manager.validation')
   assert.equal(validation.label,'Structure Validation');assert.equal(validation.dialogClass,'fm-tool-dialog');assert.equal(validation.descriptionKey,'rel')
-  assert.deepEqual(registeredActions(['mora'],'track.actions'),[])
-  const mora=await src('mora/MoraDialog.vue'),integrity=await src('integrity/IntegrityDialog.vue')
-  assert.match(mora,/extension-id="mora"/)
-  assert.match(integrity,/extension-id="integrity"/)
+  assert.deepEqual(registeredActions(['mora_tag_validator'],'track.actions'),[])
+  const mora=await src('mora_tag_validator/MoraDialog.vue'),integrity=await src('audio_integrity/IntegrityDialog.vue')
+  assert.match(mora,/:extension-id="ID"/)
+  assert.match(integrity,/:extension-id="ID"/)
 })
 
 test('registered FLAC validator dispatches the selected original snapshot and discards closed requests',async()=>{
-  const source=(await src('mora/StructureValidation.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const source=(await src('mora_tag_validator/StructureValidation.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'T',token:'snapshot',rel:'file.flac'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={ID:moraID,Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{trackId:'T',token:'snapshot',rel:'file.flac'}}),dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {result,loading,error,load}')(...Object.values(deps))
-  const first=mount();assert.equal(calls[0].extension,'mora');assert.equal(calls[0].action,'structure.validate');assert.deepEqual(calls[0].params,{trackId:'T',token:'snapshot'})
+  const first=mount();assert.equal(calls[0].extension,'mora_tag_validator');assert.equal(calls[0].action,'structure.validate');assert.deepEqual(calls[0].params,{trackId:'T',token:'snapshot'})
   calls[0].reject(new Error('reload'));await first;assert.equal(state.error.value,'reload')
   const retry=state.load();calls[1].resolve({applicable:false});await retry;assert.deepEqual(state.result.value,{applicable:false})
   const pending=state.load();dispose();assert.equal(calls[2].signal.aborted,true);calls[2].resolve({applicable:true,passed:true});await pending;assert.equal(state.result.value,null)
   const {host,calls:requests,loads,access}=await hostFixture()
-  access(true);requests[0].resolve(['mora']);await flush()
+  access(true);requests[0].resolve(['mora_tag_validator']);await flush()
   const [action]=host.actions('flac-manager.validation');const opening=host.open(action,{trackId:'T',token:'snapshot',rel:'file.flac'});loads[0].resolve({default:'validation'});await opening
   assert.equal(host.active.value.context.rel,'file.flac')
-  const disable=host.manage('mora',false);requests[1].resolve([{id:'mora',enabled:false,state:'disabled'}]);await disable
+  const disable=host.manage('mora_tag_validator',false);requests[1].resolve([{id:'mora_tag_validator',enabled:false,state:'disabled'}]);await disable
   assert.equal(host.active.value,null);assert.deepEqual(host.actions('flac-manager.validation'),[])
   await host.open(action,{});assert.equal(loads.length,1)
 })
 
-for(const plugin of ['integrity','mora'])test(`${plugin} report search resets page, persists through polling and ignores stale requests`,async()=>{
+for(const plugin of ['audio_integrity','mora_tag_validator'])test(`${plugin} report search resets page, persists through polling and ignores stale requests`,async()=>{
   const {state,calls,timers,dispose}=await integrityFixture(plugin)
   const first=state.start();calls[0].resolve({id:'job',state:'running'});await flush()
   calls[1].resolve({id:'job',state:'running',result_total:130});await first
@@ -212,7 +215,7 @@ for(const plugin of ['integrity','mora'])test(`${plugin} report search resets pa
 
 test('registered pages are gated by server IDs, and context is declared rather than inferred',()=>{
   assert.deepEqual(registeredPages([]),[])
-  assert.deepEqual(registeredPages(['integrity','mora']),[])
+  assert.deepEqual(registeredPages(['audio_integrity','mora_tag_validator']),[])
   const [track,library]=registeredPages(['demo'])
   assert.equal(track.path,'/extensions/demo/track-info')
   assert.equal(library.path,'/extensions/demo/library')
@@ -271,7 +274,7 @@ test('page host denies unregistered and offline pages without importing them',as
 test('context-free demo reads configured roots and only their first-level directories; aborts on exit',async()=>{
   const source=(await src('demo/DemoLibraryPage.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
-  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={ID:demoID,Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {roots,loading,error,load}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].action,'library.list')
   calls[0].resolve([{id:'R / A',name:'Online',online:true},{id:'off',name:'Offline',online:false},{id:'broken',name:'Error',online:true}]);await flush()
@@ -295,8 +298,8 @@ test('desktop and mobile navigation use the same declared context-free page cont
 
 const extensionItems=(demoEnabled=true,integrityEnabled=true)=>[
   {id:'demo',enabled:demoEnabled,state:demoEnabled?'enabled':'disabled'},
-  {id:'integrity',enabled:integrityEnabled,state:integrityEnabled?'enabled':'disabled'},
-  {id:'mora',enabled:true,state:'enabled'}
+  {id:'audio_integrity',enabled:integrityEnabled,state:integrityEnabled?'enabled':'disabled'},
+  {id:'mora_tag_validator',enabled:true,state:'enabled'}
 ]
 test('manager immediately updates all mounts, closes active components and rejects stale imports',async()=>{
   const {host,calls,loads,access}=await hostFixture();access(true)
@@ -307,23 +310,23 @@ test('manager immediately updates all mounts, closes active components and rejec
   const dialog=host.open(host.actions('track.actions')[0],{trackId:'A'})
   const disable=host.manage('demo',false)
   assert.equal(calls[2].method,'PUT');assert.deepEqual(calls[2].data,{enabled:false})
-  await host.manage('mora',false);assert.equal(calls.length,3)
+  await host.manage('mora_tag_validator',false);assert.equal(calls.length,3)
   calls[2].resolve(extensionItems(false,true));await disable
   assert.equal(host.active.value,null);assert.deepEqual(host.actions('track.actions'),[]);assert.deepEqual(host.pages(),[])
   loads[0].resolve({default:'stale'});await dialog;assert.equal(host.active.value,null)
   const enable=host.manage('demo',true);calls[3].resolve(extensionItems());await enable
   assert.equal(host.pages().length,2);assert.equal(host.actions('track.actions').length,2)
-  const off=host.manage('integrity',false);calls[4].resolve(extensionItems(true,false));await off
-  for(const mount of ['album.actions','folder.actions'])assert.deepEqual(host.actions(mount).map(a=>a.extensionId),['mora'])
+  const off=host.manage('audio_integrity',false);calls[4].resolve(extensionItems(true,false));await off
+  for(const mount of ['album.actions','folder.actions'])assert.deepEqual(host.actions(mount).map(a=>a.extensionId),['mora_tag_validator'])
 })
 test('manager handles immediate enable, errors, session invalidation and empty registry',async()=>{
-  const {host,calls,access}=await hostFixture();access(true);calls[0].resolve(['mora']);await flush()
+  const {host,calls,access}=await hostFixture();access(true);calls[0].resolve(['mora_tag_validator']);await flush()
   const load=host.manage();calls[1].resolve(extensionItems(false,false));await load
   const enable=host.manage('demo',true);calls[2].resolve(extensionItems(true,false));await enable
   assert.equal(host.pages().length,2);assert.equal(host.management.value[0].enabled,true)
   const failed=host.manage('demo',false);calls[3].reject(new Error('disk full'));await flush();assert.equal(calls[4].path,'/extensions/manage');calls[4].resolve(extensionItems(true,false));await failed
   assert.equal(host.management.value[0].enabled,true);assert.equal(host.managementError.value,'disk full');assert.equal(host.managing.value,false)
-  const pending=host.manage('mora',false);access(false);assert.equal(calls[5].signal.aborted,true)
+  const pending=host.manage('mora_tag_validator',false);access(false);assert.equal(calls[5].signal.aborted,true)
   access(true);calls[6].resolve(['demo']);await flush();calls[5].resolve([]);await pending
   assert.equal(host.management.value,null);assert.equal(host.pages().length,2);assert.equal(host.managing.value,false)
   const empty=host.manage();calls[7].resolve([]);await empty;assert.deepEqual(host.management.value,[]);assert.deepEqual(host.pages(),[])
@@ -333,7 +336,7 @@ test('management labels describe the actual lifecycle states, and management rem
   const deps={Mount,computed:fn=>({get value(){return fn()}}),onMounted:()=>{},useExtensions:()=>({actions:()=>[]}),extensionName,extensionLoadError}
   const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
   assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
-  assert.equal(extensionName('mora'),'mora 标准标签检查');assert.equal(extensionName('other'),'other')
+  assert.equal(extensionName('mora_tag_validator'),'mora Tag Validator');assert.equal(extensionName('other'),'other')
   assert.match(await readFile(new URL('../frontend/src/views/SettingsView.vue',import.meta.url),'utf8'),/<ExtensionSettings v-if="getWorkspace\(\).online"\/>/)
   assert.match(await src('ExtensionSettings.vue'),/role="switch" :aria-checked="item.enabled"/)
   assert.match(await src('ExtensionPage.vue'),/watch\(\[\(\)=>host.status.value,\(\)=>route.fullPath,\(\)=>!!page.value,retry\]/)
@@ -354,18 +357,18 @@ test('dispatch wrapper sends exactly one envelope and preserves errors and resul
   const calls=[],api=async(...args)=>{calls.push(args);return {ok:true,data:{processed:64,items:[]}}}
   const dispatch=new Function('api',source+'\nreturn dispatch')(api)
   const signal=new AbortController().signal
-  assert.deepEqual(await dispatch('integrity','scan.report',{scanId:'X'},signal),{processed:64,items:[]})
-  assert.deepEqual(calls,[['/extensions/dispatch','POST',{extension:'integrity',action:'scan.report',params:{scanId:'X'}},signal,{headers:{'X-Resonance-Extension':'integrity','X-Resonance-Action':'scan.report'}}]])
+  assert.deepEqual(await dispatch('audio_integrity','scan.report',{scanId:'X'},signal),{processed:64,items:[]})
+  assert.deepEqual(calls,[['/extensions/dispatch','POST',{extension:'audio_integrity',action:'scan.report',params:{scanId:'X'}},signal,{headers:{'X-Resonance-Extension':'audio_integrity','X-Resonance-Action':'scan.report'}}]])
   const error=new Error('Extension unavailable');error.status=404
   const failed=new Function('api',source+'\nreturn dispatch')(async()=>{throw error})
   await assert.rejects(failed('demo','track.info',{}),e=>e===error&&e.status===404)
 })
 
 test('Apple artwork is independent, artist-only and hidden when disabled',async()=>{
-  const id='apple-artist-artwork',actions=registeredActions([id],'artist.actions')
+  const id='apple_artist_artwork',actions=registeredActions([id],'artist.actions')
   assert.equal(actions.length,1);assert.equal(actions[0].extensionId,id)
   assert.equal(extensionName(id),'Apple Music Artist Artwork')
-  assert.deepEqual(registeredActions(['demo','integrity','mora'],'artist.actions'),[])
+  assert.deepEqual(registeredActions(['demo','audio_integrity','mora_tag_validator'],'artist.actions'),[])
   assert.deepEqual(registeredActions([id],'album.actions'),[])
   assert.deepEqual(registeredPages([id]),[])
   const text=await readFile(new URL('../frontend/src/components/ArtistActions.vue',import.meta.url),'utf8')
@@ -378,10 +381,10 @@ test('Apple artwork is independent, artist-only and hidden when disabled',async(
 })
 
 test('Apple dialog auto search, direct URL bypass, stale preview and confirmed apply',async()=>{
-  const text=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  const text=await src('apple_artist_artwork/AppleArtworkDialog.vue')
   const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[],events=[],library={revision:0,notify:s=>events.push(s),fail:e=>events.push(e.message)}
-  const deps={Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{artistId:5,name:'Local artist'}}),defineEmits:()=>s=>events.push(s),useLibrary:()=>library,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={ID:artworkID,Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{artistId:5,name:'Local artist'}}),defineEmits:()=>s=>events.push(s),useLibrary:()=>library,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),code+'\nreturn {term,country,hits,preview,search,loadPreview,apply,imageReady,imageFailed,loaded,failed,error,saving}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].action,'artist.search');assert.deepEqual(calls[0].params,{term:'Local artist',country:'jp'})
   calls[0].resolve([{id:'1',url:'https://music.apple.com/jp/artist/-/1'}]);await first
@@ -399,12 +402,12 @@ test('Apple dialog auto search, direct URL bypass, stale preview and confirmed a
 
 
 test('Apple artwork uses a single custom action row while other extensions retain the host footer',async()=>{
-  const actions=registeredActions(['apple-artist-artwork'],'artist.actions')
+  const actions=registeredActions(['apple_artist_artwork'],'artist.actions')
   assert.equal(actions[0].customFooter,true)
   for(const mount of ['track.actions','album.actions','folder.actions']){
-    for(const action of registeredActions(['demo','integrity','mora'],mount))assert.equal(action.customFooter,undefined)
+    for(const action of registeredActions(['demo','audio_integrity','mora_tag_validator'],mount))assert.equal(action.customFooter,undefined)
   }
-  const host=await src('ExtensionHost.vue'),dialog=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  const host=await src('ExtensionHost.vue'),dialog=await src('apple_artist_artwork/AppleArtworkDialog.vue')
   assert.match(host,/<template v-if="!active\?\.component\|\|!active.action.customFooter" #footer>/)
   assert.match(dialog,/<div v-if="selected" class="apple-preview" :class="\{'is-loading':previewing\|\|\(preview&&!imageReady&&!imageFailed\)\}">/)
   assert.match(dialog,/<div v-if="preview&&!imageFailed" v-show="imageReady" class="apple-image">/)
@@ -415,7 +418,7 @@ test('Apple artwork uses a single custom action row while other extensions retai
 
 
 test('Apple preview loading uses a centered status and no image placeholder',async()=>{
-  const dialog=await src('apple-artist-artwork/AppleArtworkDialog.vue')
+  const dialog=await src('apple_artist_artwork/AppleArtworkDialog.vue')
   assert.match(dialog,/<p v-if="previewing\|\|\(preview&&!imageReady&&!imageFailed\)" class="apple-loading muted" role="status"><span class="apple-spinner" aria-hidden="true"><\/span>正在加载…<\/p>/)
   assert.match(dialog,/\.apple-preview\.is-loading\{align-self:stretch;align-content:center;min-height:96px\}/)
   assert.match(dialog,/@media\(prefers-reduced-motion:reduce\)\{\.apple-spinner\{animation:none\}\}/)
@@ -431,7 +434,7 @@ test('extension page exposes an empty-safe title action target without a separat
 
 test('dialog result is returned exactly once and old sessions cannot return or close the new one',async()=>{
   const {host,calls,loads,access}=await hostFixture();const results=[]
-  access(true);calls[0].resolve(['metadata-manager']);await flush()
+  access(true);calls[0].resolve(['online_metadata_manager']);await flush()
   const [action]=host.actions('album.meta.description')
   const first=host.open(action,{albumId:'A'},data=>results.push(data));loads[0].resolve({default:'panel'});await first
   const old=host.active.value
@@ -447,15 +450,15 @@ test('dialog result is returned exactly once and old sessions cannot return or c
 
 
 test('Metadata Manager contributes settings only at plugin management, independent of Downloader',async()=>{
-  assert.deepEqual(registeredActions(['qobuz'],'extension.settings'),[])
-  assert.deepEqual(registeredActions(['organizer'],'extension.settings'),[])
-  const [action]=registeredActions(['metadata-manager'],'extension.settings')
-  assert.equal(action.label,'Metadata Manager 设置');assert.equal(action.extensionId,'metadata-manager');assert.equal(action.ownsDialog,true)
-  const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('shared/catalog/MetadataPanel.vue'),wrapper=await src('metadata-manager/MetadataSettings.vue')
+  assert.deepEqual(registeredActions(['qobuz_downloader'],'extension.settings'),[])
+  assert.deepEqual(registeredActions(['album_organizer'],'extension.settings'),[])
+  const [action]=registeredActions(['online_metadata_manager'],'extension.settings')
+  assert.equal(action.label,'Online Metadata Manager 设置');assert.equal(action.extensionId,'online_metadata_manager');assert.equal(action.ownsDialog,true)
+  const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('shared/catalog/MetadataPanel.vue'),wrapper=await src('online_metadata_manager/MetadataSettings.vue')
   assert.match(management,/actions\(Mount.EXTENSION_SETTINGS\)/);assert.match(management,/a.extensionId===item.id&&item.state==='enabled'/);assert.match(management,/@click="open\(action,\{\}\)"/)
   assert.match(host,/<component v-if="active\?\.action.ownsDialog&&active.component"/);assert.match(host,/<UiDialog v-else/)
   assert.match(wrapper,/settingsComponents\[entry.settings\]/);assert.doesNotMatch(wrapper,/QobuzSettings|qobuzRequest/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
-  const f=await hostFixture();f.access(true);f.calls[0].resolve(['metadata-manager']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
+  const f=await hostFixture();f.access(true);f.calls[0].resolve(['online_metadata_manager']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
 })
 
 // Run the actual extension action and host, including dismissal, retry and abort.
@@ -464,11 +467,11 @@ test('extension invocation owns confirmation and cancellation without returning 
   const data={results:{description:{meta:{description:'New'},source:'apple'}},isrcConflicts:[conflict],providerLabels:{apple:'Apple Music'}}
   const dispatched=[]
   const {host,calls,loads,access,dispose}=await hostFixture(async(...args)=>{dispatched.push(args);return data})
-  access(true);calls[0].resolve(['metadata-manager']);await flush()
+  access(true);calls[0].resolve(['online_metadata_manager']);await flush()
   const action=host.actions('album.meta.batch')[0],context={albumId:'a',scope:'album'}
   const invoke=(signal)=>host.invoke(action,context,signal)
   let pending=invoke();await flush();assert.equal(host.active.value.action.mount,'metadata-manager.batch.confirm');assert.equal(host.active.value.context.conflicts[0].providerLabel,'Apple Music')
-  assert.deepEqual(dispatched[0].slice(0,3),['metadata-manager','metadata.batch',{albumId:'a',scope:'album'}])
+  assert.deepEqual(dispatched[0].slice(0,3),['online_metadata_manager','metadata.batch',{albumId:'a',scope:'album'}])
   loads[0].reject(new Error('load failed'));await flush();assert.equal(host.active.value.error,'load failed')
   const retry=host.retry();loads[1].resolve({default:'confirmation'});await retry;assert.equal(host.active.value.component,'confirmation')
   host.active.value.acceptResult(false);assert.equal(await pending,undefined);assert.equal(host.active.value,null)
@@ -480,7 +483,7 @@ test('extension invocation owns confirmation and cancellation without returning 
 })
 
 test('FLAC Manager contributes only declared scopes, preserves route and disappears when disabled',async()=>{
-  const id='flac-manager',track={id:'T',codec:'FLAC',available:1}
+  const id='flac_manager',track={id:'T',codec:'FLAC',available:1}
   const context={trackId:'T',track}
   const [a]=registeredActions([id],Mount.TRACK_ACTIONS,context)
   assert.equal(a.label,'管理 FLAC');assert.equal(a.icon,'file-audio')
@@ -490,15 +493,15 @@ test('FLAC Manager contributes only declared scopes, preserves route and disappe
   const [folder]=registeredActions([id],Mount.FOLDER_ACTIONS)
   assert.deepEqual(pageContext(page,folder.pageContext({rootId:'R',path:''})),{scope:'folder',root:'R',folder:''})
   assert.equal(explicitPageRoutes().find(p=>p.path===page.path).meta.extensionPage,true)
-  const {host,calls,navigated,access}=await hostFixture();access(true);calls[0].resolve([id,'mora']);await flush()
+  const {host,calls,navigated,access}=await hostFixture();access(true);calls[0].resolve([id,'mora_tag_validator']);await flush()
   await host.open(a,context);assert.deepEqual(navigated,[{path:'/flac-manager',query:{scope:'track',id:'T'}}])
-  const off=host.manage(id,false);calls[1].resolve([{id,state:'disabled'},{id:'mora',state:'enabled'}]);await off
+  const off=host.manage(id,false);calls[1].resolve([{id,state:'disabled'},{id:'mora_tag_validator',state:'enabled'}]);await off
   assert.deepEqual(host.actions(Mount.TRACK_ACTIONS,context),[]);assert.equal(host.location(a,context),null);await host.open(a,context);assert.equal(navigated.length,1)
   assert.equal(host.actions(FLAC_VALIDATION_MOUNT).length,1)
 })
 
 test('FLAC original picture transport preserves bytes and constrains Blob MIME',async()=>{
-  const {imageBlob}=await import('../frontend/src/extensions/flac-manager/transport.js')
+  const {imageBlob}=await import('../frontend/src/extensions/flac_manager/transport.js')
   const base64=Buffer.from([0,128,255,17]).toString('base64')
   for(const [mime,expected] of [['image/png','image/png'],['image/svg+xml','application/octet-stream']]){
     const blob=imageBlob({mime,base64});assert.equal(blob.type,expected);assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())],[0,128,255,17])
@@ -508,16 +511,16 @@ test('FLAC original picture transport preserves bytes and constrains Blob MIME',
  test('private extension mounts do not leak into the core contract',()=>{
   assert.equal(Object.hasOwn(Mount,'FLAC_VALIDATION'),false)
   assert.equal(Object.hasOwn(Mount,'METADATA_BATCH_CONFIRM'),false)
-  assert.equal(registeredActions(['mora'],FLAC_VALIDATION_MOUNT).length,1)
-  assert.equal(registeredActions(['metadata-manager'],'metadata-manager.batch.confirm').length,1)
+  assert.equal(registeredActions(['mora_tag_validator'],FLAC_VALIDATION_MOUNT).length,1)
+  assert.equal(registeredActions(['online_metadata_manager'],'metadata-manager.batch.confirm').length,1)
  })
 
 test('declaration import rejection and malformed manifest are isolated from valid plugins',async()=>{
- const valid={id:'valid',name:'Valid',actions:[],pages:[]}
- const result=await readExtensionDeclarations({broken:()=>import('data:text/javascript,throw new Error("manifest startup failed")'),invalid:async()=>({default:{id:'invalid',name:'Invalid',actions:[null]}}),valid:async()=>({default:valid})})
- assert.deepEqual(result.extensions,[valid]);assert.match(result.errors.broken,/manifest startup failed/);assert.match(result.errors.invalid,/Invalid extension declaration/)
+ const valid={id:'valid',name:'Valid'}
+ const result=await readExtensionDeclarations({'./broken/index.js':()=>import('data:text/javascript,throw new Error("manifest startup failed")'),'./invalid/index.js':async()=>({ID:'invalid',NAME:'Invalid',default:{actions:[null]}}),'./valid/index.js':async()=>({ID:'valid',NAME:'Valid',default:{actions:[],pages:[]}})},{'./broken/extension.json':{id:'broken',name:'Broken'},'./invalid/extension.json':{id:'invalid',name:'Invalid'},'./valid/extension.json':valid})
+ assert.deepEqual(result.extensions,[{id:'valid',name:'Valid',order:100,actions:[],pages:[]}]);assert.match(result.errors.broken,/manifest startup failed/);assert.match(result.errors.invalid,/Invalid extension declaration/)
  assert.equal(extensionLoadError('demo'),'');assert.equal(registeredActions(['demo'],'track.actions').length,2)
- assert.equal(registeredPages(['flac-manager']).length,1)
+ assert.equal(registeredPages(['flac_manager']).length,1)
 })
 
 test('physical removal and new declarations need no fixed frontend registry entries',async()=>{
@@ -528,8 +531,76 @@ test('physical removal and new declarations need no fixed frontend registry entr
     await writeFile(join(root,'package.json'),'{"type":"module"}')
     await copyFile(new URL('../frontend/src/extensions/registry.js',import.meta.url),join(root,'registry.js'))
     const url=pathToFileURL(root+'/');const empty=await import(url.href+'registry.js?empty')
-    await empty.loadExtensions(await extensionEntries(url));assert.deepEqual(empty.registeredPages(['demo']),[]);assert.deepEqual(empty.explicitPageRoutes(),[]);assert.equal(empty.extensionLoadError('demo'),'')
-    await mkdir(join(root,'fresh'));await writeFile(join(root,'fresh/index.js'),`export default {id:'fresh',name:'Fresh',pages:[{id:'main',component:()=>null}]}`)
-    const fresh=await import(url.href+'registry.js?fresh');await fresh.loadExtensions(await extensionEntries(url));assert.equal(fresh.registeredPages(['fresh'])[0].extensionId,'fresh')
+    await empty.loadExtensions(await extensionEntries(url,url));assert.deepEqual(empty.registeredPages(['demo']),[]);assert.deepEqual(empty.explicitPageRoutes(),[]);assert.equal(empty.extensionLoadError('demo'),'')
+    await mkdir(join(root,'fresh'));await writeFile(join(root,'fresh/index.js'),`import spec from './extension.json' with {type:'json'};export const {id:ID,name:NAME}=spec;export default {pages:[{id:'main',component:()=>null}]}`);await writeFile(join(root,'fresh/extension.json'),JSON.stringify({id:'fresh',name:'Fresh'}))
+    const fresh=await import(url.href+'registry.js?fresh');await fresh.loadExtensions(await extensionEntries(url,url));assert.equal(fresh.registeredPages(['fresh'])[0].extensionId,'fresh')
   }finally{await rm(root,{recursive:true,force:true})}
+})
+
+
+test('display name changes preserve all fixed IDs, actions, routes and plugin-owned requests',async()=>{
+ const {mkdtemp,cp,writeFile,readFile,rm}=await import('node:fs/promises')
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {pathToFileURL}=await import('node:url')
+ const root=await mkdtemp(join(tmpdir(),'resonance-fixed-identity-'))
+ try{
+   const project=new URL('../',import.meta.url)
+   for(const dir of ['frontend','backend','contracts'])await cp(new URL(dir+'/',project),join(root,dir),{recursive:true,filter:source=>!source.includes('node_modules')&&!source.includes('__pycache__')&&!source.includes('/dist/')})
+   const front=pathToFileURL(join(root,'frontend/src/extensions')+'/'),back=pathToFileURL(join(root,'backend/extensions')+'/')
+   const before=await extensionEntries(front,back),changed=[]
+   for(const [path,manifest] of Object.entries(before.manifests)){
+     const {id,name}=manifest
+     assert.equal(new URL(path).pathname.split('/').at(-2),id)
+     assert.deepEqual(Object.keys(manifest).sort(),['id','name','order'])
+     await writeFile(new URL(path),JSON.stringify({...manifest,name:'测试 '+name}))
+     changed.push({id,name})
+   }
+   assert.equal(changed.length,9)
+   const registry=await import(front.href+'registry.js')
+   const input=await extensionEntries(front,back);await registry.loadExtensions(input)
+   for(const {id,name} of changed){
+     const entry=await import(front.href+id+'/index.js')
+     assert.equal(entry.ID,id);assert.equal(entry.NAME,'测试 '+name);assert.equal(registry.extensionName(id),'测试 '+name)
+     assert.equal(registry.extensionLoadError(id),'')
+     for(const action of entry.default.actions||[]){
+       assert.ok(registry.registeredActions([id],action.mount).some(a=>a.id===action.id&&a.extensionId===id&&a.key===id+':'+a.id))
+     }
+     for(const page of entry.default.pages||[]){
+       const actual=registry.registeredPages([id]).find(p=>p.id===page.id)
+       assert.equal(actual.extensionId,id);assert.equal(actual.path,page.path||`/extensions/${id}/${page.id}`)
+     }
+   }
+   assert.equal(registry.registeredActions(['online_metadata_manager'],'extension.settings')[0].label,'测试 Online Metadata Manager 设置')
+   assert.equal(registry.registeredPages(['qobuz_downloader'])[0].label,'测试 Qobuz Downloader')
+   assert.equal(registry.registeredActions(['mora_tag_validator'],'flac-manager.validation')[0].extensionId,'mora_tag_validator')
+   assert.equal(registry.registeredPages(['flac_manager'])[0].path,'/flac-manager')
+   // Evaluate the real component request functions with their fixed imported bindings.
+   const wrappers=[['demo','DemoDialog.vue','track.info'],['demo','DemoLibraryPage.vue','library.list'],['mora_tag_validator','StructureValidation.vue','structure.validate'],['album_organizer','OrganizerDialog.vue','call'],['online_metadata_manager','MetadataSettings.vue','call'],['online_metadata_manager','MetadataSettings.vue','providerRequest'],['online_metadata_manager','MetadataBatchPage.vue','call'],['online_metadata_manager','MetadataFieldPanel.vue','request'],['online_metadata_manager','AssociationPanel.vue','request'],['qobuz_downloader','QobuzPage.vue','call'],['qobuz_downloader','QobuzPublish.vue','call'],['netease_lyrics','OnlineLyricsDialog.vue','call']]
+   for(const [folder,file,action] of wrappers){
+     const {ID}=await import(front.href+folder+'/index.js'),text=await readFile(new URL(folder+'/'+file,front),'utf8')
+     assert.match(text,/import \{ID(?:,NAME)?\} from '\.\/index\.js'/)
+     const calls=[],dispatch=(...args)=>calls.push(args),controller=new AbortController(),track={trackId:'track'}
+     if(['track.info','library.list','structure.validate'].includes(action)){
+       const line=text.split('\n').find(l=>l.includes(`dispatch(ID,'${action}'`));assert.ok(line)
+       const expression=line.slice(line.indexOf('dispatch('));new Function('ID','dispatch','props','request',expression)(ID,dispatch,{context:{trackId:'track',token:'snapshot'}},controller)
+     }else{
+       const line=text.split('\n').find(l=>l.includes(`const ${action}=`)||l.includes(`,${action}=`));assert.ok(line)
+       const definition='const '+line.slice(line.indexOf(action+'='));const fn=new Function('ID','dispatch','controller','track','MetadataAction',definition+';return '+action)(ID,dispatch,controller,track,{PROVIDER_SETTINGS:'provider.settings'})
+       if(action==='providerRequest')fn('qobuz','settings.get',{},controller.signal);else fn('probe',{})
+     }
+     assert.equal(calls[0][0],ID,folder+'/'+file)
+   }
+   const apple=await readFile(new URL('apple_artist_artwork/AppleArtworkDialog.vue',front),'utf8');assert.match(apple,/extension=ID/)
+   for(const [folder,file] of [['mora_tag_validator','MoraDialog.vue'],['audio_integrity','IntegrityDialog.vue']])assert.match(await readFile(new URL(folder+'/'+file,front),'utf8'),/:extension-id="ID"/)
+   const requests=[],oldFetch=globalThis.fetch
+   try{
+     globalThis.fetch=async(url,options)=>{requests.push({url,options});return {ok:true,json:async()=>({ok:true,data:{}})}}
+     const transport=await import(front.href+'flac_manager/transport.js');await transport.call('inspect',{id:'test'})
+     assert.equal(requests[0].options.headers['X-Resonance-Extension'],'flac_manager');assert.equal(JSON.parse(requests[0].options.body).extension,'flac_manager')
+   }finally{globalThis.fetch=oldFetch}
+   const [path,manifest]=Object.entries(input.manifests)[0]
+   const mismatched=await registry.readExtensionDeclarations(input.entries,{...input.manifests,[path]:{...manifest,id:'wrong_owner'}})
+   assert.match(mismatched.errors[manifest.id],/Invalid extension declaration/);assert.equal(mismatched.extensions.length,8)
+   const duplicate=await registry.readExtensionDeclarations(input.entries,{...input.manifests,[`other/${manifest.id}/extension.json`]:manifest})
+   assert.ok(duplicate.errors[manifest.id]);assert.equal(duplicate.extensions.length,8)
+ }finally{await rm(root,{recursive:true,force:true})}
 })

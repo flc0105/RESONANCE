@@ -23,9 +23,9 @@ from backend.library import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.qobuz_provider.client import Client, Cancelled, ProviderError, bundle_url, parse_app_id, parse_secrets, proxy_url
 from backend.extensions.qobuz_provider.product import qobuz_album_id
-from backend.extensions.qobuz.service import QobuzDownloader
+from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.settings import DEFAULTS, settings
-from backend.extensions.qobuz.tagging import TAG_ORDER, inspect_audio
+from backend.extensions.qobuz_downloader.tagging import TAG_ORDER, inspect_audio
 from backend.flac.reader import read
 
 
@@ -58,9 +58,9 @@ blocker = BlockNetworkDependencies()
 sys.meta_path.insert(0, blocker)
 from backend.library import Library
 from backend.extensions.state import ExtensionState
-from backend.extensions.qobuz.service import QobuzDownloader
+from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.client import ProviderError
-from backend.extensions.demo import DemoService
+from backend.extensions.demo.service import DemoService
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     lib = Library(root/'data', root/'data/config.json')
@@ -239,7 +239,7 @@ class WorkflowTests(unittest.TestCase):
                 if self.stop.is_set():raise Cancelled()
                 path.write_bytes(outer.original);progress(len(outer.original),len(outer.original),1000);return inspect(path)
         self.FakeClient=FakeClient
-        self.mock=patch('backend.extensions.qobuz.service.Client',FakeClient);self.mock.start();self.addCleanup(self.mock.stop)
+        self.mock=patch('backend.extensions.qobuz_downloader.service.Client',FakeClient);self.mock.start();self.addCleanup(self.mock.stop)
         shared_mock=patch('backend.extensions.qobuz_provider.settings.Client',FakeClient);shared_mock.start();self.addCleanup(shared_mock.stop)
 
     def wait(self,job_id,state):
@@ -292,7 +292,7 @@ class WorkflowTests(unittest.TestCase):
         plan['folder']='New Album';plan['names']['101']='../escape'
         with self.assertRaises(ValueError):self.service.publish(plan)
         plan['names']['101']='01-Track 1'
-        with patch('backend.extensions.qobuz.service.write_tags',side_effect=ValueError('tag failure')):
+        with patch('backend.extensions.qobuz_downloader.service.write_tags',side_effect=ValueError('tag failure')):
             self.service.publish(plan);self.wait(jid,'publish_failed')
         self.assertTrue(raw.exists());self.assertFalse((self.music/'Japanese/New Album').exists())
         self.service.publish(plan);self.wait(jid,'completed')
