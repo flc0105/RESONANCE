@@ -1,3 +1,9 @@
+## v0.1.279 — mora original product identity
+
+- Reproduced the screenshot-style DFXX00001B02A / DFXX00001B00Z_96-S01002 false positive with an Exact Match on v278; the new SQLite regression fails on v278 and passes on v279. Tests cover reliable missing materialNo, identical distPartNo with different materialNo, incomplete/duplicate/zero remote IDs, inconsistent declared count, conflicting local UUIDs, reordered tracks, purchased subsets, mixed sources and independent audio diagnostics. No network or database writes by diagnostics.
+- Final Python full: 438 passed, 37 skipped, 165 subtests passed; targeted Python: 81 passed, 19 subtests passed. Root Node: 356/356. Python 3.10 syntax passed. Three v278/v279 fixture comparisons (correct identity, missing identity, sampling-rate conflict): candidate results, previews/signatures and lists identical except originalProductDifferences. v278 batch code/UI, v277 audio specification logic and all nine extension declarations byte-identical. No schema changes.
+- Vite build attempted, unavailable (vite not found). Real browser, live HTTP and actual user library not tested; supplementary frontend suite not rerun.
+
 ## v0.1.278 — Batch processing progress filters
 
 - Python full suite: 437 passed, 37 skipped, 165 subtests passed. Root Node: 356/356. Final targeted Python rerun: 38 passed (including Tag apply progression assertions); targeted Node: 15/15. Python 3.10 syntax check passed. Tests distinguish raw tags, association-only, empty overrides, saved manual/Tag/online values, cache-only evidence and cache/ISRC failures; verify refresh and selection behavior.
