@@ -5,12 +5,11 @@ import UiToast from '../../../components/ui/UiToast.vue'
 import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
 import IsrcConfirmDialog from './IsrcConfirmDialog.vue'
 import {useIsrcConfirmation} from './isrc-confirmation.js'
-import {dispatch} from '../../dispatch.js'
 import {defaultGenres} from './genre.js'
 import {albumFields,trackFields} from '../../../metadata-fields.js'
 import {FieldStatus,MetadataAction,ProductMatch} from './contracts.js'
 import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
-const props=defineProps({context:{type:Object,required:true},selectYear:Boolean,headerActions:Object,footerActions:Object})
+const props=defineProps({context:{type:Object,required:true},request:{type:Function,required:true},selectYear:Boolean,headerActions:Object,footerActions:Object})
 const emit=defineEmits(['close','year','busy','result'])
 const field=props.context.field
 const fieldLabels=Object.fromEntries([...albumFields.map(f=>[f.key,f.label]),...trackFields.map(f=>[f.action,f.label])])
@@ -45,8 +44,9 @@ const searchOptions=computed(()=>{
 })
 const controller=new AbortController();let noticeTimer=null,noticeVersion=0
 const valid=()=>!controller.signal.aborted
-const dispatchAction=(action,params,signal)=>dispatch(fieldMode?'metadata-manager':'organizer',action,params,signal)
-const call=(action,params={},signal=controller.signal)=>dispatchAction(action,{...requestContext,...params},signal)
+// Capture the caller's request function: staged saves outlive this dialog.
+const send=props.request
+const call=(action,params={},signal=controller.signal)=>send(action,{...requestContext,...params},signal)
 const providerName=computed(()=>descriptor.value.sourceLabel||descriptor.value.label||provider.value)
 function nameOf(p){const d=providerDetails.value.find(d=>d.id===p);return d?.sourceLabel||d?.label||p}
 function dismissNotice(){noticeVersion++;clearTimeout(noticeTimer);notice.value='';retryNotice.value=null}
@@ -307,7 +307,7 @@ function acceptField(){
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
   }
   const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value)
-  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>dispatchAction(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal),local.value?.identifiers)))
+  return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>send(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal),local.value?.identifiers)))
 }
 onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})
 </script>
