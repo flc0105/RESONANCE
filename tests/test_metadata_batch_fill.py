@@ -97,6 +97,52 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_invalid_manifest_preserves_stored_association_and_other_cache(self):
+        from backend.extensions.catalog.registry import ProviderRegistry
+        registry = self.svc.metadata.registry
+        path = registry.path/'apple.json'; original = path.read_bytes()
+        before = self.db_state(); expected = self.svc.fill_list({})
+        path.write_text('{')
+        try:
+            self.svc.reload_providers({})
+            fresh = ProviderRegistry(self.lib.data)
+            self.assertNotIn('apple', fresh.configs)
+            with patch.object(self.svc.metadata, 'registry', fresh):
+                result = self.svc.fill_list({})
+                rows = {a['albumId']:a for a in result['albums']}
+                album = rows['album']
+                self.assertEqual(album['status'], {'apple':'error','mora':'cached','qobuz':'bound'})
+                self.assertEqual(rows['unlinked']['status']['apple'], 'unbound')
+                self.assertEqual(album['storedIdentifiers']['apple']['id'], '123')
+                self.assertIn('apple', album['cacheErrors'])
+                self.assertEqual(next(p for p in result['providerDetails'] if p['id']=='apple'),
+                                 dict(id='apple',label='apple',enabled=False,storedOnly=True))
+                ctx = self.svc.metadata_context({'albumId':'album','field':'identifiers'})
+                self.assertIn('apple',ctx['storedOnlyProviders'])
+                self.assertNotIn('apple',ctx['links'])
+                self.assertEqual(ctx['identifiers']['apple'],album['storedIdentifiers']['apple'])
+                self.assertEqual(self.db_state(), before)
+                self.assertEqual(path.read_text(),'{')
+        finally:
+            path.write_bytes(original); self.svc.reload_providers({})
+        self.assertEqual(self.svc.fill_list({}), expected)
+        self.assertEqual(self.db_state(), before)
+
+    def test_invalid_cache_is_read_failure_not_missing(self):
+        from backend.extensions.qobuz_provider.catalog_cache import scope
+        _, raw, ctx = response('Qobuz intro')
+        adapter = self.svc.metadata.adapter('qobuz')
+        adapter.connection.save_settings(CFG)
+        adapter.cache.save(CFG, AID, raw, ctx)
+        self.cache.save(*cache_key('apple','123'), '{broken')
+        self.cache.save('qobuz', AID, scope(CFG), '', b'broken', ctx)
+        before = self.db_state()
+        album = next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        self.assertEqual(album['status'], {'apple':'error','mora':'cached','qobuz':'error'})
+        self.assertEqual(set(album['cacheErrors']), {'apple','qobuz'})
+        self.assertEqual(self.db_state(), before)
+        for network in self.network: network.assert_not_called()
+
     def test_missing_shared_match_module_reports_error_and_restores_existing_cache(self):
         import os
         import shutil

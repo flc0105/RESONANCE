@@ -4,7 +4,7 @@ import hashlib
 import re
 from enum import Enum
 from pathlib import Path
-from .handlers import resolve_handler, missing_modules
+from .handlers import resolve_handler
 from ...album_meta import FIELDS as ALBUM_FIELDS
 from ...track_meta import FIELDS as TRACK_FIELDS
 
@@ -18,11 +18,8 @@ class ProviderRole(str, Enum):
     SUPPLEMENTAL = 'supplemental'
 
 
-def validate(cfg, *, used_handlers=None):
-    def check_handler(name):
-        resolve_handler(name)
-        if used_handlers is not None:
-            used_handlers.add(name)
+def validate(cfg):
+    check_handler = resolve_handler
 
     if not isinstance(cfg, dict) or not ID.fullmatch(str(cfg.get('id',''))) or cfg['id'] in ('tag','custom'):
         raise ValueError('无效 Provider ID')
@@ -110,8 +107,8 @@ def validate(cfg, *, used_handlers=None):
     return cfg
 
 
-def read_config(path, *, used_handlers=None):
-    return validate(json.loads(path.read_text(encoding='utf-8')), used_handlers=used_handlers)
+def read_config(path):
+    return validate(json.loads(path.read_text(encoding='utf-8')))
 
 
 class ProviderRegistry:
@@ -134,41 +131,32 @@ class ProviderRegistry:
         self.reload()
 
     def reload(self):
-        configs, unavailable, errors, owners, duplicates = {}, {}, {}, {}, set()
+        configs, errors, owners, duplicates = {}, {}, {}, set()
         errors.update({name: reason for name, reason in self._install_errors.items() if not (self.path/name).exists()})
         for path in sorted(self.path.glob('*.json')):
             try:
-                used = set()
-                cfg = read_config(path, used_handlers=used)
+                cfg = read_config(path)
                 provider = cfg['id']
                 if provider in owners:
                     duplicates.add(provider)
                     errors[owners[provider]] = '重复 Provider ID'
                     raise ValueError('重复 Provider ID')
                 owners[provider] = path.name
-                missing = missing_modules(used)
-                if missing:
-                    unavailable[provider] = 'Provider 实现缺失：'+', '.join(missing)
                 configs[provider] = cfg
             except (ValueError,TypeError,KeyError,OSError,AttributeError,re.error) as exc:
                 errors[path.name] = str(exc)
         for provider in duplicates:
             configs.pop(provider, None)
-            unavailable.pop(provider, None)
         # Publish one complete snapshot, never reuse a stale invalid configuration.
-        self._state = (dict(sorted(configs.items(), key=lambda item: (item[1].get('order',100),item[0]))), unavailable, errors)
+        self._state = (dict(sorted(configs.items(), key=lambda item: (item[1].get('order',100),item[0]))), errors)
 
     @property
     def configs(self):
         return self._state[0]
 
     @property
-    def unavailable(self):
-        return self._state[1]
-
-    @property
     def errors(self):
-        return self._state[2]
+        return self._state[1]
 
     def signature(self):
         return hashlib.sha256(json.dumps(self._state,sort_keys=True,separators=(',',':')).encode()).hexdigest()
@@ -184,7 +172,7 @@ class ProviderRegistry:
         return self.role(provider) is ProviderRole.SUPPLEMENTAL
 
     def ids(self, *, role: ProviderRole | None = ProviderRole.CORE):
-        return [p for p,cfg in self.configs.items() if cfg.get('enabled',True) and p not in self.unavailable
+        return [p for p,cfg in self.configs.items() if cfg.get('enabled',True)
                 and (role is None or self.role(p) is role)]
 
     def field_ids(self, scope, field):
@@ -194,7 +182,6 @@ class ProviderRegistry:
 
     def describe(self, scope=None, field=None, *, role: ProviderRole | None = ProviderRole.CORE):
         return [dict(id=p,label=c['label'],enabled=c.get('enabled',True),
-                     available=p not in self.unavailable, **({'error': self.unavailable[p]} if p in self.unavailable else {}),
                      supported=sum(v is not None for m in c['mapping'].values() for v in m.values()),
                      supportsField=c['mapping'][scope][field] is not None if scope else True,
                      role=self.role(p).value,

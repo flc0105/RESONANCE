@@ -39,7 +39,7 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
     <UiTabs class="mm-tabs" :items="tabs" :model-value="tab" id-prefix="mm" label="Metadata Manager 设置" :disabled="dialogBusy" @update:model-value="selectTab"/>
     <section v-show="tab==='qobuz'" id="mm-panel-qobuz" role="tabpanel" aria-labelledby="mm-tab-qobuz"><QobuzSettings v-if="qobuzVisited" ref="qobuzSettings" :request="qobuzRequest" metadata-only embedded/></section>
     <section v-show="tab==='providers'" id="mm-panel-providers" role="tabpanel" aria-labelledby="mm-tab-providers">
-      <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p><p v-if="p.error" class="error-text small">{{p.error}}</p></div><span class="muted small">{{p.enabled?(p.available===false?'不可用':'已启用'):'已停用'}}</span></section>
+      <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p></div><span class="muted small">{{p.enabled?'已启用':'已停用'}}</span></section>
       <p v-for="(message,file) in providerErrors" :key="file" class="error-text small" role="alert">{{file}}：{{message}}</p>
       <p class="muted small mm-provider-path">{{providerPath}}</p>
       <button class="btn" :disabled="busy" @click="run(MetadataAction.PROVIDERS_RELOAD)">重新加载</button>

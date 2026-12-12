@@ -2,7 +2,8 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-from backend.extensions.catalog.apple import AppleMetadata, album_id
+from backend.extensions.catalog.apple import AppleMetadata
+from backend.extensions.catalog.identifiers import apple_album_id
 from backend.extensions.catalog.metadata import OnlineMetadata
 
 URL='https://music.apple.com/jp/album/test/123'
@@ -18,9 +19,9 @@ def album(next_page=None):
 
 class OnlineMetadataTests(unittest.TestCase):
     def test_apple_jp_only(self):
-        self.assertEqual(album_id('123'),'123');self.assertEqual(album_id(URL+'?i=1'),'123')
+        self.assertEqual(apple_album_id('123'),'123');self.assertEqual(apple_album_id(URL+'?i=1'),'123')
         for url in ('https://music.apple.com/us/album/test/123','https://music.apple.com.evil.test/jp/album/test/123','https://foo@music.apple.com/jp/album/test/123','http://music.apple.com/jp/album/test/123','https://music.apple.com/jp/artist/test/123'):
-            with self.assertRaises(ValueError):album_id(url)
+            with self.assertRaises(ValueError):apple_album_id(url)
 
     def test_search_jp_catalog(self):
         service=OnlineMetadata();a=album();invalid=copy.deepcopy(a);invalid['attributes']['url']='https://evil.test/jp/album/test/123'

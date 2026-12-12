@@ -58,6 +58,7 @@ class CatalogCache:
     def load(self, cfg, aid, *, cache_only=False):
         aid = qobuz_album_id(aid)
         key = scope(cfg)
+        read_error = None
         # SQLite-only reads need no evidence-file lock, particularly while
         # a batch fill holds a library write transaction.
         with (nullcontext() if cache_only else _LOCK):
@@ -66,8 +67,10 @@ class CatalogCache:
                     result = self.cached(aid, key)
                     if result[2].get('app_id') == cfg['app_id']:
                         return (*result, 'cache')
-                except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                except FileNotFoundError:
                     pass
+                except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+                    read_error = exc
             else:
                 # Preserve accountless exact-ID lookup; never grant download access.
                 best = None
@@ -79,8 +82,10 @@ class CatalogCache:
                         stamp = datetime.fromisoformat(result[2]['retrieved_at_utc']).timestamp()
                         if best is None or stamp > best[0]:
                             best = stamp, result
-                    except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
+                    except FileNotFoundError:
                         continue
+                    except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
+                        read_error = exc
                 if best:
                     return (*best[1], 'cache')
             # Existing task evidence has no account fingerprint. Reuse it only
@@ -88,9 +93,13 @@ class CatalogCache:
             try:
                 result = self.cached(aid, 'history')
                 return (*result, 'history')
-            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            except FileNotFoundError:
                 pass
+            except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+                read_error = exc
             if cache_only:
+                if read_error is not None:
+                    raise read_error
                 return None
             best = None
             for path in self.tasks.glob('*/.evidence/' + aid + '.json'):

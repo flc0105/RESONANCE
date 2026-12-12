@@ -155,13 +155,13 @@ async function initial(){
   providers.value=[...new Set([...(data.providers||[]),...(associationMode?data.storedOnlyProviders||[]:[])])]
   if(associationMode)for(const id of data.storedOnlyProviders||[])if(!providerDetails.value.some(p=>p.id===id))providerDetails.value.push({id,label:id})
   const source=String(props.context.source||'').toLowerCase()
-  const native=providerDetails.value.find(p=>p.enabled&&p.available!==false&&p.nativeSources?.includes(source))?.id
+  const native=providerDetails.value.find(p=>p.enabled&&p.nativeSources?.includes(source))?.id
   provider.value=associationMode
     ?providers.value.includes(props.context.initialProvider||session.lastAssociation)?(props.context.initialProvider||session.lastAssociation)
       :providers.value.includes(native)&&savedLink(native)?native
       :providers.value.find(p=>savedLink(p))||providers.value[0]||''
     :fieldMode?providers.value.includes(data.preferredProvider)?data.preferredProvider:''
-    :providers.value.includes(native)?native:providers.value.find(p=>savedLink(p))||(!source?providerDetails.value.find(p=>p.enabled&&p.available!==false&&p.defaultForUnspecified)?.id:undefined)||providers.value[0]||''
+    :providers.value.includes(native)?native:providers.value.find(p=>savedLink(p))||(!source?providerDetails.value.find(p=>p.enabled&&p.defaultForUnspecified)?.id:undefined)||providers.value[0]||''
   await loadProvider()
   if(associationMode&&preflightMissing?.length&&valid()&&!retryNotice.value){
     const eligible=[...new Set(preflightMissing)].filter(p=>providers.value.includes(p))

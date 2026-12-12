@@ -77,7 +77,7 @@ class OrganizerRulesTests(unittest.TestCase):
         with patch.object(mora,'fetch_text',side_effect=[page,'moraCallback('+json.dumps(raw)+');']) as fetch:
             c=mora.candidate(url,{'catalogs':['ABC'],'trackRows':[{'tags':json.dumps([(MARKER,'10006001'),(TRACK,'1234'),(PRODUCT,'ABC-S01001')])}]})
             self.assertEqual(c['raw'],'moraCallback('+json.dumps(raw)+');');self.assertEqual(c['catalogMatches'],['ABC']);self.assertEqual(c['matchedTracks'],1);self.assertEqual(c['date'],'2024-02-03');self.assertTrue(fetch.call_args.args[0].endswith('/0000/000/123/packageMeta.jsonp'))
-        with self.assertRaises(ValueError):mora.product_url('https://mora.jp.evil.test/package/a/b/')
+        with self.assertRaises(ValueError):mora.mora_product_url('https://mora.jp.evil.test/package/a/b/')
         with self.assertRaises(ValueError):mora.parse_metadata('evil({});')
 
 
