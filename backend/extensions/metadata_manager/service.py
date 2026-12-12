@@ -9,6 +9,7 @@ from ...local_music import LocalRelease
 from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
+from ..catalog.product_facts import ProductFacts
 from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
 from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
@@ -174,9 +175,9 @@ class MetadataManager:
                                        album_rows(c, params['albumId'])))
         return wire_results(result)
 
-    def _fetch(self, params, local, candidate=None, *, cache_only=False):
+    def _fetch(self, params, local, candidate=None, *, cache_only=False, product=None):
         registry=self.metadata.registry; provider=params['provider']; cfg=registry.get(provider)
-        result = self.metadata.candidate(params, local, cache_only=cache_only) if candidate is None else self.metadata.project(dict(candidate), params, cache_only=cache_only)
+        result = self.metadata.candidate(params, local, cache_only=cache_only) if candidate is None else self.metadata.project(dict(candidate), params, cache_only=cache_only, product=product)
         if params.get('field') == 'identifiers':
             result['productRef'] = product_ref(provider,result['url'],registry)
         field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
@@ -190,7 +191,7 @@ class MetadataManager:
                     resource_error=failure(exc)
             with self.library.db() as c:
                 rows=album_rows(c,params.get('albumId'))
-                credits=match_track_metadata(provider,result,rows,self.library.artists.rules.protected,field=field,registry=registry,resource=resource)
+                credits=match_track_metadata(provider,result,rows,self.library.artists.rules.protected,field=field,registry=registry,resource=resource,product=product)
                 if resource_error:
                     for row in credits:
                         if row['matched']: row.update({field:[], 'fieldResult':resource_error})
@@ -236,7 +237,7 @@ class MetadataManager:
         unlinked = [p for p in needed if not refs.get(p)]
         if not cache_only and unlinked and len(unlinked) == len(needed):
             return dict(results={}, missing={}, missingProviders=unlinked)
-        resolved, failures = {}, {}
+        resolved, failures, products = {}, {}, {}
         errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
 
         def resolve(provider):
@@ -291,7 +292,9 @@ class MetadataManager:
                     continue
                 try:
                     candidate = resolve(provider)
-                    data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate, **({'cache_only': True} if cache_only else {}))
+                    cfg = registry.get(provider)
+                    product = products[provider] = ProductFacts.for_response(cfg, candidate['raw'], products.get(provider))
+                    data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate, product=product, cache_only=cache_only)
                     key = TRACK_FIELDS.get(field)
                     field_status=data.get('fieldResult')
                     if field_status and field_status.status is FieldStatus.UNSUPPORTED:

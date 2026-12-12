@@ -305,7 +305,7 @@ class TrackMetaTests(unittest.TestCase):
 
     def test_isrc_preview_uses_mapping_not_matching_path_for_registered_provider(self):
         from copy import deepcopy
-        from backend.extensions.catalog.track_credits import isrc_preview, cached_isrc_values
+        from backend.extensions.catalog.track_credits import isrc_preview, cached_isrc_comparison
         from backend.extensions.catalog.registry import validate
         from backend.extensions.catalog.metadata import OnlineMetadata
         from backend.extensions.catalog.handlers import register_handler
@@ -322,7 +322,7 @@ class TrackMetaTests(unittest.TestCase):
         with patch.dict(metadata.registry.configs,{'example-isrc':cfg}):
             self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['productTracks'],[{'title':'A','isrc':'USABC2512345'},{'title':'B','isrc':''}])
             self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['isrcConflicts'][0]['remoteIsrc'],'USABC2512345')
-            self.assertEqual(cached_isrc_values(metadata,{'example-isrc':result},rows),{'a':{'example-isrc':'USABC2512345'}})
+            self.assertEqual(cached_isrc_comparison(metadata,'example-isrc',result,rows)[0],{'a':'USABC2512345'})
             cfg['mapping']['track']['isrc']={'path':'recordingCode','resource':'tracks_en','joinBy':'track_id'}
             with patch.object(metadata,'resource',return_value=(data,'cache')) as resource:
                 self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['productTracks'][0]['isrc'],'USABC2512345')
@@ -331,12 +331,12 @@ class TrackMetaTests(unittest.TestCase):
                 self.assertEqual(isrc_preview(metadata,'example-isrc',result,rows)['isrcConflicts'],[])
 
     def test_provider_diagnostic_matching_does_not_follow_local_isrc(self):
-        from backend.extensions.catalog.track_credits import cached_isrc_values
+        from backend.extensions.catalog.track_credits import cached_isrc_comparison
         from backend.extensions.catalog.metadata import OnlineMetadata
         metadata=OnlineMetadata()
         rows=[local('a','A',1,[('ISRC','USABC2512346')]),local('b','B',2,[('ISRC','USABC2512345')])]
         result={'raw':json.dumps(apple_response([apple_song('1','A',1,isrc='USABC2512345'),apple_song('2','B',2,isrc='USABC2512346')])), 'catalogs':['123']}
-        self.assertEqual(cached_isrc_values(metadata,{'apple':result},rows),{'a':{'apple':'USABC2512345'},'b':{'apple':'USABC2512346'}})
+        self.assertEqual(cached_isrc_comparison(metadata,'apple',result,rows)[0],{'a':'USABC2512345','b':'USABC2512346'})
 
     def test_unique_isrc_and_version(self):
         row=local('a','A',4,[('ISRC','JP123')]); remote=apple_response([apple_song('1','A',2,'X',isrc='JP123')])
@@ -498,8 +498,8 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(set(result['missingProviders']),{'apple','mora'})
             candidate.assert_not_called()
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123','mora':url}, registry_for(self.lib.data)))
-        with patch.object(svc.metadata,'candidate',side_effect=lambda params,local: {'url':params['url'],'meta':{}}) as candidate, \
-             patch.object(svc,'_fetch',side_effect=lambda params,local,data: {'url':data['url'],'trackCredits':[]}) as fetch, \
+        with patch.object(svc.metadata,'candidate',side_effect=lambda params,local: {'url':params['url'],'meta':{},'raw':'{}'}) as candidate, \
+             patch.object(svc,'_fetch',side_effect=lambda params,local,data,**kwargs: {'url':data['url'],'trackCredits':[]}) as fetch, \
              patch.object(svc.metadata,'search') as search:
             result=svc.batch_metadata({'albumId':'album','scope':'track'})
             self.assertEqual(set(result['results']),{'composer','lyricist','arranger','producer','track_genre','track_copyright','isrc','track_release_date'})

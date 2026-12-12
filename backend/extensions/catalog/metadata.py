@@ -9,9 +9,9 @@ from ..metadata_cache import MetadataCache
 from .registry import registry_for
 from .handlers import resolve_handler, create_adapter
 from .identifiers import cache_key, product_ref
-from .mapping import decode, album_fields, path_value, root, album_root, track_roots, track_attrs, resolve
-from .results import CatalogError, failure, FieldStatus
-from .product_facts import TrackMapping, product_preview
+from .mapping import album_fields, root, album_root, track_roots, resolve
+from .results import CatalogError, failure
+from .product_facts import ProductFacts, TrackMapping, product_preview
 
 ERRORS=(OSError,ValueError,KeyError,TypeError,AttributeError,IndexError)
 MAX_RESPONSE_BYTES=16*1024*1024
@@ -120,8 +120,11 @@ class OnlineMetadata:
         cfg=self.registry.get(provider)
         return resolve_handler(cfg['handlers']['resources'][name])(self,url,refresh,cache_only)
 
-    def project(self,result,params,*,cache_only=False):
-        cfg=self.registry.get(params['provider']); data=decode(cfg,result['raw']); album_root(cfg,data); track_roots(cfg,data)
+    def project(self,result,params,*,cache_only=False,product=None):
+        cfg=self.registry.get(params['provider'])
+        product = ProductFacts.for_response(cfg, result['raw'], product)
+        product.validate_roots()
+        data = product.data
         field=params.get('field'); resources={}; errors={}
         rule=cfg['mapping']['album'].get(field)
         if isinstance(rule,dict) and 'resource' in rule:
@@ -147,6 +150,7 @@ class OnlineMetadata:
         def fetch(**kwargs):
             if handler: return resolve_handler(handler)(self,cfg,url,local,**kwargs)
             return HttpJsonProvider(cfg).candidate(ref,**kwargs)
+        product = None
         try:
             if cfg['identity'].get('managedCache'):
                 result=fetch(refresh=params.get('refresh') is True,**({'cache_only':True} if cache_only else {}))
@@ -159,7 +163,7 @@ class OnlineMetadata:
                     try:
                         result=fetch(raw=self.cache.load(*key,limit=MAX_RESPONSE_BYTES)[0].decode('utf-8'))
                         # Check the configured response roots before accepting cached data.
-                        data=decode(cfg,result['raw']); album_root(cfg,data); track_roots(cfg,data)
+                        product=ProductFacts(cfg,result['raw']); product.validate_roots()
                         result['cacheOrigin']='cache'
                     except FileNotFoundError:
                         if cache_only: raise
@@ -173,9 +177,9 @@ class OnlineMetadata:
                         result=None
                 if result is None:
                     if cache_only: raise FileNotFoundError('没有对应的元数据缓存')
-                    result=fetch(); data=decode(cfg,result['raw']); album_root(cfg,data); track_roots(cfg,data)
+                    result=fetch(); product=ProductFacts(cfg,result['raw']); product.validate_roots()
                     self.cache.save(*key,result['raw']);result['cacheOrigin']='online'
-            return self.project(result,params,cache_only=cache_only)
+            return self.project(result,params,cache_only=cache_only,product=product)
         except CatalogError: raise
         except OSError as exc:
             status=failure(exc); raise CatalogError(status.reason,status.message) from None
