@@ -1,6 +1,6 @@
 """Named Python capabilities. Manifests reference registered methods, never imports or eval."""
 import json
-from functools import partial
+from functools import partial, update_wrapper
 from importlib import import_module
 from urllib.parse import urlsplit
 from .results import CatalogError
@@ -41,7 +41,7 @@ def create_adapter(name, data_dir):
 def register_handler(name, method):
     if name in _HANDLERS or not callable(method):
         raise ValueError('无效或重复 Handler: '+name)
-    _HANDLERS[name] = partial(_invoke, method)
+    _HANDLERS[name] = update_wrapper(partial(_invoke, method), method)
 
 
 def resolve_handler(name):

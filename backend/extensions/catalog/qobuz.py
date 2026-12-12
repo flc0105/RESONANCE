@@ -135,11 +135,11 @@ def catalog_search(service, cfg, keyword, *, local=None):
     return _catalog_call(adapter.search,keyword,local=local,cfg=cfg)
 
 
-def catalog_candidate(service, cfg, url, local, *, product=None, **kwargs):
+def catalog_candidate(service, cfg, url, local, **kwargs):
     adapter = service.adapter('qobuz')
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    product = product if product is not None else ProductFacts(cfg)
+    product = service.product_facts(cfg)
     result = _catalog_call(adapter.candidate,url,product=product,**kwargs)
     if match := product_match(cfg, result, local, audio_spec=audio_spec, product=product):
         result['match'] = match

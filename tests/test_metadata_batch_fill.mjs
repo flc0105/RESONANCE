@@ -213,3 +213,15 @@ test('batch distinguishes stored-only associations and ISRC failures from cache 
  assert.equal(vm.isCompleted(failed),false)
  assert.match(text,/v-for="p in storedAssociations\(a\)"/);assert.match(text,/v-for="\(message,provider\) in p\.isrcErrors"/)
 })
+
+
+test('saved Tag results enter completed without changing online cache filters',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tabs,tab,filtered,isCompleted')
+ const row=(albumId,hasTagResult,track=0,status={},extra={})=>({albumId,hasTagResult,counts:{album:0,track},status,...extra})
+ vm.rows.value=[row('saved-tag',true),row('pending-tag',true,1),row('no-result',false),row('raw-tag-only',false,2),row('tag-cache-error',true,0,{apple:'error'}),row('tag-isrc-error',true,0,{apple:'cached'},{isrcErrors:{apple:'failure'}}),row('online',false,0,{apple:'cached'}),row('old-online',false,0,{apple:'cached',mora:'error'})]
+ vm.tab.value='completed';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['saved-tag','online','old-online'])
+ vm.tab.value='uncached';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['saved-tag','pending-tag','no-result','raw-tag-only'])
+ assert.equal(vm.tabs.value.find(t=>t.id==='cached').n,3)
+ assert.equal(vm.tabs.value.find(t=>t.id==='completed').n,3)
+})

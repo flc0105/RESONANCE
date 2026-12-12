@@ -132,6 +132,92 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.db_state(), before)
         for network in self.network: network.assert_not_called()
 
+    def test_metadata_handler_original_signature_and_failure_classification(self):
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import ProductFacts
+        from backend.extensions.catalog.results import CatalogError
+        service = self.svc.metadata
+        cfg = service.registry.get('apple')
+        params = dict(provider='apple', field='identifiers', url='123')
+        local = self.svc.metadata_context({'albumId':'album','field':'identifiers'},include_tracks=True)
+        expected = service.candidate(params, local, cache_only=True)
+        native = handlers.resolve_handler('apple.metadata')
+        product = ProductFacts(cfg)
+        calls = []
+        def custom(service, cfg, url, local, *, raw=None):
+            calls.append(url)
+            self.assertIs(service.product_facts(cfg), product)
+            # A nested operation uses independent facts and restores the outer scope.
+            mora_cfg = service.registry.get('mora')
+            other = ProductFacts(mora_cfg)
+            service.candidate(dict(provider='mora', field='identifiers', url=self.mora),
+                              local, cache_only=True, product=other)
+            self.assertIs(service.product_facts(cfg), product)
+            self.assertIsNot(service.product_facts(mora_cfg), other)
+            return native(service,cfg,url,local,raw=raw)
+        def wrong_signature(service, cfg, url, local, *, unsupported):
+            self.fail('invalid signature must not execute')
+        def invalid_response(service, cfg, url, local, *, raw=None):
+            raise TypeError('invalid response data')
+        before = self.db_state()
+        with patch.dict(handlers._HANDLERS), patch.dict(cfg['handlers']):
+            for name, method in [('fixture.old_metadata',custom), ('fixture.wrong_metadata',wrong_signature),
+                                 ('fixture.invalid_metadata',invalid_response)]:
+                handlers.register_handler(name,method)
+            cfg['handlers']['metadata'] = 'fixture.old_metadata'
+            self.assertEqual(service.candidate(params,local,cache_only=True,product=product),expected)
+            self.assertEqual(calls,['123'])
+            self.assertEqual(product.raw,expected['raw'])
+            self.assertIsNot(service.product_facts(cfg),product)
+            cfg['handlers']['metadata'] = 'fixture.wrong_metadata'
+            for cache_only in (True,False):
+                with self.assertRaises(CatalogError) as error:
+                    service.candidate(params,local,cache_only=cache_only,product=product)
+                self.assertEqual(error.exception.code,'config_invalid')
+                self.assertIn('fixture.wrong_metadata',str(error.exception))
+                self.assertIsNot(service.product_facts(cfg),product)
+            cfg['handlers']['metadata'] = 'fixture.invalid_metadata'
+            with self.assertRaises(CatalogError) as error:
+                service.candidate(params,local,cache_only=True,product=product)
+            self.assertEqual(error.exception.code,'response_invalid')
+            self.assertIsNot(service.product_facts(cfg),product)
+        self.assertEqual(self.db_state(),before)
+        for network in self.network: network.assert_not_called()
+
+    def test_metadata_handler_facts_are_isolated_between_requests(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import ProductFacts
+        service = self.svc.metadata
+        cfg = service.registry.get('apple')
+        params = dict(provider='apple',field='identifiers',url='123')
+        local = self.svc.metadata_context({'albumId':'album','field':'identifiers'},include_tracks=True)
+        expected = service.candidate(params,local,cache_only=True)
+        native = handlers.resolve_handler('apple.metadata')
+        barrier = Barrier(2,timeout=10)
+        def custom(service,cfg,url,local,*,raw=None):
+            product = service.product_facts(cfg)
+            barrier.wait()
+            self.assertIs(service.product_facts(cfg),product)
+            return native(service,cfg,url,local,raw=raw)
+        def read(product):
+            result = service.candidate(params,local,cache_only=True,product=product)
+            self.assertIsNot(service.product_facts(cfg),product)
+            self.assertEqual(product.raw,result['raw'])
+            return result
+        before = self.db_state()
+        with patch.dict(handlers._HANDLERS), patch.dict(cfg['handlers']):
+            handlers.register_handler('fixture.concurrent_metadata',custom)
+            cfg['handlers']['metadata'] = 'fixture.concurrent_metadata'
+            first,second = ProductFacts(cfg),ProductFacts(cfg)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(list(pool.map(read,(first,second))),[expected,expected])
+            self.assertIsNot(first.data,second.data)
+            self.assertEqual(first.data,second.data)
+        self.assertEqual(self.db_state(),before)
+        for network in self.network: network.assert_not_called()
+
     def test_single_field_fetch_shares_native_match_and_isrc_facts(self):
         from backend.extensions.catalog import handlers
         from backend.extensions.catalog.product_facts import TrackMapping
@@ -722,10 +808,23 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         fields={'album':[],'track':['composer','isrc']}
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
         self.assertEqual(row['counts'],{'album':0,'track':2});self.assertEqual(row['status'],{})
+        self.assertFalse(row.get('hasTagResult',False))
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.assertEqual({w['field']:(w['value'],w['source']) for w in plan['writes']},{'composer':(['Local C'],'tag'),'isrc':(['JPABC2512345'],'tag')})
         self.assertEqual(plan['isrcConflicts'],[]);self.assertEqual(self.db_state(),before)
+        self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature'],
+                             'applyFields':{'album':[],'track':['composer']}})
+        row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
+        self.assertTrue(row['hasTagResult']);self.assertEqual(row['counts'],{'album':0,'track':1})
+        plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature']})
+        row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
+        self.assertTrue(row['hasTagResult']);self.assertEqual(row['counts'],{'album':0,'track':0});self.assertEqual(row['status'],{})
+        # Turning off Tag acquisition keeps saved values but restores normal classification.
+        self.svc.save_settings({'profile':factory})
+        row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
+        self.assertFalse(row.get('hasTagResult',False));self.assertEqual(row['counts'],{'album':0,'track':0})
+        self.svc.save_settings({'profile':profile})
         with self.lib.db() as c:
             self.assertEqual(saved(c,'c')['sources'],{'composer':'tag','isrc':'tag'});self.assertEqual(identifiers_for(c,'unlinked'),{})
         self.assertEqual(self.db_state()[2:],before[2:])

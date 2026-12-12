@@ -163,7 +163,8 @@ def description(album):
     return value.partition(MARKER)[2].strip()
 
 
-def candidate(service, cfg, url, local, *, raw=None, product=None):
+def candidate(service, cfg, url, local, *, raw=None):
+    product = service.product_facts(cfg)
     from .identifiers import product_ref
     pid = product_ref(cfg['id'], url, service.registry)
     if raw is None:

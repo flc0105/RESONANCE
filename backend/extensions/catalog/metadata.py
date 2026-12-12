@@ -2,6 +2,8 @@
 import json
 import re
 from threading import RLock
+from contextvars import ContextVar
+from inspect import signature
 from urllib.parse import urlsplit, urljoin, urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
@@ -87,6 +89,7 @@ class OnlineMetadata:
         self.data_dir=data_dir
         self._adapters={}
         self._adapter_lock=RLock()
+        self._product=ContextVar('catalog_product', default=None)
         self.cache=MetadataCache(data_dir) if data_dir is not None else None
         self.registry=registry_for(data_dir)
 
@@ -95,6 +98,11 @@ class OnlineMetadata:
             if name not in self._adapters:
                 self._adapters[name]=create_adapter(name,self.data_dir)
             return self._adapters[name]
+
+    def product_facts(self, cfg):
+        """Facts for the current metadata handler invocation, or an independent product."""
+        product = self._product.get()
+        return product if product is not None and product.cfg is cfg else ProductFacts(cfg)
 
     def provider(self,params):
         provider=params.get('provider')
@@ -150,7 +158,25 @@ class OnlineMetadata:
         handler=cfg.get('handlers',{}).get('metadata');ref=product_ref(provider,url,self.registry)
         product = product if product is not None and product.cfg is cfg else ProductFacts(cfg)
         def fetch(**kwargs):
-            if handler: result = resolve_handler(handler)(self,cfg,url,local,product=product,**kwargs)
+            if handler:
+                method = resolve_handler(handler)
+                token = self._product.set(product)
+                try:
+                    result = method(self,cfg,url,local,**kwargs)
+                except TypeError:
+                    # Distinguish a bad registered call contract from malformed response data.
+                    try:
+                        call_signature = signature(method)
+                    except (TypeError, ValueError):
+                        pass
+                    else:
+                        try:
+                            call_signature.bind(self,cfg,url,local,**kwargs)
+                        except TypeError as exc:
+                            raise CatalogError('config_invalid', f'{handler}: {exc}') from exc
+                    raise
+                finally:
+                    self._product.reset(token)
             else: result = HttpJsonProvider(cfg).candidate(ref,product=product,**kwargs)
             product.bind(result['raw'])
             return result

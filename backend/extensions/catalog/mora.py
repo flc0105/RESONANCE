@@ -215,4 +215,4 @@ def catalog_search(service, cfg, keyword, *, local=None):
 
 
 def catalog_candidate(service, cfg, url, local, **kwargs):
-    return candidate(url, local, **kwargs)
+    return candidate(url, local, product=service.product_facts(cfg), **kwargs)
