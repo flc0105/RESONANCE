@@ -14,7 +14,7 @@ const scan=ref(null),destination=ref(null),edits=ref({}),plan=ref(null),job=ref(
 const settingsOpen=ref(false),rules=ref([]),settingsError=ref('')
 const metadataGroup=ref(null),metadataBusy=ref(false)
 const controller=new AbortController();let timer=null
-const call=(action,params={})=>dispatch('organizer',action,params,controller.signal)
+const call=(action,params={},signal=controller.signal)=>dispatch('organizer',action,params,signal)
 const running=computed(()=>job.value?.state==='running')
 const count=computed(()=>scan.value?.groups.reduce((sum,g)=>sum+g.count,0)||0)
 const unresolved=computed(()=>scan.value?.groups.filter(g=>!edits.value[g.id]?.year||!edits.value[g.id]?.source).length||0)
@@ -76,7 +76,7 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
     </div><template #footer><button class="btn" :disabled="busy" @click="settingsOpen=false">取消</button><button class="btn primary" :disabled="busy" @click="saveRules">保存</button></template>
   </UiDialog>
   <UiDialog :model-value="!!metadataGroup" :busy="metadataBusy" title="获取在线元数据" dialog-class="organizer-dialog" @update:model-value="closeMetadata">
-    <MetadataPanel v-if="metadataGroup" :key="metadataGroup.id" :context="{scanId:scan.id,groupId:metadataGroup.id,source:edits[metadataGroup.id].source}" select-year @busy="metadataBusy=$event" @year="acceptYear" @close="closeMetadata"/>
+    <MetadataPanel :request="call" v-if="metadataGroup" :key="metadataGroup.id" :context="{scanId:scan.id,groupId:metadataGroup.id,source:edits[metadataGroup.id].source}" select-year @busy="metadataBusy=$event" @year="acceptYear" @close="closeMetadata"/>
   </UiDialog>
 </template>
 <style scoped src="../shared/catalog/organizer.css"></style>

@@ -32,6 +32,7 @@ function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},se
       case 'settings.get':return {rules:[]}
       case 'settings.save':return {rules:params.rules}
     }}}
+  if(code===panel){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('organizer',action,params,signal)})}
   const script=code.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,moraSpec,matchLabel,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
   const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))

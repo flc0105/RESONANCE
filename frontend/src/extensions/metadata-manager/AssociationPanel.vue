@@ -2,6 +2,8 @@
 import {ref} from 'vue'
 import UiDialog from '../../components/ui/UiDialog.vue'
 import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
+import {dispatch} from '../dispatch.js'
+const request=dispatch.bind(null,'metadata-manager')
 const props=defineProps({context:{type:Object,required:true}})
 const emit=defineEmits(['result','close'])
 const headerActions=ref(null),footerActions=ref(null)
@@ -9,7 +11,7 @@ const headerActions=ref(null),footerActions=ref(null)
 <template>
   <UiDialog :model-value="true" title="平台商品关联" dialog-class="organizer-dialog association-dialog" @update:model-value="value=>{if(!value)emit('close')}">
     <template #header-actions><span ref="headerActions" class="association-header-actions"/></template>
-    <MetadataPanel :context="{...props.context,field:'identifiers'}" :header-actions="headerActions" :footer-actions="footerActions" @result="emit('result',$event)" @close="emit('close')"/>
+    <MetadataPanel :request="request" :context="{...props.context,field:'identifiers'}" :header-actions="headerActions" :footer-actions="footerActions" @result="emit('result',$event)" @close="emit('close')"/>
     <template #footer><div ref="footerActions" class="association-footer-actions"/></template>
   </UiDialog>
 </template>

@@ -1,3 +1,8 @@
+## v0.1.256 — Catalog panel request decoupling
+
+- Independent baseline v0.1.247. Related Node tests: 130/130; root Node: 347/347; combined Node: 375 passed, 1 existing FLAC import failure. Original business assertions retained. Backend unchanged. Python full suite timed out; Vite missing, browser interaction not verified.
+- Incremental ZIP validated by CRC and independent overlay against the uploaded full baseline; dedicated apply_rch_patch.py unavailable.
+
 ## v0.1.247 — Remove batch metadata audit
 
 - Python 元数据补全、管理、曲目元数据、关联及缓存、Qobuz 和商品详情专项：89 项通过。
