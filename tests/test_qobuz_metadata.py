@@ -176,7 +176,7 @@ from backend.library import Library
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.organizer.service import AlbumOrganizer
 from backend.extensions.catalog.identifiers import product_ref
-from backend.sources import qobuz_album_id
+from backend.extensions.qobuz_provider.product import qobuz_album_id
 assert importlib.util.find_spec('backend.extensions.qobuz') is None
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)

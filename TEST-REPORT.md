@@ -1,3 +1,10 @@
+## v0.1.273 — Source boundary and completion evidence
+
+- Baseline: independently reconstructed v272 (350 project files, byte-identical to verified v272). Full Python: 428 passed, 37 skipped, 165 subtests passed; root Node: 352/352. All 685 product/matching cases, six default batch snapshots including signatures, and the seven-audio/local-context fixture outputs match the v272 reference exactly.
+- Standard Qobuz tag identity extraction remains available without the online implementation. Qobuz product input validation lives in the existing Provider product module, reuses native identity parsing, and retains the original validation messages. A missing complete product module now also reports Qobuz identity capability unavailable; existing independent-provider and healthy-source write protection checks remain in place.
+- Tag-only completion requires a saved nonempty value corroborated by current original tags under the active policy. Tests exercise mismarked saved values, selected album-tag subsets, genuine saved track values, and later original-tag changes without altering saved data. The older save-validation behavior is unchanged. The completed filter excludes cache-read failures even when another source is cached; existing cache filters and UI text remain unchanged.
+- Frontend build attempted: Vite not installed (exit 127). No live API, actual user library or browser validation.
+
 ## v0.1.272 — Metadata handler contract and local completion
 
 - Reconstructed v271 from original v247 and 13 accepted overlays (350 project files, equal to the independent v271 audit). Original-signature Handler and Tag completion regression tests reproduce both failures on v271. Real SQLite reads exercise restored handler calls, nested operations, concurrent requests, scope cleanup after failures and separate signature/response error classification. Existing native facts reuse assertions pass. Tag test commits a subset then the remainder, verifies saved provenance, unchanged cache/index rows and current policy evidence; Node tests cover completed, pending, absent results and diagnostic errors without changing cache filters.

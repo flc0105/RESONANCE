@@ -36,7 +36,7 @@ const cacheErrorCount=computed(()=>rows.value.filter(cacheFailed).length)
 const isrcErrorCount=computed(()=>rows.value.filter(a=>Object.keys(a.isrcErrors||{}).length>0).length)
 const storedAssociations=a=>Object.keys(a.storedIdentifiers||{}).filter(p=>!Object.hasOwn(a.status,p))
 const count=a=>a.counts.album+a.counts.track
-const isCompleted=a=>(cached(a)||(a.hasTagResult===true&&!cacheFailed(a)))&&count(a)===0&&!Object.keys(a.isrcErrors||{}).length
+const isCompleted=a=>(cached(a)||a.hasTagResult===true)&&!cacheFailed(a)&&count(a)===0&&!Object.keys(a.isrcErrors||{}).length
 const isPartial=a=>a.partial===true
 const IsrcFilter=Object.freeze({ALL:'all',TAG:'tag',PROVIDER:'provider'})
 const isrcFilter=ref(IsrcFilter.ALL)

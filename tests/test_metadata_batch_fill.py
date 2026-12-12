@@ -365,8 +365,10 @@ class MetadataBatchFillTests(unittest.TestCase):
             registry.reload()
             result = self.svc.fill_list({})
             album = next(a for a in result['albums'] if a['albumId']=='album')
-            self.assertEqual(album['status'], {'apple':'cached','mora':'cached','qobuz':'bound','fixture':'cached'})
-            self.assertEqual(album['cacheErrors'], {})
+            # The missing Qobuz product implementation now also owns Qobuz input validation.
+            self.assertEqual(album['status'], {'apple':'cached','mora':'cached','qobuz':'error','fixture':'cached'})
+            self.assertEqual(set(album['cacheErrors']), {'qobuz'})
+            self.assertIn('optional position implementation', album['cacheErrors']['qobuz'])
             self.assertEqual(set(album['isrcErrors']), {'fixture'})
             self.assertIn('optional position implementation',album['isrcErrors']['fixture'])
             plan = self.preview()
@@ -838,6 +840,40 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         with self.assertRaises(ValueError):self.svc.search_metadata({'albumId':'unlinked','field':'composer','provider':'tag'})
         with self.assertRaises(ValueError):self.svc.save_settings({'profile':{**profile,'album':{**profile['album'],'copyright':['tag']}}})
         self.assertEqual(self.svc.get_settings({})['factoryProfile'],factory)
+        for network in self.network:network.assert_not_called()
+
+    def test_tag_completion_requires_current_original_evidence(self):
+        profile={scope:{field:[] for field in fields} for scope,fields in self.svc.policy().items()}
+        profile['album']['genre']=['tag'];profile['track']['composer']=['tag'];profile['track']['isrc']=['tag']
+        self.svc.save_settings({'profile':profile})
+        for path in self.svc.metadata.registry.path.glob('*.json'):
+            cfg=json.loads(path.read_text());cfg['enabled']=False;path.write_text(json.dumps(cfg))
+        self.svc.reload_providers({})
+        def row():
+            return next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
+        def store(album, tracks):
+            save_meta(self.lib,'unlinked',album,{k:'tag' for k in album},
+                      [dict(id='c',meta=tracks,sources={k:'tag' for k in tracks})])
+        # Legacy saves have only a source label, not proof of Tag adoption.
+        store({'genre':['Invented']},{'composer':['Invented'],'isrc':['JPABC2512345']})
+        before=self.db_state()
+        self.assertFalse(row().get('hasTagResult',False));self.assertEqual(row()['counts'],{'album':0,'track':0})
+        self.assertEqual(self.db_state(),before)
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Local C'],['ISRC','JPXYZ2512345'],['GENRE','Rock'],['GENRE','Pop']]),'c'))
+        self.assertFalse(row().get('hasTagResult',False))
+        # A valid selected subset of actual album tags is evidence as well.
+        store({'genre':['Rock']},{'composer':['Invented'],'isrc':['JPABC2512345']})
+        self.assertTrue(row()['hasTagResult'])
+        store({}, {'composer':['Local C'],'isrc':['JPXYZ2512345']})
+        self.assertTrue(row()['hasTagResult'])
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Changed'],['ISRC','USABC2512345']]),'c'))
+        # A changed tag must not invalidate or erase the previously saved value.
+        before=self.db_state();self.assertFalse(row().get('hasTagResult',False))
+        self.assertEqual(row()['counts'],{'album':0,'track':0});self.assertEqual(self.db_state(),before)
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'c'),{'meta':{'composer':['Local C'],'isrc':['JPXYZ2512345']},'sources':{'composer':'tag','isrc':'tag'}})
         for network in self.network:network.assert_not_called()
 
     def test_tag_order_fallback_and_missing_tag_does_not_clear(self):

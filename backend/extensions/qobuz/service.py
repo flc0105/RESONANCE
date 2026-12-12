@@ -20,10 +20,9 @@ from mutagen.flac import FLAC
 from ...library import atomic_json, safe_path
 from ...media_paths import hidden_media_path
 from ..qobuz_provider.client import Client, Cancelled, ProviderError
-from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
-from ..qobuz_provider.product import display_title, name, number, track_pos, tracks
+from ..qobuz_provider.product import display_title, name, number, track_pos, tracks, qobuz_album_id
 from .tagging import (TAG_ORDER, default_folder, inspect_audio, PADDING, vendor_for, pairs,
                       picture, relative_path, safe_title, values, write_tags)
 

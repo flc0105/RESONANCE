@@ -10,8 +10,7 @@ from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit
 
 from ...artist_index import name_key
-from ...sources import qobuz_album_id
-from .product import display_title, name
+from .product import display_title, name, qobuz_album_id
 
 from PIL import Image
 from io import BytesIO
