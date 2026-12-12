@@ -119,7 +119,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         first.update(materialNo=999,distPartNo='DFXX00001B02A');self.cache_mora()
         before=self.db_state()
         plan=self.preview()
-        expected=[dict(provider='mora',trackId='a',title='A',field='product',original='101',linked='未包含该 materialNo')]
+        expected=[dict(provider='mora',trackId='a',title='A',field='product',original='101',linked='999')]
         self.assertEqual(plan['originalProductDifferences'],expected)
         row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
         self.assertEqual(row['originalProductDifferences'],expected)
@@ -149,6 +149,36 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.mora_data['packageTrack']=3;first['materialNo']=101;self.cache_mora()
         self.assertNotIn('originalProductDifferences',self.preview())
         for network in self.network:network.assert_not_called()
+
+    def test_original_mora_diagnostic_pairs_other_editions_without_changing_match(self):
+        from backend.extensions.catalog import mora
+        from backend.sources import MORA_MARKER, MORA_TRACK
+        def row(tid, title, identity):
+            return dict(id=tid, title=title, source='mora', codec='FLAC', bits=24, rate=96000, channels=2,
+                        duration=100.5, tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,str(identity))]))
+        rows=[row('a','sky -crossroads version-',101),row('b','B',102),row('c','bonus voice',103)]
+        data=dict(mediaFormatNo=15, bitPerSample=16, samplingFreq=44100, channelConf=2, packageTrack=2,
+                  trackList=[dict(title='B', materialNo=202, duration=100),dict(title='sky (crossroads version)', materialNo=201,duration=100)])
+        def diagnostics():
+            return mora.original_product_differences({'trackRows':rows},{'raw':'moraCallback('+json.dumps(data)+');'},None)
+        result=diagnostics()
+        self.assertEqual({(d['trackId'],d['field']):(d['original'],d['linked']) for d in result},
+                         {('a','product'):('101','201'),('a','bits'):(24,16),('a','rate'):(96000,44100),
+                          ('b','product'):('102','202'),('b','bits'):(24,16),('b','rate'):(96000,44100),
+                          ('c','unmatched'):('103',None)})
+        data.update(mediaFormatNo=12,bitPerSample=24,samplingFreq=96000)
+        self.assertEqual([d['field'] for d in diagnostics()],['product','product','unmatched'])
+        # A competing local row must never be assigned the same remote ID.
+        rows.append(row('d','B',104))
+        result=diagnostics()
+        self.assertEqual({d['trackId']:d['field'] for d in result},{'a':'product','b':'unmatched','c':'unmatched','d':'unmatched'})
+        rows.pop()
+        # A remote candidate already claimed by native identity is reserved.
+        rows.append(row('d','Different title',202))
+        self.assertEqual({d['trackId']:d['field'] for d in diagnostics()},{'a':'product','b':'unmatched','c':'unmatched'})
+        rows.pop()
+        data['trackList'][0]['duration']=0
+        self.assertEqual({d['trackId']:d['field'] for d in diagnostics()},{'a':'product','b':'unmatched','c':'unmatched'})
 
     def test_original_mora_audio_uses_only_compatible_known_edition_facts(self):
         from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT

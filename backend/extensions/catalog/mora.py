@@ -2,6 +2,7 @@
 import json
 import re
 import ssl
+import unicodedata
 from collections import Counter, defaultdict
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -152,17 +153,42 @@ def original_product_differences(local, candidate, product):
     originals = local_evidence(local)
     pairs = native_pairs(originals, remote, lambda row: row[1], remote_identity)
     differences = []
-    # distPartNo may change or be shared across formats. A missing materialNo
-    # is a product conflict only when the cached package has a reliable track list.
+    # Only a complete, unique native track list can establish an absent identity.
     remote_ids = {remote_identity(track) for track in remote}
     if (isinstance(track_list, list) and remote and len(remote_ids) == len(remote) == len(track_list)
             and all(positive(identity) for identity in remote_ids)
             and ('packageTrack' not in data or positive(data['packageTrack']) == len(remote))):
         counts = Counter(identity for _, identity in originals)
-        for row, identity in originals:
-            if positive(identity) and counts[identity] == 1 and identity not in remote_ids:
-                differences.append(dict(trackId=row['id'], title=row['title'], field='product',
-                                        original=identity, linked='未包含该 materialNo'))
+        original_ids = set(counts)
+        remaining = [track for track in remote if remote_identity(track) not in original_ids]
+        pending = [(row, identity) for row, identity in originals if identity not in remote_ids]
+        # Diagnostics can compare different editions. Require a unique title and
+        # known compatible duration in both directions; never use audio quality
+        # as a pairing condition, since quality is itself being checked.
+        def title_key(value):
+            return ''.join(c for c in unicodedata.normalize('NFKC', str(value or '')).casefold()
+                           if not c.isspace() and not unicodedata.category(c).startswith('P'))
+
+        def corresponds(row, track):
+            title = title_key(row.get('title'))
+            try:
+                known_duration = float(row.get('duration') or 0) > 0 and float(track.get('duration') or 0) > 0
+            except (TypeError, ValueError, OverflowError):
+                return False
+            return (bool(title) and title == title_key(track.get('title') or track.get('musicTitle'))
+                    and known_duration and duration_compatible(row.get('duration'), track.get('duration')))
+
+        for row, identity in pending:
+            if not positive(identity) or counts[identity] != 1:
+                continue
+            candidates = [track for track in remaining if corresponds(row, track)]
+            item = dict(trackId=row['id'], title=row['title'], original=identity)
+            if len(candidates) == 1 and sum(corresponds(other, candidates[0]) for other, _ in pending) == 1:
+                track = candidates[0]
+                differences.append(dict(item, field='product', linked=remote_identity(track)))
+                pairs.append(((row, identity), track))
+            else:
+                differences.append(dict(item, field='unmatched', linked=None))
     summary = audio_spec(data)
     package_format = positive(data.get('mediaFormatNo'))
     for (row, _), track in pairs:
