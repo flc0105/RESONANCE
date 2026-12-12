@@ -9,11 +9,12 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
 from ..metadata_cache import MetadataCache
 from .registry import registry_for
-from .handlers import resolve_handler, create_adapter
+from .handlers import resolve_handler, create_adapter, metadata_capability
 from .identifiers import cache_key, product_ref
 from .mapping import album_fields, root, album_root, track_roots, resolve
 from .results import CatalogError, failure
 from .product_facts import ProductFacts, TrackMapping, product_preview
+from ..contracts import SettingsAction
 
 ERRORS=(OSError,ValueError,KeyError,TypeError,AttributeError,IndexError)
 MAX_RESPONSE_BYTES=16*1024*1024
@@ -62,6 +63,11 @@ class HttpJsonProvider:
             raise CatalogError(code,f'请求失败 ({exc.code})') from None
         if len(raw)>MAX_RESPONSE_BYTES: raise CatalogError('response_invalid','元数据超过大小限制')
         return raw.decode('utf-8-sig')
+
+    def audio_spec(self):
+        mapping = TrackMapping(self.cfg['matching']['remoteTrack'])
+        fields = tuple(key for key in ('bits', 'rate', 'channels') if key in mapping.spec)
+        return (lambda row: {key: mapping.value(row, key) for key in fields}) if fields else None
 
     def search(self,keyword):
         data=json.loads(self.request('search',keyword)); spec=self.cfg['api']['search']
@@ -121,9 +127,42 @@ class OnlineMetadata:
         if not isinstance(keyword,str) or not keyword.strip() or len(keyword)>512: raise ValueError('请输入搜索关键词')
         try:
             handler=cfg.get('handlers',{}).get('search')
-            return resolve_handler(handler)(self,cfg,keyword.strip(),local=local) if handler else HttpJsonProvider(cfg).search(keyword.strip())
+            if handler:
+                return resolve_handler(handler)(self,cfg,keyword.strip(),local=local)
+            adapter = HttpJsonProvider(cfg)
+            hits = adapter.search(keyword.strip())
+            if not local or not local.get('trackRows'):
+                return hits
+            from .release_match import search_product_match, unique_product_matches
+            for hit in hits:
+                try:
+                    ref = product_ref(provider, hit['url'], self.registry)
+                    evidence = dict(hit, catalogs=[ref])
+                    def cached(product):
+                        if self.cache is None:
+                            return None
+                        key = cache_key(provider, hit['url'], self.registry)
+                        raw = self.cache.load(*key, limit=MAX_RESPONSE_BYTES)[0].decode('utf-8')
+                        return adapter.candidate(ref, raw=raw, product=product)
+                    if match := search_product_match(cfg, evidence, local, load_cached=cached, audio_spec=adapter.audio_spec()):
+                        hit['match'] = match
+                except Exception:
+                    # An unusable identity or optional evidence does not invalidate search results.
+                    continue
+            return unique_product_matches(hits, local)
         except OSError as exc:
             status=failure(exc); raise CatalogError(status.reason,status.message) from None
+
+    def settings(self, params):
+        cfg = self.registry.get(params.get('provider'))
+        capability = metadata_capability(cfg, 'settings')
+        if not capability:
+            raise CatalogError('config_invalid', '来源不提供连接设置')
+        action = SettingsAction(params.get('action'))
+        values = params.get('params', {})
+        if not isinstance(values, dict):
+            raise ValueError('JSON object required')
+        return capability[1](self, action, values)
 
     def resource(self,provider,name,url,refresh=False,*,cache_only=False):
         cfg=self.registry.get(provider)
@@ -177,7 +216,17 @@ class OnlineMetadata:
                     raise
                 finally:
                     self._product.reset(token)
-            else: result = HttpJsonProvider(cfg).candidate(ref,product=product,**kwargs)
+            else:
+                adapter = HttpJsonProvider(cfg)
+                result = adapter.candidate(ref, product=product, **kwargs)
+                try:
+                    from .release_match import product_match
+                    if match := product_match(cfg, result, local, audio_spec=adapter.audio_spec(), product=product):
+                        result['match'] = match
+                except Exception:
+                    # Optional match evidence cannot prevent the field/diagnostic consumers
+                    # from reporting their own capability failures.
+                    pass
             product.bind(result['raw'])
             return result
         try:

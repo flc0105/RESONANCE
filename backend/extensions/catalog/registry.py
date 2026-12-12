@@ -4,7 +4,7 @@ import hashlib
 import re
 from enum import Enum
 from pathlib import Path
-from .handlers import resolve_handler
+from .handlers import resolve_handler, metadata_capability
 from ...album_meta import FIELDS as ALBUM_FIELDS
 from ...track_meta import FIELDS as TRACK_FIELDS
 
@@ -180,11 +180,12 @@ class ProviderRegistry:
         return [p for p in self.ids(role=None)
                 if not self.is_supplemental(p) or self.supports(p,scope,field)]
 
-    def describe(self, scope=None, field=None, *, role: ProviderRole | None = ProviderRole.CORE):
+    def describe(self, scope=None, field=None, *, role: ProviderRole | None = ProviderRole.CORE, include_settings=False):
         return [dict(id=p,label=c['label'],enabled=c.get('enabled',True),
                      supported=sum(v is not None for m in c['mapping'].values() for v in m.values()),
                      supportsField=c['mapping'][scope][field] is not None if scope else True,
                      role=self.role(p).value,
+                     **({'settings': capability[0]} if include_settings and (capability := metadata_capability(c, 'settings')) else {}),
                      **{k:v for k,v in c.get('presentation',{}).items() if k in ('inputLabel','placeholder','sourceLabel','nativeSources','nativeLink','audioDetails','dateLabel','defaultForUnspecified','alwaysRefresh')})
                 for p,c in self.configs.items() if role is None or self.role(p) is role or
                 (scope and role is ProviderRole.CORE and self.supports(p,scope,field))]

@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {Mount} from '../frontend/src/extension-contracts.js'
 import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
-await loadExtensions()
+import {extensionEntries} from './extension-fixture.mjs'
+await loadExtensions(await extensionEntries())
 
 const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')

@@ -1,6 +1,6 @@
 """Relative paths within explicitly declared response roots, and standard field validation."""
 import re
-from .handlers import resolve_handler
+from .handlers import resolve_handler, metadata_capability
 from .results import CatalogError, field_result, failure, FieldStatus
 from .meta_fields import PlainText, external_release_date
 from ...album_meta import validate_meta
@@ -39,11 +39,9 @@ def decode(cfg, raw):
 def album_root(cfg,data): return root(data,cfg['response']['albumRoot'])
 def track_roots(cfg,data):
     rows = root(data,cfg['response']['tracksRoot'],list)
-    # Apple relationships may contain non-Song resources. Keep the raw cache intact.
-    if cfg.get('handlers', {}).get('metadata') == 'apple.metadata':
-        from .apple import song_rows
-        return song_rows(rows)
-    return rows
+    # A native handler may filter its relationship resources without changing the raw cache.
+    select = metadata_capability(cfg, 'track_filter')
+    return select(rows) if select else rows
 def track_attrs(cfg,row): return root(row,cfg['response']['trackAttributes'])
 
 

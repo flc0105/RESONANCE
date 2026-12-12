@@ -8,6 +8,7 @@ from ..qobuz_provider.product import display_title, name, tracks, qobuz_album_id
 from .release_match import product_match, search_product_match, unique_product_matches
 from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive
 from .results import CatalogError
+from ..contracts import SettingsAction
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':{'handler':'qobuz.title'}, 'positionHandler':'qobuz.position', 'isrc':'isrc'})
@@ -143,6 +144,12 @@ def catalog_candidate(service, cfg, url, local, **kwargs):
     if match := product_match(cfg, result, local, audio_spec=audio_spec, product=product):
         result['match'] = match
     return result
+
+
+def catalog_settings(service, action, params):
+    connection = service.adapter('qobuz').connection
+    return {SettingsAction.GET: connection.get_settings, SettingsAction.SAVE: connection.save_settings,
+            SettingsAction.DISCOVER: connection.discover, SettingsAction.TEST: connection.test_connection}[action](params)
 
 
 def create_adapter(data_dir):

@@ -207,7 +207,12 @@ def apply_changes(audio,s,changes):
     expected.append((1,length,digest(b'\0'*length)))
     return expected,length,diff
 
+def validate_editable(s):
+    if sum(b.code==4 for b in s.blocks)>1: raise ValueError('Multiple VORBIS COMMENT blocks are not supported for editing')
+
+
 def plan(s,changes):
+    validate_editable(s)
     if not isinstance(changes,dict) or set(changes)-{'tags','vendor','padding','picture','layout'} or ('layout' in changes and len(changes)!=1): raise ValueError('Unknown edit operation')
     # Load only the original metadata into memory. No save() or temporary file during preview.
     with s.path.open('rb') as f:

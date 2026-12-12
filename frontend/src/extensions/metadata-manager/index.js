@@ -3,7 +3,7 @@ import {albumFields,trackFields} from '../../metadata-fields.js'
 import {loadSources,acquireBatch,BATCH_CONFIRM_MOUNT} from './editor-actions.js'
 
 export default {
-  id:'metadata-manager',name:'Metadata Manager',
+  id:'metadata-manager',order:60,name:'Metadata Manager',
   pages:[{id:'batch',label:'批量元数据补全',navigation:true,component:()=>import('./MetadataBatchPage.vue')}],
   actions:[
     {id:Mount.ALBUM_META_SOURCES,mount:Mount.ALBUM_META_SOURCES,execute:loadSources},

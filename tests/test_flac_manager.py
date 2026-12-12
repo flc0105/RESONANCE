@@ -83,6 +83,24 @@ class ManagerTests(unittest.TestCase):
         for token,confirmed in [(pr['token'],False),('',True)]:
             with self.assertRaises(ValueError):self.m.save([e],token,confirmed)
             self.assertUnchanged()
+    def test_multiple_comments_are_readable_but_not_editable(self):
+        from backend.extensions.flac_manager.writer import plan
+        from backend.extensions.integrity.service import scan_batch
+        path = self.paths[0]
+        snap = read(path)
+        path.write_bytes(serialize([*snap.blocks, Block(4,encode_tags('Second', [['ARTIST','Another']]))])+self.frames)
+        before = path.read_bytes()
+        snap = read(path)
+        self.assertEqual(sum(b.code==4 for b in snap.blocks),2)
+        with self.assertRaisesRegex(ValueError,'Multiple VORBIS COMMENT'):
+            self.m.inspect(self.ids[0])
+        with self.assertRaisesRegex(ValueError,'Multiple VORBIS COMMENT'):
+            plan(snap,{'vendor':'Changed'})
+        result = scan_batch(self.lib,[self.lib.track(self.ids[0])],None,lambda:False)
+        self.assertEqual(result[0]['header'],'failed')
+        self.assertEqual(result[0]['status'],'failed')
+        self.assertEqual(path.read_bytes(),before)
+
     def test_explicit_save_preserves_frames_and_other_blocks(self):
         before=self.lib.track(self.ids[0]);album_added=self.lib.albums()['items'][0]['added_at']
         s=read(self.paths[0]);v,rows=tags(s);rows[3][1]='New title';rows=rows[2:3]+rows[:2]+rows[3:]+[['ARTIST','D']]

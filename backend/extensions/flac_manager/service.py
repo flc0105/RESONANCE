@@ -7,7 +7,7 @@ import secrets
 import shutil
 import subprocess
 from ...flac.reader import read,tags,streaminfo,block_summary,picture,Conflict,stat_key,digest,track_snapshot
-from .writer import plan,stage,frame_hash
+from .writer import plan,stage,frame_hash,validate_editable
 from ...artwork import folder_candidates
 from ...media_paths import hidden_media_path
 from PIL import Image
@@ -16,7 +16,9 @@ from io import BytesIO
 class Manager:
     def __init__(self,lib): self.lib=lib; self.secret=secrets.token_bytes(32)
     def snapshot(self,id):
-        return track_snapshot(self.lib,id)
+        t, snapshot = track_snapshot(self.lib,id)
+        validate_editable(snapshot)
+        return t, snapshot
     def files(self,scope,id=None,album=None,root=None,folder=None):
         if scope=='track': rows=[self.lib.track(id)]
         elif scope in ('album','folder'):

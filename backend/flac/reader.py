@@ -81,7 +81,6 @@ def read(path):
             h.update(bytes([b.code | (128 if b.last else 0)])+b.length.to_bytes(3,'big')); h.update(b.data)
             blocks.append(Block(b.code,b.data,b.offset,b.last))
         if blocks[0].code!=0 or len(blocks[0].data)!=34 or sum(b.code==0 for b in blocks)!=1: raise ValueError('Invalid STREAMINFO')
-        if sum(b.code==4 for b in blocks)>1: raise ValueError('Multiple VORBIS COMMENT blocks are not supported for editing')
         offset=f.tell()
         if stat_key(os.fstat(f.fileno()))!=stat_key(st) or stat_key(path.stat())!=stat_key(st): raise Conflict('File changed while reading; reload')
     md=h.hexdigest(); token=digest(repr(stat_key(st)).encode()+bytes.fromhex(md))

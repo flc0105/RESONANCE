@@ -1,3 +1,10 @@
+## v0.1.274 — Declarative matching and plugin boundaries
+
+- Independently reconstructed v273 from v247 and the accepted overlays (350 files). Full Python: 431 passed, 37 skipped, 165 subtests passed; root Node: 354/354 (includes the shared test fixture module). All 685 existing product/match outputs, six default batch snapshots including signatures and seven audio/local-context fixture outputs are byte-identical to v273.
+- Two newly declared HTTP sources use native identity, recording and audio evidence in actual Metadata Manager and Organizer search paths; cached search requires no extra detail request. Conflicting ISRC or sample rate prevents a match. The same test passes after physically removing all four built-in online implementations, shipped presets and Qobuz provider package. Optional match evidence failure does not bypass the prior batch diagnostic/write guard.
+- Actual startup discovery initializes nine installed services without errors. With all concrete extensions removed, the generic host has zero registered entries and the standard save/index probe passes; stripped standard Python suite: 146 passed, 2 skipped, 55 subtests. Node registry tests exercise empty physical entries and a newly installed declaration. FLAC duplicate-comment structure is readable, editing refuses it and integrity reports failed without changing bytes.
+- Frontend build attempted: Vite not installed (exit 127). Full Flask HTTP and actual browser, online APIs and the user music library not exercised. Generic host is retained.
+
 ## v0.1.273 — Source boundary and completion evidence
 
 - Baseline: independently reconstructed v272 (350 project files, byte-identical to verified v272). Full Python: 428 passed, 37 skipped, 165 subtests passed; root Node: 352/352. All 685 product/matching cases, six default batch snapshots including signatures, and the seven-audio/local-context fixture outputs match the v272 reference exactly.

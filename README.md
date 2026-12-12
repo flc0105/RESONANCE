@@ -321,7 +321,7 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
       "path": "/search",
       "params": {"q": "$keyword"},
       "items": "results",
-      "fields": {"catalog": "id", "title": "title", "artist": "artist"}
+      "fields": {"catalog": "id", "title": "title", "artist": "artist", "tracks": "count", "bits": "bits", "rate": "rate"}
     },
     "metadata": {
       "path": "/albums/$id",
@@ -335,15 +335,17 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
   },
   "mapping": {
     "album": {"description": "about"},
-    "track": {"composer": "credits.composer"}
+    "track": {"composer": "credits.composer", "isrc": "isrc"}
   },
   "matching": {
-    "remoteTrack": {"id": "id", "title": "title", "disc": "disc", "track": "number", "duration": "duration"}
+    "remoteTrack": {"id": "id", "title": "title", "disc": "disc", "track": "number", "duration": "duration", "isrc": "isrc", "bits": "bits", "rate": "rate"}
   }
 }
 ```
 
 以上为示例接口，实际地址与字段按服务填写。`response` 指定响应根路径及曲目对象路径，映射使用相应对象的键、`.`、`[n]` 和 `$`。`null` 或未声明的标准字段表示不支持，未知字段视为无效配置。HTTP API 默认 GET，可指定 POST JSON、参数、Headers、超时及响应上限；本地 HTTP 服务需显式 `allowHttp: true`。特殊认证、分页和计算字段使用注册的 Python Handler。Provider ID 同时是持久化的来源及商品身份，变更前应确认已有绑定。
+
+声明式来源共用商品匹配、曲目对应及录音证据比较。`matching.localProductTag` 与 `localTrackTag` 可声明本地原生商品和曲目标签，标签名称使用归一化的小写键；原生身份完整匹配可标记 Exact Match，完整 ISRC 与曲目证据按公共规则判断 Best Guess。音质匹配通过 `remoteTrack.bits`、`rate`（Hz）、可选 `channels` 映射曲目规格，搜索摘要可映射对应最大值和曲数。已有完整缓存用于搜索匹配，不额外请求每个搜索结果的详情；缓存证据冲突时不回退到仅凭摘要的猜测。ISRC 字段映射同时供录音证据与字段获取使用。连接设置由来源 Handler 声明，并由所属前端设置组件提供。
 
 来源顺序保存于 `DATA_DIR/extensions/metadata-manager/source-policy.json` 的 `album`、`track` 对象。实际字段映射与来源顺序分别管理，缓存可按更新后的映射重新提取。
 
@@ -414,7 +416,7 @@ AlbumArtist - Album (Year) [Source] [FLAC Bits-Rate]
 
 ### FLAC Manager
 
-在曲目、专辑、目录或曲目信息菜单选择「管理 FLAC」，查看及编辑原生 FLAC Metadata Block。支持有序 Vorbis Comment、Vendor、Picture、Padding、Block 增删与排序，STREAMINFO 只读；Computed Information 提供按需校验，mora 插件提供 Structure Validation。
+在曲目、专辑、目录或曲目信息菜单选择「管理 FLAC」，查看及编辑原生 FLAC Metadata Block。支持有序 Vorbis Comment、Vendor、Picture、Padding、Block 增删与排序，STREAMINFO 只读；公共结构读取可返回多个 Vorbis Comment Block，编辑入口拒绝此类结构，完整性检查报告格式异常。Computed Information 提供按需校验，mora 插件提供 Structure Validation。
 
 每次最多选择 100 个已索引、可访问的原生 FLAC 文件。批量 Block 编辑要求 Block Code 序列一致，批量标签编辑要求字段大小写及顺序一致。编辑草稿后通过 Review & Save 检查实际差异，再明确确认写入。
 
@@ -470,7 +472,7 @@ frontend/tests/            前端单元测试
 
 标准曲库负责索引、有效元数据、个人数据、文件事务及资源读取；通用扩展宿主负责注册、启停、挂载和 Dispatch。Metadata Manager 负责在线获取策略、关联管理及草稿的在线提交，标准编辑器负责通用字段与保存。共享 Catalog / Provider 负责平台请求、映射及缓存。播放器核心负责 Audio 生命周期和队列，共享歌词会话负责歌词及临时覆盖；在线和离线通过各自资源策略接入。
 
-扩展在前后端注册表中使用相同 ID，声明菜单、页面、操作及生命周期。公共挂载及操作定义见 [`contracts/extensions.json`](contracts/extensions.json)，Catalog 字段状态及操作定义见 [`contracts/catalog.json`](contracts/catalog.json)。扩展私有挂载由所属扩展管理。单个扩展初始化失败独立报告，其他服务继续运行。源码部署需包含 `contracts/`。
+后端发现实际存在的 `backend/extensions/*/extension.json` 或 `*.extension.json` 声明，声明包含 `id`、相对 `module`、`factory` 及可选 `order`；前端发现 `frontend/src/extensions/*/index.js`，使用相同 ID 声明菜单、页面、操作及顺序。物理移除插件实现及声明后，重启后端并重新构建前端，宿主按剩余声明注册；没有插件时不显示空插件管理面板。共享依赖仍由使用它的插件保留。公共挂载及设置操作定义见 [`contracts/extensions.json`](contracts/extensions.json)，Catalog 私有字段状态及操作定义见 [`backend/extensions/catalog/contract.json`](backend/extensions/catalog/contract.json)。扩展私有挂载由所属扩展管理。单个扩展初始化失败独立报告，其他服务继续运行。源码部署需包含 `contracts/` 和所安装插件的声明。
 
 ### 认证与 API
 

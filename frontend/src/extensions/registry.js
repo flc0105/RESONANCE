@@ -1,15 +1,4 @@
 // Explicit lightweight declarations; a rejected module is isolated from the rest.
-const loaders={
-  demo:()=>import('./demo/index.js'),
-  integrity:()=>import('./integrity/index.js'),
-  mora:()=>import('./mora/index.js'),
-  'apple-artist-artwork':()=>import('./apple-artist-artwork/index.js'),
-  qobuz:()=>import('./qobuz/index.js'),
-  organizer:()=>import('./organizer/index.js'),
-  'metadata-manager':()=>import('./metadata-manager/index.js'),
-  'online-lyrics':()=>import('./online-lyrics/index.js'),
-  'flac-manager':()=>import('./flac-manager/index.js')
-}
 export async function readExtensionDeclarations(entries){
   const results=await Promise.all(Object.entries(entries).map(async ([id,load])=>{
     try{
@@ -20,10 +9,11 @@ export async function readExtensionDeclarations(entries){
       return {extension}
     }catch(e){return {id,error:e?.message||String(e)}}
   }))
-  return {extensions:results.filter(r=>r.extension).map(r=>r.extension),errors:Object.fromEntries(results.filter(r=>!r.extension).map(r=>[r.id,r.error]))}
+  return {extensions:results.filter(r=>r.extension).map(r=>r.extension).sort((a,b)=>(a.order??100)-(b.order??100)),errors:Object.fromEntries(results.filter(r=>!r.extension).map(r=>[r.id,r.error]))}
 }
 let extensions=[],errors={},loading
-export function loadExtensions(){
+export function loadExtensions(entries=import.meta.glob('./*/index.js')){
+  const loaders=Object.fromEntries(Object.entries(entries).map(([path,load])=>[path.split('/')[1],load]))
   return loading??=(readExtensionDeclarations(loaders).then(result=>{extensions=result.extensions;errors=result.errors}))
 }
 export function extensionLoadError(id){return Object.hasOwn(errors,id)?errors[id]:''}

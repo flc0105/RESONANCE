@@ -4,21 +4,23 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {loadExtensions,registeredPages,registeredActions,extensionName,pageContext} from '../frontend/src/extensions/registry.js'
-await loadExtensions()
+import {extensionEntries} from './extension-fixture.mjs'
+await loadExtensions(await extensionEntries())
 
 import {activeStates,writeStates,publishStates,stepFor,queueRows} from '../frontend/src/extensions/qobuz/workspace.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
-const source=async name=>(await readFile(new URL('../frontend/src/extensions/'+(name==='QobuzSettings'?'shared/':'qobuz/')+name+'.vue',import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const source=async name=>(await readFile(new URL('../frontend/src/extensions/'+(name==='QobuzSettings'?'shared/catalog/providers/qobuz/Settings.vue':'qobuz/'+name+'.vue'),import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 async function fixture(name,vars,dispatch,extra={}){
   let mounted,unmounted;const emitted=[]
   const props={...extra.props}
   if(name==='QobuzSettings'){
     const path=props.metadataOnly?'metadata-manager/MetadataSettings.vue':'qobuz/QobuzPage.vue'
     const text=await readFile(new URL('../frontend/src/extensions/'+path,import.meta.url),'utf8')
-    const name=props.metadataOnly?'qobuzRequest':'call'
+    const name=props.metadataOnly?'providerRequest':'call'
     const definition=text.split('\n').find(line=>line.startsWith('const '+name+'='))
-    assert.ok(definition);assert.match(text,new RegExp(':request="'+name+'"'))
-    props.request=new Function('dispatch','controller','SettingsAction','MetadataAction',definition+';return '+name)(dispatch,new AbortController(),SettingsAction,MetadataAction)
+    assert.ok(definition);assert.match(text,props.metadataOnly?/providerRequest\(entry.provider,action,params,signal\)/:/:request="call"/)
+    const request=new Function('dispatch','controller','SettingsAction','MetadataAction',definition+';return '+name)(dispatch,new AbortController(),SettingsAction,MetadataAction)
+    props.request=props.metadataOnly?(action,params,signal)=>request('qobuz',action,params,signal):request
   }
   const deps={SettingsAction,MetadataAction,ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
     defineProps:()=>props,defineExpose:()=>{},defineEmits:()=> (...a)=>emitted.push(a),
@@ -130,7 +132,7 @@ test('completed publication scans only its saved destination including multi-dis
 })
 
 test('metadata-only settings use Metadata Manager dispatch independently and never require a secret',async()=>{
-  const calls=[];const dispatch=async(id,action,params)=>{calls.push({id,action,params});return action.endsWith('get')?{app_id:'123456789',has_secret:false,has_token:true,max_retries:5,retry_delay:2}:action.endsWith('test')?{language:'ja'}:params}
+  const calls=[];const dispatch=async(id,action,params)=>{calls.push({id,action,params});return params.action.endsWith('get')?{app_id:'123456789',has_secret:false,has_token:true,max_retries:5,retry_delay:2}:params.action.endsWith('test')?{language:'ja'}:params.params}
   const {state,mounted}=await fixture('QobuzSettings','form,test,save,params',dispatch,{props:{metadataOnly:true,target:'album'}})
-  await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='metadata-manager'&&c.action.startsWith('qobuz.settings.')));assert.ok(calls.every(c=>!('app_secret' in c.params)&&!('token' in c.params)))
+  await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='metadata-manager'&&c.action==='provider.settings'&&c.params.provider==='qobuz'));assert.ok(calls.every(c=>!('app_secret' in c.params.params)&&!('token' in c.params.params)))
 })

@@ -3,7 +3,7 @@ import json
 from enum import Enum
 from pathlib import Path
 
-_CONTRACT = json.loads((Path(__file__).resolve().parents[3] / 'contracts/catalog.json').read_text(encoding='utf-8'))
+_CONTRACT = json.loads((Path(__file__).with_name('contract.json')).read_text(encoding='utf-8'))
 
 class FieldStatus(str, Enum):
     AVAILABLE = _CONTRACT['fieldStatus']['AVAILABLE']

@@ -1,30 +1,33 @@
 <script setup>
 import {SettingsAction} from '../../extension-contracts.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
-import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
+import {ref,computed,defineAsyncComponent,onMounted,onBeforeUnmount} from 'vue'
 import {ChevronRight} from 'lucide-vue-next'
 import UiDialog from '../../components/ui/UiDialog.vue'
 import UiTabs from '../../components/ui/UiTabs.vue'
 import UiSelect from '../../components/ui/UiSelect.vue'
-import QobuzSettings from '../shared/QobuzSettings.vue'
+import {providerSettings} from '../shared/catalog/provider-settings.js'
 import {dispatch} from '../dispatch.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 import {metadataSourceLabel} from '../../metadata-source-labels.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
 const providerDetails=ref([]),providerPath=ref(''),providerErrors=ref({})
-const tabs=[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Providers'},{id:'qobuz',label:'Qobuz 连接设置'}]
-const qobuzSettings=ref(null),qobuzVisited=ref(false)
-const dialogBusy=computed(()=>busy.value||Boolean(qobuzSettings.value?.busy))
-function selectTab(id){if(!dialogBusy.value){tab.value=id;if(id==='qobuz')qobuzVisited.value=true}}
+const settingsTabs=computed(()=>providerDetails.value.filter(p=>p.settings&&providerSettings[p.settings]).map(p=>({id:'provider:'+p.id,provider:p.id,label:providerSettings[p.settings].label,settings:p.settings})))
+const tabs=computed(()=>[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Providers'},...settingsTabs.value])
+const settingsComponents=Object.fromEntries(Object.entries(providerSettings).map(([id,entry])=>[id,defineAsyncComponent(entry.component)]))
+const settingsRefs=ref({}),visited=ref([])
+const currentSettings=computed(()=>settingsRefs.value[tab.value])
+const dialogBusy=computed(()=>busy.value||Object.values(settingsRefs.value).some(component=>Boolean(component?.busy)))
+function selectTab(id){if(!dialogBusy.value&&tabs.value.some(t=>t.id===id)){tab.value=id;if(!visited.value.includes(id))visited.value.push(id)}}
 function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.sourceLabel||providerDetails.value.find(p=>p.id===id)?.label||metadataSourceLabel(id)}
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))
 const call=(action,params={})=>dispatch('metadata-manager',action,params,controller.signal)
-const qobuzRequest=(action,params,signal)=>dispatch('metadata-manager',({[SettingsAction.GET]:MetadataAction.QOBUZ_SETTINGS_GET,[SettingsAction.SAVE]:MetadataAction.QOBUZ_SETTINGS_SAVE,[SettingsAction.DISCOVER]:MetadataAction.QOBUZ_SETTINGS_DISCOVER,[SettingsAction.TEST]:MetadataAction.QOBUZ_SETTINGS_TEST})[action],params,signal)
+const providerRequest=(provider,action,params,signal)=>dispatch('metadata-manager',MetadataAction.PROVIDER_SETTINGS,{provider,action,params},signal)
 async function run(action,params={}){
   busy.value=true;error.value='';status.value=''
-  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';providerErrors.value=result.providerErrors||{};if(action===SettingsAction.SAVE)status.value='已保存';else if(action===MetadataAction.PROVIDERS_RELOAD)status.value='已重新加载'}
+  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';providerErrors.value=result.providerErrors||{};if(!tabs.value.some(t=>t.id===tab.value))tab.value='profile';if(action===SettingsAction.SAVE)status.value='已保存';else if(action===MetadataAction.PROVIDERS_RELOAD)status.value='已重新加载'}
   catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted)busy.value=false}
 }
 function move(values,i,step){const j=i+step;if(j<0||j>=values.length)return;[values[i],values[j]]=[values[j],values[i]];status.value=''}
@@ -38,7 +41,7 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
 <template>
   <UiDialog :model-value="true" title="Metadata Manager" :busy="dialogBusy" dialog-class="metadata-settings-dialog" @update:model-value="v=>{if(!v)emit('close')}">
     <UiTabs class="mm-tabs" :items="tabs" :model-value="tab" id-prefix="mm" label="Metadata Manager 设置" :disabled="dialogBusy" @update:model-value="selectTab"/>
-    <section v-show="tab==='qobuz'" id="mm-panel-qobuz" role="tabpanel" aria-labelledby="mm-tab-qobuz"><QobuzSettings v-if="qobuzVisited" ref="qobuzSettings" :request="qobuzRequest" metadata-only embedded/></section>
+    <section v-for="entry in settingsTabs" v-show="tab===entry.id" :key="entry.id" :id="'mm-panel-'+entry.id" role="tabpanel" :aria-labelledby="'mm-tab-'+entry.id"><component v-if="visited.includes(entry.id)" :is="settingsComponents[entry.settings]" :ref="component=>{if(component)settingsRefs[entry.id]=component;else delete settingsRefs[entry.id]}" :request="(action,params,signal)=>providerRequest(entry.provider,action,params,signal)" v-bind="providerSettings[entry.settings].props" embedded/></section>
     <section v-show="tab==='providers'" id="mm-panel-providers" role="tabpanel" aria-labelledby="mm-tab-providers">
       <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p></div><span class="muted small">{{p.enabled?'已启用':'已停用'}}</span></section>
       <p v-for="(message,file) in providerErrors" :key="file" class="error-text small" role="alert">{{file}}：{{message}}</p>
@@ -63,8 +66,8 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
       <p class="muted small">单项获取默认选中首选平台，获取本页和批量补全按此顺序获取。</p>
     </template><p v-else-if="busy" class="muted">正在加载…</p>
     </section>
-    <p v-if="error&&tab!=='qobuz'" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run(SettingsAction.GET)">重试</button></p><p v-if="status&&tab!=='qobuz'" class="muted" role="status">{{status}}</p>
-    <template #footer><button v-if="tab==='profile'" class="btn" :disabled="dialogBusy||!factoryProfile" @click="profile=copy(factoryProfile);status=''">恢复默认</button><button class="btn" :disabled="dialogBusy" @click="emit('close')">关闭</button><button v-if="tab==='profile'" class="btn primary" :disabled="dialogBusy||!profile" @click="run(SettingsAction.SAVE,{profile})">保存</button><button v-if="tab==='qobuz'" class="btn primary" :disabled="dialogBusy||!qobuzSettings?.saved" @click="qobuzSettings?.save()">{{qobuzSettings?.busy==='save'?'保存中…':'保存'}}</button></template>
+    <p v-if="error&&!tab.startsWith('provider:')" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run(SettingsAction.GET)">重试</button></p><p v-if="status&&!tab.startsWith('provider:')" class="muted" role="status">{{status}}</p>
+    <template #footer><button v-if="tab==='profile'" class="btn" :disabled="dialogBusy||!factoryProfile" @click="profile=copy(factoryProfile);status=''">恢复默认</button><button class="btn" :disabled="dialogBusy" @click="emit('close')">关闭</button><button v-if="tab==='profile'" class="btn primary" :disabled="dialogBusy||!profile" @click="run(SettingsAction.SAVE,{profile})">保存</button><button v-if="tab.startsWith('provider:')" class="btn primary" :disabled="dialogBusy||!currentSettings?.saved" @click="currentSettings?.save()">{{currentSettings?.busy==='save'?'保存中…':'保存'}}</button></template>
   </UiDialog>
 </template>
 <style scoped>

@@ -317,8 +317,8 @@ class ApiTests(unittest.TestCase):
 
     def test_extension_registration_can_be_removed(self):
         from unittest.mock import patch
-        from backend.extensions.registry import EXTENSIONS
-        with patch.dict(EXTENSIONS,clear=True): app=create_app(dict(self.app.config))
+        from backend.extensions.registry import discover_extensions
+        with patch('backend.extensions.registry.discover_extensions',return_value={}): app=create_app(dict(self.app.config))
         self.addCleanup(app.extensions['streaming'].close)
         client=app.test_client();h={'Authorization':'Bearer '+self.token}
         self.assertEqual(client.get('/api/extensions',headers=h).json,[])
@@ -326,23 +326,23 @@ class ApiTests(unittest.TestCase):
 
     def test_extension_management_persistence_and_registration(self):
         from unittest.mock import patch
-        from backend.extensions.registry import EXTENSIONS
+        from backend.extensions.registry import discover_extensions
         h={'Authorization':'Bearer '+self.token};url='/api/extensions/manage';params={'trackId':self.track['id']}
         config=self.lib.config()
         self.assertEqual(self.c.get(url).status_code,401)
         self.assertEqual(self.c.put(url+'/demo',json={'enabled':False}).status_code,401)
-        self.assertEqual(len(self.c.get(url,headers=h).json),len(EXTENSIONS))
+        self.assertEqual(len(self.c.get(url,headers=h).json),len(discover_extensions()))
         self.assertEqual(self.c.put(url+'/unknown',headers=h,json={'enabled':False}).status_code,404)
         self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':'false'}).status_code,400)
         self.assertEqual(self.c.put(url+'/demo',headers=h,json={'enabled':False}).json[0],{'id':'demo','enabled':False,'state':'disabled'})
         self.assertNotIn('demo',self.c.get('/api/extensions',headers=h).json)
         self.assertEqual(self.dispatch('demo','track.info',params,h).status_code,404)
         self.assertEqual(self.lib.config(),config)
-        calls=[];factory=EXTENSIONS['demo']
+        calls=[];factories=discover_extensions();factory=factories['demo']
         def tracked_factory(library):
             calls.append(library)
             return factory(library)
-        with patch.dict(EXTENSIONS,{'demo':tracked_factory}): app=create_app(dict(self.app.config))
+        with patch('backend.extensions.registry.discover_extensions',return_value={**factories,'demo':tracked_factory}): app=create_app(dict(self.app.config))
         self.assertEqual(calls,[])
         self.addCleanup(app.extensions['streaming'].close);c=app.test_client()
         self.assertFalse(any(b.startswith('extension_') for b in app.blueprints))

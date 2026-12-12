@@ -9,7 +9,8 @@ import {readFile} from 'node:fs/promises'
 import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
 import {metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {loadExtensions,registeredPages,registeredActions} from '../frontend/src/extensions/registry.js'
-await loadExtensions()
+import {extensionEntries} from './extension-fixture.mjs'
+await loadExtensions(await extensionEntries())
 
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const confirmationSource=await readFile(new URL('../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')

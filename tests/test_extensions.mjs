@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {loadExtensions,readExtensionDeclarations,extensionLoadError,registeredActions,registeredPages,pageContext,extensionName,explicitPageRoutes} from '../frontend/src/extensions/registry.js'
 
-await loadExtensions()
+import {extensionEntries} from './extension-fixture.mjs'
+await loadExtensions(await extensionEntries())
 
 const src=file=>readFile(new URL('../frontend/src/extensions/'+file,import.meta.url),'utf8')
 const ref=value=>({value})
@@ -453,7 +454,7 @@ test('Metadata Manager contributes settings only at plugin management, independe
   const management=await src('ExtensionSettings.vue'),host=await src('ExtensionHost.vue'),panel=await src('shared/catalog/MetadataPanel.vue'),wrapper=await src('metadata-manager/MetadataSettings.vue')
   assert.match(management,/actions\(Mount.EXTENSION_SETTINGS\)/);assert.match(management,/a.extensionId===item.id&&item.state==='enabled'/);assert.match(management,/@click="open\(action,\{\}\)"/)
   assert.match(host,/<component v-if="active\?\.action.ownsDialog&&active.component"/);assert.match(host,/<UiDialog v-else/)
-  assert.match(wrapper,/<QobuzSettings[^>]*metadata-only/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
+  assert.match(wrapper,/settingsComponents\[entry.settings\]/);assert.doesNotMatch(wrapper,/QobuzSettings|qobuzRequest/);assert.doesNotMatch(panel,/QobuzSettings|settingsOpen|Qobuz 设置/)
   const f=await hostFixture();f.access(true);f.calls[0].resolve(['metadata-manager']);await flush();const [settings]=f.host.actions('extension.settings');const opened=f.host.open(settings,{});f.loads[0].resolve({default:'settings component'});await opened;assert.equal(f.host.active.value.component,'settings component');f.host.active.value.dismiss();assert.equal(f.host.active.value,null);f.access(false)
 })
 
@@ -517,4 +518,18 @@ test('declaration import rejection and malformed manifest are isolated from vali
  assert.deepEqual(result.extensions,[valid]);assert.match(result.errors.broken,/manifest startup failed/);assert.match(result.errors.invalid,/Invalid extension declaration/)
  assert.equal(extensionLoadError('demo'),'');assert.equal(registeredActions(['demo'],'track.actions').length,2)
  assert.equal(registeredPages(['flac-manager']).length,1)
+})
+
+test('physical removal and new declarations need no fixed frontend registry entries',async()=>{
+  const {mkdtemp,writeFile,copyFile,mkdir,rm}=await import('node:fs/promises')
+  const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {pathToFileURL}=await import('node:url')
+  const root=await mkdtemp(join(tmpdir(),'resonance-no-plugins-'))
+  try{
+    await writeFile(join(root,'package.json'),'{"type":"module"}')
+    await copyFile(new URL('../frontend/src/extensions/registry.js',import.meta.url),join(root,'registry.js'))
+    const url=pathToFileURL(root+'/');const empty=await import(url.href+'registry.js?empty')
+    await empty.loadExtensions(await extensionEntries(url));assert.deepEqual(empty.registeredPages(['demo']),[]);assert.deepEqual(empty.explicitPageRoutes(),[]);assert.equal(empty.extensionLoadError('demo'),'')
+    await mkdir(join(root,'fresh'));await writeFile(join(root,'fresh/index.js'),`export default {id:'fresh',name:'Fresh',pages:[{id:'main',component:()=>null}]}`)
+    const fresh=await import(url.href+'registry.js?fresh');await fresh.loadExtensions(await extensionEntries(url));assert.equal(fresh.registeredPages(['fresh'])[0].extensionId,'fresh')
+  }finally{await rm(root,{recursive:true,force:true})}
 })
