@@ -1,3 +1,5 @@
+import {ID as qobuzID} from '../frontend/src/extensions/qobuz_downloader/index.js'
+import {ID as metadataID} from '../frontend/src/extensions/online_metadata_manager/index.js'
 import {SettingsAction} from '../frontend/src/extension-contracts.js'
 import {MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import test from 'node:test'
@@ -7,31 +9,31 @@ import {loadExtensions,registeredPages,registeredActions,extensionName,pageConte
 import {extensionEntries} from './extension-fixture.mjs'
 await loadExtensions(await extensionEntries())
 
-import {activeStates,writeStates,publishStates,stepFor,queueRows} from '../frontend/src/extensions/qobuz/workspace.js'
+import {activeStates,writeStates,publishStates,stepFor,queueRows} from '../frontend/src/extensions/qobuz_downloader/workspace.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
-const source=async name=>(await readFile(new URL('../frontend/src/extensions/'+(name==='QobuzSettings'?'shared/catalog/providers/qobuz/Settings.vue':'qobuz/'+name+'.vue'),import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const source=async name=>(await readFile(new URL('../frontend/src/extensions/'+(name==='QobuzSettings'?'shared/catalog/providers/qobuz/Settings.vue':'qobuz_downloader/'+name+'.vue'),import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 async function fixture(name,vars,dispatch,extra={}){
   let mounted,unmounted;const emitted=[]
   const props={...extra.props}
   if(name==='QobuzSettings'){
-    const path=props.metadataOnly?'metadata-manager/MetadataSettings.vue':'qobuz/QobuzPage.vue'
+    const path=props.metadataOnly?'online_metadata_manager/MetadataSettings.vue':'qobuz_downloader/QobuzPage.vue'
     const text=await readFile(new URL('../frontend/src/extensions/'+path,import.meta.url),'utf8')
     const name=props.metadataOnly?'providerRequest':'call'
     const definition=text.split('\n').find(line=>line.startsWith('const '+name+'='))
     assert.ok(definition);assert.match(text,props.metadataOnly?/providerRequest\(entry.provider,action,params,signal\)/:/:request="call"/)
-    const request=new Function('dispatch','controller','SettingsAction','MetadataAction',definition+';return '+name)(dispatch,new AbortController(),SettingsAction,MetadataAction)
+    const request=new Function('ID','dispatch','controller','SettingsAction','MetadataAction',definition+';return '+name)(props.metadataOnly?metadataID:qobuzID,dispatch,new AbortController(),SettingsAction,MetadataAction)
     props.request=props.metadataOnly?(action,params,signal)=>request('qobuz',action,params,signal):request
   }
-  const deps={SettingsAction,MetadataAction,ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
+  const deps={ID:qobuzID,SettingsAction,MetadataAction,ref,computed,inject:()=>ref(null),activeStates,writeStates,publishStates,stepFor,queueRows,onMounted:f=>mounted=f,onBeforeUnmount:f=>unmounted=f,dispatch,
     defineProps:()=>props,defineExpose:()=>{},defineEmits:()=> (...a)=>emitted.push(a),
     useLibrary:()=>({start:async()=>{},fail:()=>{}}),useRouter:()=>({push:()=>{}}),setTimeout:()=>0,clearTimeout:()=>{},...extra.deps}
   const state=new Function(...Object.keys(deps),await source(name)+'\nreturn {'+vars+'}')(...Object.values(deps))
   return {state,mounted,unmounted,emitted}
 }
 test('Qobuz is a context-free independently managed navigation page',()=>{
-  const [page]=registeredPages(['qobuz']);assert.equal(page.path,'/extensions/qobuz/download');assert.equal(page.navigation,true)
-  assert.deepEqual(pageContext(page,{}),{});assert.equal(extensionName('qobuz'),'Qobuz Downloader');assert.deepEqual(registeredActions(['qobuz'],'album.actions'),[])
-  assert.equal(registeredPages(['demo']).some(p=>p.extensionId==='qobuz'),false)
+  const [page]=registeredPages(['qobuz_downloader']);assert.equal(page.path,'/extensions/qobuz_downloader/download');assert.equal(page.navigation,true)
+  assert.deepEqual(pageContext(page,{}),{});assert.equal(extensionName('qobuz_downloader'),'Qobuz Downloader');assert.deepEqual(registeredActions(['qobuz_downloader'],'album.actions'),[])
+  assert.equal(registeredPages(['demo']).some(p=>p.extensionId==='qobuz_downloader'),false)
 })
 test('page downloads only explicitly selected tracks and never cancels on unmount',async()=>{
   const calls=[];let pending
@@ -120,7 +122,7 @@ test('completed tasks never take initial focus and remain available only in hist
 });
 
 test('page actions use the existing title row, with no separate toolbar, and history remains separate',async()=>{
-  const text=await readFile(new URL('../frontend/src/extensions/qobuz/QobuzPage.vue',import.meta.url),'utf8');const template=text.split('<template>')[1];assert.match(template,/<Teleport v-if="headerActions" :to="headerActions"><div class="qd-header-actions">[\s\S]*?新建任务[\s\S]*?<\/div><\/Teleport>\s*<section class="panel qd-panel">\s*<UiStepper/);assert.match(text,/inject\('extensionPageActions'\)/);assert.doesNotMatch(text,/qd-page-actions/);assert.match(template,/v-for="group in taskGroups"/);assert.doesNotMatch(text,/qd-toolbar/);
+  const text=await readFile(new URL('../frontend/src/extensions/qobuz_downloader/QobuzPage.vue',import.meta.url),'utf8');const template=text.split('<template>')[1];assert.match(template,/<Teleport v-if="headerActions" :to="headerActions"><div class="qd-header-actions">[\s\S]*?新建任务[\s\S]*?<\/div><\/Teleport>\s*<section class="panel qd-panel">\s*<UiStepper/);assert.match(text,/inject\('extensionPageActions'\)/);assert.doesNotMatch(text,/qd-page-actions/);assert.match(template,/v-for="group in taskGroups"/);assert.doesNotMatch(text,/qd-toolbar/);
 });
 
 
@@ -134,5 +136,5 @@ test('completed publication scans only its saved destination including multi-dis
 test('metadata-only settings use Metadata Manager dispatch independently and never require a secret',async()=>{
   const calls=[];const dispatch=async(id,action,params)=>{calls.push({id,action,params});return params.action.endsWith('get')?{app_id:'123456789',has_secret:false,has_token:true,max_retries:5,retry_delay:2}:params.action.endsWith('test')?{language:'ja'}:params.params}
   const {state,mounted}=await fixture('QobuzSettings','form,test,save,params',dispatch,{props:{metadataOnly:true,target:'album'}})
-  await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='metadata-manager'&&c.action==='provider.settings'&&c.params.provider==='qobuz'));assert.ok(calls.every(c=>!('app_secret' in c.params.params)&&!('token' in c.params.params)))
+  await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='online_metadata_manager'&&c.action==='provider.settings'&&c.params.provider==='qobuz'));assert.ok(calls.every(c=>!('app_secret' in c.params.params)&&!('token' in c.params.params)))
 })

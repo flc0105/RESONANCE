@@ -10,9 +10,9 @@ from backend.album_meta import save_meta
 from backend.library import Library
 from backend.track_meta import album_tracks, credit_values, split_credit_names, saved, transfer
 from backend.effective_metadata import track_tags
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.catalog.track_credits import match as _match
-from backend.extensions.qobuz.tagging import values as qobuz_tag_values
+from backend.extensions.qobuz_downloader.tagging import values as qobuz_tag_values
 from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
 
 

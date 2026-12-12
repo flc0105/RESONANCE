@@ -7,10 +7,10 @@ from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from ...audio_info import tag_fields
-from ...sources import mora_track_identity, mora_local_track_id
+from ...sources import mora_track_identity, mora_local_track_id, MORA_PRODUCT
 from .identifiers import MORA_PAGE_HOSTS, validate_https_url, mora_product_url, mora_product_ref
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
-from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
+from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, audio_differences, DURATION_TOLERANCE_SECONDS
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':['title','musicTitle']}, title_fallback='')
@@ -136,6 +136,43 @@ def duration_compatible(local, remote):
 def pair_compatible(row, track, summary):
     return (audio_matches(row, summary) and audio_matches(row, audio_spec(track))
             and duration_compatible(row.get('duration'), track.get('duration')))
+
+
+def original_product_differences(local, candidate, product):
+    """Same-source uniquely paired native tracks; no positional guess."""
+    rows = local.get('trackRows', [])
+    if not rows or {row['source'].casefold() for row in rows} != {'mora'}:
+        return []
+    data = (product.data if product is not None and product.raw == candidate['raw']
+            and product.cfg.get('handlers', {}).get('decode', 'json.decode') == 'mora.decode'
+            else parse_metadata(candidate['raw']))
+    remote = [track for track in (data.get('trackList') or []) if isinstance(track, dict)]
+    pairs = native_pairs(rows, remote, row_identity, lambda track: mora_track_identity(track.get('materialNo')))
+    differences = []
+    summary = audio_spec(data)
+    package_format = positive(data.get('mediaFormatNo'))
+    for row, track in pairs:
+        original = set(tag_fields(json.loads(row.get('tags') or '[]')).get(MORA_PRODUCT, ())) - {''}
+        linked = track.get('distPartNo')
+        item = dict(trackId=row['id'], title=row['title'])
+        if len(original) == 1 and linked and next(iter(original)) != str(linked):
+            differences.append(dict(item, field='product', original=next(iter(original)), linked=str(linked)))
+        # Track facts take precedence. Zero is unknown, and an explicitly
+        # different delivery format must not inherit package specifications.
+        detail = audio_spec(track)
+        track_format = positive(track.get('mediaFormatNo'))
+        spec = detail
+        if not track_format or track_format == package_format:
+            spec = dict(codec=detail['codec'] or summary['codec'], **{
+                key: positive(detail[key]) or positive(summary[key])
+                for key in ('bits', 'rate', 'channels')})
+        codec = spec.get('codec')
+        local_codec = str(row.get('codec') or '').upper()
+        if codec and local_codec and local_codec != ('AAC' if codec == 'AAC-LC' else codec):
+            differences.append(dict(item, field='codec', original=local_codec, linked=codec))
+        fields = ('rate', 'channels') if local_codec == 'AAC' or codec == 'AAC-LC' else ('bits', 'rate', 'channels')
+        differences.extend(dict(item, **difference) for difference in audio_differences(row, spec, fields=fields, number=positive))
+    return differences
 
 
 def best_guess(local, rows, summary, tracks):

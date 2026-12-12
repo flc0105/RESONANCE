@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from backend.library import Library
 from backend.lyrics import resolve, lyric_filename, save_lyric_offset
-from backend.extensions.online_lyrics import provider as online
+from backend.extensions.netease_lyrics import provider as online
 
 # Synthetic fixtures; no actual song lyrics or live requests in tests.
 DATA = {'lrc':{'version':7,'lyric':'[ar:remote]\n[00:01.239] 原文 \n[00:02:50]次の行\n[00:03.000]\n[00:03.000]\n[00:04.001][00:07.000]multi\n[00:05]ignored\n[00:06.9999]終'},'tlyric':{'lyric':'[00:01.239]译文\n[00:02.500]下一行\n[00:03.000]\n[00:04.001]多时间戳\n[00:06.9999]结束'},'lyricUser':{'nickname':'author'},'transUser':{'nickname':'translator'}}
@@ -43,11 +43,11 @@ class SaveTests(unittest.TestCase):
         ctx=ctx or online.context(self.lib,'track')
         return online.save(self.lib,'track',text,ctx['existing'],ctx['directory'],ctx['filename'])
     def test_extension_state_and_local_lyrics_independence(self):
-        from backend.extensions.online_lyrics.service import OnlineLyrics
+        from backend.extensions.netease_lyrics.service import OnlineLyrics
         from backend.extensions.state import ExtensionState
-        state = ExtensionState(self.lib.data/'lyrics-extensions.json', {'online-lyrics': OnlineLyrics}, self.lib)
+        state = ExtensionState(self.lib.data/'lyrics-extensions.json', {'netease_lyrics': OnlineLyrics}, self.lib)
         def dispatch(action, **params):
-            return state.dispatch('online-lyrics', action, {'trackId':'track', **params})
+            return state.dispatch('netease_lyrics', action, {'trackId':'track', **params})
         ctx = dispatch('online-context')
         with patch.object(online, 'search', return_value=[]) as call:
             self.assertEqual(dispatch('search', keyword='test'), {'items':[]})
@@ -61,7 +61,7 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(local['lines'][0]['translation'], '译文')
         with patch.object(online, 'lyric_json', return_value=DATA):
             self.assertEqual(dispatch('check-update')['state'], 'current')
-        state.set_enabled('online-lyrics', False)
+        state.set_enabled('netease_lyrics', False)
         self.assertEqual(state.available(), [])
         with patch.object(online, 'search') as call:
             for action in ('online-context','search','preview','check-update','save'):
@@ -71,9 +71,9 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(self.dest.read_bytes(), EXPECTED.encode())
         save_lyric_offset(self.lib,'track',250)
         self.assertEqual(resolve(self.lib,'track')['offset_ms'],250)
-        restarted = ExtensionState(state.path, {'online-lyrics': OnlineLyrics}, self.lib)
+        restarted = ExtensionState(state.path, {'netease_lyrics': OnlineLyrics}, self.lib)
         self.assertEqual(restarted.available(), [])
-        state.set_enabled('online-lyrics', True)
+        state.set_enabled('netease_lyrics', True)
         self.assertEqual(dispatch('online-context')['filename'], ctx['filename'])
         self.assertEqual(hashlib.sha256(self.audio.read_bytes()).digest(),self.digest)
 
@@ -159,9 +159,9 @@ class OnlineLyricsApiTests(unittest.TestCase):
             client=app.test_client();h={'Authorization':'Bearer '+'x'*32};path='/api/lyrics/track'
             def dispatch(action, params=None, headers=h):
                 return client.post('/api/extensions/dispatch', headers=headers, json={
-                    'extension':'online-lyrics','action':action,'params':{'trackId':'track',**(params or {})}})
+                    'extension':'netease_lyrics','action':action,'params':{'trackId':'track',**(params or {})}})
             self.assertEqual(dispatch('search',{'keyword':'Artist - Title'},headers={}).status_code,401)
-            self.assertIn('online-lyrics',client.get('/api/extensions',headers=h).json)
+            self.assertIn('netease_lyrics',client.get('/api/extensions',headers=h).json)
             self.assertEqual(client.put(path+'/offset',json={'offset_ms':250}).status_code,401)
             self.assertEqual(client.put(path+'/offset',headers=h,json={'offset_ms':False}).status_code,400)
             self.assertEqual(client.put('/api/lyrics/missing/offset',headers=h,json={'offset_ms':250}).status_code,404)
@@ -187,7 +187,7 @@ class OnlineLyricsApiTests(unittest.TestCase):
             self.assertTrue(any(line.get('translation') for line in local['lines']))
             toggle='/api/extensions/manage/online-lyrics'
             self.assertEqual(client.put(toggle,headers=h,json={'enabled':False}).status_code,200)
-            self.assertNotIn('online-lyrics',client.get('/api/extensions',headers=h).json)
+            self.assertNotIn('netease_lyrics',client.get('/api/extensions',headers=h).json)
             with patch.object(online,'search') as search:
                 for action in ('online-context','search','preview','check-update','save'):
                     self.assertEqual(dispatch(action).status_code,404)

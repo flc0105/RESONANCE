@@ -1,24 +1,31 @@
-// Explicit lightweight declarations; a rejected module is isolated from the rest.
-export async function readExtensionDeclarations(entries){
-  const results=await Promise.all(Object.entries(entries).map(async ([id,load])=>{
+// The manifest owns registration identity; index.js contributes executable UI only.
+export async function readExtensionDeclarations(entries,manifests){
+  const specs=Object.entries(manifests)
+  const results=await Promise.all(specs.map(async ([path,spec])=>{
+    const id=path.split('/').at(-2),{name,order=100}=spec||{}
     try{
-      const extension=(await load()).default
-      if(extension?.id!==id||typeof extension.name!=='string'||!Array.isArray(extension.actions||[])||!Array.isArray(extension.pages||[]))throw new Error('Invalid extension declaration')
-      if(!(extension.actions||[]).every(a=>a&&typeof a.id==='string'&&typeof a.mount==='string'&&(a.when===undefined||typeof a.when==='function')&&(typeof a.execute==='function'||typeof a.component==='function'||typeof a.page==='string'))||
-        !(extension.pages||[]).every(p=>p&&typeof p.id==='string'&&typeof p.component==='function'&&(p.path===undefined||typeof p.path==='string')))throw new Error('Invalid extension declaration')
-      return {extension}
+      if(typeof id!=='string'||!/^[a-z][a-z0-9_]*$/.test(id)||spec?.id!==id||typeof name!=='string'||!name.trim()||!Number.isInteger(order)||Object.keys(spec).some(k=>!['id','name','order'].includes(k)))throw new Error('Invalid extension declaration')
+      if(specs.filter(([other])=>other.split('/').at(-2)===id).length!==1)throw new Error('Duplicate extension identity')
+      const load=entries[`./${id}/index.js`]
+      if(!load)throw new Error('Extension entry unavailable')
+      const module=await load()
+      if(module.ID!==id||module.NAME!==name)throw new Error('Extension entry identity mismatch')
+      const contribution=module.default
+      if(!contribution||!Array.isArray(contribution.actions||[])||!Array.isArray(contribution.pages||[]))throw new Error('Invalid extension declaration')
+      if(!(contribution.actions||[]).every(a=>a&&typeof a.id==='string'&&typeof a.mount==='string'&&(a.when===undefined||typeof a.when==='function')&&(typeof a.execute==='function'||typeof a.component==='function'||typeof a.page==='string'))||
+        !(contribution.pages||[]).every(p=>p&&typeof p.id==='string'&&typeof p.component==='function'&&(p.path===undefined||typeof p.path==='string')))throw new Error('Invalid extension declaration')
+      return {extension:{...contribution,id,name,order}}
     }catch(e){return {id,error:e?.message||String(e)}}
   }))
-  return {extensions:results.filter(r=>r.extension).map(r=>r.extension).sort((a,b)=>(a.order??100)-(b.order??100)),errors:Object.fromEntries(results.filter(r=>!r.extension).map(r=>[r.id,r.error]))}
+  return {extensions:results.filter(r=>r.extension).map(r=>r.extension).sort((a,b)=>a.order-b.order||(a.id<b.id?-1:a.id>b.id?1:0)),errors:Object.fromEntries(results.filter(r=>!r.extension).map(r=>[r.id,r.error])),names:Object.fromEntries(specs.filter(([path,spec])=>spec?.id===path.split('/').at(-2)&&typeof spec.name==='string'&&spec.name.trim()).map(([,spec])=>[spec.id,spec.name]))}
 }
-let extensions=[],errors={},loading
-export function loadExtensions(entries=import.meta.glob('./*/index.js')){
-  const loaders=Object.fromEntries(Object.entries(entries).map(([path,load])=>[path.split('/')[1],load]))
-  return loading??=(readExtensionDeclarations(loaders).then(result=>{extensions=result.extensions;errors=result.errors}))
+let extensions=[],errors={},names={},loading
+export function loadExtensions({entries=import.meta.glob('./*/index.js'),manifests=import.meta.glob('../../../backend/extensions/*/extension.json',{eager:true,import:'default'})}={}){
+  return loading??=(readExtensionDeclarations(entries,manifests).then(result=>{extensions=result.extensions;errors=result.errors;names=result.names}))
 }
 export function extensionLoadError(id){return Object.hasOwn(errors,id)?errors[id]:''}
 
-export function extensionName(id){return extensions.find(extension=>extension.id===id)?.name||id}
+export function extensionName(id){return Object.hasOwn(names,id)?names[id]:id}
 
 export function registeredActions(availableIds,mount,context){
   return extensions.filter(extension=>availableIds.includes(extension.id))

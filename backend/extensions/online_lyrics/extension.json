@@ -1,6 +1,0 @@
-{
-  "id": "online-lyrics",
-  "module": ".online_lyrics.service",
-  "factory": "OnlineLyrics",
-  "order": 70
-}

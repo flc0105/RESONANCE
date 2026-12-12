@@ -11,7 +11,7 @@ from backend.extensions.catalog.results import CatalogError
 from backend.library import Library
 from backend.album_meta import save_meta, relocate_meta
 
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 
 
 MORA_URL = 'https://mora.jp/package/43000074/TCJPR0000393903/'

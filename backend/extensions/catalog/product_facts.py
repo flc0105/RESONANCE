@@ -200,6 +200,12 @@ def audio_compatible(local, remote, *, fields=('bits', 'rate', 'channels'), requ
     return True
 
 
+def audio_differences(local, remote, *, fields=('bits', 'rate', 'channels'), number=positive):
+    """Only report unequal known values, not missing evidence."""
+    return [dict(field=key, original=number(local[key]), linked=number(remote[key]))
+            for key in fields if not audio_compatible(local, remote, fields=(key,), number=number)]
+
+
 def product_upc(value):
     # Preserve the provider's representation, including leading zeros.
     if isinstance(value, (str, int)) and not isinstance(value, bool):

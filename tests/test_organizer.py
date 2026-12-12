@@ -18,16 +18,16 @@ from backend.extensions.catalog.identifiers import normalize_links
 from backend.library import Library, ident
 from backend.file_locations import relocate_files, same_location
 from backend.lyrics import save_lyric_offset, resolve
-from backend.extensions.organizer.service import AlbumOrganizer, spec_label
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.album_organizer.service import AlbumOrganizer, spec_label
+from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.state import ExtensionState
 from backend.extensions.catalog import mora
-from backend.extensions.organizer.rules import source_for, validate_rules, year_for
+from backend.extensions.album_organizer.rules import source_for, validate_rules, year_for
 from backend.sources import MORA_MARKER as MARKER, MORA_PRODUCT as PRODUCT, MORA_TRACK as TRACK
 
 
 def initial_rules():
-    return json.loads((Path(__file__).resolve().parents[1]/'backend/extensions/organizer/settings.json').read_text())['rules']
+    return json.loads((Path(__file__).resolve().parents[1]/'backend/extensions/album_organizer/settings.json').read_text())['rules']
 
 
 class OrganizerRulesTests(unittest.TestCase):
@@ -371,14 +371,14 @@ class OrganizerTests(unittest.TestCase):
         self.assertNotIn('links',self.svc.metadata_context(scope))
 
     def test_metadata_and_organizer_disable_independently(self):
-        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'metadata-manager':MetadataManager},self.lib)
+        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'online_metadata_manager':MetadataManager},self.lib)
         album={'albumId':self.lib.track(self.old)['album_id'],'field':'description'}
         state.set_enabled('organizer',False)
-        self.assertEqual(state.dispatch('metadata-manager','metadata.context',album)['album'],'Album')
+        self.assertEqual(state.dispatch('online_metadata_manager','metadata.context',album)['album'],'Album')
         with self.assertRaises(KeyError):state.dispatch('organizer','scan',{})
-        state.set_enabled('organizer',True);state.set_enabled('metadata-manager',False)
+        state.set_enabled('organizer',True);state.set_enabled('online_metadata_manager',False)
         self.assertIn('rules',state.dispatch('organizer','settings.get',{}))
-        with self.assertRaises(KeyError):state.dispatch('metadata-manager','metadata.context',album)
+        with self.assertRaises(KeyError):state.dispatch('online_metadata_manager','metadata.context',album)
         state.set_enabled('organizer',False)
 
     def test_cross_device_copy_path_and_settings(self):

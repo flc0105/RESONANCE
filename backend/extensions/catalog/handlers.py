@@ -38,12 +38,13 @@ def create_adapter(name, data_dir):
     return _invoke(_ADAPTERS[name], data_dir)
 
 
-def register_handler(name, method, *, track_filter=None, settings=None):
+def register_handler(name, method, *, track_filter=None, settings=None, original_product=None):
     if name in _HANDLERS or not callable(method):
         raise ValueError('无效或重复 Handler: '+name)
     handler = update_wrapper(partial(_invoke, method), method)
     handler.track_filter = track_filter
     handler.settings = settings
+    handler.original_product = original_product
     _HANDLERS[name] = handler
 
 
@@ -91,7 +92,7 @@ for _name, (_module, _entry) in {
     'qobuz.id': ('..qobuz_provider.product', 'qobuz_album_id'),
     'qobuz.title': ('..qobuz_provider.product', 'display_title'),
     'qobuz.position': ('..qobuz_provider.product', 'track_pos'),
-    'mora.search': ('.mora', 'catalog_search'), 'mora.metadata': ('.mora', 'catalog_candidate'),
+    'mora.search': ('.mora', 'catalog_search'),
     'apple.search': ('.apple', 'catalog_search'),
     'qobuz.search': ('.qobuz', 'catalog_search'),
     'apple.album_en': ('.apple', 'album_en'), 'apple.tracks_en': ('.apple', 'tracks_en'),
@@ -101,5 +102,8 @@ for _name, (_module, _entry) in {
 
 register_handler('apple.metadata', partial(_call_implementation, '.apple', 'catalog_candidate'),
                  track_filter=partial(_call_implementation, '.apple', 'song_rows'))
+register_handler('mora.metadata', partial(_call_implementation, '.mora', 'catalog_candidate'),
+                 original_product=partial(_call_implementation, '.mora', 'original_product_differences'))
 register_handler('qobuz.metadata', partial(_call_implementation, '.qobuz', 'catalog_candidate'),
-                 settings=('qobuz', partial(_call_implementation, '.qobuz', 'catalog_settings')))
+                 settings=('qobuz', partial(_call_implementation, '.qobuz', 'catalog_settings')),
+                 original_product=partial(_call_implementation, '.qobuz', 'original_product_differences'))

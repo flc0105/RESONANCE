@@ -1,6 +1,0 @@
-{
-  "id": "demo",
-  "module": ".demo",
-  "factory": "DemoService",
-  "order": 0
-}

@@ -1,6 +1,0 @@
-{
-  "id": "organizer",
-  "module": ".organizer.service",
-  "factory": "AlbumOrganizer",
-  "order": 50
-}

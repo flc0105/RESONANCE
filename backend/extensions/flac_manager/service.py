@@ -134,3 +134,8 @@ class Manager:
                 try: os.unlink(name)
                 except FileNotFoundError: pass
             self.lib.lock.release()
+
+
+def create(library):
+    from .actions import FlacManager
+    return FlacManager(library)

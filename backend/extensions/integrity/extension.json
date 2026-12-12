@@ -1,6 +1,0 @@
-{
-  "id": "integrity",
-  "module": ".integrity.service",
-  "factory": "IntegrityScanner",
-  "order": 10
-}

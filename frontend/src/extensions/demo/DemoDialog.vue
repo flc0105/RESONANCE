@@ -1,4 +1,5 @@
 <script setup>
+import {ID} from './index.js'
 import {ref,onMounted,onBeforeUnmount} from 'vue'
 import {quality,time} from '../../api.js'
 import {dispatch} from '../dispatch.js'
@@ -11,7 +12,7 @@ async function load(){
   const request=controller=new AbortController()
   track.value=null;loading.value=true;error.value=''
   try{
-    const data=await dispatch('demo','track.info',{trackId:props.context.trackId},request.signal)
+    const data=await dispatch(ID,'track.info',{trackId:props.context.trackId},request.signal)
     if(!request.signal.aborted)track.value=data
   }catch(e){if(!request.signal.aborted)error.value=e.message}
   finally{if(!request.signal.aborted)loading.value=false}

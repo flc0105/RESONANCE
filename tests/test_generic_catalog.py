@@ -6,7 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from backend.library import Library, atomic_json
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 
 
 class GenericCatalogTests(unittest.TestCase):
@@ -61,7 +61,7 @@ class GenericCatalogTests(unittest.TestCase):
                         self.assertEqual(svc.search_metadata(dict(params,keyword='Album'))[0]['match'],expected)
                         self.assertEqual(len(calls),before+1)  # search only; cached detail is reused
                         # Matching is shared by Organizer as well as the metadata editor.
-                        from backend.extensions.organizer.service import AlbumOrganizer
+                        from backend.extensions.album_organizer.service import AlbumOrganizer
                         org = AlbumOrganizer(lib)
                         try:
                             from unittest.mock import patch

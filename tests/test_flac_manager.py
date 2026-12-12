@@ -14,8 +14,8 @@ def picture_payload(change): return make_picture(change).write()
 def serialize(blocks):
     return b"fLaC"+b"".join(bytes([b.code | (128 if i==len(blocks)-1 else 0)])+len(b.data).to_bytes(3,"big")+b.data for i,b in enumerate(blocks))
 from backend.extensions.flac_manager.service import Manager
-from backend.extensions.mora.validators import MARKER,LAST
-from backend.extensions.mora.service import MoraScanner
+from backend.extensions.mora_tag_validator.validators import MARKER,LAST
+from backend.extensions.mora_tag_validator.service import MoraScanner
 
 @unittest.skipUnless(shutil.which('ffmpeg'),'FFmpeg for fixture')
 class ManagerTests(unittest.TestCase):
@@ -44,9 +44,9 @@ class ManagerTests(unittest.TestCase):
         from copy import deepcopy
         from backend.extensions.state import ExtensionState
         from backend.extensions.flac_manager.actions import FlacManager
-        from backend.extensions.integrity.service import IntegrityScanner
-        state=ExtensionState(self.base/'extensions.json',{'flac-manager':FlacManager,'mora':MoraScanner,'integrity':IntegrityScanner},self.lib)
-        call=lambda a,p:state.dispatch('flac-manager',a,p)
+        from backend.extensions.audio_integrity.service import IntegrityScanner
+        state=ExtensionState(self.base/'extensions.json',{'flac_manager':FlacManager,'mora':MoraScanner,'integrity':IntegrityScanner},self.lib)
+        call=lambda a,p:state.dispatch('flac_manager',a,p)
         id=self.ids[0];s=call('inspect',{'id':id});token=s['token']
         self.assertEqual(call('files',{'scope':'track','id':id})['items'][0]['id'],id)
         result=call('picture',{'id':id,'token':token,'index':2})
@@ -57,19 +57,19 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(call('directory-artwork',{'id':id,'token':token,'image':True})['base64'],self.image);cover.unlink()
         payload={'edits':[self.edit(picture={'index':2,'upload':0,'description':'dispatch'})],'images':[self.image]}
         preview=call('preview',deepcopy(payload));self.assertUnchanged()
-        self.assertEqual(state.request_limit('flac-manager','preview',1048576),32*1048576)
-        self.assertEqual(state.request_limit('flac-manager','inspect',1048576),1048576)
-        old=state.services['flac-manager']
-        state.set_enabled('flac-manager',False)
+        self.assertEqual(state.request_limit('flac_manager','preview',1048576),32*1048576)
+        self.assertEqual(state.request_limit('flac_manager','inspect',1048576),1048576)
+        old=state.services['flac_manager']
+        state.set_enabled('flac_manager',False)
         for a in old.actions:
             with self.assertRaises(KeyError):call(a,{})
-        with self.assertRaises(KeyError):state.request_limit('flac-manager','preview',1048576)
+        with self.assertRaises(KeyError):state.request_limit('flac_manager','preview',1048576)
         self.assertTrue(state.dispatch('mora','structure.validate',{'trackId':id,'token':token})['applicable'])
         self.assertIn('integrity',state.available());self.assertUnchanged()
-        state.set_enabled('flac-manager',True)
-        self.assertIsNot(state.services['flac-manager'],old)
+        state.set_enabled('flac_manager',True)
+        self.assertIsNot(state.services['flac_manager'],old)
         # A preview is owned by its live service; re-enable requires a new preview.
-        with self.assertRaises(Conflict):state.services['flac-manager'].manager.save([self.edit(picture={'index':2,'data':self.image,'description':'dispatch'})],preview['token'],True)
+        with self.assertRaises(Conflict):state.services['flac_manager'].manager.save([self.edit(picture={'index':2,'data':self.image,'description':'dispatch'})],preview['token'],True)
         self.assertUnchanged()
         preview=call('preview',deepcopy(payload))
         result=call('save',{**deepcopy(payload),'token':preview['token'],'confirmed':True})
@@ -85,7 +85,7 @@ class ManagerTests(unittest.TestCase):
             self.assertUnchanged()
     def test_multiple_comments_are_readable_but_not_editable(self):
         from backend.extensions.flac_manager.writer import plan
-        from backend.extensions.integrity.service import scan_batch
+        from backend.extensions.audio_integrity.service import scan_batch
         path = self.paths[0]
         snap = read(path)
         path.write_bytes(serialize([*snap.blocks, Block(4,encode_tags('Second', [['ARTIST','Another']]))])+self.frames)
@@ -228,7 +228,7 @@ class ManagerApiTests(unittest.TestCase):
             app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'z'*64,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')});self.addCleanup(app.extensions['streaming'].close)
             lib=app.extensions['library'];lib.set_config({'roots':[{'path':str(music)}]});lib.scan();id=lib.tracks()['items'][0]['id'];c=app.test_client();h={'Authorization':'Bearer '+'x'*32};before=f.read_bytes()
             def call(action,params,headers=h,**extra):
-                return c.post('/api/extensions/dispatch',json={'extension':'flac-manager','action':action,'params':params},headers={**headers,**extra})
+                return c.post('/api/extensions/dispatch',json={'extension':'flac_manager','action':action,'params':params},headers={**headers,**extra})
             self.assertEqual(c.get('/api/flac-manager/'+id,headers=h).status_code,404)
             self.assertEqual(call('inspect',{'id':id},{}).status_code,401)
             s=call('inspect',{'id':id}).json['data'];payload={'edits':[{'id':id,'token':s['token'],'changes':{'tags':[['TITLE','New']]}}]}
@@ -238,11 +238,11 @@ class ManagerApiTests(unittest.TestCase):
             r=call('save',{**payload,'token':token,'confirmed':True});self.assertEqual(r.status_code,200);self.assertEqual(lib.track(id)['title'],'New');self.assertNotEqual(f.read_bytes(),before)
             self.assertEqual(call('inspect',{'id':id,'padding':'x'*(1024*1024)}).status_code,413)
             big={'edits':[], 'images':['x'*(1024*1024)]}
-            declared={'X-Resonance-Extension':'flac-manager','X-Resonance-Action':'preview'}
+            declared={'X-Resonance-Extension':'flac_manager','X-Resonance-Action':'preview'}
             # The larger body reaches only the declared Action (invalid edits are 400, not 413).
             self.assertEqual(call('preview',big,**declared).status_code,400)
             self.assertEqual(call('inspect',big,**declared).status_code,400)
-            self.assertEqual(call('inspect',{'id':id,'padding':'x'*(1024*1024)},**{'X-Resonance-Extension':'flac-manager','X-Resonance-Action':'inspect'}).status_code,413)
+            self.assertEqual(call('inspect',{'id':id,'padding':'x'*(1024*1024)},**{'X-Resonance-Extension':'flac_manager','X-Resonance-Action':'inspect'}).status_code,413)
             self.assertEqual(c.put('/api/extensions/manage/flac-manager',headers=h,json={'enabled':False}).status_code,200)
             self.assertEqual(call('preview',big,**declared).status_code,404)
             self.assertEqual(call('inspect',{'id':id}).status_code,404)

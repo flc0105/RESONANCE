@@ -11,7 +11,7 @@ from backend.library import Library
 from backend.album_meta import save_meta, get_meta, save_identifiers
 from backend.track_meta import saved
 from backend.extensions.catalog.identifiers import cache_key
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 from test_track_meta import local, apple_response, apple_song
 from test_qobuz_metadata import response, AID, CFG
 
@@ -59,6 +59,104 @@ class MetadataBatchFillTests(unittest.TestCase):
     def db_state(self):
         with self.lib.db() as c:
             return tuple([tuple(r) for r in c.execute('SELECT * FROM '+table+' ORDER BY 1,2')] for table in ('album_meta','track_meta','metadata_cache','tracks'))
+
+    def test_original_mora_product_and_audio_differences_are_read_only(self):
+        from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+        tags = [(MORA_MARKER,'10006001'),(MORA_TRACK,'101'),(MORA_PRODUCT,'ORIGINAL')]
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET tags=?,bits=24,rate=96000,channels=2 WHERE id='a'",(json.dumps(tags),))
+        self.mora_data.update(mediaFormatNo=15,bitPerSample='16',samplingFreq=44100,channelConf='2')
+        self.mora_data['trackList'][0].update(materialNo=101,distPartNo='LINKED')
+        self.cache_mora()
+        before=self.db_state()
+        plan=self.preview()
+        differences=plan['originalProductDifferences']
+        self.assertEqual({d['field']:(d['original'],d['linked']) for d in differences},
+                         {'product':('ORIGINAL','LINKED'),'bits':(24,16),'rate':(96000,44100)})
+        self.assertTrue(all(d['provider']=='mora' and d['trackId']=='a' for d in differences))
+        row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        self.assertEqual(row['originalProductDifferences'],differences)
+        with patch('backend.extensions.online_metadata_manager.batch_fill.metadata_capability',return_value=None):
+            without=self.preview()
+        self.assertEqual(plan['writes'],without['writes'])
+        self.assertEqual(plan['isrcConflicts'],without['isrcConflicts'])
+        self.assertEqual(plan['signature'],without['signature'])
+        with patch('backend.extensions.online_metadata_manager.batch_fill.metadata_capability',return_value=Mock(side_effect=RuntimeError('diagnostic failure'))):
+            failed=self.preview()
+        self.assertIn('mora',failed['originalProductErrors'])
+        self.assertEqual(failed['writes'],plan['writes'])
+        self.assertEqual(failed['signature'],plan['signature'])
+        self.assertEqual(self.db_state(),before)
+        # AAC has no comparable effective bit depth; unpaired tracks are not evidence.
+        self.mora_data.update(mediaFormatNo=10,samplingFreq=96000)
+        self.mora_data['trackList'][0]['distPartNo']='ORIGINAL'
+        with self.lib.db() as c:c.execute("UPDATE tracks SET codec='AAC' WHERE id='a'")
+        self.cache_mora()
+        self.assertNotIn('originalProductDifferences',self.preview())
+        with self.lib.db() as c:c.execute("UPDATE tracks SET source='local' WHERE id='b'")
+        self.mora_data['trackList'][0]['distPartNo']='DIFFERENT';self.cache_mora()
+        self.assertNotIn('originalProductDifferences',self.preview())
+        for network in self.network:network.assert_not_called()
+
+    def test_original_mora_audio_uses_only_compatible_known_edition_facts(self):
+        from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+        tags = [(MORA_MARKER,'10006001'),(MORA_TRACK,'101'),(MORA_PRODUCT,'SAME')]
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET tags=?,codec='FLAC',bits=24,rate=96000,channels=2 WHERE id='a'",(json.dumps(tags),))
+        self.mora_data.update(mediaFormatNo=15,bitPerSample='16',samplingFreq='44100',channelConf='2')
+        track = self.mora_data['trackList'][0]
+        track.update(materialNo=101,distPartNo='SAME',mediaFormatNo='15',bitPerSample='0',samplingFreq='0')
+        self.cache_mora()
+        before=self.db_state()
+        # Zero is not an audio fact. A compatible package can supply missing values.
+        plan=self.preview()
+        self.assertEqual({d['field']:(d['original'],d['linked']) for d in plan['originalProductDifferences']},
+                         {'bits':(24,16),'rate':(96000,44100)})
+        self.assertEqual(self.db_state(),before)
+        # An explicitly different delivery format cannot borrow package audio values.
+        with self.lib.db() as c:c.execute("UPDATE tracks SET codec='AAC',bits=0,rate=48000 WHERE id='a'")
+        track.update(mediaFormatNo='10',bitPerSample='0')
+        track.pop('samplingFreq')
+        self.cache_mora()
+        self.assertNotIn('originalProductDifferences',self.preview())
+        # Direct track evidence still takes precedence.
+        track['samplingFreq']='44100';self.cache_mora()
+        differences=self.preview()['originalProductDifferences']
+        self.assertEqual({d['field']:(d['original'],d['linked']) for d in differences},{'rate':(48000,44100)})
+        for network in self.network:network.assert_not_called()
+
+    def test_original_qobuz_product_and_track_maximum(self):
+        import hashlib
+        original='original123'
+        with self.lib.db() as c:
+            for tid,track in [('a','12'),('b','99')]:
+                tags=[('COMMENT','https://play.qobuz.com/album/'+original),('ALBUMID',original),('TRACKID',track)]
+                c.execute("UPDATE tracks SET source='qobuz',tags=?,bits=24,rate=96000,channels=2 WHERE id=?",(json.dumps(tags),tid))
+        adapter=self.svc.metadata.adapter('qobuz');adapter.connection.save_settings(CFG)
+        data,raw,ctx=response()
+        data['tracks']['items'][0].update(maximum_bit_depth=16,maximum_sampling_rate=44.1,maximum_channel_count=2)
+        def cache():
+            raw=json.dumps(data).encode();ctx['catalog_sha256']=hashlib.sha256(raw).hexdigest();adapter.cache.save(CFG,AID,raw,ctx)
+        cache();before=self.db_state()
+        differences=self.preview()['originalProductDifferences']
+        self.assertEqual({d['field']:(d['original'],d['linked']) for d in differences},
+                         {'product':(original,AID),'bits':(24,16),'rate':(96000,44100)})
+        self.assertTrue(all(d.get('trackId')=='a' and d.get('linkedMaximum') for d in differences if d['field']!='product'))
+        self.assertEqual(self.db_state(),before)
+        data['tracks']['items'][0].update(maximum_bit_depth=24,maximum_sampling_rate=192)
+        cache()
+        self.assertEqual([d['field'] for d in self.preview()['originalProductDifferences']],['product'])
+        for network in self.network:network.assert_not_called()
+
+    def test_manual_complete_without_any_product_association(self):
+        album=dict(description='Description',release_date='2020-01-01',copyright='Rights',record_label='Label',genre=['Rock'],release_type='Album')
+        track=dict(composer=['C'],lyricist=['L'],arranger=['A'],producer=['P'],copyright=['Rights'],genre=['Rock'],isrc=['JPABC2512345'],release_date=['2020-01-01'])
+        save_meta(self.lib,'unlinked',album,dict.fromkeys(album,'custom'),[dict(id='c',meta=track,sources=dict.fromkeys(track,'custom'))])
+        row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='unlinked')
+        self.assertEqual(row['missing'],{'album':0,'track':0})
+        self.assertEqual(row['counts'],{'album':0,'track':0})
+        self.assertTrue(all(state=='unbound' for state in row['status'].values()))
+        for network in self.network:network.assert_not_called()
 
     def test_cache_only_list_preview_and_subset_commit(self):
         before = self.db_state()
@@ -437,7 +535,7 @@ class MetadataBatchFillTests(unittest.TestCase):
 import json, sys
 from pathlib import Path
 from backend.library import Library
-from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.online_metadata_manager.service import MetadataManager
 from unittest.mock import patch
 lib = Library(Path(sys.argv[1]), Path(sys.argv[2]))
 with patch('socket.create_connection', side_effect=AssertionError('network forbidden')), patch('socket.socket.connect', side_effect=AssertionError('network forbidden')), patch('socket.socket.connect_ex', side_effect=AssertionError('network forbidden')):
@@ -810,22 +908,21 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         fields={'album':[],'track':['composer','isrc']}
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
         self.assertEqual(row['counts'],{'album':0,'track':2});self.assertEqual(row['status'],{})
-        self.assertFalse(row.get('hasTagResult',False))
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.assertEqual({w['field']:(w['value'],w['source']) for w in plan['writes']},{'composer':(['Local C'],'tag'),'isrc':(['JPABC2512345'],'tag')})
         self.assertEqual(plan['isrcConflicts'],[]);self.assertEqual(self.db_state(),before)
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature'],
                              'applyFields':{'album':[],'track':['composer']}})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertTrue(row['hasTagResult']);self.assertEqual(row['counts'],{'album':0,'track':1})
+        self.assertEqual(row['counts'],{'album':0,'track':1})
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature']})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertTrue(row['hasTagResult']);self.assertEqual(row['counts'],{'album':0,'track':0});self.assertEqual(row['status'],{})
-        # Turning off Tag acquisition keeps saved values but restores normal classification.
+        self.assertEqual(row['counts'],{'album':0,'track':0});self.assertEqual(row['status'],{})
+        # Turning off Tag acquisition keeps saved values and missing-field classification.
         self.svc.save_settings({'profile':factory})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertFalse(row.get('hasTagResult',False));self.assertEqual(row['counts'],{'album':0,'track':0})
+        self.assertEqual(row['counts'],{'album':0,'track':0})
         self.svc.save_settings({'profile':profile})
         with self.lib.db() as c:
             self.assertEqual(saved(c,'c')['sources'],{'composer':'tag','isrc':'tag'});self.assertEqual(identifiers_for(c,'unlinked'),{})
@@ -842,7 +939,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(self.svc.get_settings({})['factoryProfile'],factory)
         for network in self.network:network.assert_not_called()
 
-    def test_tag_completion_requires_current_original_evidence(self):
+    def test_saved_tag_values_remain_valid_when_original_evidence_changes(self):
         profile={scope:{field:[] for field in fields} for scope,fields in self.svc.policy().items()}
         profile['album']['genre']=['tag'];profile['track']['composer']=['tag'];profile['track']['isrc']=['tag']
         self.svc.save_settings({'profile':profile})
@@ -857,20 +954,20 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         # Legacy saves have only a source label, not proof of Tag adoption.
         store({'genre':['Invented']},{'composer':['Invented'],'isrc':['JPABC2512345']})
         before=self.db_state()
-        self.assertFalse(row().get('hasTagResult',False));self.assertEqual(row()['counts'],{'album':0,'track':0})
+        self.assertEqual(row()['counts'],{'album':0,'track':0});self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         self.assertEqual(self.db_state(),before)
         with self.lib.db() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Local C'],['ISRC','JPXYZ2512345'],['GENRE','Rock'],['GENRE','Pop']]),'c'))
-        self.assertFalse(row().get('hasTagResult',False))
+        self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         # A valid selected subset of actual album tags is evidence as well.
         store({'genre':['Rock']},{'composer':['Invented'],'isrc':['JPABC2512345']})
-        self.assertTrue(row()['hasTagResult'])
+        self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         store({}, {'composer':['Local C'],'isrc':['JPXYZ2512345']})
-        self.assertTrue(row()['hasTagResult'])
+        self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         with self.lib.db() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Changed'],['ISRC','USABC2512345']]),'c'))
         # A changed tag must not invalidate or erase the previously saved value.
-        before=self.db_state();self.assertFalse(row().get('hasTagResult',False))
+        before=self.db_state();self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         self.assertEqual(row()['counts'],{'album':0,'track':0});self.assertEqual(self.db_state(),before)
         with self.lib.db() as c:
             self.assertEqual(saved(c,'c'),{'meta':{'composer':['Local C'],'isrc':['JPXYZ2512345']},'sources':{'composer':'tag','isrc':'tag'}})
