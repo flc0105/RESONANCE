@@ -9,6 +9,7 @@ from backend.library import Library
 from backend.album_meta import save_meta, get_meta, relocate_meta, release_date
 from backend.extensions.catalog import mora
 from backend.extensions.catalog.apple import AppleMetadata
+from backend.extensions.catalog.meta_fields import release_type_from_title
 from backend.extensions.catalog.metadata import OnlineMetadata
 from backend.extensions.catalog.identifiers import cache_key
 
@@ -150,6 +151,26 @@ class AlbumMetaTests(unittest.TestCase):
         self.assertEqual(service.cache.load(*cache_key('mora',url))[0].decode(),raw)
         with self.assertRaises(ValueError):cache_key('mora','https://evil.test/package/123/ABC/')
 
+    def test_mora_non_midnight_delivery_date_from_saved_cache(self):
+        from backend.extensions.catalog.mapping import extract
+        service=OnlineMetadata(self.lib.data); url='https://mora.jp/package/43000006/00602435247564/'
+        source=dict(title='Wonder', artistName='Shawn Mendes', packageId='00602435247564',
+                    dispStartDate='2020/12/04 14:00:00', dispStartDateStr='2020.12.04',
+                    startDate='2023/03/15 00:00:00', trackList=[dict(musicId='ID',title='Song',startDate='2023/03/15 09:30:01')])
+        raw='moraCallback('+json.dumps(source)+');'
+        service.cache.save(*cache_key('mora',url),raw)
+        with patch.object(mora,'metadata',side_effect=AssertionError('network forbidden')):
+            for field in ('release_date','identifiers'):
+                result=service.candidate(dict(provider='mora',url=url,field=field),{},cache_only=True)
+                self.assertEqual(result['date'],'2020-12-04')
+                self.assertEqual(result['meta']['release_date'],'2020-12-04')
+                self.assertEqual(result['raw'],raw)
+        cfg=service.registry.get('mora')
+        self.assertEqual(extract(cfg,'track','release_date',source['trackList'][0]).value,['2023-03-15'])
+        for invalid in ('2020/02/30 14:00:00','2020/12/04 24:00:00','2020/12/04 14:60:00','2020/12-04 14:00:00'):
+            self.assertEqual(extract(cfg,'album','release_date',dict(source,dispStartDate=invalid)).reason,'value_invalid')
+        with self.assertRaises(ValueError): release_date(source['dispStartDate'])
+
     def test_apple_mapping_and_cache_without_notes(self):
         service=OnlineMetadata(self.lib.data)
         attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','copyright':'℗ 2025 sanapri','trackCount':1}
@@ -211,8 +232,8 @@ class AlbumMetaTests(unittest.TestCase):
 
     def test_v188_release_type_title_and_compilation_only(self):
         for title, flag, expected in [('Song - Single',False,'Single'),('Song - EP',False,'EP'),('Song - EP',True,'Compilation'),('Song',False,'Album'),('Single',False,'Album'),('Long album - single',False,'Single'),('Single Story',False,'Album')]:
-            self.assertEqual(AppleMetadata.release_type({'name':title,'isCompilation':flag,'isSingle':True,'trackCount':1}),expected)
-        self.assertIsNone(AppleMetadata.release_type({}))
+            self.assertEqual(release_type_from_title(title,flag),expected)
+        self.assertIsNone(release_type_from_title(None,None))
         for value in ('Single','EP','Album','Compilation'):
             result=save_meta(self.lib,'album',{'release_type':value,'record_label':'Label'}, {'release_type':'apple','record_label':'mora'})
             self.assertEqual(result['meta'],{'release_type':value,'record_label':'Label'})

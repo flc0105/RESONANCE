@@ -97,7 +97,6 @@ class OnlineMetadata:
 
     def provider(self,params):
         provider=params.get('provider')
-        if isinstance(provider,str) and provider in self.registry.unavailable: raise CatalogError('config_invalid',self.registry.unavailable[provider])
         if provider not in self.registry.ids(role=None): raise CatalogError('provider_disabled','请选择可用元数据来源')
         if self.registry.is_supplemental(provider):
             from .track_credits import TRACK_FIELDS
@@ -162,13 +161,16 @@ class OnlineMetadata:
                         # Check the configured response roots before accepting cached data.
                         data=decode(cfg,result['raw']); album_root(cfg,data); track_roots(cfg,data)
                         result['cacheOrigin']='cache'
+                    except FileNotFoundError:
+                        if cache_only: raise
+                        result=None
                     except CatalogError as exc:
-                        if exc.code == 'config_invalid': raise
+                        if exc.code == 'config_invalid' or cache_only: raise
                         result=None
-                        if cache_only: raise FileNotFoundError('没有可用的元数据缓存') from None
-                    except ERRORS:
+                    except ERRORS as exc:
+                        if cache_only:
+                            raise CatalogError('response_invalid', f'元数据缓存读取失败：{exc}') from exc
                         result=None
-                        if cache_only: raise FileNotFoundError('没有可用的元数据缓存') from None
                 if result is None:
                     if cache_only: raise FileNotFoundError('没有对应的元数据缓存')
                     result=fetch(); data=decode(cfg,result['raw']); album_root(cfg,data); track_roots(cfg,data)

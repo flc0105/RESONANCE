@@ -95,8 +95,6 @@ class MetadataManager:
 
     def check_provider(self, params):
         provider = params.get('provider')
-        if isinstance(provider,str) and provider in self.metadata.registry.unavailable:
-            raise CatalogError('config_invalid', self.metadata.registry.unavailable[provider])
         if provider not in self.providers(params):
             raise ValueError('请选择元数据来源')
 
@@ -273,8 +271,8 @@ class MetadataManager:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
                 registry=self.metadata.registry
                 if provider not in registry.ids():
-                    reason = registry.unavailable.get(provider, '来源已停用或未注册')
-                    note(field,provider,reason,FieldStatus.UNAVAILABLE,'config_invalid' if provider in registry.unavailable else 'provider_disabled')
+                    reason = '来源已停用或未注册' if provider in registry.configs or provider not in local['identifiers'] else '来源配置不可用或未注册'
+                    note(field,provider,reason,FieldStatus.UNAVAILABLE,'config_invalid' if provider not in registry.configs and provider in local['identifiers'] else 'provider_disabled')
                     missing[field]=f'{provider}：{reason}'
                     continue
                 if not registry.supports(provider,scope,key):

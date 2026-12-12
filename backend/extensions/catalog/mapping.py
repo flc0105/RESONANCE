@@ -2,7 +2,7 @@
 import re
 from .handlers import resolve_handler
 from .results import CatalogError, field_result, failure, FieldStatus
-from .meta_fields import PlainText
+from .meta_fields import PlainText, external_release_date
 from ...album_meta import validate_meta
 from ...track_meta import field_values, split_credit_names
 
@@ -62,6 +62,8 @@ def resolve(rule, obj):
 
 
 def normalize(scope, field, raw, protected=()):
+    if field=='release_date':
+        raw=external_release_date(raw)
     if scope=='album':
         if field=='description' and isinstance(raw,str):
             p=PlainText(); p.feed(raw); p.close(); raw=''.join(p.parts).strip()

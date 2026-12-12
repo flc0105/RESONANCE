@@ -1,34 +1,22 @@
 """Apple Music JP album metadata, using the shared catalog client."""
-from ...metadata_contract import ReleaseType
 import json
 import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
-from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
-from .release_match import search_product_match, unique_product_matches
+from ..apple_catalog import AppleCatalog, AppleTransportError, BASE, API, META_LIMIT
+from .identifiers import apple_album_id
+from .release_match import product_match, search_product_match, unique_product_matches
+from .results import CatalogError
 from .product_facts import TrackMapping, product_preview, product_upc, positive, text
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':'attributes.name', 'disc':'attributes.discNumber', 'track':'attributes.trackNumber', 'isrc':'attributes.isrc'}, title_fallback='')
 
 
-def album_id(value):
-    if not isinstance(value, str) or len(value) > 4096:
-        raise ValueError('请输入 Apple Music JP 专辑链接或 ID')
-    value = value.strip()
-    if re.fullmatch(r'[0-9]+', value):
-        return value
-    u = urlsplit(value)
-    m = re.fullmatch(r'/jp/album/(?:[^/]+/)?([0-9]+)/?', u.path)
-    if u.scheme != 'https' or u.netloc != 'music.apple.com' or not m:
-        raise ValueError('请输入 Apple Music JP 专辑链接或 ID')
-    return m.group(1)
-
-
 def album_url(item):
     aid = str(item['id'])
     url = item['attributes']['url']
-    if item['type'] != 'albums' or not isinstance(url,str) or not url.startswith('https://') or album_id(url) != aid:
+    if item['type'] != 'albums' or not isinstance(url,str) or not url.startswith('https://') or apple_album_id(url) != aid:
         raise ValueError('Apple Music 专辑身份不匹配')
     return url
 
@@ -105,7 +93,7 @@ class AppleMetadata:
         return unique_product_matches(hits, local)
 
     def candidate(self, value, *, raw=None, locale='ja'):
-        aid = album_id(value)
+        aid = apple_album_id(value)
         if raw is not None:
             return self.summarize(aid, json.loads(raw), raw)
         deadline = time.monotonic()+90
@@ -140,7 +128,7 @@ class AppleMetadata:
 
     def localized_resource(self, value, cache=None, refresh=False, *, cache_only=False, tracks=False):
         """Validated English resource; full track responses also satisfy album reads."""
-        aid = album_id(value)
+        aid = apple_album_id(value)
         def validate(raw):
             data=json.loads(raw)
             albums=data['data']
@@ -174,16 +162,6 @@ class AppleMetadata:
         return data,'online'
 
     @staticmethod
-    def release_type(attributes):
-        if attributes.get('isCompilation') is True:
-            return ReleaseType.COMPILATION.value
-        title = attributes.get('name')
-        if not isinstance(title, str) or not title.strip():
-            return None
-        suffix = re.search(r'\s[-–—]\s*(Single|EP)\s*$', title, re.IGNORECASE)
-        return {'single': ReleaseType.SINGLE.value, 'ep': ReleaseType.EP.value}[suffix.group(1).lower()] if suffix else ReleaseType.ALBUM.value
-
-    @staticmethod
     def summarize(aid, data, raw):
         albums = data.get('data', [])
         if len(albums) != 1 or str(albums[0].get('id')) != aid:
@@ -193,7 +171,9 @@ class AppleMetadata:
         a = album['attributes']
         rel = album['relationships']['tracks']
         tracks = rel['data']
-        if rel.get('next') or not isinstance(tracks, list):
+        if rel.get('next'):
+            raise CatalogError('cache_missing', '缺少完整 Apple Music 曲目缓存')
+        if not isinstance(tracks, list):
             raise ValueError('Apple Music 曲目数据不完整')
         tracks = song_rows(tracks)
         if len(raw.encode('utf-8')) > META_LIMIT:
@@ -201,3 +181,33 @@ class AppleMetadata:
         return product_preview(release_facts(a, tracks), tracks, PREVIEW_TRACKS,
                                url=url, catalogs=[aid], raw=raw, filename=aid+'.json',
                                declared_count=positive(a.get('trackCount')) or len(tracks))
+
+
+def _catalog_call(method,*args,**kwargs):
+    try: return method(*args,**kwargs)
+    except AppleTransportError as exc:
+        message={'timeout':'Apple Music 请求超时','network_error':'Apple Music 连接失败','auth_required':'无法取得 Apple Music 授权'}.get(exc.code,str(exc))
+        raise CatalogError(exc.code,message) from exc
+
+
+def catalog_search(service, cfg, keyword, *, local=None):
+    return _catalog_call(service.adapter('apple').search,keyword,local=local,cfg=cfg,cache=service.cache)
+
+
+def catalog_candidate(service, cfg, url, local, **kwargs):
+    result = _catalog_call(service.adapter('apple').candidate,url,**kwargs)
+    if match := product_match(cfg, result, local, title_key=match_title):
+        result['match'] = match
+    return result
+
+
+def album_en(service, url, refresh, cache_only):
+    return _catalog_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
+
+
+def tracks_en(service, url, refresh, cache_only):
+    return _catalog_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
+
+
+def create_adapter(data_dir):
+    return AppleMetadata()

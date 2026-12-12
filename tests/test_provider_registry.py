@@ -87,11 +87,11 @@ with tempfile.TemporaryDirectory() as temp:
     organizer = AlbumOrganizer(library)
     assert service.metadata_context({'albumId':'a','field':'identifiers'})['qobuzId']=='abc'
     settings=service.get_settings({})
-    assert settings['fieldProviders']['track']['composer']==[p for p in ['apple','mora','qobuz'] if p!=provider]
+    assert settings['fieldProviders']['track']['composer']==['apple','mora','qobuz']
     registry = service.metadata.registry
-    assert provider not in registry.ids(role=None)
+    assert provider in registry.ids(role=None)
     descriptor=next(p for p in settings['providerDetails'] if p['id']==provider)
-    assert descriptor['enabled'] and not descriptor['available'] and descriptor['error']
+    assert descriptor['enabled']  # Valid manifest; actual requested operation diagnoses missing code.
     assert local_row(row, registry.get('qobuz'), ['abc'])['provider_id']=='42'
     m = dict(row, source='mora', tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,'123'),(MORA_ISRC,'JPABC2300001')]))
     assert local_row(m, registry.get('mora'), [])['provider_id']=='123'
@@ -161,6 +161,44 @@ with tempfile.TemporaryDirectory() as tmp:
             shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
             shutil.copytree(root/'contracts',target/'contracts')
             (target/'backend/extensions/catalog/mora.py').write_text('raise RuntimeError("broken optional module")\n')
+            run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
+    def test_independent_json_provider_survives_missing_apple_and_optional_capability(self):
+        import os, shutil, subprocess, sys
+        root=Path(__file__).resolve().parents[1]
+        code=r"""
+import json,tempfile
+from pathlib import Path
+from unittest.mock import patch
+from backend.library import Library
+from backend.extensions.catalog.metadata import OnlineMetadata,HttpJsonProvider
+from backend.extensions.catalog.identifiers import product_ref
+from backend.album_meta import FIELDS as AF
+from backend.track_meta import FIELDS as TF
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d); lib=Library(p/'data',p/'config.json'); svc=OnlineMetadata(lib.data); reg=svc.registry
+ cfg={'id':'fixture','label':'Fixture Catalog','enabled':True,'api':{'baseUrl':'https://example.invalid','search':{'path':'/search','items':'results','fields':{'catalog':'id','title':'title'}},'metadata':{'path':'/albums/$id','fields':{'catalog':'id','title':'title'}}},'response':{'albumRoot':'$.album','tracksRoot':'$.tracks','trackAttributes':'$'},'mapping':{'album':{k:None for k in AF},'track':{k:None for k in TF}},'matching':{'remoteTrack':{'id':'id','title':'title'}}}
+ cfg['mapping']['album']['release_type']={'handler':'release_type_from_title','inputs':{'title':'title','compilation':'compilation'}}
+ cfg['mapping']['album']['description']={'handler':'ototoy.description'}
+ (reg.path/'fixture.json').write_text(json.dumps(cfg)); reg.reload()
+ assert 'fixture' in reg.ids(role=None),reg.errors
+ assert product_ref('apple','123',reg)=='123'
+ with patch.object(HttpJsonProvider,'request',return_value=json.dumps({'results':[{'id':'r1','title':'Album'}]})) as req:
+  assert len(svc.search({'provider':'fixture','keyword':'Album'}))==1
+  req.assert_called_once()
+ with patch.object(HttpJsonProvider,'request',return_value=json.dumps({'album':{'id':'r1','title':'Album - EP','compilation':False},'tracks':[]})) as req:
+  result=svc.candidate({'provider':'fixture','field':'identifiers','url':'r1'}, {})
+  assert result['meta']['release_type']=='EP',result
+  assert result['albumFieldResults']['description'].reason=='config_invalid',result
+  req.assert_called_once()
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)
+            shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            shutil.copytree(root/'contracts',target/'contracts')
+            for name in ('apple','ototoy'):
+                (target/f'backend/extensions/catalog/{name}.py').unlink()
             run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)
 

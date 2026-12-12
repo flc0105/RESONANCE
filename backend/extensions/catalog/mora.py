@@ -4,10 +4,11 @@ import re
 import ssl
 from collections import defaultdict
 from html.parser import HTMLParser
-from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from ...audio_info import tag_fields
 from ...sources import mora_track_identity, mora_local_track_id
+from .identifiers import MORA_PAGE_HOSTS, validate_https_url, mora_product_url, mora_product_ref
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
 from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
 
@@ -15,34 +16,8 @@ from .product_facts import TrackMapping, product_preview, same_name, audio_compa
 PREVIEW_TRACKS = TrackMapping({'title':['title','musicTitle']}, title_fallback='')
 
 
-PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})
 CDN_HOST = 'cf.mora.jp'
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
-
-
-def validate_https_url(url, hosts):
-    parts = urlsplit(url)
-    if (parts.scheme != 'https' or parts.hostname not in hosts or parts.username is not None
-            or parts.password is not None or parts.port not in (None, 443)):
-        raise ValueError('无效 mora URL 或重定向地址')
-    return parts
-
-
-def product_url(value):
-    if not isinstance(value, str):
-        raise ValueError('请输入 mora 商品链接')
-    parts = urlsplit(value.strip())
-    if parts.scheme == 'http':
-        parts = parts._replace(scheme='https')
-    url = urlunsplit(parts._replace(fragment=''))
-    parts = validate_https_url(url, PAGE_HOSTS)
-    if not re.fullmatch(r'/package/[^/]+/[^/]+/?', parts.path):
-        raise ValueError('请输入 mora 商品链接：https://mora.jp/package/.../.../')
-    return url
-
-
-def canonical_product_url(value):
-    return 'https://mora.jp'+urlsplit(product_url(value)).path.rstrip('/')+'/'
 
 
 class MoraRedirectHandler(HTTPRedirectHandler):
@@ -109,9 +84,9 @@ def parse_metadata(text):
 
 
 def metadata(value):
-    url = product_url(value)
+    url = mora_product_url(value)
     page = ProductPage()
-    page.feed(fetch_text(url, PAGE_HOSTS)); page.close()
+    page.feed(fetch_text(url, MORA_PAGE_HOSTS)); page.close()
     raw = fetch_text(metadata_url(page), {CDN_HOST}, referer=url)
     return parse_metadata(raw), raw
 
@@ -178,7 +153,7 @@ def search(keyword, *, local=None):
         raise ValueError('请输入搜索关键词')
     # Search endpoint and packagePage field are used by public mora lookup clients.
     endpoint = 'https://mora.jp/search/getResult?' + urlencode({'keyWord': keyword.strip()})
-    payload = json.loads(fetch_text(endpoint, PAGE_HOSTS, referer='https://mora.jp/'))
+    payload = json.loads(fetch_text(endpoint, MORA_PAGE_HOSTS, referer='https://mora.jp/'))
     data = payload.get('data') if isinstance(payload, dict) else None
     if not isinstance(data, dict) or not isinstance(data.get('packageResult'), dict):
         raise ValueError('mora 搜索响应格式异常，请输入商品链接或手填年份')
@@ -190,7 +165,7 @@ def search(keyword, *, local=None):
             if not isinstance(row, dict) or not isinstance(row.get('packagePage'), str):
                 continue
             try:
-                url = canonical_product_url(urljoin('https://mora.jp/', row['packagePage']))
+                url = mora_product_ref(urljoin('https://mora.jp/', row['packagePage']))
             except ValueError:
                 continue
             package = key == 'packageResult'
@@ -226,9 +201,17 @@ def candidate(value, local, *, raw=None):
                  date=data.get('dispStartDate') or '', catalog=data.get('distPartNo') or '',
                  **audio_spec(data), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
                  matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows))
-    result = product_preview(facts, tracks, PREVIEW_TRACKS, url=product_url(value),
+    result = product_preview(facts, tracks, PREVIEW_TRACKS, url=mora_product_url(value),
                              catalogs=sorted(remote_catalogs), raw=raw,
                              filename='packageMeta.jsonp', raw_format='jsonp')
     if match := classify_release(len(rows), pairs, lambda row, track: pair_compatible(row[0], track, result)):
         result['match'] = match
     return result
+
+
+def catalog_search(service, cfg, keyword, *, local=None):
+    return search(keyword, local=local)
+
+
+def catalog_candidate(service, cfg, url, local, **kwargs):
+    return candidate(url, local, **kwargs)

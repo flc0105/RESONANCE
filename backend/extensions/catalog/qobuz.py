@@ -1,12 +1,12 @@
 """Map Qobuz catalog responses into the existing metadata panel contract."""
 import json
 import math
-from ..qobuz_provider.client import Client
+from ..qobuz_provider.client import Client, ProviderError
 from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, tracks
-from .release_match import search_product_match, unique_product_matches
+from .release_match import product_match, search_product_match, unique_product_matches
 from .product_facts import TrackMapping, product_preview, product_upc, positive
 from .results import CatalogError
 
@@ -113,3 +113,31 @@ class QobuzMetadata:
                                     cacheOrigin=origin), tracks(data), PREVIEW_TRACKS,
                                url='https://play.qobuz.com/album/'+aid, catalogs=[aid],
                                raw=raw.decode('utf-8'), filename=aid+'.json')
+
+
+def _catalog_call(method,*args,**kwargs):
+    try: return method(*args,**kwargs)
+    except ProviderError as exc:
+        code='auth_required' if exc.status in (401,403) else 'product_not_found' if exc.status==404 else 'network_error' if exc.retry or exc.status else 'config_invalid'
+        raise CatalogError(code,str(exc)) from exc
+
+
+def catalog_search(service, cfg, keyword, *, local=None):
+    adapter = service.adapter('qobuz')
+    if adapter is None:
+        raise CatalogError('auth_required','请完成连接设置')
+    return _catalog_call(adapter.search,keyword,local=local,cfg=cfg)
+
+
+def catalog_candidate(service, cfg, url, local, **kwargs):
+    adapter = service.adapter('qobuz')
+    if adapter is None:
+        raise CatalogError('auth_required','请完成连接设置')
+    result = _catalog_call(adapter.candidate,url,**kwargs)
+    if match := product_match(cfg, result, local, audio_spec=audio_spec):
+        result['match'] = match
+    return result
+
+
+def create_adapter(data_dir):
+    return QobuzMetadata(data_dir) if data_dir is not None else None
