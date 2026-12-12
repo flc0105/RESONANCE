@@ -33,7 +33,7 @@ test('batch page filters without dropping selection, reuses association, preview
  const dispatch=async(id,action,params)=>{calls.push({id,action,params});assert.equal(id,'online_metadata_manager');if(action.endsWith('.list'))return {albums,roots:[{id:'r',name:'Library'}],profile};if(action.endsWith('.preview'))return {...albums.find(a=>a.albumId===params.albumId),fields:params.fields,signature:params.albumId+'-signed',writes:[{scope:'album',field:'copyright',value:'Rights',source:'apple'},{scope:'track',field:'arranger',trackId:'t',value:['A'],source:'mora'}],skipped:[]};if(action.endsWith('.apply')){vm.stop.value=true;return {counts:{album:0,track:1}}}throw Error('unexpected action')}
  vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,inject:()=>null,useExtensions:()=>({actions:m=>registeredActions(['online_metadata_manager'],m),open:(...a)=>opened.push(a)}),useLibrary:()=>library,dispatch},'rows,selected,tab,tabs,keyword,filtered,chosen,hiddenCount,toggle,association,preview,fields,toggleScope,totalWrites,execute,completed,stop,scopeExpanded,toggleScopeExpanded')
  await mount();assert.deepEqual(vm.selected.value,['a','b']);assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b'])
- assert.equal(vm.tab.value,'fillable');assert.equal(vm.tabs.value[0].id,'fillable');vm.keyword.value='b';assert.equal(vm.chosen.value.length,2);assert.equal(vm.hiddenCount.value,1);vm.keyword.value='';vm.tab.value='all';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b','c']);vm.tab.value='incomplete';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b','c'])
+ assert.equal(vm.tab.value,'fillable');assert.equal(vm.tabs.value[0].id,'fillable');vm.keyword.value='b';assert.equal(vm.chosen.value.length,2);assert.equal(vm.hiddenCount.value,1);vm.keyword.value='';vm.tab.value='all';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['a','b','c']);vm.tab.value='unprocessed';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['c'])
  vm.association(albums[0],'mora');assert.equal(opened[0][0].mount,'album.meta.identifiers');assert.equal(opened[0][1].initialProvider,'mora')
  await vm.preview();assert.equal(vm.totalWrites.value,4);assert.deepEqual(vm.scopeExpanded.value,{album:false,track:false})
  vm.toggleScopeExpanded('track');assert.equal(vm.scopeExpanded.value.track,true);assert.equal(vm.totalWrites.value,4)
@@ -100,18 +100,18 @@ test('successful batch writes consume selection; refresh prunes ineligible album
  albums=[makeAlbum('8',1),makeAlbum('9',1)];await vm.reload();vm.toggle(['8','9'],true);albums=[makeAlbum('8',0)];await vm.reload();assert.deepEqual(vm.selected.value,[]);dispose()
 })
 
-test('four completion tabs use actual missing fields regardless of cached or linked state',async()=>{
+test('four progress tabs use cache or saved evidence and retain selections',async()=>{
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue');let mount
  const album=(id,status,fillable,missing)=>({albumId:id,title:id,artist:'Artist',status,counts:{album:fillable,track:0},missing:{album:missing,track:0}})
  let albums=[album('fillable',{apple:'cached'},1,2),album('blocked',{apple:'cached'},0,2),album('unlinked',{},0,1),album('manual',{},0,0),album('read-error',{apple:'error'},0,0),album('tag',{apple:'bound'},1,1)]
  const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,tabs,filtered,keyword,selected,shownSelectable,toggle,reload')
  const ids=()=>vm.filtered.value.map(a=>a.albumId)
- await mount();assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',2],['incomplete','未补全',4],['completed','已补全',2],['all','全部专辑',6]])
+ await mount();assert.deepEqual(vm.tabs.value.map(t=>[t.id,t.label,t.n]),[['fillable','可补全',2],['unprocessed','未处理',2],['processed','已处理',2],['all','全部专辑',6]])
  assert.deepEqual(ids(),['fillable','tag']);assert.deepEqual(vm.selected.value,['fillable','tag'])
- vm.tab.value='completed';assert.deepEqual(ids(),['manual','read-error']);assert.equal(vm.shownSelectable.value.length,0);vm.toggle(ids(),true);assert.deepEqual(vm.selected.value,['fillable','tag'])
- vm.tab.value='incomplete';assert.deepEqual(ids(),['fillable','blocked','unlinked','tag']);vm.keyword.value='unlinked';assert.deepEqual(ids(),['unlinked']);vm.keyword.value=''
+ vm.tab.value='processed';assert.deepEqual(ids(),['blocked','manual']);assert.equal(vm.shownSelectable.value.length,0);vm.toggle(ids(),true);assert.deepEqual(vm.selected.value,['fillable','tag'])
+ vm.tab.value='unprocessed';assert.deepEqual(ids(),['unlinked','tag']);vm.keyword.value='unlinked';assert.deepEqual(ids(),['unlinked']);vm.keyword.value=''
  albums=albums.map(a=>a.albumId==='fillable'?album('fillable',{apple:'cached'},0,0):a)
- await vm.reload();vm.tab.value='completed';assert.deepEqual(ids(),['fillable','manual','read-error']);assert.deepEqual(vm.selected.value,['tag'])
+ await vm.reload();vm.tab.value='processed';assert.deepEqual(ids(),['fillable','blocked','manual']);assert.deepEqual(vm.selected.value,['tag'])
  assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/)
  assert.doesNotMatch(text,/label:'已缓存'|label:'未缓存'/)
 })
@@ -124,7 +124,7 @@ test('Partial and original product checks combine with completion and search wit
  const ids=()=>vm.filtered.value.map(a=>a.albumId)
  await mount();vm.tab.value='all';vm.check.value='partial';assert.deepEqual(ids(),['partial-fillable','partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='partial').n,2)
  assert.deepEqual(vm.shownSelectable.value.map(a=>a.albumId),['partial-fillable']);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
- vm.keyword.value='completed';assert.deepEqual(ids(),['partial-completed']);vm.keyword.value='';vm.tab.value='completed';assert.deepEqual(ids(),['partial-completed'])
+ vm.keyword.value='completed';assert.deepEqual(ids(),['partial-completed']);vm.keyword.value='';vm.tab.value='processed';assert.deepEqual(ids(),['partial-completed'])
  albums=albums.map(a=>a.albumId==='partial-fillable'?{...a,partial:false,tracks:3}:a)
  await vm.reload();vm.tab.value='all';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='partial').n,1)
  vm.check.value='originalProduct';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='originalProduct').n,1);vm.tab.value='fillable';assert.deepEqual(ids(),[]);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
@@ -201,8 +201,8 @@ test('batch provider columns retain enabled associations and report read failure
  const counts={album:0,track:0},missing={album:1,track:0}
  vm.rows.value=[{albumId:'broken',status:{apple:'error',mora:'error'},counts,missing},{albumId:'missing',status:{apple:'bound',mora:'unbound'},counts,missing},{albumId:'usable',status:{apple:'cached',mora:'error'},counts,missing}]
  assert.equal(vm.cacheErrorCount.value,2);assert.equal(vm.statusNames.error,'读取失败')
- assert.equal(vm.tabs.value.find(t=>t.id==='incomplete').n,3)
- vm.tab.value='incomplete';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['broken','missing','usable'])
+ assert.equal(vm.tabs.value.find(t=>t.id==='unprocessed').n,1)
+ vm.tab.value='unprocessed';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['missing'])
  vm.tab.value='all';assert.equal(vm.filtered.value.length,3)
  assert.match(text,/a\.cacheErrors\?\.\[p\]/)
  assert.match(text,/a\.storedIdentifiers\?\.\[p\]/)
@@ -211,25 +211,29 @@ test('batch provider columns retain enabled associations and report read failure
 
 test('batch distinguishes stored-only associations and ISRC failures from cache misses',async()=>{
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tabs,cacheErrorCount,isrcErrorCount,storedAssociations,isCompleted')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tabs,cacheErrorCount,isrcErrorCount,storedAssociations,isProcessed')
  const counts={album:0,track:0},missing={album:0,track:0}
  const failed={albumId:'diagnostic',status:{apple:'cached',mora:'cached'},counts,missing,isrcErrors:{mora:'ISRC 比较失败'},storedIdentifiers:{ototoy:{id:'123'}}}
  const stored={albumId:'stored',status:{apple:'error'},counts,missing,storedIdentifiers:{apple:{id:'123'},ototoy:{id:'456'}}}
  vm.rows.value=[failed,stored]
  assert.deepEqual(vm.storedAssociations(failed),['ototoy']);assert.deepEqual(vm.storedAssociations(stored),['ototoy'])
  assert.equal(vm.isrcErrorCount.value,1);assert.equal(vm.cacheErrorCount.value,1)
- assert.equal(vm.tabs.value.find(t=>t.id==='completed').n,2)
- assert.equal(vm.isCompleted(failed),true)
+ assert.equal(vm.tabs.value.find(t=>t.id==='processed').n,0)
+ assert.equal(vm.isProcessed(failed),false)
  assert.match(text,/v-for="p in storedAssociations\(a\)"/);assert.match(text,/v-for="\(message,provider\) in p\.isrcErrors"/)
 })
 
 
-test('completion ignores saved source markers and distinguishes unfillable missing fields from complete fields',async()=>{
+test('processing evidence distinguishes untouched, partial saved, cached, and failed albums',async()=>{
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tabs,tab,filtered,isCompleted')
- const row=(albumId,missing,track=0,status={},extra={})=>({albumId,missing:{album:0,track:missing},counts:{album:0,track},status,...extra})
- vm.rows.value=[row('saved-tag',0),row('pending-tag',1,1),row('no-result',2),row('raw-tag-only',2,2),row('tag-cache-error',0,0,{apple:'error'}),row('tag-isrc-error',0,0,{apple:'cached'},{isrcErrors:{apple:'failure'}}),row('online',0,0,{apple:'cached'}),row('old-online',1,0,{apple:'cached',mora:'error'})]
- vm.tab.value='completed';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['saved-tag','tag-cache-error','tag-isrc-error','online'])
- vm.tab.value='incomplete';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['pending-tag','no-result','raw-tag-only','old-online'])
- assert.equal(vm.tabs.value.find(t=>t.id==='fillable').n,2);assert.equal(vm.tabs.value.find(t=>t.id==='completed').n,4)
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tabs,tab,filtered,isProcessed')
+ const row=(albumId,missing,track=0,status={},extra={})=>({albumId,missing:{album:0,track:missing},counts:{album:0,track},status,hasSavedResult:false,...extra})
+ vm.rows.value=[row('saved-tag',2,0,{}, {hasSavedResult:true}),row('manual-partial',3,0,{}, {hasSavedResult:true}),row('saved-online-no-cache',1,0,{}, {hasSavedResult:true}),row('pending-tag',1,1),row('no-result',2),row('raw-tag-only',2,2),row('tag-cache-error',0,0,{apple:'error'}),row('tag-isrc-error',0,0,{apple:'cached'},{isrcErrors:{apple:'failure'}}),row('online',2,0,{apple:'cached'}),row('old-online',1,0,{apple:'cached',mora:'error'}),row('fully-complete',0),row('new-opportunity',3,1,{}, {hasSavedResult:true}),row('original-check-error',2,0,{apple:'cached'},{originalProductErrors:{apple:'failure'}})]
+ const ids=()=>vm.filtered.value.map(a=>a.albumId)
+ vm.tab.value='processed';assert.deepEqual(ids(),['saved-tag','manual-partial','saved-online-no-cache','online','fully-complete','original-check-error'])
+ vm.tab.value='unprocessed';assert.deepEqual(ids(),['pending-tag','no-result','raw-tag-only'])
+ vm.tab.value='fillable';assert.deepEqual(ids(),['pending-tag','raw-tag-only','new-opportunity'])
+ assert.deepEqual(vm.tabs.value.map(t=>t.n),[3,3,6,13])
+ vm.rows.value=vm.rows.value.map(a=>a.albumId==='pending-tag'?{...a,hasSavedResult:true,counts:{album:0,track:0}}:a)
+ vm.tab.value='processed';assert.ok(ids().includes('pending-tag'));vm.tab.value='unprocessed';assert.ok(!ids().includes('pending-tag'))
 })

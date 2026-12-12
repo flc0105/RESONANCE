@@ -158,6 +158,36 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertTrue(all(state=='unbound' for state in row['status'].values()))
         for network in self.network:network.assert_not_called()
 
+    def test_list_saved_result_uses_nonempty_persisted_target_fields_only(self):
+        def row():
+            return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='unlinked')
+        def verify(expected):
+            before=self.db_state()
+            result=row()
+            self.assertIs(result['hasSavedResult'],expected)
+            self.assertGreater(sum(result['missing'].values()),0)
+            self.assertEqual(self.db_state(),before)
+            preview=self.svc.fill_preview({'albumId':'unlinked'})
+            self.assertNotIn('hasSavedResult',preview)
+            return result
+        self.assertFalse(verify(False)['hasSavedResult'])
+        with self.lib.db() as c:
+            c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Local C'],['GENRE','Rock']]),'c'))
+        verify(False)  # raw tags are not persisted results
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'lyricist':[]},sources={'lyricist':'custom'})])
+        verify(False)  # explicit empty override is not a nonempty result
+        save_identifiers(self.lib,'unlinked',normalize_links({'apple':'456'},registry_for(self.lib.data)))
+        self.assertEqual(verify(False)['status']['apple'],'bound')
+        save_meta(self.lib,'unlinked',{'description':'Manual'}, {'description':'custom'},[])
+        verify(True)
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'composer':['Local C']},sources={'composer':'tag'})])
+        verify(True)
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'composer':['Online C']},sources={'composer':'apple'})])
+        verify(True)
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={},sources={})])
+        verify(False)
+        for network in self.network:network.assert_not_called()
+
     def test_cache_only_list_preview_and_subset_commit(self):
         before = self.db_state()
         rows = {a['albumId']:a for a in self.svc.fill_list({})['albums']}
@@ -907,18 +937,18 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             self.assertEqual(result['source'],'tag');self.assertIsNone(result['productRef'])
         fields={'album':[],'track':['composer','isrc']}
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertEqual(row['counts'],{'album':0,'track':2});self.assertEqual(row['status'],{})
+        self.assertEqual(row['counts'],{'album':0,'track':2});self.assertEqual(row['status'],{});self.assertFalse(row['hasSavedResult'])
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.assertEqual({w['field']:(w['value'],w['source']) for w in plan['writes']},{'composer':(['Local C'],'tag'),'isrc':(['JPABC2512345'],'tag')})
         self.assertEqual(plan['isrcConflicts'],[]);self.assertEqual(self.db_state(),before)
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature'],
                              'applyFields':{'album':[],'track':['composer']}})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertEqual(row['counts'],{'album':0,'track':1})
+        self.assertEqual(row['counts'],{'album':0,'track':1});self.assertTrue(row['hasSavedResult'])
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature']})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertEqual(row['counts'],{'album':0,'track':0});self.assertEqual(row['status'],{})
+        self.assertEqual(row['counts'],{'album':0,'track':0});self.assertEqual(row['status'],{});self.assertTrue(row['hasSavedResult']);self.assertGreater(sum(row['missing'].values()),0)
         # Turning off Tag acquisition keeps saved values and missing-field classification.
         self.svc.save_settings({'profile':factory})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')

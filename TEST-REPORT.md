@@ -1,3 +1,9 @@
+## v0.1.278 — Batch processing progress filters
+
+- Python full suite: 437 passed, 37 skipped, 165 subtests passed. Root Node: 356/356. Final targeted Python rerun: 38 passed (including Tag apply progression assertions); targeted Node: 15/15. Python 3.10 syntax check passed. Tests distinguish raw tags, association-only, empty overrides, saved manual/Tag/online values, cache-only evidence and cache/ISRC failures; verify refresh and selection behavior.
+- Compared three fixture states (initial, subset write, final write) against v277: nine previews and signatures, and three lists excluding only the new hasSavedResult field, match exactly. Fixed extension declarations and mora diagnostics unchanged. No schema changes or migrations.
+- Vite build attempted, unavailable (exit 127). Browser and actual user library not exercised; supplementary frontend suite not rerun.
+
 ## v0.1.277 — Batch diagnostic regression fixes
 
 - Independently reconstructed v276, 363 files, identical to the prior delivery. New SQLite fixture reproduces string-zero suppression and cross-format false-positive mora audio comparisons; compatible package fallback and explicit track evidence now behave correctly, without network access or database writes. New Node test exercises globally visible original-product failures and resetting combined filters without counting failures as confirmed differences. Original v276 reproduction fails.

@@ -54,7 +54,7 @@ def isrc_diagnostics(rows, overlays, provider_values):
     return details
 
 
-def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_original=True):
+def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_original=True, include_saved_result=False):
     rows = track_meta.album_rows(c, aid)
     album = album_meta.get_meta(c, aid)
     registry = service.metadata.registry
@@ -227,8 +227,12 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
     conflicts = [dict(row, provider=p) for p, entries in provider_conflicts.items() if compare_isrc and p in used
                  for row in entries]
     diagnostics = isrc_diagnostics(rows, overlays, provider_values)
+    # The list uses persisted nonempty target values, not raw tags or empty overrides.
+    # Keep this progress evidence outside preview/apply and their signatures.
+    progress = {'hasSavedResult': (any(album['meta'].get(k) for k in FIELD_KEYS['album']) or
+                    any(overlay['meta'].get(k) for overlay in overlays.values() for k in FIELD_KEYS['track']))} if include_saved_result else {}
     first = rows[0]
-    return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
+    return dict(**progress, albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 cacheErrors={p: result.message for p, result in cache_failures.items() if status[p] == 'error'},
                 **({'storedIdentifiers':stored_only} if stored_only else {}),
@@ -250,7 +254,7 @@ def list_albums(service, params):
         ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
         albums = []
         for aid in ids:
-            data = plan_album(service, c, aid, fields, profile, compare_isrc=False)
+            data = plan_album(service, c, aid, fields, profile, compare_isrc=False, include_saved_result=True)
             albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped', 'isrcConflicts', 'isrcDiagnostics')})
     # Only policy-referenced unavailable sources need batch columns. Other
     # stored records remain accessible via the album's association entry.
