@@ -105,6 +105,14 @@ def validate(cfg):
     return cfg
 
 
+def read_config(path):
+    return validate(json.loads(path.read_text(encoding='utf-8')))
+
+
+def read_preset(provider):
+    return read_config(PRESETS / (provider + '.json'))
+
+
 class ProviderRegistry:
     def __init__(self, data_dir=None):
         self.path = Path(data_dir)/'extensions/catalog/providers' if data_dir is not None else PRESETS
@@ -121,7 +129,7 @@ class ProviderRegistry:
         configs = {}
         for path in sorted(self.path.glob('*.json')):
             try:
-                cfg = validate(json.loads(path.read_text(encoding='utf-8')))
+                cfg = read_config(path)
                 if cfg['id'] in configs: raise ValueError('重复 Provider ID')
                 configs[cfg['id']] = cfg
             except (ValueError,TypeError,KeyError,OSError,AttributeError,re.error) as exc:

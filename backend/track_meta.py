@@ -2,6 +2,7 @@
 import json
 import re
 from .artist_index import ArtistRules, name_key
+from .audio_info import tag_fields
 from .album_meta import genre_values, release_date
 
 from .metadata_contract import TRACK_FIELDS as FIELDS
@@ -17,16 +18,19 @@ def isrc_value(value):
     return value if re.fullmatch(r'[A-Z]{2}[A-Z0-9]{3}[0-9]{7}', value) else ''
 
 
-def isrc_tags(row):
+def original_isrc(fields):
     from .sources import MORA_ISRC
-    tags = json.loads(row['tags'] or '[]')
     for key in (MORA_ISRC, 'isrc'):
-        values = {isrc_value(v) for k, v in tags if k.casefold() == key} - {''}
+        values = {isrc_value(v) for v in fields.get(key, [])} - {''}
         if len(values) == 1:
             return [next(iter(values))]
         if len(values) > 1:
             return []
     return []
+
+
+def isrc_tags(row):
+    return original_isrc(tag_fields(json.loads(row['tags'] or '[]')))
 
 
 def field_values(field, values):

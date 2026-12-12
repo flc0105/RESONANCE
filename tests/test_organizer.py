@@ -125,6 +125,56 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(result['qobuzId'],'abc')
         self.assertIn('mora',result['providers'])
 
+    def test_shared_local_track_facts(self):
+        from backend.track_meta import isrc_tags
+        from backend.local_music import LOCAL_TRACK_COLUMNS
+        from backend.sources import MORA_ISRC
+        # The same source and grouping rules are satisfied in both consumers.
+        second=self.source/'02.flac'
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',
+                        'sine=frequency=440:duration=2:sample_rate=96000','-ac','2',
+                        '-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(second)],check=True)
+        for index,path in enumerate((self.file,second),1):
+            audio=FLAC(path)
+            audio.tags[:]=[('ARTIST','Artist'),('ARTIST','Guest'),('ALBUMARTIST','Artist'),
+                           ('ALBUM','Album'),('TITLE',f'Song {index}'),('DISCNUMBER','1/1'),
+                           ('TRACKNUMBER',f'{index}/2'),('DATE','1998'),('ALBUMRELEASEDATE','2020-01-01'),
+                           ('DESCRIPTION','Interprètes'),('COMMENT','https://play.qobuz.com/album/abc'),
+                           ('ISRC',f'USABC251234{index}'),(MORA_ISRC,f'JP-ABC-25-1234{index}'),
+                           ('X-Custom','A'),('X-Custom','B')]
+            audio.save()
+        digests={path:hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.file,second)}
+        self.lib.scan(True)
+        manager=MetadataManager(self.lib)
+        aid=self.lib.track(self.old)['album_id']
+        indexed=manager.metadata_context({'albumId':aid,'field':'identifiers'},include_tracks=True)
+        scan=self.scan();self.assertEqual(scan['errors'],[]);self.assertEqual(len(scan['groups']),1)
+        group=scan['groups'][0];self.assertEqual((group['count'],group['spec'],group['year']),(2,'16-44+24-96','2020'))
+        scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']},include_tracks=True)
+        self.assertEqual(indexed['trackRows'],scanned['trackRows'])
+        self.assertEqual(indexed['qobuzId'],scanned['qobuzId']);self.assertEqual(scanned['qobuzId'],'abc')
+        rows=scanned['trackRows']
+        self.assertEqual(set(rows[0]),set(LOCAL_TRACK_COLUMNS))
+        self.assertEqual([(r['title'],r['disc'],r['track'],r['bits'],r['rate'],r['channels'],r['duration']) for r in rows],
+                         [('Song 1',1,1,16,44100,1,1.0),('Song 2',1,2,24,96000,2,2.0)])
+        self.assertEqual([isrc_tags(r) for r in rows],[['JPABC2512341'],['JPABC2512342']])
+        self.assertEqual([v for k,v in json.loads(rows[0]['tags']) if k=='X-Custom'],['A','B'])
+        self.assertEqual({path:hashlib.sha256(path.read_bytes()).hexdigest() for path in digests},digests)
+        self.assertNotIn('trackRows',group)
+
+    def test_multivalue_native_tag_selection_preserved(self):
+        audio=FLAC(self.file)
+        audio[PRODUCT]=['CAT1','CAT2'];audio[TRACK]=['T1','T2'];audio.save()
+        self.lib.scan(True)
+        manager=MetadataManager(self.lib)
+        indexed=manager.metadata_context({'albumId':self.lib.track(self.old)['album_id'],'field':'identifiers'})
+        scan=self.scan();group=scan['groups'][0]
+        local=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
+        self.assertEqual((indexed['catalogs'],indexed['trackIds']),(['CAT1','CAT2'],['T1','T2']))
+        self.assertEqual((local['catalogs'],local['trackIds']),(['CAT1'],['T1']))
+        self.assertEqual((group['catalogs'],group['trackIds']),(local['catalogs'],local['trackIds']))
+        self.assertEqual(indexed['qobuzId'],local['qobuzId'])
+
     def test_hidden_entries_excluded_from_scan_preview_and_execution(self):
         (self.source/'._01.flac').write_bytes(b'AppleDouble')
         (self.source/'.DS_Store').write_bytes(b'Finder')

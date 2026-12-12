@@ -5,8 +5,9 @@ from ..qobuz_provider.client import Client
 from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
-from ..qobuz_provider.product import display_title, name, tracks, track_pos
-from .track_credits import first_track_isrc, product_upc, search_product_match, unique_product_matches, positive
+from ..qobuz_provider.product import display_title, name, tracks
+from .release_match import search_product_match, unique_product_matches
+from .product_facts import native_track_mapping, product_upc, positive
 from .results import CatalogError
 
 
@@ -43,7 +44,7 @@ def summary_details(data):
         details['upc'] = upc
     relationship = data.get('tracks')
     songs = relationship.get('items') if isinstance(relationship, dict) else None
-    if isrc := first_track_isrc(songs if isinstance(songs, list) else [], track_pos, lambda t: t.get('isrc')):
+    if isrc := native_track_mapping('qobuz').first_isrc(songs if isinstance(songs, list) else []):
         details['firstIsrc'] = isrc
     return details
 
@@ -79,13 +80,8 @@ class QobuzMetadata:
                     evidence = dict(hit, catalogs=[aid])
                     if detailed:
                         evidence['raw'] = json.dumps(dict(item, tracks={'items':detailed}))
-                    cached = None
-                    if not complete:
-                        try:
-                            cached = self.candidate(aid, cache_only=True)
-                        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-                            pass
-                    if match := search_product_match(cfg, evidence, local, complete=complete, cached=cached, audio_spec=audio_spec):
+                    if match := search_product_match(cfg, evidence, local, complete=complete,
+                                                     load_cached=lambda: self.candidate(aid, cache_only=True), audio_spec=audio_spec):
                         hit['match'] = match
                 hits.append(hit)
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -108,6 +104,6 @@ class QobuzMetadata:
             origin = 'online'
         return dict(url='https://play.qobuz.com/album/'+aid, title=display_title(data), artist=name(data,'artist'),
                     date=data.get('release_date_original'), tracks=len(tracks(data)), catalogs=[aid],
-                    trackTitles=[display_title(t) for t in tracks(data)],
+                    trackTitles=native_track_mapping('qobuz').titles(tracks(data)),
                     descriptionLanguage=data.get('description_language'), cacheOrigin=origin,
                     raw=raw.decode('utf-8'), filename=aid+'.json', format='json', **summary_details(data))

@@ -1,11 +1,13 @@
 """Extract per-song metadata and match tracks within the selected release."""
 import json
 from collections import Counter
-from ...track_meta import name_key, isrc_value, isrc_tags
+from ...track_meta import isrc_value, isrc_tags, original_isrc
+from ...audio_info import tag_fields
 
 from .registry import preset_registry
 from .handlers import resolve_handler
-from .mapping import decode, track_roots, track_attrs, resolve, extract
+from .mapping import track_roots, track_attrs, extract
+from .product_facts import TrackMapping, product_track_rows, positive, text, same_name, product_upc, audio_compatible
 from .results import field_result, FieldStatus
 from .contracts import ProductMatch
 
@@ -14,45 +16,25 @@ from ...metadata_contract import TRACK_ACTIONS
 TRACK_FIELDS = {action: key for key, action in TRACK_ACTIONS.items()}
 
 
-def text(value):
-    return name_key(value) if isinstance(value, str) else ''
-
-
-def positive(value):
-    try:
-        n = int(value)
-        return n if n > 0 else 0
-    except (TypeError, ValueError, OverflowError):
-        return 0
-
-
-def remote_rows(cfg, result, protected, field, resource=None):
-    data=decode(cfg,result['raw'])
-    spec=cfg['matching']['remoteTrack']
+def mapped_rows(cfg, tracks, protected, field, resource=None):
+    mapping=TrackMapping(cfg['matching']['remoteTrack'])
     joined={}
     if resource is not None:
         for t in track_roots(cfg,resource):
-            tid=str(resolve(spec['id'],t) or '')
+            tid=mapping.identity(t)
             if not tid or tid in joined: raise ValueError('附加资源曲目身份异常')
             joined[tid]=track_attrs(cfg,t)
-    for t in track_roots(cfg,data):
+    for t in tracks:
         if not isinstance(t,dict): continue
-        def get(key): return resolve(spec[key],t) if key in spec else None
-        tid=str(get('id') or '')
-        if 'positionHandler' in spec: disc,number=resolve_handler(spec['positionHandler'])(t)
-        else: disc,number=positive(get('disc')),positive(get('track'))
-        dur=positive(get('duration'))/(1000 if spec.get('durationUnit')=='milliseconds' else 1)
-        extra=joined.get(tid)
+        facts=mapping.facts(t)
+        extra=joined.get(facts['id'])
         status=(extract(cfg,'track',field,track_attrs(cfg,t),protected,resource_obj=extra)
                 if field is not None else field_result(FieldStatus.UNSUPPORTED))
-        yield dict(id=tid,title=get('title'),disc=disc,track=number,isrc=text(isrc_value(get('isrc')) or get('isrc')),
-                   duration=dur,values=status.value or [],fieldResult=status)
+        yield dict(facts,values=status.value or [],fieldResult=status)
 
 
 def local_row(row, cfg, catalogs):
-    tags = {}
-    for key, value in json.loads(row['tags'] or '[]'):
-        tags.setdefault(key.casefold(), []).append(value)
+    tags = tag_fields(json.loads(row['tags'] or '[]'))
     def unique(key):
         values = set(tags.get(key, [])) - {''}
         return next(iter(values)) if len(values) == 1 else ''
@@ -62,7 +44,7 @@ def local_row(row, cfg, catalogs):
     elif 'localProductTag' in spec and unique(spec['localProductTag']) in catalogs and (not spec.get('localSources') or text(row['source']) in spec['localSources']):
         pid=unique(spec['localTrackTag'])
     return dict(id=row['id'], provider_id=pid, title=row['title'], disc=row['disc'] or 1, track=row['track'],
-                duration=row['duration'], isrc=text(next(iter(isrc_tags(row)), '') or unique('isrc') or unique('tsrc')))
+                duration=row['duration'], isrc=text(next(iter(original_isrc(tags)), '') or unique('isrc') or unique('tsrc')))
 
 
 def disc_positions(rows):
@@ -109,7 +91,7 @@ def matched_rows(cfg, result, rows, remote, *, use_isrc=True):
         return bool(use_isrc and l['isrc'] and r['isrc'] and l['isrc'] != r['isrc'])
 
     def same_title(l, r):
-        return bool(text(l['title']) and text(l['title']) == text(r['title']))
+        return same_name(l['title'], r['title'])
 
     # Never match by response array index. Each remote row may be used once.
     pending = {}
@@ -166,7 +148,7 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
     cfg=(registry or preset_registry()).get(provider)
     if field not in cfg['mapping']['track']:
         raise ValueError('无效曲目元数据来源')
-    remote = list(remote_rows(cfg, result, protected, field, resource))
+    remote = list(mapped_rows(cfg, product_track_rows(cfg, result), protected, field, resource))
     out = []
     for l, r in matched_rows(cfg, result, rows, remote):
         status=(field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result(FieldStatus.UNAVAILABLE,reason='track_unmatched',message='曲目未匹配'))
@@ -183,11 +165,11 @@ def product_isrc_rows(metadata, provider, result):
     if isinstance(rule, dict) and 'resource' in rule:
         try:
             resource, _ = metadata.resource(provider, rule['resource'], result['url'], cache_only=True)
-            return list(remote_rows(cfg, result, (), 'isrc', resource))
+            return list(mapped_rows(cfg, product_track_rows(cfg, result), (), 'isrc', resource))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
             # An unavailable optional resource must not block the product preview.
             pass
-    return list(remote_rows(cfg, result, (), 'isrc'))
+    return list(mapped_rows(cfg, product_track_rows(cfg, result), (), 'isrc'))
 
 
 def mapped_isrc(row):
@@ -224,21 +206,6 @@ def cached_isrc_values(metadata, candidates, rows):
     return values
 
 
-def first_track_isrc(rows, position, value):
-    """Disc 1 / Track 1 only; neither response order nor partial local order is identity."""
-    first = [r for r in rows if isinstance(r, dict) and position(r) == (1, 1)]
-    return isrc_value(value(first[0])) if len(first) == 1 else ''
-
-
-def product_upc(value):
-    # Preserve the provider's representation, including leading zeros.
-    if isinstance(value, (str, int)) and not isinstance(value, bool):
-        value = str(value).strip()
-        if value.isascii() and value.isdigit():
-            return value
-    return None
-
-
 def normalized_gtin(value):
     code = product_upc(value)
     if not code or len(code) not in (8, 12, 13, 14):
@@ -259,7 +226,8 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     if not rows or not result.get('raw') or not result.get('catalogs'):
         return None
     try:
-        remote = list(remote_rows(cfg, result, (), 'isrc'))
+        source_tracks = product_track_rows(cfg, result)
+        remote = list(mapped_rows(cfg, source_tracks, (), 'isrc'))
         originals = [local_row(row, cfg, result['catalogs']) for row in rows]
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         # Optional match evidence must not invalidate a usable product preview.
@@ -271,11 +239,8 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     ids = Counter(r['id'] for r in remote)
     if len(local_by_id) != len(rows):
         return None
-    remote_audio = {}
-    if audio_spec:
-        spec = cfg['matching']['remoteTrack']['id']
-        for r in track_roots(cfg, decode(cfg, result['raw'])):
-            remote_audio[str(resolve(spec, r) or '')] = audio_spec(r)
+    mapping = TrackMapping(cfg['matching']['remoteTrack'])
+    remote_audio = {mapping.identity(r): audio_spec(r) for r in source_tracks} if audio_spec else {}
 
     def compatible(l, r, *, guess=False):
         a, b = l['duration'], r['duration']
@@ -287,13 +252,10 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
         if audio_spec:
             raw = local_by_id[l['id']]
             spec = remote_audio.get(r['id'], {})
-            for key in ('bits', 'rate', 'channels'):
-                a, b = positive(raw.get(key)), positive(spec.get(key))
-                if a and b and a != b:
-                    return False
-                # A Qobuz guess must be able to distinguish the lossless edition.
-                if guess and key != 'channels' and not (a and b):
-                    return False
+            # A guess must distinguish the lossless edition; an exact native
+            # identity only rejects conflicts in available audio evidence.
+            if not audio_compatible(raw, spec, required=('bits', 'rate') if guess else ()):
+                return False
         return True
 
     native = {r['id']: r for r in remote if r['id'] and ids[r['id']] == 1}
@@ -306,7 +268,7 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     if any(native_ids) or len(rows) != len(remote) or any(not tid or count != 1 for tid, count in ids.items()):
         return None
     if not (title_key(local.get('album')) and title_key(local.get('album')) == title_key(result.get('title'))
-            and text(local.get('artist')) and text(local.get('artist')) == text(result.get('artist'))):
+            and same_name(local.get('artist'), result.get('artist'))):
         return None
     lp, rp = disc_positions(originals), disc_positions(remote)
     if not lp or not rp or set(lp.values()) != set(rp.values()):
@@ -319,7 +281,7 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
             return None
         if local_isrc[l['id']] and local_isrc[l['id']] == mapped_isrc(r):
             matches += 1
-        elif not (text(l['title']) and text(l['title']) == text(r['title']) and l['duration'] and r['duration']):
+        elif not (same_name(l['title'], r['title']) and l['duration'] and r['duration']):
             return None
     return ProductMatch.BEST_GUESS.value if matches else None
 
@@ -349,7 +311,7 @@ def search_product_match(cfg, result, local, *, complete=False, cached=None, aud
             if not positions or positive(result.get('tracks')) != len(rows):
                 return None
             if not (title_key(local.get('album')) and title_key(local.get('album')) == title_key(result.get('title'))
-                    and text(local.get('artist')) and text(local.get('artist')) == text(result.get('artist'))):
+                    and same_name(local.get('artist'), result.get('artist'))):
                 return None
             if audio_spec:
                 # The album summary describes maxima, not every track's format.
@@ -362,15 +324,14 @@ def search_product_match(cfg, result, local, *, complete=False, cached=None, aud
                     if all(values) and remote_max and max(values) != remote_max:
                         return None
         if result.get('raw'):
-            remote = list(remote_rows(cfg, result, (), 'isrc'))
+            source_tracks = product_track_rows(cfg, result)
+            remote = list(mapped_rows(cfg, source_tracks, (), 'isrc'))
             local_by_pos = {(r['disc'], r['track']): (r, row) for r, row in zip(originals, rows)}
             local_by_native = {r['provider_id']: (r, row) for r, row in zip(originals, rows) if r['provider_id']}
             # A partial response cannot establish release-wide numbering; only
             # compare explicit positions or original native track identifiers.
-            remote_audio = {}
-            if audio_spec:
-                spec = cfg['matching']['remoteTrack']['id']
-                remote_audio = {str(resolve(spec, r) or ''): audio_spec(r) for r in track_roots(cfg, decode(cfg, result['raw']))}
+            mapping = TrackMapping(cfg['matching']['remoteTrack'])
+            remote_audio = {mapping.identity(r): audio_spec(r) for r in source_tracks} if audio_spec else {}
             seen = set()
             for r in remote:
                 pos = (r['disc'], r['track'])
@@ -397,9 +358,8 @@ def search_product_match(cfg, result, local, *, complete=False, cached=None, aud
                 if (cached_match != ProductMatch.EXACT.value and not (original and original == online)
                         and text(l['title']) and text(r['title']) and text(l['title']) != text(r['title'])):
                     return None
-                for key, value in remote_audio.get(r['id'], {}).items():
-                    if key in ('bits', 'rate', 'channels') and positive(row.get(key)) and positive(value) and positive(row.get(key)) != positive(value):
-                        return None
+                if not audio_compatible(row, remote_audio.get(r['id'], {})):
+                    return None
         return cached_match or ProductMatch.BEST_GUESS.value
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         return None

@@ -11,6 +11,7 @@ from .handlers import resolve_handler, create_adapter
 from .identifiers import cache_key, product_ref
 from .mapping import decode, album_fields, path_value, root, album_root, track_roots, track_attrs, resolve
 from .results import CatalogError, failure, FieldStatus
+from .product_facts import TrackMapping
 
 ERRORS=(OSError,ValueError,KeyError,TypeError,AttributeError,IndexError)
 MAX_RESPONSE_BYTES=16*1024*1024
@@ -76,7 +77,7 @@ class HttpJsonProvider:
         fields=self.cfg['api']['metadata'].get('fields',{})
         result={k:resolve(rule,a) for k,rule in fields.items()}
         if str(result.get('catalog',''))!=ref: raise CatalogError('response_invalid','商品身份不匹配')
-        titles=[resolve(self.cfg['matching']['remoteTrack']['title'],t) for t in ts]
+        titles=TrackMapping(self.cfg['matching']['remoteTrack']).titles(ts)
         result.update(url=ref,catalogs=[ref],tracks=len(ts),trackTitles=titles,raw=raw,filename=quote(ref,safe='')+'.json',format='json')
         return result
 

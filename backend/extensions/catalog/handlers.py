@@ -113,7 +113,7 @@ def _apple_search(service, cfg, keyword, *, local=None):
 
 def _apple_metadata(service, cfg, url, local, **kwargs):
     from .apple import match_title
-    from .track_credits import product_match
+    from .release_match import product_match
     result = _apple_call(service.adapter('apple').candidate,url,**kwargs)
     if match := product_match(cfg, result, local, title_key=match_title):
         result['match'] = match
@@ -140,7 +140,7 @@ def _qobuz_metadata(service, cfg, url, local, **kwargs):
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
     from .qobuz import audio_spec
-    from .track_credits import product_match
+    from .release_match import product_match
     result = _qobuz_call(adapter.candidate,url,**kwargs)
     if match := product_match(cfg, result, local, audio_spec=audio_spec):
         result['match'] = match

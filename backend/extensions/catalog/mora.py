@@ -2,13 +2,14 @@
 import json
 import re
 import ssl
-from collections import Counter, defaultdict
+from collections import defaultdict
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from ...audio_info import tag_fields
 from ...sources import mora_track_identity, mora_local_track_id
-from ...artist_index import name_key
-from .contracts import ProductMatch
+from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
+from .product_facts import native_track_mapping, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
 
 
 PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})
@@ -124,15 +125,7 @@ def audio_spec(row):
 
 
 def row_identity(row):
-    tags = defaultdict(set)
-    for key, value in json.loads(row.get('tags') or '[]'):
-        tags[key.casefold()].add(value)
-    return mora_local_track_id(tags)
-
-
-def same_name(a, b):
-    return isinstance(a, str) and isinstance(b, str) and bool(name_key(a)) and name_key(a) == name_key(b)
-
+    return mora_local_track_id(tag_fields(json.loads(row.get('tags') or '[]')))
 
 def positive(value):
     try:
@@ -145,50 +138,30 @@ def audio_matches(local, remote):
     codec = remote.get('codec')
     if not codec or str(local.get('codec') or '').upper() != ('AAC' if codec == 'AAC-LC' else codec):
         return False
-    rate = positive(remote.get('rate'))
-    bits = positive(remote.get('bits'))
-    channels = positive(remote.get('channels'))
-    local_channels = positive(local.get('channels'))
-    return bool(rate and rate == positive(local.get('rate')) and
-                (not channels or not local_channels or channels == local_channels) and
-                (codec == 'AAC-LC' or (bits and bits == positive(local.get('bits')))))
+    if codec == 'AAC-LC':
+        return audio_compatible(local, remote, fields=('rate', 'channels'), required=('rate',), number=positive)
+    return audio_compatible(local, remote, required=('bits', 'rate'), number=positive)
 
 
 def local_evidence(local):
     return [(row, row_identity(row)) for row in (local or {}).get('trackRows', [])]
 
 
-def native_matches(rows, tracks):
-    """Return only unambiguous one-to-one pairs of original track identities."""
-    local_counts = Counter(identity for _, identity in rows if identity)
-    by_id = defaultdict(list)
-    for track in tracks:
-        identity = mora_track_identity(track.get('materialNo'))
-        if identity:
-            by_id[identity].append(track)
-    return [(row, by_id[identity][0]) for row, identity in rows
-            if identity and local_counts[identity] == 1 and len(by_id[identity]) == 1]
-
-
 def duration_compatible(local, remote):
     try:
         a, b = float(local or 0), float(remote or 0)
-        return not (a > 0 and b > 0) or abs(a - b) <= 3
+        return not (a > 0 and b > 0) or abs(a - b) <= DURATION_TOLERANCE_SECONDS
     except (TypeError, ValueError, OverflowError):
         return False
 
 
-def exact_match(rows, pairs, summary):
-    return bool(rows and len(rows) == len(pairs) and all(
-        audio_matches(row, summary) and audio_matches(row, audio_spec(track))
-        and duration_compatible(row.get('duration'), track.get('duration'))
-        for row, track in pairs))
+def pair_compatible(row, track, summary):
+    return (audio_matches(row, summary) and audio_matches(row, audio_spec(track))
+            and duration_compatible(row.get('duration'), track.get('duration')))
 
 
 def best_guess(local, rows, summary, tracks):
-    if not rows or positive(summary.get('tracks')) != len(rows):
-        return False
-    if not (same_name(local.get('album'), summary.get('title')) and same_name(local.get('artist'), summary.get('artist'))):
+    if not rows or not same_release_summary(local, summary, len(rows), number=positive):
         return False
     if not all(audio_matches(row, summary) for row, _ in rows):
         return False
@@ -228,14 +201,13 @@ def search(keyword, *, local=None):
                 evidence[url].append(row)
     # Only a unique candidate among all returned products earns a label.
     rows = local_evidence(local)
-    exact = [url for url, item in found.items() if exact_match(rows, native_matches(rows, evidence[url]), item)]
-    if len(exact) == 1:
-        found[exact[0]]['match'] = ProductMatch.EXACT.value
-    elif not exact:
-        guesses = [url for url, item in found.items() if best_guess(local, rows, item, evidence[url])]
-        if len(guesses) == 1:
-            found[guesses[0]]['match'] = ProductMatch.BEST_GUESS.value
-    return list(found.values())[:100]
+    for url, item in found.items():
+        tracks = evidence[url]
+        pairs = native_pairs(rows, tracks, lambda row: row[1], lambda track: mora_track_identity(track.get('materialNo')))
+        if match := classify_release(len(rows), pairs, lambda row, track: pair_compatible(row[0], track, item)):
+            item['match'] = match
+    return unique_product_matches(list(found.values()),
+        guess=lambda item: best_guess(local, rows, item, evidence[item['url']]))[:100]
 
 
 def candidate(value, local, *, raw=None):
@@ -246,13 +218,13 @@ def candidate(value, local, *, raw=None):
     remote_catalogs = {str(data[k]) for k in ('distPartNo','cdPartNo','packageId','materialNo') if data.get(k)}
     tracks = [t for t in (data.get('trackList') or []) if isinstance(t, dict)]
     rows = local_evidence(local)
-    pairs = native_matches(rows, tracks)
+    pairs = native_pairs(rows, tracks, lambda row: row[1], lambda track: mora_track_identity(track.get('materialNo')))
     result = dict(url=product_url(value), raw=raw, filename='packageMeta.jsonp', format='jsonp', title=data.get('title'), artist=data.get('artistName'),
                 date=data.get('dispStartDate') or '', catalog=data.get('distPartNo') or '',
                 tracks=len(tracks), **audio_spec(data),
                 catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
                 matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows),
-                trackTitles=[t.get('title') or t.get('musicTitle') or '' for t in tracks])
-    if exact_match(rows, pairs, result):
-        result['match'] = ProductMatch.EXACT.value
+                trackTitles=[title or '' for title in native_track_mapping('mora').titles(tracks)])
+    if match := classify_release(len(rows), pairs, lambda row, track: pair_compatible(row[0], track, result)):
+        result['match'] = match
     return result

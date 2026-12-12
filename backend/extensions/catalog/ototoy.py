@@ -8,6 +8,7 @@ from urllib.parse import urlencode, quote
 from urllib.request import Request, build_opener
 from urllib.error import HTTPError
 from .results import CatalogError
+from .product_facts import native_track_mapping
 
 BASE = 'https://ototoy.jp'
 MARKER = 'ハイレゾ音楽配信と音楽記事はOTOTOYで！'
@@ -181,5 +182,5 @@ def candidate(service, cfg, url, local, *, raw=None):
     og_title = (og_value(og, 'og:title') or '').removesuffix(' on OTOTOY Music Store')
     artist = og_title[len(title)+3:] if og_title.startswith(title+' / ') else first.get('aname', '')
     return dict(url=pid, catalogs=[pid], title=title, artist=artist, date='', tracks=len(tracks),
-                trackTitles=[t['title'] for t in tracks], bits=first.get('bit_depth'), rate=first.get('freq'),
+                trackTitles=native_track_mapping('ototoy').titles(tracks), bits=first.get('bit_depth'), rate=first.get('freq'),
                 raw=raw, filename=pid+'.json', format='json')
