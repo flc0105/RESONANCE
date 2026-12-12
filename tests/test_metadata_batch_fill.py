@@ -72,7 +72,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         plan=self.preview()
         differences=plan['originalProductDifferences']
         self.assertEqual({d['field']:(d['original'],d['linked']) for d in differences},
-                         {'product':('ORIGINAL','LINKED'),'bits':(24,16),'rate':(96000,44100)})
+                         {'bits':(24,16),'rate':(96000,44100)})
         self.assertTrue(all(d['provider']=='mora' and d['trackId']=='a' for d in differences))
         row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
         self.assertEqual(row['originalProductDifferences'],differences)
@@ -89,12 +89,64 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.db_state(),before)
         # AAC has no comparable effective bit depth; unpaired tracks are not evidence.
         self.mora_data.update(mediaFormatNo=10,samplingFreq=96000)
-        self.mora_data['trackList'][0]['distPartNo']='ORIGINAL'
         with self.lib.db() as c:c.execute("UPDATE tracks SET codec='AAC' WHERE id='a'")
         self.cache_mora()
         self.assertNotIn('originalProductDifferences',self.preview())
         with self.lib.db() as c:c.execute("UPDATE tracks SET source='local' WHERE id='b'")
-        self.mora_data['trackList'][0]['distPartNo']='DIFFERENT';self.cache_mora()
+        self.mora_data['trackList'][0].update(materialNo=999,distPartNo='DIFFERENT')
+        self.mora_data['trackList'][1]['materialNo']=102;self.cache_mora()
+        self.assertNotIn('originalProductDifferences',self.preview())
+        for network in self.network:network.assert_not_called()
+
+    def test_original_mora_material_identity_matches_exact_and_reports_missing(self):
+        from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+        from backend.extensions.catalog import mora
+        from backend.extensions.online_metadata_manager import batch_fill
+        tags = [(MORA_MARKER,'10006001'),(MORA_TRACK,'101'),(MORA_PRODUCT,'DFXX00001B02A')]
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET tags=?,codec='FLAC',bits=24,rate=96000,channels=2 WHERE id='a'",(json.dumps(tags),))
+            c.execute("UPDATE tracks SET tags=?,codec='FLAC',bits=24,rate=96000,channels=2 WHERE id='b'",(json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,'102')]),))
+        self.mora_data.update(packageTrack=2,mediaFormatNo=12,bitPerSample=24,samplingFreq=96000,channelConf=2)
+        first, second = self.mora_data['trackList']
+        for track, identity, dist in ((first,101,'DFXX00001B00Z_96-S01002'),(second,102,'OTHER')):
+            track.update(materialNo=identity,distPartNo=dist,mediaFormatNo=12,bitPerSample=24,samplingFreq=96000,channelConf=2)
+        self.cache_mora()
+        context=self.svc.metadata_context({'albumId':'album','field':'identifiers'},include_tracks=True)
+        raw='moraCallback('+json.dumps(self.mora_data)+');'
+        self.assertEqual(mora.candidate(self.mora,context,raw=raw)['match'],'exact')
+        self.assertNotIn('originalProductDifferences',self.preview())
+        # Even identical distPartNo cannot override a different materialNo.
+        first.update(materialNo=999,distPartNo='DFXX00001B02A');self.cache_mora()
+        before=self.db_state()
+        plan=self.preview()
+        expected=[dict(provider='mora',trackId='a',title='A',field='product',original='101',linked='未包含该 materialNo')]
+        self.assertEqual(plan['originalProductDifferences'],expected)
+        row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        self.assertEqual(row['originalProductDifferences'],expected)
+        with patch.object(batch_fill,'metadata_capability',return_value=None):
+            without=self.preview()
+        self.assertEqual(plan['signature'],without['signature'])
+        self.assertEqual(plan['writes'],without['writes'])
+        self.assertEqual(self.db_state(),before)
+        # Incomplete/ambiguous identity evidence is not a confirmed conflict.
+        for bad in (None, '', 0, 999):
+            second['materialNo']=bad;self.cache_mora()
+            self.assertNotIn('originalProductDifferences',self.preview())
+        second['materialNo']=102
+        self.mora_data['packageTrack']=3;self.cache_mora()
+        self.assertNotIn('originalProductDifferences',self.preview())
+        self.mora_data.pop('packageTrack')
+        self.mora_data['trackList']=[second,first];self.cache_mora()
+        self.assertEqual(self.preview()['originalProductDifferences'],expected)
+        # Invalid or conflicting original UUID evidence is not a definite identity.
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET tags=? WHERE id='a'",(json.dumps(tags+[(MORA_TRACK,'103')]),))
+        self.assertNotIn('originalProductDifferences',self.preview())
+        with self.lib.db() as c:
+            c.execute("UPDATE tracks SET tags=? WHERE id='a'",(json.dumps(tags),))
+        # A purchased subset needs no full local album or matching track order.
+        self.mora_data['trackList'].append(dict(second,materialNo=103))
+        self.mora_data['packageTrack']=3;first['materialNo']=101;self.cache_mora()
         self.assertNotIn('originalProductDifferences',self.preview())
         for network in self.network:network.assert_not_called()
 

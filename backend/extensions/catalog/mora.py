@@ -2,12 +2,12 @@
 import json
 import re
 import ssl
-from collections import defaultdict
+from collections import Counter, defaultdict
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from ...audio_info import tag_fields
-from ...sources import mora_track_identity, mora_local_track_id, MORA_PRODUCT
+from ...sources import mora_track_identity, mora_local_track_id
 from .identifiers import MORA_PAGE_HOSTS, validate_https_url, mora_product_url, mora_product_ref
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
 from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, audio_differences, DURATION_TOLERANCE_SECONDS
@@ -139,24 +139,34 @@ def pair_compatible(row, track, summary):
 
 
 def original_product_differences(local, candidate, product):
-    """Same-source uniquely paired native tracks; no positional guess."""
+    """Compare native material identities and uniquely paired audio facts."""
     rows = local.get('trackRows', [])
     if not rows or {row['source'].casefold() for row in rows} != {'mora'}:
         return []
     data = (product.data if product is not None and product.raw == candidate['raw']
             and product.cfg.get('handlers', {}).get('decode', 'json.decode') == 'mora.decode'
             else parse_metadata(candidate['raw']))
-    remote = [track for track in (data.get('trackList') or []) if isinstance(track, dict)]
-    pairs = native_pairs(rows, remote, row_identity, lambda track: mora_track_identity(track.get('materialNo')))
+    track_list = data.get('trackList') or []
+    remote = [track for track in track_list if isinstance(track, dict)]
+    remote_identity = lambda track: mora_track_identity(track.get('materialNo'))
+    originals = local_evidence(local)
+    pairs = native_pairs(originals, remote, lambda row: row[1], remote_identity)
     differences = []
+    # distPartNo may change or be shared across formats. A missing materialNo
+    # is a product conflict only when the cached package has a reliable track list.
+    remote_ids = {remote_identity(track) for track in remote}
+    if (isinstance(track_list, list) and remote and len(remote_ids) == len(remote) == len(track_list)
+            and all(positive(identity) for identity in remote_ids)
+            and ('packageTrack' not in data or positive(data['packageTrack']) == len(remote))):
+        counts = Counter(identity for _, identity in originals)
+        for row, identity in originals:
+            if positive(identity) and counts[identity] == 1 and identity not in remote_ids:
+                differences.append(dict(trackId=row['id'], title=row['title'], field='product',
+                                        original=identity, linked='未包含该 materialNo'))
     summary = audio_spec(data)
     package_format = positive(data.get('mediaFormatNo'))
-    for row, track in pairs:
-        original = set(tag_fields(json.loads(row.get('tags') or '[]')).get(MORA_PRODUCT, ())) - {''}
-        linked = track.get('distPartNo')
+    for (row, _), track in pairs:
         item = dict(trackId=row['id'], title=row['title'])
-        if len(original) == 1 and linked and next(iter(original)) != str(linked):
-            differences.append(dict(item, field='product', original=next(iter(original)), linked=str(linked)))
         # Track facts take precedence. Zero is unknown, and an explicitly
         # different delivery format must not inherit package specifications.
         detail = audio_spec(track)
