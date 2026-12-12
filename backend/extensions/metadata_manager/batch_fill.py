@@ -68,6 +68,12 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     effective_album = effective_metadata.album(c, aid, rows, album)['meta']
     protected = service.library.artists.rules.protected
     overlays = track_meta.overlays_for(c, rows)
+    # Only saved, non-empty Tag values in the active acquisition policy
+    # establish local completion evidence. Raw tags alone are not a fill result.
+    has_tag_result = any(
+        overlay['meta'].get(key) and source == TAG_SOURCE and TAG_SOURCE in profile[scope].get(key, ())
+        for scope, records in (('album', (album,)), ('track', overlays.values()))
+        for overlay in records for key, source in overlay['sources'].items())
     effective_tracks = {r['id']: track_meta.effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected)['meta'] for r in rows}
     missing_album = [k for k in fields['album'] if k not in effective_album]
     # Composer and ISRC tag values are suggestions until an overlay is saved.
@@ -217,6 +223,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 cacheErrors={p: result.message for p, result in cache_failures.items() if status[p] == 'error'},
                 **({'storedIdentifiers':stored_only} if stored_only else {}),
+                **({'hasTagResult':True} if has_tag_result else {}),
                 **({'isrcErrors':{p:result.message for p,result in isrc_failures.items()}} if isrc_failures else {}),
                 remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
                 isrcMismatchCount=len(diagnostics), tagIsrcMismatchCount=sum(r['tagMismatch'] for r in diagnostics),

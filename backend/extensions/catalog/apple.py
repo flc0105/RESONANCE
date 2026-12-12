@@ -198,8 +198,8 @@ def catalog_search(service, cfg, keyword, *, local=None):
     return _catalog_call(service.adapter('apple').search,keyword,local=local,cfg=cfg,cache=service.cache)
 
 
-def catalog_candidate(service, cfg, url, local, *, product=None, **kwargs):
-    product = product if product is not None else ProductFacts(cfg)
+def catalog_candidate(service, cfg, url, local, **kwargs):
+    product = service.product_facts(cfg)
     result = _catalog_call(service.adapter('apple').candidate,url,product=product,**kwargs)
     if match := product_match(cfg, result, local, title_key=match_title, product=product):
         result['match'] = match
