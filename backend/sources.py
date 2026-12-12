@@ -21,18 +21,6 @@ def first(fields: Fields, key: str) -> str:
     return values[0] if values else ''
 
 
-@dataclass(frozen=True)
-class SourceAdapter:
-    name: str
-    matches: Callable[[Fields], bool]
-
-
-# Order follows the original collection rules supplied by the owner.
-ADAPTERS = (
-    SourceAdapter('mora', lambda f: first(f, MORA_MARKER) == '10006001'),
-    SourceAdapter('OTOTOY', lambda f: first(f, 'comment').startswith('Brought to you by OTOTOY.JP')),
-    SourceAdapter('Qobuz', lambda f: first(f, 'description').startswith('Interprètes')),
-)
 
 
 def detect_source(fields: Fields, relative_path: str) -> str:
@@ -91,3 +79,33 @@ def qobuz_tag_id(fields: Fields) -> str | None:
     albumids=set(fields.get('albumid', [])) - {''}
     return next(iter(comments)) if len(comments)==1 and (not albumids or comments==albumids) else None
 
+@dataclass(frozen=True)
+class SourceAdapter:
+    name: str
+    matches: Callable[[Fields], bool]
+    release_tags: tuple[tuple[str, str], ...] = ()
+    release_links: tuple[tuple[str, Callable[[Fields], str | None]], ...] = ()
+
+
+# Order follows the original collection rules supplied by the owner.
+# Identity labels retain the existing catalog context contract. Collection does
+# not depend on source detection: raw evidence may exist without a source marker.
+ADAPTERS = (
+    SourceAdapter('mora', lambda f: first(f, MORA_MARKER) == '10006001',
+                  release_tags=(('catalogs', MORA_PRODUCT), ('trackIds', MORA_TRACK))),
+    SourceAdapter('OTOTOY', lambda f: first(f, 'comment').startswith('Brought to you by OTOTOY.JP')),
+    SourceAdapter('Qobuz', lambda f: first(f, 'description').startswith('Interprètes'),
+                  release_links=(('qobuzId', qobuz_tag_id),)),
+)
+
+
+def release_identities(fields: Fields, *, first_tag_only=False):
+    """Per-track native evidence, grouped into union tags and unanimous links."""
+    tags, links = {}, {}
+    for adapter in ADAPTERS:
+        for name, key in adapter.release_tags:
+            values = fields.get(key, ())
+            tags[name] = {v for v in (values[:1] if first_tag_only else values) if v}
+        for name, read in adapter.release_links:
+            links[name] = read(fields)
+    return tags, links

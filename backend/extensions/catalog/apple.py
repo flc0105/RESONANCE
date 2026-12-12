@@ -6,7 +6,10 @@ import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
 from .release_match import search_product_match, unique_product_matches
-from .product_facts import native_track_mapping, product_upc, positive, text
+from .product_facts import TrackMapping, product_upc, positive, text
+
+# Native response fields; user-defined matching paths are independent.
+PREVIEW_TRACKS = TrackMapping({'title':'attributes.name', 'disc':'attributes.discNumber', 'track':'attributes.trackNumber', 'isrc':'attributes.isrc'})
 
 
 def album_id(value):
@@ -52,7 +55,7 @@ def summary_details(attributes, tracks=()):
             details['audioQuality'] = labels
     if upc := product_upc(attributes.get('upc')):
         details['upc'] = upc
-    if isrc := native_track_mapping('apple').first_isrc(song_rows(tracks)):
+    if isrc := PREVIEW_TRACKS.first_isrc(song_rows(tracks)):
         details['firstIsrc'] = isrc
     return details
 
@@ -191,5 +194,5 @@ class AppleMetadata:
         if len(raw.encode('utf-8')) > META_LIMIT:
             raise ValueError('Apple Music 元数据超过 16 MiB')
         return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=positive(a.get('trackCount')) or len(tracks),
-                    catalogs=[aid], trackTitles=[title or '' for title in native_track_mapping('apple').titles(tracks)],
+                    catalogs=[aid], trackTitles=[title or '' for title in PREVIEW_TRACKS.titles(tracks)],
                     raw=raw, filename=aid+'.json', format='json', **summary_details(a, tracks))

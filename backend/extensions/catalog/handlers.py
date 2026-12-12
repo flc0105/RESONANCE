@@ -1,6 +1,8 @@
 """Named Python capabilities. Manifests reference registered methods, never imports or eval."""
 import json
 from functools import partial
+from importlib import import_module
+from importlib.util import find_spec
 from urllib.parse import urlsplit
 from .results import CatalogError
 from ...sources import qobuz_album_id, qobuz_tag_id, mora_local_track_id, mora_track_identity
@@ -8,28 +10,52 @@ from ...sources import qobuz_album_id, qobuz_tag_id, mora_local_track_id, mora_t
 _HANDLERS = {}
 _ADAPTERS = {}
 
-def register_adapter(name, factory):
+def register_adapter(name, factory, *, modules=()):
     if name in _ADAPTERS or not callable(factory):
         raise ValueError('无效或重复 Adapter: '+name)
-    _ADAPTERS[name] = factory
+    _ADAPTERS[name] = partial(_invoke, factory, tuple(modules))
 
 def create_adapter(name, data_dir):
-    return _invoke(_ADAPTERS[name], data_dir)
+    return _invoke(_ADAPTERS[name], (), data_dir)
 
 
 
-def _invoke(method, /, *args, **kwargs):
+def _invoke(method, modules, /, *args, **kwargs):
     # Optional provider imports fail within the requesting capability, not the registry.
+    for module in modules:
+        try:
+            import_module(module)
+        except Exception as exc:
+            # Import-time errors are implementation failures, not invalid product/cache data.
+            raise CatalogError('config_invalid', f'{module}: {exc}') from exc
     try:
         return method(*args, **kwargs)
-    except ImportError as exc:
+    except (ImportError, SyntaxError) as exc:
         raise CatalogError('config_invalid', str(exc)) from exc
 
 
-def register_handler(name, method):
+def register_handler(name, method, *, modules=()):
     if name in _HANDLERS or not callable(method):
         raise ValueError('无效或重复 Handler: '+name)
-    _HANDLERS[name] = partial(_invoke, method)
+    modules = tuple(modules)
+    handler = partial(_invoke, method, modules)
+    handler.required_modules = modules
+    _HANDLERS[name] = handler
+
+
+def missing_modules(names):
+    """Check declared implementation presence without importing online modules."""
+    modules = {module for name in names for module in getattr(resolve_handler(name), 'required_modules', ())}
+    missing = []
+    for module in sorted(modules):
+        try:
+            present = find_spec(module) is not None
+        except Exception:
+            # A failing optional parent package cannot abort the other manifests.
+            present = False
+        if not present:
+            missing.append(module)
+    return missing
 
 
 def resolve_handler(name):
@@ -180,18 +206,26 @@ def _ototoy_description(album):
     return description(album)
 
 
-register_adapter('apple', _apple_adapter)
-register_adapter('qobuz', _qobuz_adapter)
-
-for _name, _method in {
-    'apple.id': _apple_id, 'mora.id': _mora_id, 'qobuz.id': _qobuz_id,
-    'mora.cache': _mora_cache, 'json.decode': json.loads, 'mora.decode': _mora_decode,
-    'release_type_from_title': _release_type, 'qobuz.title': _qobuz_title, 'qobuz.position': _qobuz_position,
-    'mora.local_track': _mora_local, 'mora.remote_track': _mora_remote, 'qobuz.local_track': _qobuz_local,
-    'mora.search': _mora_search, 'mora.metadata': _mora_metadata,
-    'apple.search': _apple_search, 'apple.metadata': _apple_metadata,
-    'qobuz.search': _qobuz_search, 'qobuz.metadata': _qobuz_metadata,
-    'apple.album_en': _apple_album_en, 'apple.tracks_en': _apple_tracks_en,
-    'ototoy.search': _ototoy_search, 'ototoy.metadata': _ototoy_metadata, 'ototoy.description': _ototoy_description,
+# Optional implementation dependencies belong to the registered capability.
+# Pure local identity helpers deliberately have no online dependency.
+_catalog = __package__
+_extensions = _catalog.rsplit('.', 1)[0]
+_apple_modules = (_catalog+'.apple', _extensions+'.apple_catalog')
+_mora_modules = (_catalog+'.mora',)
+_qobuz_product = (_extensions+'.qobuz_provider.product',)
+_qobuz_modules = (_catalog+'.qobuz', *(_extensions+'.qobuz_provider.'+name for name in ('client','settings','catalog_cache','product')))
+_ototoy_modules = (_catalog+'.ototoy',)
+register_adapter('apple', _apple_adapter, modules=_apple_modules)
+register_adapter('qobuz', _qobuz_adapter, modules=_qobuz_modules)
+for _name, (_method, _modules) in {
+    'apple.id': (_apple_id, _apple_modules), 'mora.id': (_mora_id, _mora_modules), 'qobuz.id': (_qobuz_id, ()),
+    'mora.cache': (_mora_cache, ()), 'json.decode': (json.loads, ()), 'mora.decode': (_mora_decode, _mora_modules),
+    'release_type_from_title': (_release_type, _apple_modules), 'qobuz.title': (_qobuz_title, _qobuz_product), 'qobuz.position': (_qobuz_position, _qobuz_product),
+    'mora.local_track': (_mora_local, ()), 'mora.remote_track': (_mora_remote, ()), 'qobuz.local_track': (_qobuz_local, ()),
+    'mora.search': (_mora_search, _mora_modules), 'mora.metadata': (_mora_metadata, _mora_modules),
+    'apple.search': (_apple_search, _apple_modules), 'apple.metadata': (_apple_metadata, _apple_modules),
+    'qobuz.search': (_qobuz_search, _qobuz_modules), 'qobuz.metadata': (_qobuz_metadata, _qobuz_modules),
+    'apple.album_en': (_apple_album_en, _apple_modules), 'apple.tracks_en': (_apple_tracks_en, _apple_modules),
+    'ototoy.search': (_ototoy_search, _ototoy_modules), 'ototoy.metadata': (_ototoy_metadata, _ototoy_modules), 'ototoy.description': (_ototoy_description, _ototoy_modules),
 }.items():
-    register_handler(_name, _method)
+    register_handler(_name, _method, modules=_modules)

@@ -97,6 +97,63 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_missing_shared_match_module_reports_error_and_restores_existing_cache(self):
+        import os
+        import shutil
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parents[1]
+        _, raw, ctx = response('Qobuz intro')
+        adapter = self.svc.metadata.adapter('qobuz')
+        adapter.connection.save_settings(CFG)
+        adapter.cache.save(CFG, AID, raw, ctx)
+        before = self.db_state()
+        expected = next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+        self.assertEqual(expected['status'], {p:'cached' for p in ('apple','mora','qobuz')})
+        code = r"""
+import json, sys
+from pathlib import Path
+from backend.library import Library
+from backend.extensions.metadata_manager.service import MetadataManager
+from unittest.mock import patch
+lib = Library(Path(sys.argv[1]), Path(sys.argv[2]))
+with patch('socket.create_connection', side_effect=AssertionError('network forbidden')), patch('socket.socket.connect', side_effect=AssertionError('network forbidden')), patch('socket.socket.connect_ex', side_effect=AssertionError('network forbidden')):
+    rows = MetadataManager(lib).fill_list({})['albums']
+    print(json.dumps(next(a for a in rows if a['albumId']=='album'), ensure_ascii=False))
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            shutil.copytree(root/'backend', target/'backend', ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            shutil.copytree(root/'contracts', target/'contracts')
+            module = target/'backend/extensions/catalog/release_match.py'
+            original = module.read_bytes()
+            def run():
+                result = subprocess.run([sys.executable, '-B', '-c', code, str(self.lib.data), str(self.lib.config_file)],
+                                        cwd=target, env={**os.environ, 'PYTHONPATH':str(target)},
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+                return json.loads(result.stdout)
+            module.unlink()
+            failed = run()
+            self.assertEqual(failed['status'], {p:'error' for p in ('apple','mora','qobuz')})
+            self.assertTrue(all('release_match' in message for message in failed['cacheErrors'].values()))
+            self.assertEqual(failed['links'], expected['links'])
+            self.assertEqual(self.db_state(), before)
+            module.write_bytes(original)
+            self.assertEqual(run(), expected)
+            self.assertEqual(self.db_state(), before)
+            # A known missing implementation is visible in the batch list, not a hidden column.
+            mora = module.with_name('mora.py')
+            mora_original = mora.read_bytes()
+            mora.unlink()
+            failed = run()
+            self.assertEqual(failed['status'], {'apple':'cached','mora':'error','qobuz':'cached'})
+            self.assertIn('mora', failed['cacheErrors']['mora'])
+            self.assertEqual(failed['links'], expected['links'])
+            self.assertEqual(self.db_state(), before)
+            mora.write_bytes(mora_original)
+            self.assertEqual(run(), expected)
+
     def test_adopted_tag_values_count_as_saved_without_changing_source_policy(self):
         fields={'album':[],'track':['composer','isrc']}
         before=self.preview(fields)

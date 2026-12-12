@@ -117,17 +117,55 @@ class OrganizerTests(unittest.TestCase):
         self.assertTrue(plan['ready'],plan)
         self.assertIsNone(service._metadata)
         params={'scanId':scan['id'],'groupId':group['id']}
-        with self.assertRaises(ValueError):
-            service.metadata_context(params)
+        result=service.metadata_context(params)
+        self.assertNotIn('mora',result['providers'])
+        self.assertIn('qobuz',result['providers'])
+        self.assertIn(manifest.name,service.metadata.registry.errors)
         self.assertEqual(manifest.read_text(),'{')
-        manifest.unlink()
+        from backend.extensions.catalog.registry import PRESETS
+        manifest.write_bytes((PRESETS/'mora.json').read_bytes())
+        service.metadata.registry.reload()
         result=service.metadata_context(params)
         self.assertEqual(result['qobuzId'],'abc')
         self.assertIn('mora',result['providers'])
 
+    def test_release_context_collects_new_source_identity_without_consumer_changes(self):
+        from backend import sources
+        from backend.local_music import LocalRelease, LocalTrack
+        from unittest.mock import patch
+        extra=sources.SourceAdapter('Fixture',lambda f: False,
+            release_tags=(('fixtureCodes','fixture-code'),),
+            release_links=(('fixtureLink',lambda f: sources.first(f,'fixture-link') or None),))
+        row={key: '' for key in LocalTrack.__annotations__}
+        row['tags']='[]'
+        with patch.object(sources,'ADAPTERS',(*sources.ADAPTERS,extra)):
+            release=LocalRelease('Artist','Album')
+            release.add(row,{'fixture-code':['X','Y'],'fixture-link':['same']})
+            release.add(row,{'fixture-code':['Z'],'fixture-link':['same']})
+            self.assertEqual(release.context()['fixtureCodes'],['X','Y','Z'])
+            self.assertEqual(release.context()['fixtureLink'],'same')
+            release.add(row,{'fixture-code':['Z']})
+            self.assertNotIn('fixtureLink',release.context())
+            self.assertEqual(release.context()['catalogs'],[])
+            first=LocalRelease('Artist','Album',first_tag_only=True)
+            first.add(row,{'fixture-code':['X','Y']})
+            self.assertEqual(first.context()['fixtureCodes'],['X'])
+            audio=FLAC(self.file)
+            audio['fixture-code']=['X','Y'];audio['fixture-link']=['same'];audio.save()
+            self.lib.scan(True)
+            manager=MetadataManager(self.lib)
+            indexed=manager.metadata_context({'albumId':self.lib.track(self.old)['album_id'],'field':'identifiers'})
+            scan=self.scan();group=scan['groups'][0]
+            scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
+            self.assertEqual(indexed['fixtureCodes'],['X','Y'])
+            self.assertEqual(scanned['fixtureCodes'],['X'])
+            self.assertEqual(indexed['fixtureLink'],scanned['fixtureLink'])
+            self.assertEqual(group['fixtureCodes'],scanned['fixtureCodes'])
+            self.assertEqual(indexed['qobuzId'],scanned['qobuzId'])
+
     def test_shared_local_track_facts(self):
         from backend.track_meta import isrc_tags
-        from backend.local_music import LOCAL_TRACK_COLUMNS
+        from backend.local_music import LocalTrack
         from backend.sources import MORA_ISRC
         # The same source and grouping rules are satisfied in both consumers.
         second=self.source/'02.flac'
@@ -154,7 +192,7 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(indexed['trackRows'],scanned['trackRows'])
         self.assertEqual(indexed['qobuzId'],scanned['qobuzId']);self.assertEqual(scanned['qobuzId'],'abc')
         rows=scanned['trackRows']
-        self.assertEqual(set(rows[0]),set(LOCAL_TRACK_COLUMNS))
+        self.assertEqual(set(rows[0]),set(LocalTrack.__annotations__))
         self.assertEqual([(r['title'],r['disc'],r['track'],r['bits'],r['rate'],r['channels'],r['duration']) for r in rows],
                          [('Song 1',1,1,16,44100,1,1.0),('Song 2',1,2,24,96000,2,2.0)])
         self.assertEqual([isrc_tags(r) for r in rows],[['JPABC2512341'],['JPABC2512342']])

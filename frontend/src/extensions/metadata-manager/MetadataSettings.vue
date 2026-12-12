@@ -11,7 +11,7 @@ import {dispatch} from '../dispatch.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
-const providerDetails=ref([]),providerPath=ref('')
+const providerDetails=ref([]),providerPath=ref(''),providerErrors=ref({})
 const tabs=[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Providers'},{id:'qobuz',label:'Qobuz 连接设置'}]
 const qobuzSettings=ref(null),qobuzVisited=ref(false)
 const dialogBusy=computed(()=>busy.value||Boolean(qobuzSettings.value?.busy))
@@ -23,7 +23,7 @@ const call=(action,params={})=>dispatch('metadata-manager',action,params,control
 const qobuzRequest=(action,params,signal)=>dispatch('metadata-manager',({[SettingsAction.GET]:MetadataAction.QOBUZ_SETTINGS_GET,[SettingsAction.SAVE]:MetadataAction.QOBUZ_SETTINGS_SAVE,[SettingsAction.DISCOVER]:MetadataAction.QOBUZ_SETTINGS_DISCOVER,[SettingsAction.TEST]:MetadataAction.QOBUZ_SETTINGS_TEST})[action],params,signal)
 async function run(action,params={}){
   busy.value=true;error.value='';status.value=''
-  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';if(action===SettingsAction.SAVE)status.value='已保存';else if(action===MetadataAction.PROVIDERS_RELOAD)status.value='已重新加载'}
+  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';providerErrors.value=result.providerErrors||{};if(action===SettingsAction.SAVE)status.value='已保存';else if(action===MetadataAction.PROVIDERS_RELOAD)status.value='已重新加载'}
   catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted)busy.value=false}
 }
 function move(values,i,step){const j=i+step;if(j<0||j>=values.length)return;[values[i],values[j]]=[values[j],values[i]];status.value=''}
@@ -39,7 +39,8 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
     <UiTabs class="mm-tabs" :items="tabs" :model-value="tab" id-prefix="mm" label="Metadata Manager 设置" :disabled="dialogBusy" @update:model-value="selectTab"/>
     <section v-show="tab==='qobuz'" id="mm-panel-qobuz" role="tabpanel" aria-labelledby="mm-tab-qobuz"><QobuzSettings v-if="qobuzVisited" ref="qobuzSettings" :request="qobuzRequest" metadata-only embedded/></section>
     <section v-show="tab==='providers'" id="mm-panel-providers" role="tabpanel" aria-labelledby="mm-tab-providers">
-      <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p></div><span class="muted small">{{p.enabled?'已启用':'已停用'}}</span></section>
+      <section class="mm-provider-list" v-for="p in providerDetails" :key="p.id"><div><strong>{{p.label}}</strong><p class="muted small">{{p.id}} · {{p.supported}} 个字段</p><p v-if="p.error" class="error-text small">{{p.error}}</p></div><span class="muted small">{{p.enabled?(p.available===false?'不可用':'已启用'):'已停用'}}</span></section>
+      <p v-for="(message,file) in providerErrors" :key="file" class="error-text small" role="alert">{{file}}：{{message}}</p>
       <p class="muted small mm-provider-path">{{providerPath}}</p>
       <button class="btn" :disabled="busy" @click="run(MetadataAction.PROVIDERS_RELOAD)">重新加载</button>
     </section>

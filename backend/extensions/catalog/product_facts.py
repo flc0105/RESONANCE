@@ -1,11 +1,9 @@
 """Catalog track facts shared by product previews and configurable matching."""
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TypedDict
 from ...track_meta import name_key, isrc_value
 from .mapping import decode, track_roots, resolve
 from .handlers import resolve_handler
-from .registry import read_preset
 
 
 def text(value):
@@ -58,12 +56,6 @@ class TrackMapping:
         """Disc 1 / Track 1 only; response order is not recording identity."""
         first = [row for row in rows if isinstance(row, dict) and self.position(row) == (1, 1)]
         return isrc_value(self.value(first[0], 'isrc')) if len(first) == 1 else ''
-
-
-@lru_cache(maxsize=None)
-def native_track_mapping(provider):
-    """Built-in response schema for previews; user matching rules remain independent."""
-    return TrackMapping(read_preset(provider)['matching']['remoteTrack'])
 
 
 def product_track_rows(cfg, result):

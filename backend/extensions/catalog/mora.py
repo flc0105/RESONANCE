@@ -9,7 +9,10 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 from ...audio_info import tag_fields
 from ...sources import mora_track_identity, mora_local_track_id
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
-from .product_facts import native_track_mapping, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
+from .product_facts import TrackMapping, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
+
+# Native response fields; user-defined matching paths are independent.
+PREVIEW_TRACKS = TrackMapping({'title':['title','musicTitle']})
 
 
 PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})
@@ -224,7 +227,7 @@ def candidate(value, local, *, raw=None):
                 tracks=len(tracks), **audio_spec(data),
                 catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
                 matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows),
-                trackTitles=[title or '' for title in native_track_mapping('mora').titles(tracks)])
+                trackTitles=[title or '' for title in PREVIEW_TRACKS.titles(tracks)])
     if match := classify_release(len(rows), pairs, lambda row, track: pair_compatible(row[0], track, result)):
         result['match'] = match
     return result

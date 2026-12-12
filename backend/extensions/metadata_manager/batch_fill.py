@@ -66,7 +66,9 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
                        if k not in (overlays.get(r['id'], {}).get('meta', {})
                                     if k in ('composer', 'isrc') else effective_tracks[r['id']])]
                       for r in rows}
-    status = {p: 'unbound' if not links.get(p) else 'bound' for p in service.metadata.registry.ids()}
+    # Display saved associations even when the enabled implementation is unavailable.
+    status = {entry['id']: 'bound' if links.get(entry['id']) else 'unbound'
+              for entry in service.metadata.registry.describe() if entry['enabled']}
     candidates, cache_failures = {}, {}
     if links:
         local = service.metadata_context({'albumId': aid, 'field': 'identifiers'}, include_tracks=True)
@@ -77,6 +79,8 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
                 status[provider] = 'cached'
             except ERRORS as exc:
                 cache_failures[provider]=failure(exc)
+                if cache_failures[provider].reason == 'config_invalid':
+                    status[provider] = 'error'
     writes, skipped = [], []
     actions = {key: action for action, key in TRACK_FIELDS.items()}
     missing_track_keys = {k for keys in missing_tracks.values() for k in keys}
@@ -95,7 +99,8 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
         for p in profile[scope][field]:
             registry=service.metadata.registry
             if registry.is_supplemental(p): continue
-            if p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
+            if p in registry.unavailable: state=(FieldStatus.UNAVAILABLE.value,'config_invalid',registry.unavailable[p])
+            elif p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
             elif not registry.supports(p,scope,field): state=(FieldStatus.UNSUPPORTED.value,'field_unsupported','平台不提供此字段')
             elif not links.get(p): state=(FieldStatus.UNAVAILABLE.value,'not_linked','未关联商品')
             elif p not in candidates:
@@ -176,11 +181,12 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     first = rows[0]
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
+                cacheErrors={p: result.message for p, result in cache_failures.items() if status[p] == 'error'},
                 remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
                 isrcMismatchCount=len(diagnostics), tagIsrcMismatchCount=sum(r['tagMismatch'] for r in diagnostics),
                 providerIsrcMismatchCount=sum(r['providerMismatch'] for r in diagnostics), isrcDiagnostics=diagnostics,
                 missing={'album':len(missing_album), 'track':sum(map(len, missing_tracks.values()))}, counts=counts,
-                skipped=skipped, fields=fields, writes=writes, isrcConflicts=conflicts, registrySignature=signature(service.metadata.registry.configs), policySignature=signature(profile))
+                skipped=skipped, fields=fields, writes=writes, isrcConflicts=conflicts, registrySignature=service.metadata.registry.signature(), policySignature=signature(profile))
 
 
 def list_albums(service, params):

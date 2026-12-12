@@ -182,3 +182,18 @@ test('batch preview shows selected product ISRC conflicts and waits for shared c
  await vm.preview([album]);const accepted=vm.execute();assert.equal(calls.length,1);vm.finishIsrcConfirmation(true);await accepted;assert.equal(calls.length,2);assert.equal(calls[1].confirmIsrc,true);assert.equal(calls[1].signature,'signed');dispose()
  assert.match(text,/v-if="previewConflicts.length"/);assert.match(text,/<IsrcConfirmDialog/);assert.doesNotMatch(text,/window\.confirm/)
 })
+
+
+test('batch provider columns retain enabled associations and report read failures',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'providerDetails,providers,providerNames,rows,tabs,tab,filtered,cacheErrorCount,statusNames')
+ vm.providerDetails.value=[{id:'apple',label:'Apple',enabled:true,available:true},{id:'mora',label:'mora',enabled:true,available:false},{id:'off',label:'Off',enabled:false,available:true}]
+ assert.deepEqual(vm.providers.value,['apple','mora']);assert.equal(vm.providerNames.value.mora,'mora')
+ const counts={album:0,track:0}
+ vm.rows.value=[{albumId:'broken',status:{apple:'error',mora:'error'},counts},{albumId:'missing',status:{apple:'bound',mora:'unbound'},counts},{albumId:'usable',status:{apple:'cached',mora:'error'},counts}]
+ assert.equal(vm.cacheErrorCount.value,2);assert.equal(vm.statusNames.error,'读取失败')
+ assert.equal(vm.tabs.value.find(t=>t.id==='uncached').n,1)
+ vm.tab.value='uncached';assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['missing'])
+ vm.tab.value='all';assert.equal(vm.filtered.value.length,3)
+ assert.match(text,/a\.cacheErrors\?\.\[p\]/)
+})

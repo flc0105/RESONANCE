@@ -1,3 +1,11 @@
+## v0.1.263 — Boundary fixes and cache-read failure regression
+
+- Implementation baseline: v247 + v256–v260, with the original v260 release_match.py restored (v262). v261 is not a prerequisite. 407 Python tests passed, 37 skipped, 165 subtests passed; root Node tests 349/349. Baseline v260 previously verified 402 Python passed and 347 Node passed.
+- Incident regression: three providers with stored SQLite product caches and saved links; remove shared release_match.py in a fresh process, all three are reported as read errors instead of cache misses. Restore the original module and the complete batch list result is identical. Remove only mora.py, the other two providers still read cached data. All four incident runs preserve tracks, album metadata, track metadata, and cache rows. Browser state tests keep enabled unavailable provider columns and exclude failure-only rows from uncached counts.
+- Prior boundary fault cases: missing/damaged factory presets with valid installed configuration; invalid/duplicate user configuration; missing provider modules and import-time failures; shared local source identities. Original normal business assertions retained; manifest and error-state expectations updated for the authorized fault-isolation behavior.
+- Cumulative differential against v247: 685 identical product/matching cases, no exception outputs. Local fixture differential against v260: original audio/index/context fields and Organizer group identical, apart from the added availability descriptors and registry signature. No database or cache schema changes. Live API, real library, browser and Vite build not tested in this environment.
+- Incremental archive verified by CRC, explicit relative-path comparison and independent overlay from the original complete baseline, including the v262 recovery. The dedicated patch-check script is not in the supplied project/context.
+
 ## v0.1.260 — Shared release matching
 
 - Reconstructed v247 + v256–v259: 399 Python tests passed, 37 skipped, 163 subtests passed. Candidate: 402 passed, 37 skipped, 163 subtests passed. Root Node suite: 347/347 both. Three new tests cover unique native identity pairing and candidate precedence, lazy cache evidence, and exact candidates preventing summary fallback. Original business assertions retained; two imports updated to the canonical release matcher.

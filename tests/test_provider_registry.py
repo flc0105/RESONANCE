@@ -86,8 +86,12 @@ with tempfile.TemporaryDirectory() as temp:
     service = MetadataManager(library)
     organizer = AlbumOrganizer(library)
     assert service.metadata_context({'albumId':'a','field':'identifiers'})['qobuzId']=='abc'
-    assert service.get_settings({})['fieldProviders']['track']['composer']==['apple','mora','qobuz']
+    settings=service.get_settings({})
+    assert settings['fieldProviders']['track']['composer']==[p for p in ['apple','mora','qobuz'] if p!=provider]
     registry = service.metadata.registry
+    assert provider not in registry.ids(role=None)
+    descriptor=next(p for p in settings['providerDetails'] if p['id']==provider)
+    assert descriptor['enabled'] and not descriptor['available'] and descriptor['error']
     assert local_row(row, registry.get('qobuz'), ['abc'])['provider_id']=='42'
     m = dict(row, source='mora', tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,'123'),(MORA_ISRC,'JPABC2300001')]))
     assert local_row(m, registry.get('mora'), [])['provider_id']=='123'
@@ -121,6 +125,77 @@ with tempfile.TemporaryDirectory() as temp:
                 run = subprocess.run([sys.executable,'-c',code,provider],cwd=target,
                                      env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
                 self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
+    def test_provider_import_failure_stays_local_and_is_not_a_cache_miss(self):
+        import os
+        import shutil
+        import subprocess
+        import sys
+        root=Path(__file__).resolve().parents[1]
+        code=r"""
+import json, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+from backend.library import Library
+from backend.extensions.catalog.metadata import OnlineMetadata
+from backend.extensions.catalog.identifiers import cache_key
+from backend.extensions.catalog.results import CatalogError
+with tempfile.TemporaryDirectory() as tmp:
+    base=Path(tmp); library=Library(base/'data',base/'config.json')
+    svc=OnlineMetadata(library.data)
+    assert 'backend.extensions.catalog.mora' not in sys.modules
+    url='https://mora.jp/package/123/ABC/'
+    # Use the actual stored raw response; key is based on the known correct normalized URL.
+    from backend.library import ident
+    svc.cache.save('mora', ident('/package/123/ABC'), '', '', 'moraCallback({});')
+    for op in (lambda:svc.search({'provider':'mora','keyword':'Album'}),
+               lambda:svc.candidate({'provider':'mora','field':'identifiers','url':url},{},cache_only=True)):
+        try: op()
+        except CatalogError as exc: assert exc.code=='config_invalid',(exc.code,str(exc))
+        else: raise AssertionError('broken provider must report an error')
+    with patch.object(svc.adapter('apple'),'search',return_value=[{'url':'123'}]):
+        assert svc.search({'provider':'apple','keyword':'Album'})==[{'url':'123'}]
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)
+            shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            shutil.copytree(root/'contracts',target/'contracts')
+            (target/'backend/extensions/catalog/mora.py').write_text('raise RuntimeError("broken optional module")\n')
+            run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
+    def test_invalid_manifest_is_quarantined_without_affecting_other_providers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp)
+            lib=Library(base/'data',base/'config.json')
+            service=MetadataManager(lib)
+            registry=service.metadata.registry
+            path=registry.path/'mora.json'
+            original=path.read_bytes()
+            before=registry.signature()
+            path.write_text('{',encoding='utf-8')
+            settings=service.reload_providers({})
+            self.assertEqual(registry.ids(),['apple','qobuz'])
+            self.assertIn(path.name,settings['providerErrors'])
+            self.assertNotEqual(before,registry.signature())
+            self.assertEqual(path.read_text(),'{')
+            fresh=ProviderRegistry(lib.data)
+            self.assertEqual(fresh.ids(),registry.ids())
+            self.assertEqual(fresh.errors,registry.errors)
+            with patch.object(service.metadata.adapter('apple'),'search',return_value=[{'url':'123'}]):
+                self.assertEqual(service.metadata.search({'provider':'apple','keyword':'Album'}),[{'url':'123'}])
+            path.write_bytes(original)
+            self.assertEqual(service.reload_providers({})['providerErrors'],{})
+            self.assertEqual(registry.ids(),['apple','mora','qobuz'])
+            self.assertEqual(registry.signature(),before)
+            duplicate=registry.path/'duplicate.json'
+            duplicate.write_bytes(original)
+            settings=service.reload_providers({})
+            self.assertEqual(set(settings['providerErrors']),{path.name,duplicate.name})
+            self.assertEqual(registry.ids(),['apple','qobuz'])
+            duplicate.unlink()
+            self.assertEqual(service.reload_providers({})['providerErrors'],{})
+            self.assertEqual(registry.signature(),before)
 
     def test_qobuz_settings_actions_construct_adapter_only_on_request(self):
         from types import SimpleNamespace
@@ -194,10 +269,16 @@ with tempfile.TemporaryDirectory() as temp:
             atomic_json(path,legacy)
             snapshot=path.read_bytes()
             signature=registry.signature()
-            with self.assertRaises(ValueError): registry.reload()
+            with self.assertRaises(ValueError): validate(copy.deepcopy(legacy))
+            registry.reload()
             self.assertEqual(path.read_bytes(),snapshot)
-            self.assertEqual(registry.signature(),signature)
-            with self.assertRaises(ValueError): ProviderRegistry(temp)
+            self.assertNotEqual(registry.signature(),signature)
+            self.assertIn(path.name,registry.errors)
+            self.assertNotIn('ototoy',registry.configs)
+            self.assertEqual(registry.ids(),['apple','mora','qobuz'])
+            fresh=ProviderRegistry(temp)
+            self.assertEqual(fresh.errors,registry.errors)
+            self.assertEqual(fresh.ids(),registry.ids())
             self.assertEqual(path.read_bytes(),snapshot)
             atomic_json(path,{**original,'enabled':False})
             registry.reload()
@@ -210,8 +291,11 @@ with tempfile.TemporaryDirectory() as temp:
                     with self.assertRaises(ValueError): validate({**original,'role':bad_role})
             signature=registry.signature()
             atomic_json(path,{**original,'manualOnly':False})
-            with self.assertRaises(ValueError): registry.reload()
-            self.assertEqual(registry.signature(),signature)
+            registry.reload()
+            self.assertNotEqual(registry.signature(),signature)
+            self.assertIn(path.name,registry.errors)
+            self.assertNotIn('ototoy',registry.configs)
+            self.assertEqual(registry.ids(),['apple','mora','qobuz'])
             atomic_json(path,original)
             registry.reload()
             self.assertEqual(registry.ids(role=ProviderRole.SUPPLEMENTAL),['ototoy'])
@@ -287,8 +371,11 @@ with tempfile.TemporaryDirectory() as temp:
         self.assertEqual(len(calls),before)
         with lib.db() as c: self.assertEqual(saved(c,'a')['sources']['composer'],'fixture')
         signature=svc.metadata.registry.signature();bad=copy.deepcopy(cfg);bad['mapping']['track']['composer']={'handler':'unknown'};atomic_json(path,bad)
-        with self.assertRaises(ValueError): svc.reload_providers({})
-        self.assertEqual(signature,svc.metadata.registry.signature())
+        settings=svc.reload_providers({})
+        self.assertIn(path.name,settings['providerErrors'])
+        self.assertNotEqual(signature,svc.metadata.registry.signature())
+        self.assertNotIn('fixture',svc.metadata.registry.ids())
+        self.assertEqual(svc.metadata.registry.ids(),['apple','mora','qobuz'])
         atomic_json(path,cfg);svc.reload_providers({})
         self.assertEqual(svc.metadata.registry.get('fixture')['mapping']['track']['composer'],'credits.alternate')
 

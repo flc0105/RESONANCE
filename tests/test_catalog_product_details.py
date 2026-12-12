@@ -251,7 +251,8 @@ class ProductDetailsTests(unittest.TestCase):
 
     def test_shared_track_facts_keep_preview_and_recording_evidence(self):
         from backend.extensions.catalog import mora, ototoy
-        from backend.extensions.catalog.product_facts import native_track_mapping, product_track_rows
+        from backend.extensions.catalog.product_facts import product_track_rows
+        from backend.extensions.catalog import apple as apple_provider, qobuz as qobuz_provider
         from backend.extensions.catalog.track_credits import mapped_rows
         from backend.extensions.catalog.results import FieldStatus
 
@@ -282,7 +283,7 @@ class ProductDetailsTests(unittest.TestCase):
                 cfg=self.registry.get(provider); rows=product_track_rows(cfg,result)
                 projected=list(mapped_rows(cfg,rows,(),'isrc'))
                 self.assertEqual(result['trackTitles'],expected)
-                self.assertEqual(native_track_mapping(provider).titles(rows),expected)
+                self.assertEqual({'apple':apple_provider,'qobuz':qobuz_provider,'mora':mora,'ototoy':ototoy}[provider].PREVIEW_TRACKS.titles(rows),expected)
                 self.assertEqual([r['title'] for r in projected],expected)
                 self.assertEqual(projected[-1]['duration'],100)
                 if provider=='mora':
@@ -290,6 +291,31 @@ class ProductDetailsTests(unittest.TestCase):
                     self.assertEqual(projected[0]['isrc'],ISRC1.lower())
                     self.assertIs(projected[0]['fieldResult'].status,FieldStatus.UNSUPPORTED)
         self.assertEqual((or_['bits'],or_['rate']),('24','48000'))
+
+    def test_installed_provider_previews_and_cache_do_not_need_shipped_presets(self):
+        from backend.extensions.catalog import registry
+        from backend.extensions.catalog.identifiers import cache_key
+        from backend.library import Library
+        with tempfile.TemporaryDirectory() as directory:
+            base=Path(directory)
+            library=Library(base/'data',base/'config.json')
+            service=OnlineMetadata(library.data)
+            raw=json.dumps(apple())
+            service.cache.save(*cache_key('apple',AURL,service.registry),raw)
+            params={'provider':'apple','field':'identifiers','url':AURL}
+            local=context(local_track(1),local_track(2))
+            original=service.candidate(params,local,cache_only=True)
+            presets=base/'broken-presets';presets.mkdir()
+            (presets/'apple.json').write_text('{')
+            for where in (base/'absent-presets',presets):
+                with self.subTest(where=where),patch.object(registry,'PRESETS',where):
+                    # Cold registry with an intact installed manifest and actual saved raw cache.
+                    service.registry.reload()
+                    self.assertEqual(service.candidate(params,local,cache_only=True),original)
+                    with patch.object(service.adapter('apple').client,'catalog',return_value={'results':{'albums':apple()}}):
+                        hits=service.search({'provider':'apple','field':'identifiers','keyword':'Album'},local)
+                    self.assertEqual(len(hits),1)
+                    self.assertEqual(hits[0]['url'],AURL)
 
     def test_configured_match_mapping_does_not_change_native_preview(self):
         from backend.extensions.catalog.product_facts import product_track_rows
