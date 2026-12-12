@@ -248,3 +248,87 @@ class ProductDetailsTests(unittest.TestCase):
             with patch.object(adapter.cache,'load',return_value=(d,json.dumps(d).encode(),{},'cache')), patch('backend.extensions.catalog.qobuz.Client') as call:
                 r=svc.candidate({'provider':'qobuz','url':AID},context(local_track(1),local_track(2,rate=48000)))
                 self.assertEqual(r['match'],'best_guess');self.assertEqual(r['rate'],96000);call.assert_not_called()
+
+    def test_shared_track_facts_keep_preview_and_recording_evidence(self):
+        from backend.extensions.catalog import mora, ototoy
+        from backend.extensions.catalog.product_facts import native_track_mapping, product_track_rows
+        from backend.extensions.catalog.track_credits import mapped_rows
+        from backend.extensions.catalog.results import FieldStatus
+
+        a=apple()
+        a['data'][0]['relationships']['tracks']['data'].insert(0, {'id':'video','type':'music-videos','attributes':{'name':'Not a song'}})
+        a['data'][0]['attributes']['trackCount']=3  # declared count, not length of returned songs
+        ar=apple_result(a)
+        self.assertEqual(ar['tracks'],3)
+        self.assertEqual(ar['firstIsrc'],ISRC1)
+        q=qobuz(); q['tracks']['items'][0]['version']='Live'
+        with tempfile.TemporaryDirectory() as directory:
+            adapter=OnlineMetadata(Path(directory)).adapter('qobuz')
+            with patch.object(adapter.cache,'load',return_value=(q,json.dumps(q).encode(),{},'cache')):
+                qr=adapter.candidate(AID,cache_only=True)
+        self.assertEqual(qr['trackTitles'],['Song 2 (Live)','Song 1'])
+        self.assertEqual(qr['firstIsrc'],ISRC1)
+        m={'title':'Album','artistName':'Artist','trackList':[{'materialNo':123,'title':'','musicTitle':'Song 1',
+             'discNo':1,'trackNo':1,'duration':100,'isrc':ISRC1}]}
+        mr=mora.candidate('https://mora.jp/package/1/2/',{},raw='moraCallback('+json.dumps(m)+');')
+        pid='1266083'; url=ototoy.BASE+'/_/default/p/'+pid
+        o={'album':{'og:url':url,'og:title':'Album / Artist on OTOTOY Music Store','og:description':ototoy.MARKER+' Description'},
+           'track_response':{'result':'OK','count':1,'tracks':[{'pcode':pid,'code':'1','title':'Song 1','ptitle':'Album',
+               'aname':'Artist','disc_num':1,'track_num':1,'duration':100,'bit_depth':'24','freq':'48000'}]}}
+        service=OnlineMetadata(); or_=ototoy.candidate(service,self.registry.get('ototoy'),url,{},raw=json.dumps(o))
+        for provider,result,expected in [('apple',ar,['Song 2','Song 1']),('qobuz',qr,['Song 2 (Live)','Song 1']),
+                                         ('mora',mr,['Song 1']),('ototoy',or_,['Song 1'])]:
+            with self.subTest(provider=provider):
+                cfg=self.registry.get(provider); rows=product_track_rows(cfg,result)
+                projected=list(mapped_rows(cfg,rows,(),'isrc'))
+                self.assertEqual(result['trackTitles'],expected)
+                self.assertEqual(native_track_mapping(provider).titles(rows),expected)
+                self.assertEqual([r['title'] for r in projected],expected)
+                self.assertEqual(projected[-1]['duration'],100)
+                if provider=='mora':
+                    self.assertEqual(projected[0]['id'],'123')
+                    self.assertEqual(projected[0]['isrc'],ISRC1.lower())
+                    self.assertIs(projected[0]['fieldResult'].status,FieldStatus.UNSUPPORTED)
+        self.assertEqual((or_['bits'],or_['rate']),('24','48000'))
+
+    def test_configured_match_mapping_does_not_change_native_preview(self):
+        from backend.extensions.catalog.product_facts import product_track_rows
+        from backend.extensions.catalog.track_credits import mapped_rows
+        data=apple(); cfg=copy.deepcopy(self.apple_cfg)
+        cfg['matching']['remoteTrack']['title']='attributes.altName'
+        cfg['matching']['remoteTrack']['isrc']='attributes.altIsrc'
+        rows=data['data'][0]['relationships']['tracks']['data']
+        for row in rows:
+            row['attributes'].update(altName='Configured '+row['id'],altIsrc='USABC2300001')
+        result=apple_result(data)
+        self.assertEqual(result['trackTitles'],['Song 2','Song 1'])
+        self.assertEqual(result['firstIsrc'],ISRC1)
+        projected=list(mapped_rows(cfg,product_track_rows(cfg,result),(),'isrc'))
+        self.assertEqual([r['title'] for r in projected],['Configured 2','Configured 1'])
+        self.assertEqual(projected[0]['isrc'],'usabc2300001')
+        self.assertEqual(projected[0]['fieldResult'].value,[ISRC2])
+
+    def test_shared_audio_comparison_preserves_provider_requirements(self):
+        from backend.extensions.catalog import mora
+        from backend.extensions.catalog.product_facts import audio_compatible
+        local=dict(codec='FLAC',bits=24,rate=96000,channels=2)
+        self.assertTrue(audio_compatible(local,{'bits':24,'rate':96000},required=('bits','rate')))
+        self.assertFalse(audio_compatible(local,{'bits':24},required=('bits','rate')))
+        self.assertTrue(audio_compatible(local,{'bits':24}))
+        self.assertFalse(audio_compatible(local,{'rate':48000}))
+        self.assertTrue(mora.audio_matches(local,{'codec':'FLAC','bits':'24','rate':'96000'}))
+        self.assertFalse(mora.audio_matches(local,{'codec':'FLAC','bits':'24','rate':96000.0}))
+        self.assertFalse(mora.audio_matches(local,{'codec':'FLAC','rate':'96000'}))
+        self.assertTrue(mora.audio_matches(dict(local,codec='AAC'),{'codec':'AAC-LC','bits':16,'rate':'96000'}))
+        self.assertFalse(mora.audio_matches(dict(local,codec='AAC'),{'codec':'AAC-LC','rate':'96000','channels':1}))
+
+    def test_product_audio_match_decodes_once(self):
+        from backend.extensions.catalog import product_facts
+        from backend.extensions.catalog.track_credits import search_product_match
+        result=qobuz_result(qobuz()); local=context(local_track(1),local_track(2,rate=48000))
+        with patch.object(product_facts,'decode',wraps=product_facts.decode) as decode:
+            self.assertEqual(product_match(self.qobuz_cfg,result,local,audio_spec=audio_spec),'best_guess')
+            self.assertEqual(decode.call_count,1)
+        with patch.object(product_facts,'decode',wraps=product_facts.decode) as decode:
+            self.assertEqual(search_product_match(self.qobuz_cfg,result,local,audio_spec=audio_spec),'best_guess')
+            self.assertEqual(decode.call_count,1)

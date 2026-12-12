@@ -1,3 +1,9 @@
+## v0.1.259 — Shared online catalog facts
+
+- Baseline v247 + v256 + v257 + v258: Python 395 passed, 37 skipped, 159 subtests passed. Candidate: 399 passed, 37 skipped, 163 subtests passed. Root Node suite: 347/347 on both. Four added tests cover shared preview and recording evidence, configured matching independence, audio requirements, and one response decode. Existing business assertions retained; direct mapping test calls moved to the decoded-row API.
+- Differential run: 377 identical-input cases, zero changed results, including mora audio combinations, Apple/Qobuz preview and match variants, and OTOTOY previews. Production libraries, live APIs, Vite and browser not tested. No frontend, persistence or user provider configuration changes.
+- Incremental ZIP verified by CRC, fresh overlay against reconstructed baseline and exact file comparison; Python syntax checked. apply_rch_patch.py unavailable.
+
 ## v0.1.258 — Shared local audio facts
 
 - Baseline v247 + v256 + v257: Python 393 passed, 37 skipped, 159 subtests passed. Candidate: 395 passed, 37 skipped, 159 subtests passed. Root Node suite: 347/347 on both. Existing business assertions unchanged.

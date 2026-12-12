@@ -379,11 +379,12 @@ class MetadataBatchFillTests(unittest.TestCase):
         save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
         plan=self.preview()
         self.assertFalse(any(w['field'] in ('composer','lyricist','arranger','record_label') for w in plan['writes']))
-        from backend.extensions.catalog.track_credits import remote_rows
+        from backend.extensions.catalog.track_credits import mapped_rows
+        from backend.extensions.catalog.product_facts import product_track_rows
         q={'raw':json.dumps({'tracks':{'items':[{'id':1,'title':'A','performers':'X, Arranger - Y, Lyricist - Z, Producer','composer':{'name':'Z'}}]}})}
         for field in ('lyricist','arranger','producer','release_date'):
-            self.assertEqual(list(remote_rows(self.svc.metadata.registry.get('qobuz'),q,[],field))[0]['values'],[])
-        self.assertEqual(list(remote_rows(self.svc.metadata.registry.get('qobuz'),q,[],'composer'))[0]['values'],['Z'])
+            self.assertEqual(list(mapped_rows(self.svc.metadata.registry.get('qobuz'),product_track_rows(self.svc.metadata.registry.get('qobuz'),q),[],field))[0]['values'],[])
+        self.assertEqual(list(mapped_rows(self.svc.metadata.registry.get('qobuz'),product_track_rows(self.svc.metadata.registry.get('qobuz'),q),[],'composer'))[0]['values'],['Z'])
         for network in self.network: network.assert_not_called()
 
     def test_preferred_provider_from_active_policy_and_registry_support(self):

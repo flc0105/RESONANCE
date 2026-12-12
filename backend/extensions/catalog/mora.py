@@ -8,8 +8,8 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from ...audio_info import tag_fields
 from ...sources import mora_track_identity, mora_local_track_id
-from ...artist_index import name_key
 from .contracts import ProductMatch
+from .product_facts import native_track_mapping, same_name, audio_compatible
 
 
 PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})
@@ -127,10 +127,6 @@ def audio_spec(row):
 def row_identity(row):
     return mora_local_track_id(tag_fields(json.loads(row.get('tags') or '[]')))
 
-def same_name(a, b):
-    return isinstance(a, str) and isinstance(b, str) and bool(name_key(a)) and name_key(a) == name_key(b)
-
-
 def positive(value):
     try:
         return int(str(value)) if re.fullmatch(r'[0-9]+', str(value)) else 0
@@ -142,13 +138,9 @@ def audio_matches(local, remote):
     codec = remote.get('codec')
     if not codec or str(local.get('codec') or '').upper() != ('AAC' if codec == 'AAC-LC' else codec):
         return False
-    rate = positive(remote.get('rate'))
-    bits = positive(remote.get('bits'))
-    channels = positive(remote.get('channels'))
-    local_channels = positive(local.get('channels'))
-    return bool(rate and rate == positive(local.get('rate')) and
-                (not channels or not local_channels or channels == local_channels) and
-                (codec == 'AAC-LC' or (bits and bits == positive(local.get('bits')))))
+    if codec == 'AAC-LC':
+        return audio_compatible(local, remote, fields=('rate', 'channels'), required=('rate',), number=positive)
+    return audio_compatible(local, remote, required=('bits', 'rate'), number=positive)
 
 
 def local_evidence(local):
@@ -249,7 +241,7 @@ def candidate(value, local, *, raw=None):
                 tracks=len(tracks), **audio_spec(data),
                 catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
                 matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows),
-                trackTitles=[t.get('title') or t.get('musicTitle') or '' for t in tracks])
+                trackTitles=[title or '' for title in native_track_mapping('mora').titles(tracks)])
     if exact_match(rows, pairs, result):
         result['match'] = ProductMatch.EXACT.value
     return result
