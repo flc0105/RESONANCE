@@ -55,26 +55,26 @@ def mora_local_track_id(tags: Fields) -> str:
     return mora_track_identity(unique(MORA_TRACK))
 
 
-def qobuz_album_id(value) -> str:
-    if not isinstance(value, str):
-        raise ValueError('请输入 Qobuz 专辑 URL 或 ID')
-    value = value.strip()
-    if '://' in value:
-        u = urlsplit(value)
-        if (u.scheme != 'https' or u.netloc not in ('play.qobuz.com','open.qobuz.com','www.qobuz.com','qobuz.com')
-                or '/album/' not in u.path):
-            raise ValueError('不是 Qobuz 专辑链接')
-        value = u.path.rstrip('/').rsplit('/', 1)[-1]
-    if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', value):
-        raise ValueError('无效专辑 ID')
-    return value
+def qobuz_link_target(value: str) -> str | None:
+    """Extract the album identity segment from a native Qobuz link."""
+    u = urlsplit(value)
+    if (u.scheme != 'https' or u.netloc not in ('play.qobuz.com','open.qobuz.com','www.qobuz.com','qobuz.com')
+            or '/album/' not in u.path):
+        return None
+    return u.path.rstrip('/').rsplit('/', 1)[-1]
+
+
+def qobuz_native_id(value) -> str:
+    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', value) else ''
 
 
 def qobuz_tag_id(fields: Fields) -> str | None:
     comments=set()
     for value in fields.get('comment', []):
         if isinstance(value,str) and value.startswith('https://'):
-            try: comments.add(qobuz_album_id(value))
+            try:
+                if identity := qobuz_native_id(qobuz_link_target(value.strip())):
+                    comments.add(identity)
             except ValueError: pass
     albumids=set(fields.get('albumid', [])) - {''}
     return next(iter(comments)) if len(comments)==1 and (not albumids or comments==albumids) else None

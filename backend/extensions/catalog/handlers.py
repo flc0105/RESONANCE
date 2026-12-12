@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from .results import CatalogError
 from .identifiers import apple_album_id, mora_product_ref
 from .meta_fields import release_type_from_title
-from ...sources import qobuz_album_id, qobuz_tag_id, mora_local_track_id, mora_track_identity
+from ...sources import qobuz_tag_id, mora_local_track_id, mora_track_identity
 
 _HANDLERS = {}
 _ADAPTERS = {}
@@ -71,7 +71,7 @@ def _qobuz_local(unique, tags, row, catalogs):
 register_adapter('apple', partial(_call_implementation, '.apple', 'create_adapter'))
 register_adapter('qobuz', partial(_call_implementation, '.qobuz', 'create_adapter'))
 for _name, _method in {
-    'apple.id': apple_album_id, 'mora.id': mora_product_ref, 'qobuz.id': qobuz_album_id,
+    'apple.id': apple_album_id, 'mora.id': mora_product_ref,
     'mora.cache': _mora_cache, 'json.decode': json.loads,
     'release_type_from_title': release_type_from_title,
     'mora.local_track': _mora_local, 'mora.remote_track': _mora_remote, 'qobuz.local_track': _qobuz_local,
@@ -80,6 +80,7 @@ for _name, _method in {
 
 for _name, (_module, _entry) in {
     'mora.decode': ('.mora', 'parse_metadata'),
+    'qobuz.id': ('..qobuz_provider.product', 'qobuz_album_id'),
     'qobuz.title': ('..qobuz_provider.product', 'display_title'),
     'qobuz.position': ('..qobuz_provider.product', 'track_pos'),
     'mora.search': ('.mora', 'catalog_search'), 'mora.metadata': ('.mora', 'catalog_candidate'),

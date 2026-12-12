@@ -2,10 +2,9 @@
 import json
 import math
 from ..qobuz_provider.client import Client, ProviderError
-from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
-from ..qobuz_provider.product import display_title, name, tracks
+from ..qobuz_provider.product import display_title, name, tracks, qobuz_album_id
 from .release_match import product_match, search_product_match, unique_product_matches
 from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive
 from .results import CatalogError

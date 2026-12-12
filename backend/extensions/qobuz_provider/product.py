@@ -1,4 +1,18 @@
-"""Shared Qobuz product and track response interpretation."""
+"""Shared Qobuz product references and response interpretation."""
+from ...sources import qobuz_link_target, qobuz_native_id
+
+
+def qobuz_album_id(value) -> str:
+    if not isinstance(value, str):
+        raise ValueError('请输入 Qobuz 专辑 URL 或 ID')
+    value = value.strip()
+    if '://' in value:
+        value = qobuz_link_target(value)
+        if value is None:
+            raise ValueError('不是 Qobuz 专辑链接')
+    if not qobuz_native_id(value):
+        raise ValueError('无效专辑 ID')
+    return value
 
 def number(v, default=None):
     try:

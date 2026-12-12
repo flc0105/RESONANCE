@@ -68,13 +68,25 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     effective_album = effective_metadata.album(c, aid, rows, album)['meta']
     protected = service.library.artists.rules.protected
     overlays = track_meta.overlays_for(c, rows)
-    # Only saved, non-empty Tag values in the active acquisition policy
-    # establish local completion evidence. Raw tags alone are not a fill result.
-    has_tag_result = any(
-        overlay['meta'].get(key) and source == TAG_SOURCE and TAG_SOURCE in profile[scope].get(key, ())
-        for scope, records in (('album', (album,)), ('track', overlays.values()))
-        for overlay in records for key, source in overlay['sources'].items())
-    effective_tracks = {r['id']: track_meta.effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected)['meta'] for r in rows}
+    # A stored source label alone is not evidence of actual Tag acquisition.
+    # The completion indicator uses current original tags, without changing saved overlays.
+    def tag_result(scope, overlay, tags):
+        return any(
+            source == TAG_SOURCE and TAG_SOURCE in profile[scope].get(key, ())
+            and (value := overlay['meta'].get(key))
+            and all(item in tags.get(key, ()) for item in value)
+            for key, source in overlay['sources'].items())
+
+    has_tag_result = (any(source == TAG_SOURCE and TAG_SOURCE in profile['album'].get(key, ())
+                          for key, source in album['sources'].items())
+                      and tag_result('album', album, effective_metadata.album_tags(rows)))
+    effective_tracks = {}
+    for row in rows:
+        overlay = overlays.get(row['id'], {'meta': {}, 'sources': {}})
+        tags = effective_metadata.track_tags(row, protected)
+        effective_tracks[row['id']] = effective_metadata.resolve(overlay, tags)['meta']
+        if not has_tag_result:
+            has_tag_result = tag_result('track', overlay, tags)
     missing_album = [k for k in fields['album'] if k not in effective_album]
     # Composer and ISRC tag values are suggestions until an overlay is saved.
     missing_tracks = {r['id']: [k for k in fields['track']

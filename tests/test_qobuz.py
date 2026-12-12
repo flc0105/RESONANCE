@@ -22,7 +22,7 @@ from mutagen.flac import FLAC, Padding
 from backend.library import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.qobuz_provider.client import Client, Cancelled, ProviderError, bundle_url, parse_app_id, parse_secrets, proxy_url
-from backend.sources import qobuz_album_id
+from backend.extensions.qobuz_provider.product import qobuz_album_id
 from backend.extensions.qobuz.service import QobuzDownloader
 from backend.extensions.qobuz_provider.settings import DEFAULTS, settings
 from backend.extensions.qobuz.tagging import TAG_ORDER, inspect_audio
@@ -93,6 +93,19 @@ with tempfile.TemporaryDirectory() as tmp:
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_online_product_reference_is_not_a_standard_source_entry(self):
+        from backend import sources
+        from backend.extensions.qobuz_provider import product
+        self.assertFalse(hasattr(sources,'qobuz_album_id'))
+        self.assertEqual(product.qobuz_album_id(' album123 '),'album123')
+        self.assertEqual(product.qobuz_album_id(' https://open.qobuz.com/album/album123 '),'album123')
+        for value,message in ((None,'请输入 Qobuz 专辑 URL 或 ID'),('http://play.qobuz.com/album/a','不是 Qobuz 专辑链接'),('https://play.qobuz.com/album/a.b','无效专辑 ID')):
+            with self.assertRaisesRegex(ValueError,message):product.qobuz_album_id(value)
+        self.assertEqual(sources.qobuz_tag_id({'comment':['https://play.qobuz.com/album/album123'],'albumid':['album123']}),'album123')
+        self.assertEqual(sources.qobuz_tag_id({'comment':['https://play.qobuz.com/album/album123 ']}),'album123')
+        self.assertIsNone(sources.qobuz_tag_id({'comment':['https://play.qobuz.com/album/album123'],'albumid':['different']}))
+        self.assertIsNone(sources.qobuz_tag_id({'comment':['https://evil.example/album/album123','https://play.qobuz.com/album/a.b']}))
+
     def test_bundle_and_candidates(self):
         self.assertEqual(qobuz_album_id('https://www.qobuz.com/jp-ja/album/x/album123?foo=1'),'album123')
         self.assertEqual(qobuz_album_id('https://play.qobuz.com/album/album123'),'album123')

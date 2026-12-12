@@ -5,8 +5,7 @@ import time
 from threading import RLock
 from ...library import atomic_json
 from .client import Client, parse_app_id, parse_secrets, proxy_url
-from ...sources import qobuz_album_id
-from .product import display_title
+from .product import display_title, qobuz_album_id
 
 DEFAULTS = dict(app_id='', app_secret='', token='', proxy='', max_retries=5, retry_delay=2)
 # Catalog resource from the owner's earlier ja/en comparison.

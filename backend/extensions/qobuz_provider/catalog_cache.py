@@ -8,7 +8,7 @@ from threading import RLock
 from urllib.request import getproxies
 from ..metadata_cache import read_raw, MetadataCache
 from .client import META_LIMIT, validate_catalog
-from ...sources import qobuz_album_id
+from .product import qobuz_album_id
 
 _LOCK = RLock()
 
