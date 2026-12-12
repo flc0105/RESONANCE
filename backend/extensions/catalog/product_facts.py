@@ -1,11 +1,9 @@
-"""Catalog track facts shared by product previews and configurable matching."""
+"""Shared catalog product previews, track facts and evidence comparisons."""
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TypedDict
 from ...track_meta import name_key, isrc_value
 from .mapping import decode, track_roots, resolve
 from .handlers import resolve_handler
-from .registry import read_preset
 
 
 def text(value):
@@ -32,6 +30,7 @@ class TrackFacts(TypedDict):
 @dataclass(frozen=True)
 class TrackMapping:
     spec: dict
+    title_fallback: str | None = None
 
     def value(self, row, field):
         return resolve(self.spec[field], row) if field in self.spec else None
@@ -52,7 +51,8 @@ class TrackMapping:
                     duration=duration, isrc=text(isrc_value(raw_isrc) or raw_isrc))
 
     def titles(self, rows):
-        return [resolve(self.spec['title'], row) for row in rows]
+        titles = [resolve(self.spec['title'], row) for row in rows]
+        return titles if self.title_fallback is None else [title or self.title_fallback for title in titles]
 
     def first_isrc(self, rows):
         """Disc 1 / Track 1 only; response order is not recording identity."""
@@ -60,10 +60,15 @@ class TrackMapping:
         return isrc_value(self.value(first[0], 'isrc')) if len(first) == 1 else ''
 
 
-@lru_cache(maxsize=None)
-def native_track_mapping(provider):
-    """Built-in response schema for previews; user matching rules remain independent."""
-    return TrackMapping(read_preset(provider)['matching']['remoteTrack'])
+def product_preview(facts, rows, mapping, *, url, catalogs, raw, filename, raw_format='json', declared_count=None):
+    """Project native product facts and the returned track list to the common detail contract.
+
+    A provider may declare a release count that differs from the returned songs.
+    Preserve the raw response and all native catalog identifiers for matching.
+    """
+    return dict(facts, url=url, catalogs=list(catalogs),
+                tracks=len(rows) if declared_count is None else declared_count,
+                trackTitles=mapping.titles(rows), raw=raw, filename=filename, format=raw_format)
 
 
 def product_track_rows(cfg, result):

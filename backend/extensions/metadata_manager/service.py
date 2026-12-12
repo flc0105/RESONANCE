@@ -5,7 +5,7 @@ from threading import RLock
 from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from ...library import atomic_json
-from ...local_music import LocalRelease, LOCAL_TRACK_COLUMNS
+from ...local_music import LocalRelease
 from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
@@ -74,7 +74,7 @@ class MetadataManager:
             field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)]
                                       for field in fields} for scope, fields in FIELD_KEYS.items()}
             return {'profile': profile, 'fieldProviders': field_providers,
-                    'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(role=None), 'providerPath': str(registry.path)}
+                    'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(role=None), 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
 
     def save_settings(self, params):
         with self.lock:
@@ -94,7 +94,10 @@ class MetadataManager:
         return self.metadata.registry.field_ids(scope,key)
 
     def check_provider(self, params):
-        if params.get('provider') not in self.providers(params):
+        provider = params.get('provider')
+        if isinstance(provider,str) and provider in self.metadata.registry.unavailable:
+            raise CatalogError('config_invalid', self.metadata.registry.unavailable[provider])
+        if provider not in self.providers(params):
             raise ValueError('请选择元数据来源')
 
     def metadata_context(self,params, *, include_tracks=False):
@@ -104,7 +107,7 @@ class MetadataManager:
         with self.library.db() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
-            rows=c.execute(f"SELECT {','.join(LOCAL_TRACK_COLUMNS)} FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
+            rows=c.execute("SELECT id,source,albumartist,album,title,artist,date,disc,track,duration,codec,bits,rate,channels,bitrate,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
                 old=c.execute('SELECT albumartist,album FROM tracks WHERE album_id=? LIMIT 1',(album_id,)).fetchone()
             else: old=None
@@ -270,8 +273,9 @@ class MetadataManager:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
                 registry=self.metadata.registry
                 if provider not in registry.ids():
-                    note(field,provider,'来源已停用或未注册',FieldStatus.UNAVAILABLE,'provider_disabled')
-                    missing[field]=f'{provider}：来源已停用或未注册'
+                    reason = registry.unavailable.get(provider, '来源已停用或未注册')
+                    note(field,provider,reason,FieldStatus.UNAVAILABLE,'config_invalid' if provider in registry.unavailable else 'provider_disabled')
+                    missing[field]=f'{provider}：{reason}'
                     continue
                 if not registry.supports(provider,scope,key):
                     note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')

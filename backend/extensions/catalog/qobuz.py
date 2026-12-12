@@ -7,8 +7,11 @@ from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, tracks
 from .release_match import search_product_match, unique_product_matches
-from .product_facts import native_track_mapping, product_upc, positive
+from .product_facts import TrackMapping, product_preview, product_upc, positive
 from .results import CatalogError
+
+# Native response fields; user-defined matching paths are independent.
+PREVIEW_TRACKS = TrackMapping({'title':{'handler':'qobuz.title'}, 'positionHandler':'qobuz.position', 'isrc':'isrc'})
 
 
 def require_metadata_credentials(cfg):
@@ -44,9 +47,14 @@ def summary_details(data):
         details['upc'] = upc
     relationship = data.get('tracks')
     songs = relationship.get('items') if isinstance(relationship, dict) else None
-    if isrc := native_track_mapping('qobuz').first_isrc(songs if isinstance(songs, list) else []):
+    if isrc := PREVIEW_TRACKS.first_isrc(songs if isinstance(songs, list) else []):
         details['firstIsrc'] = isrc
     return details
+
+
+def release_facts(data):
+    return dict(title=display_title(data), artist=name(data, 'artist'),
+                date=data.get('release_date_original'), **summary_details(data))
 
 
 class QobuzMetadata:
@@ -67,9 +75,8 @@ class QobuzMetadata:
                 if aid in seen:
                     continue
                 seen.add(aid)
-                hit = dict(url='https://play.qobuz.com/album/'+aid, title=display_title(item),
-                           artist=name(item, 'artist'), tracks=item.get('tracks_count'),
-                           date=item.get('release_date_original'), catalog=aid, **summary_details(item))
+                hit = dict(release_facts(item), url='https://play.qobuz.com/album/'+aid,
+                           tracks=item.get('tracks_count'), catalog=aid)
                 relationship = item.get('tracks')
                 songs = relationship.get('items') if isinstance(relationship, dict) else None
                 if cfg and local and local.get('trackRows'):
@@ -102,8 +109,7 @@ class QobuzMetadata:
                 data, raw, context = client.catalog(aid)
             self.cache.save(cfg, aid, raw, context)
             origin = 'online'
-        return dict(url='https://play.qobuz.com/album/'+aid, title=display_title(data), artist=name(data,'artist'),
-                    date=data.get('release_date_original'), tracks=len(tracks(data)), catalogs=[aid],
-                    trackTitles=native_track_mapping('qobuz').titles(tracks(data)),
-                    descriptionLanguage=data.get('description_language'), cacheOrigin=origin,
-                    raw=raw.decode('utf-8'), filename=aid+'.json', format='json', **summary_details(data))
+        return product_preview(dict(release_facts(data), descriptionLanguage=data.get('description_language'),
+                                    cacheOrigin=origin), tracks(data), PREVIEW_TRACKS,
+                               url='https://play.qobuz.com/album/'+aid, catalogs=[aid],
+                               raw=raw.decode('utf-8'), filename=aid+'.json')

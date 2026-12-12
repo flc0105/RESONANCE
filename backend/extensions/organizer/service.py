@@ -180,9 +180,10 @@ class AlbumOrganizer:
                     g['warnings'].append('专辑内来源不一致，请确认来源：'+' / '.join(sorted(source or '未识别' for source in g['sources'])))
                 g['year']=next(iter(g['years'])) if len(g['years'])==1 and len(g['sources'])==1 else ''
                 if len(g['years'])>1:g['warnings'].append('标签年份不一致，请确认发行年份')
-                g.update(g.pop('release').context())
-                g['spec']=spec_label((r['bits'],r['rate']) for r in g['trackRows'])
-                g['count']=len(g['trackRows'])
+                g['localContext'] = g.pop('release').context()
+                tracks = g['localContext']['trackRows']
+                g['spec']=spec_label((r['bits'],r['rate']) for r in tracks)
+                g['count']=len(tracks)
                 g['warnings']=list(dict.fromkeys(g['warnings']))
                 g['base']=g['base'].relative_to(base).as_posix()
                 del g['sources'],g['years']
@@ -191,7 +192,8 @@ class AlbumOrganizer:
             destination={'rootId':root_id,'rel':str(Path(relative).parent) if relative else ''}
             if destination['rel']=='.':destination['rel']=''
             self.snapshot={'id':sid,'root':root_id,'path':relative,'groups':groups,'errors':errors}
-            return {'id':sid,'groups':[{k:v for k,v in g.items() if k not in ('files','trackRows')} for g in groups], 'errors':errors,
+            return {'id':sid,'groups':[{**{k:v for k,v in g.items() if k not in ('files','localContext')},
+                                        **{k:v for k,v in g['localContext'].items() if k != 'trackRows'}} for g in groups], 'errors':errors,
                     'roots':self.library.roots(),'destination':destination}
 
     def _snapshot(self,params):
@@ -210,7 +212,7 @@ class AlbumOrganizer:
         with self.lock:
             g=self._group(params)
             root=self._snapshot(params)['root']
-        local={k:g[k] for k in ('artist','album','catalogs','trackIds','qobuzId') if k in g}
+        local={k:v for k,v in g['localContext'].items() if include_tracks or k != 'trackRows'}
         # Only reuse a confirmed link when every scanned audio file belongs
         # to the same indexed album. Unindexed/ambiguous groups stay manual.
         with self.library.db() as c:
@@ -225,7 +227,6 @@ class AlbumOrganizer:
         local['providers']=self.metadata.registry.ids()
         local['providerDetails']=self.metadata.registry.describe()
         local['registrySignature']=self.metadata.registry.signature()
-        if include_tracks: local['trackRows']=g['trackRows']
         return local
 
     def search_metadata(self,params):

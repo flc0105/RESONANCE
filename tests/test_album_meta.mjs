@@ -3,7 +3,7 @@ import {BATCH_CONFIRM_MOUNT} from '../frontend/src/extensions/metadata-manager/e
 import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
 import {EditOperation} from '../frontend/src/metadata-editor.js'
 import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
-import {FieldStatus,MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
+import {FieldStatus,MetadataAction,ProductMatch} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import * as editorResult from '../frontend/src/extensions/shared/catalog/editor-result.js'
 const {catalogSession,singleEditorResult,stagedEditorResult}=editorResult
 const fixtureCommitters=new WeakMap()
@@ -29,6 +29,8 @@ const root='../frontend/src/'
 const read=file=>readFile(new URL(root+file,import.meta.url),'utf8')
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const productFacts=await read('extensions/shared/catalog/ProductFacts.vue')
+const {catalogAudioSpec}=new Function('defineProps','ProductMatch',script(productFacts)+'\nreturn {catalogAudioSpec}')(()=>{},ProductMatch)
 const confirmationSource=await read('extensions/shared/catalog/isrc-confirmation.js')
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const presets=await Promise.all(['apple','mora','qobuz'].map(async id=>JSON.parse(await readFile(new URL(`../backend/extensions/catalog/presets/${id}.json`,import.meta.url),'utf8'))))
@@ -788,7 +790,7 @@ test('native Qobuz association opens the known album without search or automatic
    if(action==='metadata.fetch')return {url:'https://play.qobuz.com/album/'+p.url,productRef:p.url,meta:{}}
    if(action==='metadata.associate')return {association:true,links:p.links}
    throw new Error('unexpected action '+action)
-  }},'metadata,switchProvider,associationChanges,cancelAssociationSelection,acceptField,catalogAudioSpec')
+  }},'metadata,switchProvider,associationChanges,cancelAssociationSelection,acceptField')
   try{
    await mount();await vm.switchProvider('qobuz')
    assert.equal(calls.filter(c=>c.action==='metadata.search').length,0)
@@ -807,15 +809,15 @@ test('native Qobuz association opens the known album without search or automatic
      assert.equal(vm.metadata.value,null);assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,1)
     }
    }else{assert.equal(vm.metadata.value,null);assert.equal(calls.filter(c=>c.action==='metadata.fetch').length,0)}
-   assert.equal(vm.catalogAudioSpec({audioQuality:['Hi-Res Lossless','Dolby Atmos']}),'Hi-Res Lossless · Dolby Atmos')
-   assert.equal(vm.catalogAudioSpec({codec:'FLAC',bits:24,rate:96000}),'FLAC 24 bit / 96000 Hz')
-   assert.equal(vm.catalogAudioSpec({rate:44100}),'44100 Hz');assert.equal(vm.catalogAudioSpec({}),'')
+   assert.equal(catalogAudioSpec({audioQuality:['Hi-Res Lossless','Dolby Atmos']}),'Hi-Res Lossless · Dolby Atmos')
+   assert.equal(catalogAudioSpec({codec:'FLAC',bits:24,rate:96000}),'FLAC 24 bit / 96000 Hz')
+   assert.equal(catalogAudioSpec({rate:44100}),'44100 Hz');assert.equal(catalogAudioSpec({}),'')
   }finally{dispose()}
  }
- assert.match(text,/v-if="metadata.upc"[^>]*>UPC：\{\{metadata.upc\}\}/)
- assert.match(text,/v-if="metadata.firstIsrc"[^>]*>首曲 ISRC：\{\{metadata.firstIsrc\}\}/)
- assert.match(text,/v-if="c.upc"[^>]*>UPC：\{\{c.upc\}\}/)
- assert.match(text,/v-if="c.firstIsrc"[^>]*>首曲 ISRC：\{\{c.firstIsrc\}\}/)
+ assert.match(text,/<ProductFacts :item="metadata" :descriptor="descriptor" detail>/)
+ assert.match(text,/<ProductFacts :item="c" :descriptor="descriptor"\/>/)
+ assert.match(productFacts,/v-if="item.upc"[^>]*>UPC：\{\{item.upc\}\}/)
+ assert.match(productFacts,/v-if="item.firstIsrc"[^>]*>首曲 ISRC：\{\{item.firstIsrc\}\}/)
 })
 
 
@@ -986,4 +988,12 @@ test('each catalog consumer supplies its own request at its real component entry
  const call=new Function('dispatch','defineProps','defineEmits','ref','computed','onMounted','onBeforeUnmount',script(organizer)+'\nreturn call')(dispatch,()=>({context:{}}),()=>()=>{},ref,computed,()=>{},()=>{})
  call(MetadataAction.CONTEXT,params,signal);assert.deepEqual(calls.at(-1),['organizer',MetadataAction.CONTEXT,params,signal]);assert.match(organizer,/<MetadataPanel[^>]*:request="call"/)
  assert.match(index,/component:\(\)=>import\('\.\/MetadataFieldPanel\.vue'\)/);assert.doesNotMatch(index,/import\('\.\.\/shared\/catalog\/MetadataPanel\.vue'\)/)
+})
+
+
+test('provider settings report unavailable implementations and invalid manifests without dropping valid options',async()=>{
+ const text=await read('extensions/metadata-manager/MetadataSettings.vue');let mount,dispose
+ const profile={album:{description:['apple','mora']},track:{composer:['mora']}}
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineEmits:()=>()=>{},dispatch:async()=>({profile,fieldProviders:{album:{description:['apple']},track:{composer:['apple']}},providerDetails:[{id:'apple',label:'Apple',enabled:true,available:true},{id:'mora',label:'mora',enabled:true,available:false,error:'missing implementation'}],providerErrors:{'fixture.json':'invalid JSON'}})},'profile,providerDetails,providerErrors,chipOptions,options')
+ await mount();assert.equal(vm.providerDetails.value[1].available,false);assert.equal(vm.providerErrors.value['fixture.json'],'invalid JSON');assert.equal(vm.chipOptions(vm.profile.value.album.description,1,'mora','album','description')[0].disabled,true);assert.deepEqual(vm.options('track','composer').map(p=>p.value),['apple']);assert.match(text,/p.available===false\?'不可用'/);assert.match(text,/v-for="\(message,file\) in providerErrors"/);dispose()
 })

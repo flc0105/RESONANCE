@@ -6,7 +6,10 @@ import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, urljoin, parse_qsl
 from ..apple_catalog import AppleCatalog, BASE, API, META_LIMIT
 from .release_match import search_product_match, unique_product_matches
-from .product_facts import native_track_mapping, product_upc, positive, text
+from .product_facts import TrackMapping, product_preview, product_upc, positive, text
+
+# Native response fields; user-defined matching paths are independent.
+PREVIEW_TRACKS = TrackMapping({'title':'attributes.name', 'disc':'attributes.discNumber', 'track':'attributes.trackNumber', 'isrc':'attributes.isrc'}, title_fallback='')
 
 
 def album_id(value):
@@ -52,9 +55,14 @@ def summary_details(attributes, tracks=()):
             details['audioQuality'] = labels
     if upc := product_upc(attributes.get('upc')):
         details['upc'] = upc
-    if isrc := native_track_mapping('apple').first_isrc(song_rows(tracks)):
+    if isrc := PREVIEW_TRACKS.first_isrc(song_rows(tracks)):
         details['firstIsrc'] = isrc
     return details
+
+
+def release_facts(attributes, tracks):
+    return dict(title=attributes.get('name'), artist=attributes.get('artistName'),
+                date=attributes.get('releaseDate'), **summary_details(attributes, tracks))
 
 
 class AppleMetadata:
@@ -76,7 +84,7 @@ class AppleMetadata:
                 rel = relationships.get('tracks') if isinstance(relationships, dict) else None
                 rel = rel if isinstance(rel, dict) else {}
                 songs = rel.get('data') if isinstance(rel.get('data'), list) else []
-                hit = dict(url=url, title=a.get('name'), artist=a.get('artistName'), tracks=a.get('trackCount'), date=a.get('releaseDate'), catalog=item['id'], **summary_details(a, songs))
+                hit = dict(release_facts(a, songs), url=url, tracks=a.get('trackCount'), catalog=item['id'])
                 if cfg and local and local.get('trackRows'):
                     # Some search relationships contain only song references.
                     detailed = song_rows(songs)
@@ -190,6 +198,6 @@ class AppleMetadata:
         tracks = song_rows(tracks)
         if len(raw.encode('utf-8')) > META_LIMIT:
             raise ValueError('Apple Music 元数据超过 16 MiB')
-        return dict(url=url, title=a.get('name'), artist=a.get('artistName'), date=a.get('releaseDate'), tracks=positive(a.get('trackCount')) or len(tracks),
-                    catalogs=[aid], trackTitles=[title or '' for title in native_track_mapping('apple').titles(tracks)],
-                    raw=raw, filename=aid+'.json', format='json', **summary_details(a, tracks))
+        return product_preview(release_facts(a, tracks), tracks, PREVIEW_TRACKS,
+                               url=url, catalogs=[aid], raw=raw, filename=aid+'.json',
+                               declared_count=positive(a.get('trackCount')) or len(tracks))

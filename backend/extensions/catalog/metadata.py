@@ -11,7 +11,7 @@ from .handlers import resolve_handler, create_adapter
 from .identifiers import cache_key, product_ref
 from .mapping import decode, album_fields, path_value, root, album_root, track_roots, track_attrs, resolve
 from .results import CatalogError, failure, FieldStatus
-from .product_facts import TrackMapping
+from .product_facts import TrackMapping, product_preview
 
 ERRORS=(OSError,ValueError,KeyError,TypeError,AttributeError,IndexError)
 MAX_RESPONSE_BYTES=16*1024*1024
@@ -77,9 +77,8 @@ class HttpJsonProvider:
         fields=self.cfg['api']['metadata'].get('fields',{})
         result={k:resolve(rule,a) for k,rule in fields.items()}
         if str(result.get('catalog',''))!=ref: raise CatalogError('response_invalid','商品身份不匹配')
-        titles=TrackMapping(self.cfg['matching']['remoteTrack']).titles(ts)
-        result.update(url=ref,catalogs=[ref],tracks=len(ts),trackTitles=titles,raw=raw,filename=quote(ref,safe='')+'.json',format='json')
-        return result
+        return product_preview(result, ts, TrackMapping(self.cfg['matching']['remoteTrack']),
+                               url=ref, catalogs=[ref], raw=raw, filename=quote(ref,safe='')+'.json')
 
 
 class OnlineMetadata:
@@ -98,6 +97,7 @@ class OnlineMetadata:
 
     def provider(self,params):
         provider=params.get('provider')
+        if isinstance(provider,str) and provider in self.registry.unavailable: raise CatalogError('config_invalid',self.registry.unavailable[provider])
         if provider not in self.registry.ids(role=None): raise CatalogError('provider_disabled','请选择可用元数据来源')
         if self.registry.is_supplemental(provider):
             from .track_credits import TRACK_FIELDS
@@ -162,6 +162,10 @@ class OnlineMetadata:
                         # Check the configured response roots before accepting cached data.
                         data=decode(cfg,result['raw']); album_root(cfg,data); track_roots(cfg,data)
                         result['cacheOrigin']='cache'
+                    except CatalogError as exc:
+                        if exc.code == 'config_invalid': raise
+                        result=None
+                        if cache_only: raise FileNotFoundError('没有可用的元数据缓存') from None
                     except ERRORS:
                         result=None
                         if cache_only: raise FileNotFoundError('没有可用的元数据缓存') from None
