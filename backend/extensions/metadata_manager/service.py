@@ -169,15 +169,16 @@ class MetadataManager:
 
     def fetch_metadata(self,params):
         self.check_provider(params)
-        result = self._fetch(params, self.metadata_context(params, include_tracks=True))
+        product = ProductFacts(self.metadata.registry.get(params['provider']))
+        result = self._fetch(params, self.metadata_context(params, include_tracks=True), product=product)
         with self.library.db() as c:
             result.update(isrc_preview(self.metadata, params['provider'], result,
-                                       album_rows(c, params['albumId'])))
+                                       album_rows(c, params['albumId']), product=product))
         return wire_results(result)
 
     def _fetch(self, params, local, candidate=None, *, cache_only=False, product=None):
         registry=self.metadata.registry; provider=params['provider']; cfg=registry.get(provider)
-        result = self.metadata.candidate(params, local, cache_only=cache_only) if candidate is None else self.metadata.project(dict(candidate), params, cache_only=cache_only, product=product)
+        result = self.metadata.candidate(params, local, cache_only=cache_only, product=product) if candidate is None else self.metadata.project(dict(candidate), params, cache_only=cache_only, product=product)
         if params.get('field') == 'identifiers':
             result['productRef'] = product_ref(provider,result['url'],registry)
         field = TRACK_FIELDS.get(params.get('field')) if isinstance(params.get('field'), str) else None
@@ -254,7 +255,8 @@ class MetadataManager:
                         raise ValueError('没有可用的元数据缓存')
                     candidate = cached_candidates[provider]
                 else:
-                    candidate = self.metadata.candidate(dict(provider=provider, field='identifiers', url=refs[provider]), local)
+                    product = products[provider] = ProductFacts(self.metadata.registry.get(provider))
+                    candidate = self.metadata.candidate(dict(provider=provider, field='identifiers', url=refs[provider]), local, product=product)
                 resolved[provider] = candidate
                 return candidate
             except errors as exc:

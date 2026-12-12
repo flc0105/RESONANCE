@@ -7,7 +7,7 @@ from ..apple_catalog import AppleCatalog, AppleTransportError, BASE, API, META_L
 from .identifiers import apple_album_id
 from .release_match import product_match, search_product_match, unique_product_matches
 from .results import CatalogError
-from .product_facts import TrackMapping, product_preview, product_upc, positive, text
+from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive, text
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':'attributes.name', 'disc':'attributes.discNumber', 'track':'attributes.trackNumber', 'isrc':'attributes.isrc'}, title_fallback='')
@@ -78,24 +78,27 @@ class AppleMetadata:
                     detailed = song_rows(songs)
                     complete = bool(detailed and len(detailed) == len(songs) == a.get('trackCount') and not rel.get('next'))
                     evidence = dict(hit, catalogs=[str(item['id'])])
+                    product = ProductFacts(cfg)
                     if detailed:
-                        evidence['raw'] = json.dumps({'data':[dict(item, relationships={'tracks':{'data':detailed}})]})
-                    def load_cached():
+                        evidence_data = {'data':[dict(item, relationships={'tracks':{'data':detailed}})]}
+                        evidence['raw'] = json.dumps(evidence_data)
+                        product.bind_native(evidence['raw'], evidence_data)
+                    def load_cached(cached_product):
                         identity = cfg['identity']
                         raw = cache.load('apple', str(item['id']), identity.get('cacheScope', ''), identity.get('cacheLocale', ''), META_LIMIT)[0].decode('utf-8')
-                        return self.candidate(str(item['id']), raw=raw)
+                        return self.candidate(str(item['id']), raw=raw, product=cached_product)
                     if match := search_product_match(cfg, evidence, local, complete=complete,
-                                                     load_cached=load_cached if cache is not None else None, title_key=match_title):
+                                                     load_cached=load_cached if cache is not None else None, title_key=match_title, product=product):
                         hit['match'] = match
                 hits.append(hit)
             except (KeyError, TypeError, ValueError):
                 continue
         return unique_product_matches(hits, local)
 
-    def candidate(self, value, *, raw=None, locale='ja'):
+    def candidate(self, value, *, raw=None, locale='ja', product=None):
         aid = apple_album_id(value)
         if raw is not None:
-            return self.summarize(aid, json.loads(raw), raw)
+            return self.summarize(aid, json.loads(raw), raw, product=product)
         deadline = time.monotonic()+90
         path = f'albums/{aid}'
         data = self.client.catalog('jp', path+'?include=tracks&l='+locale, deadline)
@@ -124,7 +127,7 @@ class AppleMetadata:
             if page.get('next'):
                 rel['next'] = page['next']
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
-        return self.summarize(aid, data, raw)
+        return self.summarize(aid, data, raw, product=product)
 
     def localized_resource(self, value, cache=None, refresh=False, *, cache_only=False, tracks=False):
         """Validated English resource; full track responses also satisfy album reads."""
@@ -162,7 +165,7 @@ class AppleMetadata:
         return data,'online'
 
     @staticmethod
-    def summarize(aid, data, raw):
+    def summarize(aid, data, raw, *, product=None):
         albums = data.get('data', [])
         if len(albums) != 1 or str(albums[0].get('id')) != aid:
             raise ValueError('Apple Music 专辑身份不匹配')
@@ -178,6 +181,7 @@ class AppleMetadata:
         tracks = song_rows(tracks)
         if len(raw.encode('utf-8')) > META_LIMIT:
             raise ValueError('Apple Music 元数据超过 16 MiB')
+        if product is not None: product.bind_native(raw, data)
         return product_preview(release_facts(a, tracks), tracks, PREVIEW_TRACKS,
                                url=url, catalogs=[aid], raw=raw, filename=aid+'.json',
                                declared_count=positive(a.get('trackCount')) or len(tracks))
@@ -194,9 +198,10 @@ def catalog_search(service, cfg, keyword, *, local=None):
     return _catalog_call(service.adapter('apple').search,keyword,local=local,cfg=cfg,cache=service.cache)
 
 
-def catalog_candidate(service, cfg, url, local, **kwargs):
-    result = _catalog_call(service.adapter('apple').candidate,url,**kwargs)
-    if match := product_match(cfg, result, local, title_key=match_title):
+def catalog_candidate(service, cfg, url, local, *, product=None, **kwargs):
+    product = product if product is not None else ProductFacts(cfg)
+    result = _catalog_call(service.adapter('apple').candidate,url,product=product,**kwargs)
+    if match := product_match(cfg, result, local, title_key=match_title, product=product):
         result['match'] = match
     return result
 

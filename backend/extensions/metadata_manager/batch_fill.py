@@ -77,7 +77,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     # Display saved associations even when the enabled implementation is unavailable.
     status = {entry['id']: 'bound' if links.get(entry['id']) else 'unbound'
               for entry in service.metadata.registry.describe() if entry['enabled']}
-    candidates = {}
+    candidates, products = {}, {}
     cache_failures = {p:field_result(FieldStatus.UNAVAILABLE, reason='config_invalid', message='来源配置不可用或未注册') for p in stored_only if p in unavailable_sources}
     status.update({p:'error' for p in cache_failures})
     if links:
@@ -85,7 +85,9 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
         for provider, ref in links.items():
             if provider not in status: continue
             try:
-                candidates[provider] = service.metadata.candidate({'provider': provider, 'field': 'identifiers', 'url': ref}, local, cache_only=True)
+                product = ProductFacts(registry.get(provider))
+                candidates[provider] = service.metadata.candidate({'provider': provider, 'field': 'identifiers', 'url': ref}, local, cache_only=True, product=product)
+                products[provider] = product
                 status[provider] = 'cached'
             except ERRORS as exc:
                 cache_failures[provider]=failure(exc)
@@ -94,10 +96,9 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     # Cache existence, independent ISRC diagnosis and permission to use a
     # product for filling are distinct. Never bypass original-tag confirmation.
     provider_values, provider_conflicts, isrc_failures = {}, {}, {}
-    products = {}
     for provider, candidate in candidates.items():
         try:
-            product = ProductFacts(registry.get(provider), candidate['raw'])
+            product = ProductFacts.for_response(registry.get(provider), candidate['raw'], products.get(provider))
             values, conflicts = cached_isrc_comparison(service.metadata, provider, candidate, rows, product=product)
             products[provider] = product
         except Exception as exc:

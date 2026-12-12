@@ -372,6 +372,83 @@ class ProductDetailsTests(unittest.TestCase):
         self.assertEqual(projected[0]['isrc'],'usabc2300001')
         self.assertEqual(projected[0]['fieldResult'].value,[ISRC2])
 
+    def test_candidate_custom_decoder_and_cache_retry_keep_native_preview_independent(self):
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import ProductFacts, TrackMapping
+        from backend.extensions.catalog.track_credits import match
+        from backend.extensions.catalog.identifiers import cache_key
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib = Library(root/'data',root/'config.json')
+            service = OnlineMetadata(lib.data)
+            path = service.registry.path/'apple.json'
+            cfg = json.loads(path.read_text())
+            cfg['handlers']['decode'] = 'fixture.product_decode'
+            path.write_text(json.dumps(cfg))
+            data = apple()
+            attrs = data['data'][0]['attributes']
+            attrs['recordLabel'] = 'Native label'
+            for row in data['data'][0]['relationships']['tracks']['data']:
+                row['attributes']['composerName'] = 'Native composer'
+            cached = copy.deepcopy(data)
+            cached['data'][0]['attributes']['recordLabel'] = 'Expired response'
+            def decode(raw):
+                decoded = json.loads(raw)
+                album = decoded['data'][0]
+                if album['attributes']['recordLabel'] == 'Expired response':
+                    album['relationships']['tracks']['data'] = None
+                else:
+                    album['attributes']['recordLabel'] = 'Configured label'
+                    for row in album['relationships']['tracks']['data']:
+                        row['attributes']['composerName'] = 'Configured composer'
+                return decoded
+            decoder = Mock(side_effect=decode)
+            with patch.dict(handlers._HANDLERS, {'fixture.product_decode':decoder}):
+                service.registry.reload()
+                cfg = service.registry.get('apple')
+                key = cache_key('apple','123',service.registry)
+                service.cache.save(*key,json.dumps(cached))
+                product = ProductFacts(cfg)
+                params = dict(provider='apple',url='123',field='record_label')
+                local = context(local_track(1),local_track(2))
+                # The old response passes native preview validation but not the configured roots.
+                with patch.object(service.adapter('apple').client,'catalog',return_value=data) as request, \
+                     patch.object(TrackMapping,'facts',autospec=True,side_effect=TrackMapping.facts) as facts:
+                    result = service.candidate(params,local,product=product)
+                    credits = match('apple',result,local['trackRows'],field='composer',registry=service.registry,product=product)
+                    self.assertEqual(facts.call_count,2)
+                request.assert_called_once()
+                self.assertEqual(decoder.call_count,2)
+                self.assertEqual(result['cacheOrigin'],'online')
+                self.assertEqual(result['title'],'Album - EP')
+                self.assertEqual(result['trackTitles'],['Song 2','Song 1'])
+                self.assertEqual(result['meta']['record_label'],'Configured label')
+                self.assertEqual([r['composer'] for r in credits],[['Configured composer'],['Configured composer']])
+                self.assertEqual(json.loads(result['raw'])['data'][0]['attributes']['recordLabel'],'Native label')
+                self.assertEqual(product.raw,result['raw'])
+                self.assertEqual(service.cache.load(*key)[0].decode('utf-8'),result['raw'])
+                self.assertEqual(product.data['data'][0]['attributes']['recordLabel'],'Configured label')
+                self.assertNotIn('product',result)
+
+    def test_bound_native_facts_reset_and_preserve_configured_json_errors(self):
+        from backend.extensions.catalog.product_facts import ProductFacts
+        product = ProductFacts(self.apple_cfg)
+        first = apple()
+        raw = json.dumps(first)
+        product.bind_native(raw,first)
+        self.assertEqual(next(product.tracks())[1]['title'],'Song 2')
+        second = copy.deepcopy(first)
+        second['data'][0]['relationships']['tracks']['data'][0]['attributes']['name'] = 'Updated'
+        product.bind_native(json.dumps(second),second)
+        self.assertEqual(next(product.tracks())[1]['title'],'Updated')
+        # A Qobuz byte decode may accept a BOM; the configured JSON text decoder
+        # still rejects it, as before. Native success must not hide this error.
+        product.bind_native('\ufeff'+raw,first)
+        with self.assertRaises(ValueError):
+            product.validate_roots()
+        self.assertEqual(product.raw,'\ufeff'+raw)
+
     def test_product_facts_reuse_is_scoped_to_mapping_and_response(self):
         from backend.extensions.catalog.product_facts import ProductFacts, TrackMapping
         from backend.extensions.catalog.track_credits import match
@@ -481,11 +558,14 @@ class ProductDetailsTests(unittest.TestCase):
         summary = dict(result); summary.pop('raw')
         loader = Mock(return_value=result)
         self.assertEqual(search_product_match(self.apple_cfg,summary,local,load_cached=loader,**args),'best_guess')
-        loader.assert_called_once_with()
+        loader.assert_called_once()
+        self.assertIs(loader.call_args.args[0].cfg,self.apple_cfg)
         data['data'][0]['relationships']['tracks']['data'][0]['attributes']['isrc']='USABC2300002'
         loader = Mock(return_value=apple_result(data))
         self.assertIsNone(search_product_match(self.apple_cfg,summary,local,load_cached=loader,**args))
-        loader.assert_called_once_with()
+        loader.assert_called_once()
+        self.assertIs(loader.call_args.args[0].cfg,self.apple_cfg)
         loader = Mock(side_effect=FileNotFoundError('no cache'))
         self.assertEqual(search_product_match(self.apple_cfg,summary,local,load_cached=loader,**args),'best_guess')
-        loader.assert_called_once_with()
+        loader.assert_called_once()
+        self.assertIs(loader.call_args.args[0].cfg,self.apple_cfg)

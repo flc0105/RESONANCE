@@ -98,17 +98,22 @@ class MetadataBatchFillTests(unittest.TestCase):
         for network in self.network: network.assert_not_called()
 
     def test_batch_plan_reuses_facts_across_diagnostics_and_scopes(self):
-        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog import handlers, mora as mora_provider
         from backend.extensions.catalog.product_facts import TrackMapping
         before = self.db_state()
+        apple_raw = self.cache.load(*cache_key('apple','123'))[0].decode('utf-8')
         apple = Mock(wraps=handlers.resolve_handler('json.decode'))
         mora = Mock(wraps=handlers.resolve_handler('mora.decode'))
         with patch.dict(handlers._HANDLERS, {'json.decode': apple, 'mora.decode': mora}), \
+             patch('backend.extensions.catalog.apple.json.loads', wraps=json.loads) as native_json, \
+             patch.object(mora_provider,'parse_metadata',wraps=mora_provider.parse_metadata) as native_mora, \
              patch.object(TrackMapping, 'facts', autospec=True, side_effect=TrackMapping.facts) as facts:
             plan = self.preview()
-            # Candidate validation and native matching remain separate from the
-            # operation's shared configured facts used by both fill scopes.
-            self.assertEqual((apple.call_count, mora.call_count, facts.call_count), (3, 2, 6))
+            # Each cached native response is decoded once. All configured
+            # consumers share its facts without repeating the native parse.
+            self.assertEqual(sum(c.args and c.args[0] == apple_raw for c in native_json.call_args_list),1)
+            self.assertEqual(native_mora.call_count,1)
+            self.assertEqual((apple.call_count, mora.call_count, facts.call_count), (0, 0, 4))
         self.assertEqual(self.db_state(), before)
         values = {(w['scope'], w.get('trackId'), w['field']): w['value'] for w in plan['writes']}
         self.assertEqual(values[('album', None, 'record_label')], 'Mora Label')
@@ -125,6 +130,27 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(values[('track', 'a', 'composer')], ['Updated composer'])
         self.assertNotEqual(updated['signature'], plan['signature'])
         self.assertEqual(self.db_state(), before)
+        for network in self.network: network.assert_not_called()
+
+    def test_single_field_fetch_shares_native_match_and_isrc_facts(self):
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import TrackMapping
+        before = self.db_state()
+        raw = self.cache.load(*cache_key('apple','123'))[0].decode('utf-8')
+        decoder = Mock(wraps=handlers.resolve_handler('json.decode'))
+        with patch.dict(handlers._HANDLERS, {'json.decode': decoder}), \
+             patch('backend.extensions.catalog.apple.json.loads', wraps=json.loads) as native_json, \
+             patch.object(TrackMapping,'facts',autospec=True,side_effect=TrackMapping.facts) as facts:
+            result = self.svc.fetch_metadata(dict(albumId='album',provider='apple',url='123',field='composer'))
+            self.assertEqual(sum(c.args and c.args[0] == raw for c in native_json.call_args_list),1)
+            self.assertEqual((decoder.call_count,facts.call_count),(0,2))
+        self.assertEqual(result['raw'],raw)
+        self.assertEqual(result['cacheOrigin'],'cache')
+        self.assertEqual([r['composer'] for r in result['trackCredits']],[['Apple C'],['Apple C2']])
+        self.assertEqual(result['isrcConflicts'],[dict(id='a',title='A',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
+        self.assertEqual(self.db_state(),before)
+        # The returned payload remains the existing JSON wire contract.
+        json.dumps(result)
         for network in self.network: network.assert_not_called()
 
     def test_interactive_batch_reuses_facts_for_isrc_confirmation(self):

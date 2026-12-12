@@ -498,7 +498,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(set(result['missingProviders']),{'apple','mora'})
             candidate.assert_not_called()
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123','mora':url}, registry_for(self.lib.data)))
-        with patch.object(svc.metadata,'candidate',side_effect=lambda params,local: {'url':params['url'],'meta':{},'raw':'{}'}) as candidate, \
+        with patch.object(svc.metadata,'candidate',side_effect=lambda params,local,**kwargs: {'url':params['url'],'meta':{},'raw':'{}'}) as candidate, \
              patch.object(svc,'_fetch',side_effect=lambda params,local,data,**kwargs: {'url':data['url'],'trackCredits':[]}) as fetch, \
              patch.object(svc.metadata,'search') as search:
             result=svc.batch_metadata({'albumId':'album','scope':'track'})
