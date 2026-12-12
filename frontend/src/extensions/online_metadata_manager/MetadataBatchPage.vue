@@ -38,7 +38,10 @@ const originalErrorCount=computed(()=>rows.value.filter(a=>Object.keys(a.origina
 const storedAssociations=a=>Object.keys(a.storedIdentifiers||{}).filter(p=>!Object.hasOwn(a.status,p))
 const count=a=>a.counts.album+a.counts.track
 const missing=a=>a.missing.album+a.missing.track
-const isCompleted=a=>missing(a)===0
+const hasProcessingEvidence=a=>a.hasSavedResult===true||Object.values(a.status).includes('cached')
+const processingFailed=a=>cacheFailed(a)||Object.keys(a.isrcErrors||{}).length>0
+const isUnprocessed=a=>!processingFailed(a)&&missing(a)>0&&!hasProcessingEvidence(a)
+const isProcessed=a=>!processingFailed(a)&&count(a)===0&&(missing(a)===0||hasProcessingEvidence(a))
 const isPartial=a=>a.partial===true
 const IsrcFilter=Object.freeze({ALL:'all',TAG:'tag',PROVIDER:'provider'})
 const isrcFilter=ref(IsrcFilter.TAG)
@@ -55,13 +58,13 @@ function matchesIsrcFilter(a){
   return hasIsrcMismatch(a)
 }
 const sum=(a,s)=>a.reduce((n,r)=>n+r.counts[s],0)
-const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'incomplete',label:'未补全',n:rows.value.filter(a=>!isCompleted(a)).length},{id:'completed',label:'已补全',n:rows.value.filter(isCompleted).length},{id:'all',label:'全部专辑',n:rows.value.length}])
+const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'unprocessed',label:'未处理',n:rows.value.filter(isUnprocessed).length},{id:'processed',label:'已处理',n:rows.value.filter(isProcessed).length},{id:'all',label:'全部专辑',n:rows.value.length}])
 const hasOriginalDifference=a=>!!a.originalProductDifferences?.length
 const checks=computed(()=>[{id:'all',label:'不限检查',n:rows.value.length},{id:'partial',label:'Partial',n:rows.value.filter(isPartial).length},{id:'isrcMismatch',label:'ISRC 不一致',n:rows.value.filter(hasIsrcMismatch).length},{id:'originalProduct',label:'原商品差异',n:rows.value.filter(hasOriginalDifference).length}])
 const differenceLabels={product:'商品身份',codec:'编码',bits:'位深 (bit)',rate:'采样率 (Hz)',channels:'声道数'}
 const rootNames=computed(()=>Object.fromEntries(roots.value.map(r=>[r.id,r.name])))
 const filtered=computed(()=>rows.value.filter(a=>{
-  if(tab.value==='fillable'&&!count(a)||tab.value==='completed'&&!isCompleted(a)||tab.value==='incomplete'&&isCompleted(a))return false
+  if(tab.value==='fillable'&&!count(a)||tab.value==='processed'&&!isProcessed(a)||tab.value==='unprocessed'&&!isUnprocessed(a))return false
   if(check.value==='partial'&&!isPartial(a)||check.value==='isrcMismatch'&&!matchesIsrcFilter(a)||check.value==='originalProduct'&&!hasOriginalDifference(a))return false
   const q=keyword.value.trim().toLocaleLowerCase()
   return !q||`${a.title||''} ${a.artist||''}`.toLocaleLowerCase().includes(q)
@@ -179,7 +182,7 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfi
   <Teleport v-if="headerActions" :to="headerActions"><div class="batch-inline batch-header-actions"><button class="btn batch-settings" title="来源获取规范" aria-label="来源获取规范" :disabled="busy" @click="settings"><Settings class="ic"/><span>来源获取规范</span></button><button class="icon-btn" title="刷新列表" aria-label="刷新列表" :disabled="busy" @click="reload()"><RefreshCw class="ic"/></button></div></Teleport>
   <div class="batch-page">
     <p class="muted batch-intro">补全专辑和曲目信息。</p>
-    <div class="batch-stats"><div><small>未补全专辑</small><strong>{{tabs[1].n}}</strong></div><div><small>可补全专辑</small><strong>{{tabs[0].n}}</strong></div><div><small>Album 可补全</small><strong>{{sum(rows,'album')}}</strong></div><div><small>Track 可补全</small><strong>{{sum(rows,'track')}}</strong></div></div>
+    <div class="batch-stats"><div><small>未处理专辑</small><strong>{{tabs[1].n}}</strong></div><div><small>可补全专辑</small><strong>{{tabs[0].n}}</strong></div><div><small>Album 可补全</small><strong>{{sum(rows,'album')}}</strong></div><div><small>Track 可补全</small><strong>{{sum(rows,'track')}}</strong></div></div>
     <div class="batch-filters"><div class="batch-search"><Search class="ic"/><input v-model="keyword" class="field search-field" placeholder="搜索专辑、艺术家" :disabled="busy" aria-label="搜索专辑、艺术家"/><button v-if="keyword" class="icon-btn batch-search-clear" title="清除搜索" aria-label="清除搜索" :disabled="busy" @click="keyword=''" ><X class="ic"/></button></div><div class="batch-check"><span>检查项</span><UiSelect v-model="check" aria-label="检查项" :options="checks.map(item=>({value:item.id,label:`${item.label} (${item.n})`}))" :disabled="busy"/></div></div>
     <div class="batch-tabs" role="group" aria-label="专辑筛选"><button v-for="t in tabs" :key="t.id" class="batch-tab" :class="{active:tab===t.id}" :aria-pressed="tab===t.id" :disabled="busy" @click="tab=t.id"><span>{{t.label}}</span><small>{{t.n}}</small></button></div>
     <div v-if="check==='isrcMismatch'" class="batch-isrc-filters" role="group" aria-label="ISRC 不一致类型"><button v-for="f in isrcFilterOptions" :key="f.id" class="btn" :class="{active:isrcFilter===f.id}" :aria-pressed="isrcFilter===f.id" :disabled="busy" @click="isrcFilter=f.id">{{f.label}} <small>{{f.n}}</small></button></div>
