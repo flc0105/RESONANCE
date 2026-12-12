@@ -188,7 +188,7 @@ def search(keyword, *, local=None):
         guess=lambda item: best_guess(local, rows, item, evidence[item['url']]))[:100]
 
 
-def candidate(value, local, *, raw=None):
+def candidate(value, local, *, raw=None, product=None):
     if raw is None:
         data, raw = metadata(value)
     else:
@@ -206,6 +206,7 @@ def candidate(value, local, *, raw=None):
                              filename='packageMeta.jsonp', raw_format='jsonp')
     if match := classify_release(len(rows), pairs, lambda row, track: pair_compatible(row[0], track, result)):
         result['match'] = match
+    if product is not None: product.bind_native(raw, data, 'mora.decode')
     return result
 
 

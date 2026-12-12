@@ -71,12 +71,13 @@ class HttpJsonProvider:
                 hit['url']=str(ref);hits.append(hit)
         return hits
 
-    def candidate(self,ref,*,raw=None):
+    def candidate(self,ref,*,raw=None,product=None):
         if raw is None: raw=self.request('metadata',ref)
         data=json.loads(raw); a=album_root(self.cfg,data); ts=track_roots(self.cfg,data)
         fields=self.cfg['api']['metadata'].get('fields',{})
         result={k:resolve(rule,a) for k,rule in fields.items()}
         if str(result.get('catalog',''))!=ref: raise CatalogError('response_invalid','商品身份不匹配')
+        if product is not None: product.bind_native(raw, data)
         return product_preview(result, ts, TrackMapping(self.cfg['matching']['remoteTrack']),
                                url=ref, catalogs=[ref], raw=raw, filename=quote(ref,safe='')+'.json')
 
@@ -144,13 +145,15 @@ class OnlineMetadata:
         result['requestedField']=field
         return result
 
-    def candidate(self,params,local,*,cache_only=False):
+    def candidate(self,params,local,*,cache_only=False,product=None):
         provider=self.provider(params);cfg=self.registry.get(provider);url=params.get('url')
         handler=cfg.get('handlers',{}).get('metadata');ref=product_ref(provider,url,self.registry)
+        product = product if product is not None and product.cfg is cfg else ProductFacts(cfg)
         def fetch(**kwargs):
-            if handler: return resolve_handler(handler)(self,cfg,url,local,**kwargs)
-            return HttpJsonProvider(cfg).candidate(ref,**kwargs)
-        product = None
+            if handler: result = resolve_handler(handler)(self,cfg,url,local,product=product,**kwargs)
+            else: result = HttpJsonProvider(cfg).candidate(ref,product=product,**kwargs)
+            product.bind(result['raw'])
+            return result
         try:
             if cfg['identity'].get('managedCache'):
                 result=fetch(refresh=params.get('refresh') is True,**({'cache_only':True} if cache_only else {}))
@@ -163,7 +166,7 @@ class OnlineMetadata:
                     try:
                         result=fetch(raw=self.cache.load(*key,limit=MAX_RESPONSE_BYTES)[0].decode('utf-8'))
                         # Check the configured response roots before accepting cached data.
-                        product=ProductFacts(cfg,result['raw']); product.validate_roots()
+                        product.validate_roots()
                         result['cacheOrigin']='cache'
                     except FileNotFoundError:
                         if cache_only: raise
@@ -177,7 +180,7 @@ class OnlineMetadata:
                         result=None
                 if result is None:
                     if cache_only: raise FileNotFoundError('没有对应的元数据缓存')
-                    result=fetch(); product=ProductFacts(cfg,result['raw']); product.validate_roots()
+                    result=fetch(); product.validate_roots()
                     self.cache.save(*key,result['raw']);result['cacheOrigin']='online'
             return self.project(result,params,cache_only=cache_only,product=product)
         except CatalogError: raise

@@ -1,7 +1,6 @@
 """Shared catalog product previews, track facts and evidence comparisons."""
 import json
-from dataclasses import dataclass
-from functools import cached_property
+from dataclasses import dataclass, field
 from typing import TypedDict
 from ...track_meta import name_key, isrc_value, original_isrc
 from ...audio_info import tag_fields
@@ -75,14 +74,37 @@ def product_preview(facts, rows, mapping, *, url, catalogs, raw, filename, raw_f
                 trackTitles=mapping.titles(rows), raw=raw, filename=filename, format=raw_format)
 
 
-@dataclass(frozen=True)
+_UNDECODED = object()
+
+
+@dataclass
 class ProductFacts:
     """Decoded response and track facts for one catalog operation.
 
     Optional track capabilities are resolved only when track facts are needed.
     """
     cfg: dict
-    raw: str
+    raw: str | None = None
+    _data: object = field(default=_UNDECODED, init=False, repr=False, compare=False)
+    _rows: list | None = field(default=None, init=False, repr=False, compare=False)
+    _track_facts: dict[int, TrackFacts] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def bind(self, raw):
+        """Bind the response being read; a replacement response invalidates its facts."""
+        if self.raw != raw:
+            self.raw = raw
+            self._data = _UNDECODED
+            self._rows = None
+            self._track_facts.clear()
+        return self
+
+    def bind_native(self, raw, data, decoder='json.decode'):
+        """Reuse a native decode only when it implements the configured decoder."""
+        self.bind(raw)
+        if (self._data is _UNDECODED and self.cfg.get('handlers', {}).get('decode', 'json.decode') == decoder
+                and not (decoder == 'json.decode' and raw.startswith('\ufeff'))):
+            self._data = data
+        return self
 
     @classmethod
     def for_response(cls, cfg, raw, existing=None):
@@ -90,21 +112,21 @@ class ProductFacts:
             return existing
         return cls(cfg, raw)
 
-    @cached_property
+    @property
     def data(self):
-        return decode(self.cfg, self.raw)
+        if self._data is _UNDECODED:
+            self._data = decode(self.cfg, self.raw)
+        return self._data
 
-    @cached_property
+    @property
     def rows(self):
-        return track_roots(self.cfg, self.data)
+        if self._rows is None:
+            self._rows = track_roots(self.cfg, self.data)
+        return self._rows
 
     def validate_roots(self):
         album_root(self.cfg, self.data)
         return self.rows
-
-    @cached_property
-    def _track_facts(self):
-        return {}
 
     def tracks(self):
         mapping = TrackMapping(self.cfg['matching']['remoteTrack'])

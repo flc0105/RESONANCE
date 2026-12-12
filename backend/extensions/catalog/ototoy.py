@@ -163,16 +163,18 @@ def description(album):
     return value.partition(MARKER)[2].strip()
 
 
-def candidate(service, cfg, url, local, *, raw=None):
+def candidate(service, cfg, url, local, *, raw=None, product=None):
     from .identifiers import product_ref
     pid = product_ref(cfg['id'], url, service.registry)
     if raw is None:
         og = read_album(pid)
         if og_value(og, 'og:url') != f'{BASE}/_/default/p/{pid}':
             raise CatalogError('response_invalid', 'OTOTOY 商品身份不匹配')
-        data = json.loads(read_response('https://api.ototoy.jp/app/list/tracks/in_album/'+pid)[0])
-        raw = json.dumps({'album': og, 'track_response': data}, ensure_ascii=False, separators=(',', ':'))
-    data = json.loads(raw)
+        response = json.loads(read_response('https://api.ototoy.jp/app/list/tracks/in_album/'+pid)[0])
+        data = {'album': og, 'track_response': response}
+        raw = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+    else:
+        data = json.loads(raw)
     og, response = data['album'], data['track_response']
     if og_value(og, 'og:url') != f'{BASE}/_/default/p/{pid}' or not isinstance(og_value(og, 'og:description'), str):
         raise CatalogError('response_invalid', 'OTOTOY 商品元数据不匹配')
@@ -185,5 +187,6 @@ def candidate(service, cfg, url, local, *, raw=None):
     og_title = (og_value(og, 'og:title') or '').removesuffix(' on OTOTOY Music Store')
     artist = og_title[len(title)+3:] if og_title.startswith(title+' / ') else first.get('aname', '')
     facts = dict(title=title, artist=artist, date='', bits=first.get('bit_depth'), rate=first.get('freq'))
+    if product is not None: product.bind_native(raw, data)
     return product_preview(facts, tracks, PREVIEW_TRACKS, url=pid, catalogs=[pid],
                            raw=raw, filename=pid+'.json')

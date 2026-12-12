@@ -22,6 +22,7 @@ from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
 from ..catalog.results import wire_results
 from ..catalog.track_credits import isrc_preview
+from ..catalog.product_facts import ProductFacts
 from .rules import source_for, source_label, validate_rules, year_for, year_of
 
 
@@ -242,8 +243,9 @@ class AlbumOrganizer:
         linked=local.get('links',{}).get(provider)
         if linked and product_ref(provider,request['url'],self.metadata.registry)==linked:
             request['field']='identifiers'  # Reuse the confirmed product's raw cache.
-        result=self.metadata.candidate(request,local)
-        result.update(isrc_preview(self.metadata, provider, result, rows))
+        product = ProductFacts(self.metadata.registry.get(self.metadata.provider(request)))
+        result=self.metadata.candidate(request,local,product=product)
+        result.update(isrc_preview(self.metadata, provider, result, rows, product=product))
         return wire_results(result)
 
     def preview(self,params):

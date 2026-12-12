@@ -7,7 +7,7 @@ from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, tracks
 from .release_match import product_match, search_product_match, unique_product_matches
-from .product_facts import TrackMapping, product_preview, product_upc, positive
+from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive
 from .results import CatalogError
 
 # Native response fields; user-defined matching paths are independent.
@@ -85,17 +85,21 @@ class QobuzMetadata:
                                     and relationship.get('total', len(songs)) == len(songs)
                                     and not relationship.get('next') and relationship.get('offset', 0) == 0)
                     evidence = dict(hit, catalogs=[aid])
+                    product = ProductFacts(cfg)
                     if detailed:
-                        evidence['raw'] = json.dumps(dict(item, tracks={'items':detailed}))
+                        evidence_data = dict(item, tracks={'items':detailed})
+                        evidence['raw'] = json.dumps(evidence_data)
+                        product.bind_native(evidence['raw'], evidence_data)
                     if match := search_product_match(cfg, evidence, local, complete=complete,
-                                                     load_cached=lambda: self.candidate(aid, cache_only=True), audio_spec=audio_spec):
+                                                     load_cached=lambda p: self.candidate(aid, cache_only=True, product=p),
+                                                     audio_spec=audio_spec, product=product):
                         hit['match'] = match
                 hits.append(hit)
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
         return unique_product_matches(hits, local)
 
-    def candidate(self, value, refresh=False, *, cache_only=False):
+    def candidate(self, value, refresh=False, *, cache_only=False, product=None):
         aid = qobuz_album_id(value)
         cfg = self.connection.snapshot()
         cached = None if refresh else self.cache.load(cfg, aid, **({"cache_only": True} if cache_only else {}))
@@ -109,10 +113,12 @@ class QobuzMetadata:
                 data, raw, context = client.catalog(aid)
             self.cache.save(cfg, aid, raw, context)
             origin = 'online'
+        raw = raw.decode('utf-8')
+        if product is not None: product.bind_native(raw, data)
         return product_preview(dict(release_facts(data), descriptionLanguage=data.get('description_language'),
                                     cacheOrigin=origin), tracks(data), PREVIEW_TRACKS,
                                url='https://play.qobuz.com/album/'+aid, catalogs=[aid],
-                               raw=raw.decode('utf-8'), filename=aid+'.json')
+                               raw=raw, filename=aid+'.json')
 
 
 def _catalog_call(method,*args,**kwargs):
@@ -129,12 +135,13 @@ def catalog_search(service, cfg, keyword, *, local=None):
     return _catalog_call(adapter.search,keyword,local=local,cfg=cfg)
 
 
-def catalog_candidate(service, cfg, url, local, **kwargs):
+def catalog_candidate(service, cfg, url, local, *, product=None, **kwargs):
     adapter = service.adapter('qobuz')
     if adapter is None:
         raise CatalogError('auth_required','请完成连接设置')
-    result = _catalog_call(adapter.candidate,url,**kwargs)
-    if match := product_match(cfg, result, local, audio_spec=audio_spec):
+    product = product if product is not None else ProductFacts(cfg)
+    result = _catalog_call(adapter.candidate,url,product=product,**kwargs)
+    if match := product_match(cfg, result, local, audio_spec=audio_spec, product=product):
         result['match'] = match
     return result
 

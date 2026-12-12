@@ -329,6 +329,8 @@ class OrganizerTests(unittest.TestCase):
                 self.assertEqual(args[0],url)
                 self.assertEqual(args[1]['catalogs'],['CAT']);self.assertEqual(args[1]['trackIds'],['T1'])
                 self.assertEqual(len(args[1]['trackRows']),1)
+                product = kwargs.pop('product')
+                self.assertEqual(product.raw,result['raw'])
                 self.assertEqual(kwargs,{} if origin=='online' else {'raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'})
         with self.assertRaises(ValueError):self.svc.search_metadata(dict(scope,provider='unknown',keyword='test'))
         with self.assertRaises(KeyError):manager.metadata_context({'albumId':'missing','field':'description'})

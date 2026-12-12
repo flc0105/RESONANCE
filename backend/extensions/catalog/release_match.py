@@ -53,7 +53,7 @@ def recording_rows(product):
             for row, facts in product.tracks()]
 
 
-def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
+def product_match(cfg, result, local, *, audio_spec=None, title_key=text, product=None):
     """Complete-product evidence. Native identity is stronger than recording identity.
 
     ISRCs come from original tags, not editable overlays or remote fallback values.
@@ -64,7 +64,7 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     if not rows or not result.get('raw') or not result.get('catalogs'):
         return None
     try:
-        product = ProductFacts(cfg, result['raw'])
+        product = ProductFacts.for_response(cfg, result['raw'], product)
         source_tracks = product.rows
         remote = recording_rows(product)
         originals = [local_row(row, cfg, result['catalogs']) for row in rows]
@@ -122,7 +122,7 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     return classify_release(len(rows), pairs, compatible, guess)
 
 
-def search_product_match(cfg, result, local, *, complete=False, load_cached=None, audio_spec=None, title_key=text):
+def search_product_match(cfg, result, local, *, complete=False, load_cached=None, audio_spec=None, title_key=text, product=None):
     """Use summary evidence only when complete track evidence is unavailable.
 
     Cached details are evidence for the same product, not a source of new search
@@ -132,11 +132,12 @@ def search_product_match(cfg, result, local, *, complete=False, load_cached=None
     if not cfg or not rows:
         return None
     if complete:
-        return product_match(cfg, result, local, audio_spec=audio_spec, title_key=title_key)
+        return product_match(cfg, result, local, audio_spec=audio_spec, title_key=title_key, product=product)
     cached = None
+    cached_product = ProductFacts(cfg)
     if load_cached is not None:
         try:
-            cached = load_cached()
+            cached = load_cached(cached_product)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
             pass
     try:
@@ -146,7 +147,7 @@ def search_product_match(cfg, result, local, *, complete=False, load_cached=None
             return None
         # A complete cached product must pass the same strict check as a preview.
         # A negative result is not permission to fall back to title-only evidence.
-        cached_match = product_match(cfg, cached, local, audio_spec=audio_spec, title_key=title_key) if cached else None
+        cached_match = product_match(cfg, cached, local, audio_spec=audio_spec, title_key=title_key, product=cached_product) if cached else None
         if cached and not cached_match:
             return None
         if cached_match != ProductMatch.EXACT.value:
@@ -163,7 +164,7 @@ def search_product_match(cfg, result, local, *, complete=False, load_cached=None
                     if all(values) and remote_max and max(values) != remote_max:
                         return None
         if result.get('raw'):
-            product = ProductFacts(cfg, result['raw'])
+            product = ProductFacts.for_response(cfg, result['raw'], product)
             source_tracks = product.rows
             remote = recording_rows(product)
             local_by_pos = {(r['disc'], r['track']): (r, row) for r, row in zip(originals, rows)}
