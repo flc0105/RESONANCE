@@ -1,9 +1,8 @@
 """Shared catalog product previews, track facts and evidence comparisons."""
-import json
 from dataclasses import dataclass, field
 from typing import TypedDict
 from ...track_meta import name_key, isrc_value, original_isrc
-from ...audio_info import tag_fields
+from ...audio_info import row_tag_fields
 from .mapping import decode, album_root, track_roots, track_attrs, resolve, extract
 from .results import FieldStatus
 from .handlers import resolve_handler
@@ -148,7 +147,7 @@ def field_isrc(status):
 
 
 def local_row(row, cfg, catalogs):
-    tags = tag_fields(json.loads(row['tags'] or '[]'))
+    tags = row_tag_fields(row)
     def unique(key):
         values = set(tags.get(key, [])) - {''}
         return next(iter(values)) if len(values) == 1 else ''

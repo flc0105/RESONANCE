@@ -21,6 +21,9 @@ def tag_fields(pairs, *, canonical=False):
     return fields
 
 
+def row_tag_fields(row, *, canonical=False):
+    return tag_fields(json.loads(row['tags'] or '[]'), canonical=canonical)
+
 def number(s):
     m = re.match(r'\s*(\d+)', str(s or ''))
     return int(m.group(1)) if m else 0

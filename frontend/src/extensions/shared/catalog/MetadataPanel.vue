@@ -146,7 +146,7 @@ async function useCached(value,ref){
   setMetadata(data);return true
 }
 function savedLink(value){return pendingLinks&&Object.hasOwn(pendingLinks,value)?pendingLinks[value]:local.value?.links?.[value]|| (associationMode&&local.value?.identifiers?.[value]?Object.values(local.value.identifiers[value]).join(' / '):'')}
-function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||local.value?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||''}
+function linkedProduct(value){if(pendingLinks&&Object.hasOwn(pendingLinks,value))return pendingLinks[value]||'';return savedLink(value)||local.value?.native?.[providerDetails.value.find(p=>p.id===value)?.nativeLink]||''}
 async function initial(){
   const data=await request(MetadataAction.CONTEXT,{})
   if(!valid()||!data)return
@@ -172,6 +172,7 @@ async function loadProvider(){
   const current=provider.value
   if(!current)return
   loadedProviders.add(current)
+  if(descriptor.value.localSource){const data=await request(MetadataAction.FETCH,{provider:current});if(valid()&&data)patchTab(current,{metadata:data});return}
   if(storedOnly.value){url.value=savedLink(current);return}
   if(associationMode&&cancelledAssociations.has(current)){url.value='';return}
   const selected=associationMode&&associationCandidates.value[current]
@@ -308,7 +309,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 不提供 {{fieldLabels[field]}}</p>
     <div v-if="storedOnly" class="org-card"><span>{{savedLink(provider)}}</span><small class="muted">仅可解除已保存关联</small></div>
     <div v-if="metadata" class="org-card">
-      <ProductFacts :item="metadata" :descriptor="descriptor" detail>
+      <ProductFacts v-if="!descriptor.localSource" :item="metadata" :descriptor="descriptor" detail>
         <template #actions><div class="org-product-actions"><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button><button v-if="associationMode" type="button" class="icon-btn" title="取消选择" aria-label="取消选择" :disabled="busy" @click="cancelAssociationSelection"><X class="ic"/></button></div></template>
       </ProductFacts>
       <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
@@ -330,9 +331,9 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
           </div>
         </div>
         <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
-        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status===FieldStatus.UNAVAILABLE?'error-text':'muted'">{{fieldStatus?.status===FieldStatus.UNAVAILABLE?(fieldStatus.message||'获取失败'):'该商品暂无此字段'}}</p>
-      </template><button v-if="fieldMode||descriptor.alwaysRefresh" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
-      <details>
+        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status===FieldStatus.UNAVAILABLE?'error-text':'muted'">{{fieldStatus?.status===FieldStatus.UNAVAILABLE?(fieldStatus.message||'获取失败'):descriptor.localSource?'未提供此字段':'该商品暂无此字段'}}</p>
+      </template><button v-if="!descriptor.localSource&&(fieldMode||descriptor.alwaysRefresh)" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
+      <details v-if="!descriptor.localSource">
         <summary>曲目列表</summary>
         <ol v-if="metadata.productTracks" class="org-product-tracks">
           <li v-for="(t,i) in metadata.productTracks" :key="i">
@@ -344,9 +345,9 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
         </ol>
         <ol v-else><li v-for="(title,i) in metadata.trackTitles" :key="i">{{title||'—'}}</li></ol>
       </details>
-      <div class="org-raw-section"><details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details><button v-if="metadata.raw" type="button" class="org-raw-copy" title="复制完整原始元数据" @click="copyMetadata"><span aria-live="polite">{{copyStatus}}</span></button></div>
+      <div v-if="!descriptor.localSource" class="org-raw-section"><details><summary>原始元数据</summary><pre class="org-raw">{{metadata.raw}}</pre></details><button v-if="metadata.raw" type="button" class="org-raw-copy" title="复制完整原始元数据" @click="copyMetadata"><span aria-live="polite">{{copyStatus}}</span></button></div>
     </div>
-    <div v-if="!storedOnly" class="org-keyword-field">
+    <div v-if="!storedOnly&&!descriptor.localSource" class="org-keyword-field">
       <div v-if="associationMode&&local" class="org-search-caption">
         <label for="association-search-keyword">搜索关键词</label>
         <span class="org-search-shortcuts">
@@ -355,7 +356,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
       </div>
       <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||storedOnly||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
     </div>
-    <label v-if="!storedOnly">{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
+    <label v-if="!storedOnly&&!descriptor.localSource">{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><ProductFacts :item="c" :descriptor="descriptor"/><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
     <Teleport :to="footerActions||'body'" :disabled="!associationMode||!footerActions"><div class="org-actions" :class="{'org-actions-in-footer':associationMode&&footerActions}"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div></Teleport>

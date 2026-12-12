@@ -1,6 +1,5 @@
 """Local release facts from indexed rows or newly inspected audio files."""
-import json
-from .audio_info import TrackFields, tag_fields
+from .audio_info import TrackFields, row_tag_fields
 from .sources import release_identities
 
 
@@ -28,7 +27,7 @@ class LocalRelease:
     def add(self, row, fields=None):
         track = {key: row[key] for key in LocalTrack.__annotations__}
         if fields is None:
-            fields = tag_fields(json.loads(track['tags'] or '[]'), canonical=True)
+            fields = row_tag_fields(track, canonical=True)
         tags, links = release_identities(fields, first_tag_only=self._first_tag_only)
         for key, values in tags.items():
             self._tags[key].update(values)
@@ -38,9 +37,9 @@ class LocalRelease:
 
     def context(self, *, include_tracks=True):
         result = dict(artist=self.artist, album=self.album)
-        result.update({key: sorted(values) for key, values in self._tags.items()})
-        result.update({key: next(iter(values)) for key, values in self._links.items()
-                       if len(values) == 1 and None not in values})
+        result['native'] = {key: sorted(values) for key, values in self._tags.items()}
+        result['native'].update({key: next(iter(values)) for key, values in self._links.items()
+                                 if len(values) == 1 and None not in values})
         if include_tracks:
             result['trackRows'] = self.tracks
         return result

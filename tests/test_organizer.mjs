@@ -19,7 +19,7 @@ const css=await readFile(new URL(root+'../shared/catalog/organizer.css',import.m
 const ref=value=>({value})
 const confirmationSource=await readFile(new URL('../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
-const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,catalogs:['CAT'],trackIds:['ID'],warnings:[]}
+const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,native:{catalogs:['CAT'],trackIds:['ID']},warnings:[]}
 function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
   const deps={Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,ProductMatch,...editorResult,ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
@@ -78,7 +78,7 @@ test('floating notice and unknown mora spec preserved',()=>{
   assert.match(productFacts,/item\.catalog\?\?item\.catalogs\.join/)
 })
 test('matching tags stay inside both product titles and exact uses theme green',()=>{
-  assert.match(panel,/<ProductFacts :item="metadata" :descriptor="descriptor" detail>/)
+  assert.match(panel,/<ProductFacts v-if="!descriptor\.localSource" :item="metadata" :descriptor="descriptor" detail>/)
   assert.match(panel,/<ProductFacts :item="c" :descriptor="descriptor"\/>/)
   const title=productFacts.match(/<strong class="org-product-title">[\s\S]*?<small v-if="matchLabel\(item\)"[^>]+>[^<]+<\/small><\/strong>/)
   assert.ok(title);assert.ok(title[0].includes('item.match===ProductMatch.EXACT'))

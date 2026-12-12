@@ -55,7 +55,7 @@ function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'t
 function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
 function clearTrackValue(t,key){t.meta[key]=[];t.sources[key]='custom';t.dirty=true}
 function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.removedFields.add(key);t.dirty=true}
-function hasTagRecommendation(t,key){return tagRecommendations.has(key)&&!!t.tag_meta?.[key]?.length}
+function hasTagRecommendation(t,key){return !!t.tag_meta?.[key]?.length}
 function adoptTag(t,key){
   if(!hasTagRecommendation(t,key))return
   t.meta[key]=[...t.tag_meta[key]];t.sources[key]='tag';t.removedFields.delete(key);t.dirty=true
@@ -133,6 +133,7 @@ function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.val
 // A source may be visible only for its already adopted field.
 function fieldSourceOptions(value){return suppliedSources.value.some(p=>p.value===value&&!p.selectable)?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
 onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
+function albumSourceOptions(value){return value==='tag'?[{value,label:sourceLabel(value)},...fieldSourceOptions(value)]:fieldSourceOptions(value)}
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
   commitTokens()
@@ -196,7 +197,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div class="album-meta-label">
           <label v-if="f.key!=='genre'" :for="'album-meta-'+f.key">{{f.label}}</label><span v-else>{{f.label}}</span>
           <div class="album-meta-actions">
-            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sourceValue(sources[f.key])" :options="fieldSourceOptions(sources[f.key])" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
+            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sources[f.key]||'custom'" :options="albumSourceOptions(sources[f.key])" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
             <button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><CloudDownload class="ic"/>获取</button>
           </div>
         </div>

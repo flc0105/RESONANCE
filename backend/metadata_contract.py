@@ -14,3 +14,7 @@ class ReleaseType(str, Enum):
 ALBUM_FIELDS = frozenset(_CONTRACT['albumFields'])
 TRACK_ACTIONS = _CONTRACT['trackFields']
 TRACK_FIELDS = frozenset(TRACK_ACTIONS)
+TAG_SOURCE = 'tag'
+TAG_FIELDS = {'album': ('genre',),
+              'track': ('composer', 'lyricist', 'arranger', 'producer', 'genre', 'isrc')}
+TAG_RECOMMENDATIONS = frozenset({'composer', 'isrc'})

@@ -65,7 +65,7 @@ test('MetadataPanel retains whole response even when requested field missing and
 test('Qobuz exact local ID loads once, returns selected field and reuses whole response',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),cache={},calls=[],events=[]
  const data={url:'https://play.qobuz.com/album/n41jgqoxa3swa',meta:{description:'紹介\n\n©Copyright CD Journal',release_date:'2021-10-13',copyright:'(P) 2021 Sony Music Labels Inc.'},raw:'{}',format:'json',cacheOrigin:'history'}
- function panel(field){let mount,dispose;const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',source:'Qobuz',field,editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',qobuzId:'n41jgqoxa3swa',providers:field==='copyright'?['apple']:['qobuz']}:data}},'provider,candidateField,acceptField,fetchMetadata,metadata');return {vm,mount,dispose}}
+ function panel(field){let mount,dispose;const vm=make(text,{ref,computed,onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',source:'Qobuz',field,editorSession:sessionWithCandidates(cache)}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({ext,action,params});return action==='metadata.context'?{artist:'TK',album:'egomaniac feedback',native:{qobuzId:'n41jgqoxa3swa'},providers:field==='copyright'?['apple']:['qobuz']}:data}},'provider,candidateField,acceptField,fetchMetadata,metadata');return {vm,mount,dispose}}
  const a=panel('description');await a.mount();assert.equal(a.vm.provider.value,'qobuz');assert.equal(a.vm.candidateField.value,data.meta.description);a.vm.acceptField();assert.equal(setEdits(events.at(-1)[1])[0].source,'qobuz');a.dispose()
  const b=panel('release_date');await b.mount();assert.equal(b.vm.candidateField.value,'2021-10-13');b.vm.acceptField();assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,1);assert.ok(calls.every(x=>x.ext==='metadata-manager'));await b.vm.fetchMetadata(data.url,true);assert.equal(calls.at(-1).params.refresh,true);b.dispose();const c=panel('copyright');await c.mount();assert.equal(c.vm.provider.value,'apple');assert.equal(c.vm.candidateField.value,'');await c.vm.fetchMetadata('123');assert.equal(c.vm.candidateField.value,data.meta.copyright);c.vm.acceptField();assert.equal(setEdits(events.at(-1)[1])[0].value,data.meta.copyright);assert.equal(setEdits(events.at(-1)[1])[0].source,'apple');assert.equal(calls.filter(x=>x.action==='metadata.fetch').length,3);c.dispose()
 })
@@ -283,7 +283,7 @@ test('album and track source pickers preserve saved source identities when regis
  await vm.loadTracks();const [a,b]=vm.trackRows.value;assert.equal(a.sources.composer,'official');assert.equal(vm.trackSource(b,'composer'),'tag')
  vm.editTrack(a,'composer',['Corrected']);assert.equal(a.sources.composer,'official');vm.editTrack(a,'lyricist',['Corrected']);assert.equal(a.sources.lyricist,'mora');vm.editTrack(b,'composer',['New']);assert.equal(b.sources.composer,'custom')
  await vm.save();assert.equal(calls.at(-1)[2].track_changes[0].sources.composer,'official')
- assert.match(text,/:options="fieldSourceOptions\(sources\[f.key\]\)"/);assert.match(text,/:options="trackFieldSourceOptions\(t,trackField\)"/)
+ assert.match(text,/:options="albumSourceOptions\(sources\[f.key\]\)"/);assert.match(text,/:options="trackFieldSourceOptions\(t,trackField\)"/)
 })
 
 test('one-click acquisition applies only the requested album or track draft with partial failures and no save',async()=>{
@@ -593,7 +593,7 @@ test('association keyword shortcuts are lightweight fill buttons and all-platfor
  assert.doesNotMatch(searchRow,/searchAll|一键搜索/)
  assert.equal((text.match(/@click="searchAll"/g)||[]).length,1)
  assert.doesNotMatch(text,/org-association-search-all|org-search-links|org-search-link\b/)
- assert.match(text,/<label v-if="!storedOnly">\{\{descriptor.inputLabel\|\|'专辑链接或 ID'\}\}/)
+ assert.match(text,/<label v-if="!storedOnly&&!descriptor\.localSource">\{\{descriptor.inputLabel\|\|'专辑链接或 ID'\}\}/)
  assert.match(text,/class="org-inline org-provider-tabs"/)
 })
 
@@ -786,7 +786,7 @@ test('native Qobuz association opens the known album without search or automatic
   let mount,dispose;const calls=[],events=[];const id='q-native',saved='q-saved'
   const context={albumId:'a',field:'identifiers',initialProvider:'apple',...(variant==='pending-unlink'?{pendingLinks:{qobuz:null}}:{})}
   const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,p)=>{
-   calls.push({action,p});if(action==='metadata.context')return {artist:'A',album:'B',providers:['apple','qobuz'],links:variant==='saved'?{qobuz:saved}:{},...(variant==='unverified'?{}:{qobuzId:id})}
+   calls.push({action,p});if(action==='metadata.context')return {artist:'A',album:'B',providers:['apple','qobuz'],links:variant==='saved'?{qobuz:saved}:{},...(variant==='unverified'?{}:{native:{qobuzId:id}})}
    if(action==='metadata.fetch')return {url:'https://play.qobuz.com/album/'+p.url,productRef:p.url,meta:{}}
    if(action==='metadata.associate')return {association:true,links:p.links}
    throw new Error('unexpected action '+action)
@@ -814,7 +814,7 @@ test('native Qobuz association opens the known album without search or automatic
    assert.equal(catalogAudioSpec({rate:44100}),'44100 Hz');assert.equal(catalogAudioSpec({}),'')
   }finally{dispose()}
  }
- assert.match(text,/<ProductFacts :item="metadata" :descriptor="descriptor" detail>/)
+ assert.match(text,/<ProductFacts v-if="!descriptor\.localSource" :item="metadata" :descriptor="descriptor" detail>/)
  assert.match(text,/<ProductFacts :item="c" :descriptor="descriptor"\/>/)
  assert.match(productFacts,/v-if="item.upc"[^>]*>UPC：\{\{item.upc\}\}/)
  assert.match(productFacts,/v-if="item.firstIsrc"[^>]*>首曲 ISRC：\{\{item.firstIsrc\}\}/)
@@ -996,4 +996,13 @@ test('provider settings report invalid manifests without dropping saved source p
  const profile={album:{description:['apple','mora']},track:{composer:['mora']}}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineEmits:()=>()=>{},dispatch:async()=>({profile,fieldProviders:{album:{description:['apple']},track:{composer:['apple']}},providerDetails:[{id:'apple',label:'Apple',enabled:true}],providerErrors:{'mora.json':'invalid JSON'}})},'profile,providerDetails,providerErrors,chipOptions,options')
  await mount();assert.deepEqual(vm.providerDetails.value.map(p=>p.id),['apple']);assert.equal(vm.providerErrors.value['mora.json'],'invalid JSON');assert.equal(vm.chipOptions(vm.profile.value.album.description,1,'mora','album','description')[0].disabled,true);assert.deepEqual(vm.options('track','composer').map(p=>p.value),['apple']);assert.doesNotMatch(text,/p.available===false/);assert.match(text,/v-for="\(message,file\) in providerErrors"/);dispose()
+})
+
+test('local tag acquisition uses no product lookup or link and never clears missing tags',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
+ const rows=[{id:'a',matched:true,composer:['Local'],fieldResult:{status:FieldStatus.AVAILABLE}},{id:'b',matched:false,composer:[],fieldResult:{status:FieldStatus.MISSING}}]
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'composer'}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,params)=>{calls.push({action,params});if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['tag'],preferredProvider:'tag',providerDetails:[{id:'tag',label:'标签',localSource:true,enabled:true,supportsField:true}],links:{}};if(action===MetadataAction.FETCH)return {url:null,trackField:'composer',trackFieldSupported:true,trackCredits:rows};throw Error('unexpected product lookup')}},'acceptField,candidateField,descriptor')
+ try{await mount();assert.equal(vm.descriptor.value.localSource,true);assert.equal(vm.candidateField.value,1);await vm.acceptField();const result=events.find(e=>e[0]==='result')[1];assert.deepEqual(result.links,{});assert.equal(result.edits.length,1);assert.equal(result.edits[0].source,'tag');assert.equal(result.edits[0].trackId,'a');assert.equal(result.stage(),undefined);assert.deepEqual(calls.map(c=>c.action),[MetadataAction.CONTEXT,MetadataAction.FETCH]);assert.equal(calls[1].params.url,undefined)}finally{dispose()}
+ const result=editorResult.batchEditorResult('track',{results:{composer:{source:'mora',productRef:'m',trackCredits:[{...rows[0],source:'tag',productRef:null},{...rows[1],id:'c',source:'mora',productRef:'m',matched:true,composer:['Online'],fieldResult:{status:FieldStatus.AVAILABLE}},rows[1]]}}},{})
+ assert.deepEqual(result.links,{mora:'m'});assert.deepEqual(clearIds(result),[]);assert.deepEqual(setEdits(result).map(e=>[e.trackId,e.source]),[['a','tag'],['c','mora']])
 })

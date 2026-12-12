@@ -144,7 +144,7 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
             c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
         if track_changes is not None:
             from .track_meta import save_changes
-            save_changes(c, album_id, track_changes)
+            save_changes(c, album_id, track_changes, library.artists.rules.protected)
         put(c, album_id, cleaned, provenance, identifiers)
     result = {'meta': cleaned, 'sources': provenance}
     if expected_identifiers is not None:

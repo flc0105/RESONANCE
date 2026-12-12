@@ -33,12 +33,12 @@ class MetadataManagerTests(unittest.TestCase):
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
         self.assertEqual(info['profile'], POLICY_PRESET)
-        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['apple','mora','qobuz'])
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['apple','mora','qobuz','tag'])
         profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
         self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
-        self.assertEqual(info['fieldProviders']['track']['composer'], ['apple','mora','qobuz'])
-        self.assertEqual(info['fieldProviders']['track']['lyricist'], ['mora'])
+        self.assertEqual(info['fieldProviders']['track']['composer'], ['apple','mora','qobuz','tag'])
+        self.assertEqual(info['fieldProviders']['track']['lyricist'], ['mora','tag'])
         self.assertNotIn('defaults', info)
         self.assertNotIn('capabilities', info)
         for invalid in (['mora','mora'], ['tag'], ['custom'], [None], [{}], ['bad id']):
@@ -98,7 +98,7 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
              patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
-                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers+(['ototoy'] if field=='description' else []))
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('genre','track_genre','composer','lyricist','arranger','producer','isrc') else []))
                 for provider in providers:
                     with self.subTest(field=field,provider=provider):
                         params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}

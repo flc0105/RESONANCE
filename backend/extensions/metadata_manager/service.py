@@ -6,6 +6,8 @@ from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from ...library import atomic_json
 from ...local_music import LocalRelease
+from ...metadata_contract import TAG_SOURCE, TAG_FIELDS
+from ...effective_metadata import album_tags, track_tags
 from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
@@ -31,7 +33,7 @@ def validate_profile(profile):
         for key in fields:
             providers = values[key]
             if (not isinstance(providers, list) or
-                any(not isinstance(v, str) or not ID.fullmatch(v) or v in ('tag', 'custom') for v in providers) or
+                any(not isinstance(v, str) or not ID.fullmatch(v) or v == 'custom' or (v == TAG_SOURCE and key not in TAG_FIELDS[scope]) for v in providers) or
                 len(set(providers)) != len(providers)):
                 raise ValueError('无效来源获取规范来源')
     return profile
@@ -72,7 +74,7 @@ class MetadataManager:
         with self.lock:
             profile = self.policy()
             registry = self.metadata.registry
-            field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)]
+            field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)] + ([TAG_SOURCE] if field in TAG_FIELDS[scope] else [])
                                       for field in fields} for scope, fields in FIELD_KEYS.items()}
             return {'profile': profile, 'fieldProviders': field_providers,
                     'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(role=None), 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
@@ -92,7 +94,7 @@ class MetadataManager:
         scope, key = ('track', TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album', field)
         if not isinstance(key,str) or key not in FIELD_KEYS[scope]:
             raise ValueError('无效元数据字段')
-        return self.metadata.registry.field_ids(scope,key)
+        return self.metadata.registry.field_ids(scope,key) + ([TAG_SOURCE] if key in TAG_FIELDS[scope] else [])
 
     def check_provider(self, params):
         provider = params.get('provider')
@@ -122,8 +124,10 @@ class MetadataManager:
             field = params['field']
             scope, key = ('track', TRACK_FIELDS[field]) if field in TRACK_FIELDS else ('album', field)
             order = self.policy()[scope][key]
-            result['preferredProvider'] = next((p for p in order if p in result['providers'] and self.metadata.registry.supports(p, scope, key)), '')
+            result['preferredProvider'] = next((p for p in order if p in result['providers'] and (p == TAG_SOURCE or self.metadata.registry.supports(p, scope, key))), '')
             result['providerDetails']=self.metadata.registry.describe(scope,key)
+            if key in TAG_FIELDS[scope]:
+                result['providerDetails'].append(dict(id=TAG_SOURCE, label='标签', enabled=True, supportsField=True, localSource=True))
         else:
             result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
             result['storedOnlyProviders']=[p for p in identifiers if not rows or p not in providers]
@@ -164,11 +168,18 @@ class MetadataManager:
 
     def search_metadata(self,params):
         self.check_provider(params)
+        if params['provider'] == TAG_SOURCE:
+            raise ValueError('标签来源无需搜索商品')
         local=self.metadata_context(params, include_tracks=True)
         return self.metadata.search(params,local)
 
     def fetch_metadata(self,params):
         self.check_provider(params)
+        if params['provider'] == TAG_SOURCE:
+            local = self.metadata_context(params, include_tracks=True)
+            field = params['field']
+            scope = 'track' if field in TRACK_FIELDS else 'album'
+            return wire_results(self.tag_candidate(field, self.tag_values(scope, local['trackRows']), local['trackRows']))
         product = ProductFacts(self.metadata.registry.get(params['provider']))
         result = self._fetch(params, self.metadata_context(params, include_tracks=True), product=product)
         with self.library.db() as c:
@@ -209,6 +220,32 @@ class MetadataManager:
         return result
 
 
+    def tag_values(self, scope, rows):
+        if scope == 'album':
+            return album_tags(rows)
+        protected = self.library.artists.rules.protected
+        return {row['id']: track_tags(row, protected) for row in rows}
+
+    def tag_candidate(self, field, values, rows):
+        """Return the standard field outcome for original tags, without a product identity."""
+        def outcome(value):
+            return field_result(FieldStatus.AVAILABLE, value) if value else field_result(FieldStatus.MISSING, reason='field_empty', message='未提供此字段')
+        result = dict(requestedField=field, registrySignature=self.metadata.registry.signature(), meta={}, url=None)
+        if field in TRACK_FIELDS:
+            key = TRACK_FIELDS[field]
+            credits = []
+            for row in rows:
+                value = values[row['id']].get(key, [])
+                # Missing tags are not evidence for clearing a saved overlay.
+                credits.append(dict(id=row['id'], title=row['title'], disc=row['disc'], track=row['track'],
+                                    matched=bool(value), fieldResult=outcome(value), **{key:value}))
+            result.update(trackCredits=credits, trackField=field, trackFieldSupported=True,
+                          fieldResult=field_result(FieldStatus.AVAILABLE) if any(row['matched'] for row in credits) else outcome(None))
+        else:
+            value = values.get(field)
+            result.update(meta={field:value} if value else {}, albumFieldResults={field:outcome(value)}, fieldResult=outcome(value))
+        return result
+
     def batch_metadata(self, params, **kwargs):
         return wire_results(self._batch_metadata(params, **kwargs))
 
@@ -236,7 +273,11 @@ class MetadataManager:
                                if p in self.metadata.registry.ids()
                                and self.metadata.registry.supports(p,scope,TRACK_FIELDS.get(field,field) if scope=='track' else field))
         unlinked = [p for p in needed if not refs.get(p)]
-        if not cache_only and unlinked and len(unlinked) == len(needed):
+        tag_fields = [field for field, providers in fields if TAG_SOURCE in providers]
+        tags = self.tag_values(scope, local['trackRows']) if tag_fields else {}
+        tag_candidates = {field:self.tag_candidate(field, tags, local['trackRows']) for field in tag_fields}
+        has_tags = any(data['fieldResult'].status is FieldStatus.AVAILABLE for data in tag_candidates.values())
+        if not cache_only and unlinked and len(unlinked) == len(needed) and not has_tags:
             return dict(results={}, missing={}, missingProviders=unlinked)
         resolved, failures = {}, {}
         products = {} if products is None else products
@@ -274,30 +315,34 @@ class MetadataManager:
             for provider in providers:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
                 registry=self.metadata.registry
-                if provider not in registry.ids():
+                if provider == TAG_SOURCE:
+                    data = tag_candidates[field]
+                elif provider not in registry.ids():
                     reason = '来源已停用或未注册' if provider in registry.configs or provider not in local['identifiers'] else '来源配置不可用或未注册'
                     note(field,provider,reason,FieldStatus.UNAVAILABLE,'config_invalid' if provider not in registry.configs and provider in local['identifiers'] else 'provider_disabled')
                     missing[field]=f'{provider}：{reason}'
                     continue
-                if not registry.supports(provider,scope,key):
-                    note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
-                    missing[field]=f'{provider}：平台不提供此字段'
-                    continue
-                if not refs.get(provider):
-                    missing[field] = f'{provider}：未关联平台商品'
-                    note(field, provider, '未关联商品',FieldStatus.UNAVAILABLE,'not_linked')
-                    # Skip unavailable platforms and try the next configured source.
-                    continue
-                if cache_only and provider not in (cached_candidates or {}):
-                    state=(cached_failures or {}).get(provider) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
-                    missing[field] = f"{provider}：{state.message}"
-                    note(field,provider,state.message,state.status,state.reason)
-                    continue
+                if provider != TAG_SOURCE:
+                    if not registry.supports(provider,scope,key):
+                        note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
+                        missing[field]=f'{provider}：平台不提供此字段'
+                        continue
+                    if not refs.get(provider):
+                        missing[field] = f'{provider}：未关联平台商品'
+                        note(field, provider, '未关联商品',FieldStatus.UNAVAILABLE,'not_linked')
+                        # Skip unavailable platforms and try the next configured source.
+                        continue
+                    if cache_only and provider not in (cached_candidates or {}):
+                        state=(cached_failures or {}).get(provider) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
+                        missing[field] = f"{provider}：{state.message}"
+                        note(field,provider,state.message,state.status,state.reason)
+                        continue
                 try:
-                    candidate = resolve(provider)
-                    cfg = registry.get(provider)
-                    product = products[provider] = ProductFacts.for_response(cfg, candidate['raw'], products.get(provider))
-                    data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate, product=product, cache_only=cache_only)
+                    if provider != TAG_SOURCE:
+                        candidate = resolve(provider)
+                        cfg = registry.get(provider)
+                        product = products[provider] = ProductFacts.for_response(cfg, candidate['raw'], products.get(provider))
+                        data = self._fetch(dict(albumId=params['albumId'], field=field, provider=provider, url=candidate['url']), local, candidate, product=product, cache_only=cache_only)
                     key = TRACK_FIELDS.get(field)
                     field_status=data.get('fieldResult')
                     if field_status and field_status.status is FieldStatus.UNSUPPORTED:
@@ -306,10 +351,15 @@ class MetadataManager:
                         continue
                     if key:
                         credits = data['trackCredits']
+                        if provider == TAG_SOURCE and not any(row['fieldResult'].status is FieldStatus.AVAILABLE for row in credits):
+                            note(field,provider,'未提供此字段',FieldStatus.MISSING,'field_empty')
+                            continue
                         if field not in results:
                             results[field] = dict(source=provider, productRef=data['url'], trackCredits=[])
                         for row in credits:
                             prior = track_rows.get(row['id'])
+                            if provider == TAG_SOURCE and prior is not None and not row['matched']:
+                                continue
                             if prior is None or prior['fieldResult'].status is FieldStatus.MISSING:
                                 track_rows[row['id']] = dict(row, source=provider, productRef=data['url'])
                         results[field]['trackCredits'] = list(track_rows.values())

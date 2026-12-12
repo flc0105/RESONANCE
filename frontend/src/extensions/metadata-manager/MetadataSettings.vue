@@ -9,6 +9,7 @@ import UiSelect from '../../components/ui/UiSelect.vue'
 import QobuzSettings from '../shared/QobuzSettings.vue'
 import {dispatch} from '../dispatch.js'
 import {metadataFields} from '../shared/catalog/fields.js'
+import {metadataSourceLabel} from '../../metadata-source-labels.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
 const providerDetails=ref([]),providerPath=ref(''),providerErrors=ref({})
@@ -16,7 +17,7 @@ const tabs=[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Pro
 const qobuzSettings=ref(null),qobuzVisited=ref(false)
 const dialogBusy=computed(()=>busy.value||Boolean(qobuzSettings.value?.busy))
 function selectTab(id){if(!dialogBusy.value){tab.value=id;if(id==='qobuz')qobuzVisited.value=true}}
-function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.sourceLabel||providerDetails.value.find(p=>p.id===id)?.label||id}
+function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.sourceLabel||providerDetails.value.find(p=>p.id===id)?.label||metadataSourceLabel(id)}
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))
 const call=(action,params={})=>dispatch('metadata-manager',action,params,controller.signal)

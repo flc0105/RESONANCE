@@ -213,7 +213,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 `album_meta` 保存 `meta`、`sources`、`identifiers`；`track_meta` 按 Track ID 保存 `meta` 与 `sources`。来源包括标签（`tag`）、自定义（`custom`）和平台 ID。来源名称由扩展提供，未知来源直接显示其保存的 ID。字段定义统一来自 [`contracts/metadata.json`](contracts/metadata.json)。
 
-有效曲目 Metadata 优先使用保存的外置值（包括显式空值），再读取相应原始标签。移除覆盖恢复原始标签；Composer 与 ISRC 可主动采纳标签推荐值，保存时统一采纳本次编辑中已查看的非空推荐值，切换字段或页签保留待采纳状态。显式编辑、移除和清空优先。其他字段标签预览与保存独立。曲目 Genre 独立于专辑 Genre；专辑缺少外置 Genre 时汇总可用曲目的原始 GENRE。
+有效曲目 Metadata 优先使用保存的外置值（包括显式空值），再读取相应原始标签。移除覆盖恢复原始标签；Composer 与 ISRC 可主动采纳标签推荐值，保存时统一采纳本次编辑中已查看的非空推荐值，切换字段或页签保留待采纳状态。显式编辑、移除和清空优先。其他支持的曲目标签可明确采纳；仅查看不自动保存。缺少原始标签时不生成清空覆盖。曲目 Genre 独立于专辑 Genre；专辑缺少外置 Genre 时汇总可用曲目的原始 GENRE。
 
 创作者取对应固定字段（COMPOSER、LYRICIST、ARRANGER、PRODUCER），保留结构化多值，普通字符串使用统一分隔规则（包括 `/`）及受保护名称。按 NFC、去除首尾空白和大小写折叠去重，保留来源拼写。手动 Token Input 保留用户确认的名称边界。ISRC 校验 12 字符标准编码，标签优先采用 mora 原始 UUID `93A74BEA-CE97-5571-A56A-C5084DBA9873`，其次 ISRC。
 
@@ -231,7 +231,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 #### 来源获取规范
 
-Metadata Manager 设置提供「来源获取规范」「Providers」与「Qobuz 连接设置」。每个字段配置按优先级排列的平台数组，可增删、调整顺序或恢复默认；空数组表示仅手动获取。默认顺序：
+Metadata Manager 设置提供「来源获取规范」「Providers」与「Qobuz 连接设置」。每个字段配置按优先级排列的来源数组，可增删、调整顺序或恢复默认；空数组表示仅手动获取。默认顺序：
 
 | 字段 | 专辑 | 曲目 |
 |---|---|---|
@@ -244,7 +244,9 @@ Metadata Manager 设置提供「来源获取规范」「Providers」与「Qobuz 
 | ISRC | — | Apple |
 | Composer / Lyricist / Arranger / Producer | — | mora |
 
-自动获取按当前保存的顺序使用支持字段、已关联且可用的核心来源；缓存批量补全还要求有效缓存。已取得有效值后保存其实际来源。网络错误、平台不支持、字段缺失和未匹配分别反馈；缺失候选可继续尝试后备来源。
+标签（Tag）可手动选择，也可加入专辑 Genre 和曲目 Composer、Lyricist、Arranger、Producer、Genre、ISRC 的来源获取规范；不自动改变默认或已保存的顺序。Tag 直接读取索引中的原始标签，无需商品关联、在线连接或商品缓存。缺少标签时允许后备来源，不以空标签清除已保存值。Composer、ISRC 未保存时仍按原规则判定待补全；其余已有有效标签仍按原规则判定已提供。
+
+自动获取按当前保存的顺序使用支持字段的来源；在线核心来源要求可用商品关联，缓存批量补全还要求有效在线缓存。已取得有效值后保存其实际来源。网络错误、平台不支持、字段缺失和未匹配分别反馈；缺失候选可继续尝试后备来源。
 
 已匹配曲目的 Composer、Lyricist、Arranger、Producer、Genre、ISRC 确实缺少字段时，采用结果可保存显式空覆盖。Track Copyright、Track Release Date 及专辑字段采用有效非空候选；未匹配、请求失败或未选择的有效值保留草稿。采用商品及关联时检查原始标签 ISRC 与平台 ISRC，两侧均有效且不一致时需要确认。
 
@@ -297,7 +299,7 @@ EXTENSIONS → 批量元数据补全。列表可按可补全、已缓存、未�
 
 #### 商品缓存与持久化
 
-标准曲库索引与 Organizer 文件扫描共用音频字段提取；本地商品上下文复用统一曲目字段、原始标签分组和身份汇总。音源适配器声明原生身份及提取规则，公共上下文负责汇总；曲库索引读取显式数据库字段，消费者保留各自的业务策略。本地音源识别和平台原始标签身份解析独立于在线 Provider；整理目录的本地扫描与预览无需初始化在线商品服务。在线平台能力按需加载。共享 Catalog / Provider 负责平台查询、解析、匹配及原始响应缓存。原始 JSON/JSONP 保存在 `DATA_DIR/library.sqlite3` 的 `metadata_cache` 表，主键为 `provider + product_ref + scope + locale`；缓存按商品、连接范围和语言隔离，响应与校验信息一起更新。Downloader 商品预览也使用共享缓存；历史下载任务的原始证据可按准确商品身份复用。
+标准曲库索引与 Organizer 文件扫描共用音频字段提取；本地商品上下文复用统一曲目字段、原始标签分组和身份汇总。音源适配器声明原生身份及提取规则，公共上下文在统一的 `native` 证据集合中汇总；商品原生证据名称与已有 Provider 配置引用保持不变。曲库索引读取显式数据库字段，消费者保留各自的业务策略。本地音源识别和平台原始标签身份解析独立于在线 Provider；整理目录的本地扫描与预览无需初始化在线商品服务。在线平台能力按需加载。共享 Catalog / Provider 负责平台查询、解析、匹配及原始响应缓存。原始 JSON/JSONP 保存在 `DATA_DIR/library.sqlite3` 的 `metadata_cache` 表，主键为 `provider + product_ref + scope + locale`；缓存按商品、连接范围和语言隔离，响应与校验信息一起更新。Downloader 商品预览也使用共享缓存；历史下载任务的原始证据可按准确商品身份复用。
 
 `album_meta.identifiers` 保存当前确认的各平台商品身份（Apple ID 与 JP storefront、mora 商品 URL、Qobuz ID 等）。关联解除保留已保存字段及来源。完整文件迁移保留专辑关联；两个同平台商品冲突时目标关联优先，其他无冲突关联随完整专辑迁移。失效曲目合并采用前述独立归并规则。平台缓存本身与本地曲目、专辑 ID 分离。
 

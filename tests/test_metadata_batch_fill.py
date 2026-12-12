@@ -685,14 +685,85 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         for field,expected in [('description','mora'),('composer','mora'),('lyricist','mora'),('arranger','mora'),('producer','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
             data=self.svc.metadata_context({'albumId':'album','field':field})
             self.assertEqual(data['preferredProvider'],expected)
-            self.assertEqual(data['providers'],['apple','mora','qobuz']+(['ototoy'] if field=='description' else []))
-        self.assertEqual(self.svc.get_settings({})['fieldProviders']['track']['arranger'],['mora'])
+            self.assertEqual(data['providers'],['apple','mora','qobuz']+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('composer','lyricist','arranger','producer') else []))
+        self.assertEqual(self.svc.get_settings({})['fieldProviders']['track']['arranger'],['mora','tag'])
         profile['track']['arranger']=['qobuz','mora']
         profile['track']['release_date']=['mora','apple','qobuz']
         self.svc.save_settings({'profile':profile})
         self.assertEqual(self.svc.metadata_context({'albumId':'album','field':'track_release_date'})['preferredProvider'],'mora')
         self.assertEqual(self.svc.metadata_context({'albumId':'album','field':'arranger'})['preferredProvider'],'mora')
         self.assertNotIn('preferredProvider',self.svc.metadata_context({'albumId':'album','field':'identifiers'}))
+
+    def test_explicit_tag_source_without_online_providers(self):
+        from backend.album_meta import identifiers_for
+        from backend.metadata_contract import TAG_FIELDS
+        factory=self.svc.get_settings({})['factoryProfile']
+        profile={scope:{field: ['tag'] if field in TAG_FIELDS[scope] else [] for field in fields} for scope,fields in factory.items()}
+        self.svc.save_settings({'profile':profile})
+        for path in self.svc.metadata.registry.path.glob('*.json'):
+            cfg=json.loads(path.read_text());cfg['enabled']=False;path.write_text(json.dumps(cfg))
+        self.svc.reload_providers({})
+        tags=[('COMPOSER','Local C'),('ISRC','JPABC2512345'),('LYRICIST','Local L'),('ARRANGER','Local A'),('PRODUCER','Local P'),('GENRE','Rock')]
+        with self.lib.db() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps(tags),'c'))
+        before=self.db_state()
+        context=self.svc.metadata_context({'albumId':'unlinked','field':'composer'})
+        self.assertEqual(context['providers'],['tag']);self.assertEqual(context['preferredProvider'],'tag')
+        self.assertTrue(next(p for p in context['providerDetails'] if p['id']=='tag')['localSource'])
+        self.assertEqual(self.svc.metadata_context({'albumId':'unlinked','field':'identifiers'})['providers'],[])
+        for field,key in [('composer','composer'),('lyricist','lyricist'),('arranger','arranger'),('producer','producer'),('track_genre','genre'),('isrc','isrc')]:
+            data=self.svc.fetch_metadata({'albumId':'unlinked','field':field,'provider':'tag'})
+            self.assertIsNone(data['url']);self.assertNotIn('raw',data);self.assertTrue(data['trackCredits'][0]['matched']);self.assertTrue(data['trackCredits'][0][key])
+        data=self.svc.fetch_metadata({'albumId':'unlinked','field':'genre','provider':'tag'})
+        self.assertEqual(data['meta'],{'genre':['Rock']})
+        data=self.svc.batch_metadata({'albumId':'unlinked','scope':'track'})
+        self.assertEqual(data.get('missingProviders',[]),[])
+        for result in data['results'].values():
+            self.assertEqual(result['source'],'tag');self.assertIsNone(result['productRef'])
+        fields={'album':[],'track':['composer','isrc']}
+        row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
+        self.assertEqual(row['counts'],{'album':0,'track':2});self.assertEqual(row['status'],{})
+        plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
+        self.assertEqual({w['field']:(w['value'],w['source']) for w in plan['writes']},{'composer':(['Local C'],'tag'),'isrc':(['JPABC2512345'],'tag')})
+        self.assertEqual(plan['isrcConflicts'],[]);self.assertEqual(self.db_state(),before)
+        self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature']})
+        with self.lib.db() as c:
+            self.assertEqual(saved(c,'c')['sources'],{'composer':'tag','isrc':'tag'});self.assertEqual(identifiers_for(c,'unlinked'),{})
+        self.assertEqual(self.db_state()[2:],before[2:])
+        overlay={'composer':['Local C'],'isrc':['JPABC2512345'],'lyricist':['Local L'],'arranger':['Local A'],'producer':['Local P'],'genre':['Rock']}
+        sources={k:'tag' for k in overlay}
+        save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'},[dict(id='c',meta=overlay,sources=sources)])
+        with self.lib.db() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',('[]','c'))
+        save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'},[dict(id='c',meta=overlay,sources=sources)])
+        with self.lib.db() as c:self.assertEqual(saved(c,'c')['meta'],overlay)
+        with self.assertRaises(ValueError):self.svc.fetch_metadata({'albumId':'unlinked','field':'copyright','provider':'tag'})
+        with self.assertRaises(ValueError):self.svc.search_metadata({'albumId':'unlinked','field':'composer','provider':'tag'})
+        with self.assertRaises(ValueError):self.svc.save_settings({'profile':{**profile,'album':{**profile['album'],'copyright':['tag']}}})
+        self.assertEqual(self.svc.get_settings({})['factoryProfile'],factory)
+        for network in self.network:network.assert_not_called()
+
+    def test_tag_order_fallback_and_missing_tag_does_not_clear(self):
+        profile=self.svc.get_settings({})['profile'];profile['track']['composer']=['tag','mora'];profile['track']['isrc']=['tag','apple']
+        self.svc.save_settings({'profile':profile})
+        fields={'album':[],'track':['composer','isrc']}
+        plan=self.preview(fields)
+        self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']},{('a','composer'):(['Tag C'],'tag'),('a','isrc'):(['JPABC2512345'],'tag'),('b','isrc'):(['JPXYZ2512345'],'apple')})
+        data=self.svc.fetch_metadata({'albumId':'album','field':'composer','provider':'tag'})
+        b=next(r for r in data['trackCredits'] if r['id']=='b');self.assertFalse(b['matched']);self.assertEqual(b['fieldResult']['status'],'missing')
+        # Read actual cached product through the shared batch path.
+        local_context=self.svc.metadata_context({'albumId':'album','field':'identifiers'},include_tracks=True)
+        candidate=self.svc.metadata.candidate({'provider':'mora','field':'identifiers','url':self.mora},local_context,cache_only=True)
+        def credits():
+            result=self.svc.batch_metadata({'albumId':'album','scope':'track'},cache_only=True,cached_candidates={'mora':candidate},only_fields=['composer'])['results']['composer']
+            return {r['id']:r for r in result['trackCredits']}
+        rows=credits();self.assertEqual((rows['a']['source'],rows['a']['productRef']),('tag',None));self.assertEqual((rows['b']['source'],rows['b']['productRef']),('mora',self.mora))
+        profile['track']['composer']=['mora','tag'];self.svc.save_settings({'profile':profile})
+        self.assertEqual(credits()['a']['composer'],['Remote C'])
+        self.mora_data['trackList'][0].pop('composer');self.mora_data['trackList'][1].pop('composer');self.cache_mora()
+        candidate=self.svc.metadata.candidate({'provider':'mora','field':'identifiers','url':self.mora},local_context,cache_only=True)
+        rows=credits();self.assertEqual((rows['a']['source'],rows['a']['composer'],rows['a']['productRef']),('tag',['Tag C'],None))
+        self.assertEqual((rows['b']['source'],rows['b']['matched'],rows['b']['fieldResult']['status']),('mora',True,'missing'))
+        with self.lib.db() as c:self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
+        for network in self.network:network.assert_not_called()
 
     def test_track_source_order_uses_cached_fallback_per_track(self):
         profile=self.svc.policy()

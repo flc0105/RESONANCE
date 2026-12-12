@@ -75,7 +75,7 @@ class OrganizerRulesTests(unittest.TestCase):
         page='<meta name="msapplication-arguments" content=\'{'+'"type":"package","mountPoint":"m","labelId":12,"materialNo":123'+'}\'>'
         raw={'title':'Album','artistName':'Artist','dispStartDate':'2024-02-03','distPartNo':'ABC','trackList':[{'materialNo':1234,'distPartNo':'ABC-S01001','musicId':'PX0000001234','title':'Song'},{'materialNo':1235,'musicId':'PX0000001235'}]}
         with patch.object(mora,'fetch_text',side_effect=[page,'moraCallback('+json.dumps(raw)+');']) as fetch:
-            c=mora.candidate(url,{'catalogs':['ABC'],'trackRows':[{'tags':json.dumps([(MARKER,'10006001'),(TRACK,'1234'),(PRODUCT,'ABC-S01001')])}]})
+            c=mora.candidate(url,{'native':{'catalogs':['ABC']},'trackRows':[{'tags':json.dumps([(MARKER,'10006001'),(TRACK,'1234'),(PRODUCT,'ABC-S01001')])}]})
             self.assertEqual(c['raw'],'moraCallback('+json.dumps(raw)+');');self.assertEqual(c['catalogMatches'],['ABC']);self.assertEqual(c['matchedTracks'],1);self.assertEqual(c['date'],'2024-02-03');self.assertTrue(fetch.call_args.args[0].endswith('/0000/000/123/packageMeta.jsonp'))
         with self.assertRaises(ValueError):mora.mora_product_url('https://mora.jp.evil.test/package/a/b/')
         with self.assertRaises(ValueError):mora.parse_metadata('evil({});')
@@ -112,7 +112,7 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(scan['errors'],[])
         self.assertEqual(len(scan['groups']),1)
         group=scan['groups'][0]
-        self.assertEqual((group['source'],group['year'],group['qobuzId']),('Qobuz','2020','abc'))
+        self.assertEqual((group['source'],group['year'],group['native']['qobuzId']),('Qobuz','2020','abc'))
         plan=service.preview({'scanId':scan['id'],'destination':{'rootId':t,'rel':''},'edits':{}})
         self.assertTrue(plan['ready'],plan)
         self.assertIsNone(service._metadata)
@@ -126,7 +126,7 @@ class OrganizerTests(unittest.TestCase):
         manifest.write_bytes((PRESETS/'mora.json').read_bytes())
         service.metadata.registry.reload()
         result=service.metadata_context(params)
-        self.assertEqual(result['qobuzId'],'abc')
+        self.assertEqual(result['native']['qobuzId'],'abc')
         self.assertIn('mora',result['providers'])
 
     def test_release_context_collects_new_source_identity_without_consumer_changes(self):
@@ -142,14 +142,14 @@ class OrganizerTests(unittest.TestCase):
             release=LocalRelease('Artist','Album')
             release.add(row,{'fixture-code':['X','Y'],'fixture-link':['same']})
             release.add(row,{'fixture-code':['Z'],'fixture-link':['same']})
-            self.assertEqual(release.context()['fixtureCodes'],['X','Y','Z'])
-            self.assertEqual(release.context()['fixtureLink'],'same')
+            self.assertEqual(release.context()['native']['fixtureCodes'],['X','Y','Z'])
+            self.assertEqual(release.context()['native']['fixtureLink'],'same')
             release.add(row,{'fixture-code':['Z']})
-            self.assertNotIn('fixtureLink',release.context())
-            self.assertEqual(release.context()['catalogs'],[])
+            self.assertNotIn('fixtureLink',release.context()['native'])
+            self.assertEqual(release.context()['native']['catalogs'],[])
             first=LocalRelease('Artist','Album',first_tag_only=True)
             first.add(row,{'fixture-code':['X','Y']})
-            self.assertEqual(first.context()['fixtureCodes'],['X'])
+            self.assertEqual(first.context()['native']['fixtureCodes'],['X'])
             audio=FLAC(self.file)
             audio['fixture-code']=['X','Y'];audio['fixture-link']=['same'];audio.save()
             self.lib.scan(True)
@@ -157,11 +157,11 @@ class OrganizerTests(unittest.TestCase):
             indexed=manager.metadata_context({'albumId':self.lib.track(self.old)['album_id'],'field':'identifiers'})
             scan=self.scan();group=scan['groups'][0]
             scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
-            self.assertEqual(indexed['fixtureCodes'],['X','Y'])
-            self.assertEqual(scanned['fixtureCodes'],['X'])
-            self.assertEqual(indexed['fixtureLink'],scanned['fixtureLink'])
-            self.assertEqual(group['fixtureCodes'],scanned['fixtureCodes'])
-            self.assertEqual(indexed['qobuzId'],scanned['qobuzId'])
+            self.assertEqual(indexed['native']['fixtureCodes'],['X','Y'])
+            self.assertEqual(scanned['native']['fixtureCodes'],['X'])
+            self.assertEqual(indexed['native']['fixtureLink'],scanned['native']['fixtureLink'])
+            self.assertEqual(group['native']['fixtureCodes'],scanned['native']['fixtureCodes'])
+            self.assertEqual(indexed['native']['qobuzId'],scanned['native']['qobuzId'])
 
     def test_shared_local_track_facts(self):
         from backend.track_meta import isrc_tags
@@ -190,7 +190,7 @@ class OrganizerTests(unittest.TestCase):
         group=scan['groups'][0];self.assertEqual((group['count'],group['spec'],group['year']),(2,'16-44+24-96','2020'))
         scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']},include_tracks=True)
         self.assertEqual(indexed['trackRows'],scanned['trackRows'])
-        self.assertEqual(indexed['qobuzId'],scanned['qobuzId']);self.assertEqual(scanned['qobuzId'],'abc')
+        self.assertEqual(indexed['native']['qobuzId'],scanned['native']['qobuzId']);self.assertEqual(scanned['native']['qobuzId'],'abc')
         rows=scanned['trackRows']
         self.assertEqual(set(rows[0]),set(LocalTrack.__annotations__))
         self.assertEqual([(r['title'],r['disc'],r['track'],r['bits'],r['rate'],r['channels'],r['duration']) for r in rows],
@@ -208,10 +208,10 @@ class OrganizerTests(unittest.TestCase):
         indexed=manager.metadata_context({'albumId':self.lib.track(self.old)['album_id'],'field':'identifiers'})
         scan=self.scan();group=scan['groups'][0]
         local=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
-        self.assertEqual((indexed['catalogs'],indexed['trackIds']),(['CAT1','CAT2'],['T1','T2']))
-        self.assertEqual((local['catalogs'],local['trackIds']),(['CAT1'],['T1']))
-        self.assertEqual((group['catalogs'],group['trackIds']),(local['catalogs'],local['trackIds']))
-        self.assertEqual(indexed['qobuzId'],local['qobuzId'])
+        self.assertEqual((indexed['native']['catalogs'],indexed['native']['trackIds']),(['CAT1','CAT2'],['T1','T2']))
+        self.assertEqual((local['native']['catalogs'],local['native']['trackIds']),(['CAT1'],['T1']))
+        self.assertEqual((group['native']['catalogs'],group['native']['trackIds']),(local['native']['catalogs'],local['native']['trackIds']))
+        self.assertEqual(indexed['native']['qobuzId'],local['native']['qobuzId'])
 
     def test_hidden_entries_excluded_from_scan_preview_and_execution(self):
         (self.source/'._01.flac').write_bytes(b'AppleDouble')
@@ -315,7 +315,7 @@ class OrganizerTests(unittest.TestCase):
         save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':'1266083'}, registry_for(self.lib.data)))
         self.assertNotIn('ototoy',self.svc.metadata_context(scope).get('links',{}))
         self.assertEqual(manager.metadata_context(album)['links']['ototoy'],'1266083')
-        self.assertEqual(local['catalogs'],['CAT']);self.assertEqual(local['trackIds'],['T1'])
+        self.assertEqual(local['native']['catalogs'],['CAT']);self.assertEqual(local['native']['trackIds'],['T1'])
         for svc,context in ((self.svc,scope),(manager,album)):
             with patch.object(svc.metadata.adapter('apple'),'search',return_value=[{'title':'Album'}]) as search:
                 self.assertEqual(svc.search_metadata(dict(context,provider='apple',keyword=' Artist Album ')),[{'title':'Album'}]);search.assert_called_once()
@@ -327,7 +327,7 @@ class OrganizerTests(unittest.TestCase):
                 result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin);self.assertNotIn('release_date',result['meta']);self.assertEqual(result['albumFieldResults']['release_date']['reason'],'value_invalid')
                 args,kwargs=candidate.call_args
                 self.assertEqual(args[0],url)
-                self.assertEqual(args[1]['catalogs'],['CAT']);self.assertEqual(args[1]['trackIds'],['T1'])
+                self.assertEqual(args[1]['native']['catalogs'],['CAT']);self.assertEqual(args[1]['native']['trackIds'],['T1'])
                 self.assertEqual(len(args[1]['trackRows']),1)
                 product = kwargs.pop('product')
                 self.assertEqual(product.raw,result['raw'])
@@ -396,7 +396,7 @@ class OrganizerTests(unittest.TestCase):
         self.file.rename(self.source/'CD1'/'01.flac');shutil.copy2(self.source/'CD1'/'01.flac',self.source/'CD2'/'01.flac')
         for path in self.source.rglob('*.flac'):
             a=FLAC(path);a[MARKER]='10006001';a[PRODUCT]='CAT';a[TRACK]='T'+path.parent.name;a.save()
-        scan=self.scan();self.assertEqual(len(scan['groups']),1);g=scan['groups'][0];self.assertEqual(g['trackIds'],['TCD1','TCD2']);self.assertFalse(self.preview(scan)['ready']);plan=self.preview(scan,{g['id']:{'year':'2023'}});self.assertTrue(plan['ready'],plan);self.assertEqual({Path(x['target']).parent.name for x in plan['groups'][0]['files']},{'CD1','CD2'})
+        scan=self.scan();self.assertEqual(len(scan['groups']),1);g=scan['groups'][0];self.assertEqual(g['native']['trackIds'],['TCD1','TCD2']);self.assertFalse(self.preview(scan)['ready']);plan=self.preview(scan,{g['id']:{'year':'2023'}});self.assertTrue(plan['ready'],plan);self.assertEqual({Path(x['target']).parent.name for x in plan['groups'][0]['files']},{'CD1','CD2'})
 
     def test_album_year_once_with_ten_different_track_catalogs(self):
         for i in range(1,11):
@@ -406,7 +406,7 @@ class OrganizerTests(unittest.TestCase):
             audio[MARKER]='10006001';audio[PRODUCT]=f'CAT{i}';audio[TRACK]=f'T{i}'
             audio['albumid']=f'ID{i}';audio['title']=f'Song {i}';audio.save()
         scan=self.scan();self.assertEqual(len(scan['groups']),1)
-        group=scan['groups'][0];self.assertEqual(group['count'],10);self.assertEqual(len(group['trackIds']),10);self.assertEqual(len(group['catalogs']),10)
+        group=scan['groups'][0];self.assertEqual(group['count'],10);self.assertEqual(len(group['native']['trackIds']),10);self.assertEqual(len(group['native']['catalogs']),10)
         self.assertEqual(group['year'],'');self.assertFalse(self.preview(scan)['ready'])
         plan=self.preview(scan,{group['id']:{'year':'2013'}})
         self.assertTrue(plan['ready'],plan);self.assertEqual(len(plan['groups']),1)

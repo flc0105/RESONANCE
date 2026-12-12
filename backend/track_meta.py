@@ -2,10 +2,10 @@
 import json
 import re
 from .artist_index import ArtistRules, name_key
-from .audio_info import tag_fields
+from .audio_info import row_tag_fields
 from .album_meta import genre_values, release_date
 
-from .metadata_contract import TRACK_FIELDS as FIELDS
+from .metadata_contract import TRACK_FIELDS as FIELDS, TAG_SOURCE, TAG_FIELDS, TAG_RECOMMENDATIONS
 
 
 def isrc_value(value):
@@ -30,7 +30,7 @@ def original_isrc(fields):
 
 
 def isrc_tags(row):
-    return original_isrc(tag_fields(json.loads(row['tags'] or '[]')))
+    return original_isrc(row_tag_fields(row))
 
 
 def field_values(field, values):
@@ -115,13 +115,13 @@ def album_tracks(library, album_id):
         c.execute('BEGIN')
         rows = album_rows(c, album_id)
         overlays = overlays_for(c, rows)
-        from .effective_metadata import track_tags
+        from .effective_metadata import track_tags, resolve
         result = []
         for r in rows:
             overlay = overlays.get(r['id'], {'meta': {}, 'sources': {}})
+            tags = track_tags(r, library.artists.rules.protected)
             result.append(dict({k: r[k] for k in ('id','title','disc','track')}, saved_track_meta=overlay,
-                               track_meta=effective(r, overlay, library.artists.rules.protected),
-                               tag_meta=track_tags(r, library.artists.rules.protected)))
+                               track_meta=resolve(overlay, tags), tag_meta=tags))
         return result
 
 
@@ -133,17 +133,17 @@ def put(c, track_id, overlay):
                   (track_id, json.dumps(overlay['meta'], ensure_ascii=False), json.dumps(overlay['sources'], ensure_ascii=False)))
 
 
-def save_changes(c, album_id, changes):
+def save_changes(c, album_id, changes, protected=()):
     """Validate the entire batch before saving, inside the album transaction."""
     if not isinstance(changes, list) or len(changes) > 10000:
         raise ValueError('无效曲目元数据')
-    ids = {r['id'] for r in album_rows(c, album_id)}
+    rows = {r['id']: r for r in album_rows(c, album_id)}
     seen, cleaned = set(), []
     for change in changes:
         if not isinstance(change, dict) or set(change) != {'id','meta','sources'}:
             raise ValueError('无效曲目元数据')
         tid, meta, sources = change['id'], change['meta'], change['sources']
-        if not isinstance(tid, str) or tid not in ids or tid in seen:
+        if not isinstance(tid, str) or tid not in rows or tid in seen:
             raise ValueError('曲目已变化或不属于当前专辑')
         if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) != set(meta):
             raise ValueError('无效曲目元数据字段')
@@ -151,9 +151,23 @@ def save_changes(c, album_id, changes):
             if not isinstance(sources[field], str) or not sources[field].strip() or len(sources[field]) > 100:
                 raise ValueError('无效曲目元数据来源')
         meta = {field: field_values(field, values) for field, values in meta.items()}
-        if any(source.strip() == 'tag' and (source != 'tag' or field not in ('composer', 'isrc') or not meta[field])
-               for field, source in sources.items()):
-            raise ValueError('无效曲目元数据来源')
+        previous = tags = None
+        for field, source in sources.items():
+            if source.strip() != TAG_SOURCE:
+                continue
+            if source != TAG_SOURCE or field not in TAG_FIELDS['track'] or not meta[field]:
+                raise ValueError('无效曲目元数据来源')
+            if field not in TAG_RECOMMENDATIONS:
+                if previous is None:
+                    previous = saved(c, tid)
+                if previous['sources'].get(field) == TAG_SOURCE and previous['meta'].get(field) == meta[field]:
+                    continue
+                from .effective_metadata import track_tags
+                if tags is None:
+                    tags = track_tags(rows[tid], protected)
+                values = tags.get(field, [])
+                if not all(value in values for value in meta[field]):
+                    raise ValueError('无效曲目元数据来源')
         seen.add(tid)
         cleaned.append((tid, {'meta': meta, 'sources': sources}))
     for tid, overlay in cleaned:
