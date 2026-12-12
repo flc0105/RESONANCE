@@ -2,7 +2,7 @@
 import {ref,computed,nextTick,onBeforeUnmount,watch,useId} from 'vue'
 import {ChevronDown,Check} from 'lucide-vue-next'
 defineOptions({inheritAttrs:false})
-const props=defineProps({modelValue:[String,Number],options:{type:Array,default:()=>[]},disabled:Boolean,compact:Boolean,id:String,ariaLabel:String})
+const props=defineProps({modelValue:[String,Number],options:{type:Array,default:()=>[]},disabled:Boolean,compact:Boolean,id:String,ariaLabel:String,placeholder:{type:String,default:'请选择'}})
 const emit=defineEmits(['update:modelValue'])
 const uid=useId(),listId=uid+'-options',trigger=ref(null),popup=ref(null),opened=ref(false),active=ref(-1),position=ref({}),popupTarget=ref('body')
 const selected=computed(()=>props.options.find(x=>x.value===props.modelValue))
@@ -23,7 +23,7 @@ async function open(){if(props.disabled||!enabled.value.length||opened.value)ret
 function reveal(){nextTick(()=>popup.value?.querySelector('[data-active="true"]')?.scrollIntoView({block:'nearest'}))}
 function choose(i){const option=props.options[i];if(!option||option.disabled)return;emit('update:modelValue',option.value);close()}
 function step(n){const a=enabled.value;if(!a.length)return;const at=a.indexOf(active.value);active.value=a[Math.max(0,Math.min(a.length-1,at+n))];reveal()}
-function triggerKey(e){if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();open();if(e.key==='Home')active.value=enabled.value[0];if(e.key==='End')active.value=enabled.value.at(-1);reveal()}}
+function triggerKey(e){if(!e.defaultPrevented&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();open();if(e.key==='Home')active.value=enabled.value[0];if(e.key==='End')active.value=enabled.value.at(-1);reveal()}}
 function key(e){
   if(e.key==='Tab'){close(false);trigger.value?.focus({preventScroll:true});return}
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}
@@ -36,7 +36,7 @@ watch(()=>props.disabled,v=>{if(v)close(false)})
 onBeforeUnmount(()=>listen(false))
 </script>
 <template>
-  <button v-bind="$attrs" :id="id" ref="trigger" type="button" class="ui-select" :class="{'ui-select-compact':compact,'ui-select-open':opened}" :disabled="disabled" :aria-label="ariaLabel" aria-haspopup="listbox" :aria-expanded="opened" :aria-controls="opened?listId:undefined" @click="opened?close():open()" @keydown="triggerKey"><span>{{selected?.label||'请选择'}}</span><ChevronDown class="ic ui-select-chevron"/></button>
+  <button v-bind="$attrs" :id="id" ref="trigger" type="button" class="ui-select" :class="{'ui-select-compact':compact,'ui-select-open':opened}" :disabled="disabled" :aria-label="ariaLabel" aria-haspopup="listbox" :aria-expanded="opened" :aria-controls="[$attrs['aria-controls'],opened?listId:null].filter(Boolean).join(' ')||undefined" @click="opened?close():open()" @keydown="triggerKey"><span>{{selected?.label||placeholder}}</span><ChevronDown class="ic ui-select-chevron"/></button>
   <Teleport :to="popupTarget">
     <div v-if="opened" :id="listId" ref="popup" class="ui-select-popup" :style="position" role="listbox" :aria-label="ariaLabel||'选项'" :aria-activedescendant="active>=0?listId+'-'+active:undefined" tabindex="-1" @keydown="key">
       <div v-for="(option,i) in options" :id="listId+'-'+i" :key="option.value" role="option" :aria-selected="option.value===modelValue" :aria-disabled="!!option.disabled" :data-active="active===i" class="ui-select-option" @pointermove="!option.disabled&&(active=i)" @pointerdown.prevent @click="choose(i)"><span>{{option.label}}</span><Check v-if="option.value===modelValue" class="ic"/></div>

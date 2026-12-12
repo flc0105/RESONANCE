@@ -75,7 +75,7 @@ test('album editor loads saved overlay and refreshes counts on save or close',as
  await vm.editAlbum({albumId:'a'});assert.deepEqual(requests,[['/tracks?album=a&limit=1','GET']]);assert.equal(vm.editing.value.album_meta,saved);assert.equal(vm.editing.value.album_id,'a')
  await vm.closeEditor(true);assert.equal(vm.editing.value,null);assert.equal(library.revision,1);assert.equal(calls.length,1)
  await vm.editAlbum({albumId:'a'});await vm.closeEditor();assert.equal(library.revision,1);assert.equal(calls.length,2)
- assert.match(text,/<AlbumMetaDialog v-if="editing"/);assert.match(text,/<UiSelect[^>]*aria-label="检查项"/)
+ assert.match(text,/<AlbumMetaDialog v-if="editing"/);assert.match(text,/<UiTabs[^>]*:items="navigationTabs"/)
 })
 
 test('successful batch writes consume selection; refresh prunes ineligible albums without reselecting and failures remain retryable',async()=>{
@@ -112,36 +112,36 @@ test('four progress tabs use cache or saved evidence and retain selections',asyn
  vm.tab.value='unprocessed';assert.deepEqual(ids(),['unlinked','tag']);vm.keyword.value='unlinked';assert.deepEqual(ids(),['unlinked']);vm.keyword.value=''
  albums=albums.map(a=>a.albumId==='fillable'?album('fillable',{apple:'cached'},0,0):a)
  await vm.reload();vm.tab.value='processed';assert.deepEqual(ids(),['fillable','blocked','manual']);assert.deepEqual(vm.selected.value,['tag'])
- assert.match(text,/\.batch-tabs\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/)
+ assert.match(text,/<UiTabs class="batch-tabs"/)
  assert.doesNotMatch(text,/label:'已缓存'|label:'未缓存'/)
 })
 
-test('Partial and original product checks combine with completion and search without changing selection',async()=>{
+test('Partial and original product check tabs search all albums and preserve selection',async()=>{
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue');let mount
  const album=(id,partial,n=0,extra={})=>({albumId:id,title:id,artist:'Artist',partial,tracks:2,remoteTrackCount:partial?3:2,status:{apple:'cached'},counts:{album:n,track:0},missing:{album:n,track:0},...extra})
  let albums=[album('partial-fillable',true,1),album('partial-completed',true,0,{originalProductDifferences:[{field:'rate',original:96000,linked:44100}]}),album('complete',false,1),album('unknown',false,0,{originalProductErrors:{mora:'failure'}})]
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,tabs,check,checks,filtered,keyword,selected,shownSelectable,reload')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,tabs,checks,filtered,keyword,selected,shownSelectable,reload')
  const ids=()=>vm.filtered.value.map(a=>a.albumId)
- await mount();vm.tab.value='all';vm.check.value='partial';assert.deepEqual(ids(),['partial-fillable','partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='partial').n,2)
+ await mount();vm.tab.value='partial';assert.deepEqual(ids(),['partial-fillable','partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='partial').n,2)
  assert.deepEqual(vm.shownSelectable.value.map(a=>a.albumId),['partial-fillable']);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
- vm.keyword.value='completed';assert.deepEqual(ids(),['partial-completed']);vm.keyword.value='';vm.tab.value='processed';assert.deepEqual(ids(),['partial-completed'])
+ vm.keyword.value='completed';assert.deepEqual(ids(),['partial-completed']);vm.keyword.value='';vm.tab.value='processed';assert.deepEqual(ids(),['partial-completed','unknown'])
  albums=albums.map(a=>a.albumId==='partial-fillable'?{...a,partial:false,tracks:3}:a)
- await vm.reload();vm.tab.value='all';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='partial').n,1)
- vm.check.value='originalProduct';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='originalProduct').n,1);vm.tab.value='fillable';assert.deepEqual(ids(),[]);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
- assert.match(text,/check==='partial'[^>]*>[^<]*{{a.remoteTrackCount}}/);assert.match(text,/p.originalProductDifferences/);assert.match(text,/p.originalProductErrors/)
+ await vm.reload();vm.tab.value='partial';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='partial').n,1)
+ vm.tab.value='originalProduct';assert.deepEqual(ids(),['partial-completed']);assert.equal(vm.checks.value.find(t=>t.id==='originalProduct').n,1);vm.tab.value='fillable';assert.deepEqual(ids(),['partial-fillable','complete']);assert.deepEqual(vm.selected.value,['partial-fillable','complete'])
+ assert.match(text,/tab==='partial'[^>]*>[^<]*{{a.remoteTrackCount}}/);assert.match(text,/p.originalProductDifferences/);assert.match(text,/p.originalProductErrors/)
 })
 
 test('failed original-product checks remain visible as failures even when difference filters exclude them',async()=>{
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
  const base={status:{mora:'cached'},counts:{album:0,track:0},missing:{album:0,track:0}}
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tab,check,keyword,filtered,checks,originalErrorCount,showAllChecks')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tab,keyword,filtered,checks,originalErrorCount,showAllChecks')
  vm.rows.value=[{...base,albumId:'failed',title:'Failed',originalProductErrors:{mora:'failure'}},{...base,albumId:'different',title:'Different',originalProductDifferences:[{field:'rate'}]},{...base,albumId:'clean',title:'Clean'}]
- vm.tab.value='all';vm.check.value='originalProduct'
+ vm.tab.value='originalProduct'
  assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['different'])
  assert.equal(vm.checks.value.find(t=>t.id==='originalProduct').n,1)
  assert.equal(vm.originalErrorCount.value,1)
  vm.keyword.value='Different';vm.showAllChecks()
- assert.equal(vm.tab.value,'all');assert.equal(vm.check.value,'all');assert.equal(vm.keyword.value,'')
+ assert.equal(vm.tab.value,'all');assert.equal(vm.keyword.value,'')
  assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['failed','different','clean'])
  assert.match(text,/v-if="originalErrorCount"[^>]*role="alert"/)
  assert.match(text,/v-if="cacheErrorCount"[^>]*role="alert"[\s\S]*?@click="showAllChecks"/)
@@ -152,25 +152,25 @@ test('ISRC mismatch filters albums independently of cache and refreshes after ed
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue');let mount
  const album=(id,n,status='unbound',fillable=0)=>({albumId:id,title:id,artist:'Artist',isrcMismatchCount:n,tagIsrcMismatchCount:n,status:{apple:status},counts:{album:fillable,track:0},missing:{album:1,track:0}})
  let albums=[album('different',2),album('cached-different',1,'cached',1),album('same',0,'cached'),album('unknown',0)]
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,check,checks,filtered,keyword,selected,shownSelectable,reload')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,checks,filtered,keyword,selected,shownSelectable,reload')
  const ids=()=>vm.filtered.value.map(a=>a.albumId)
- await mount();vm.tab.value='all';vm.check.value='isrcMismatch';assert.deepEqual(ids(),['different','cached-different']);assert.equal(vm.checks.value.find(t=>t.id==='isrcMismatch').n,2)
+ await mount();vm.tab.value='isrcMismatch';assert.deepEqual(ids(),['different','cached-different']);assert.equal(vm.checks.value.find(t=>t.id==='isrcMismatch').n,2)
  assert.deepEqual(vm.shownSelectable.value.map(a=>a.albumId),['cached-different']);assert.deepEqual(vm.selected.value,['cached-different'])
- vm.keyword.value='cached';assert.deepEqual(ids(),['cached-different']);vm.keyword.value='';vm.tab.value='fillable';assert.deepEqual(ids(),['cached-different']);vm.tab.value='all'
+ vm.keyword.value='cached';assert.deepEqual(ids(),['cached-different']);vm.keyword.value='';vm.tab.value='fillable';assert.deepEqual(ids(),['cached-different']);vm.tab.value='isrcMismatch'
  albums=albums.map(a=>a.albumId==='different'?{...a,isrcMismatchCount:0,tagIsrcMismatchCount:0}:a)
  await vm.reload();assert.deepEqual(ids(),['cached-different']);assert.equal(vm.checks.value.find(t=>t.id==='isrcMismatch').n,1)
- assert.match(text,/check==='isrcMismatch'[^>]*>[^<]*{{a.isrcMismatchCount}}/)
+ assert.match(text,/tab==='isrcMismatch'[^>]*>[^<]*{{a.isrcMismatchCount}}/)
 })
 
 test('ISRC subfilters default to original versus saved and retain the union and platform views',async()=>{
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue');let mount
  const albums=[['tag',1,1,0],['remote',2,0,2],['both',1,1,1],['none',0,0,0]].map(([id,n,t,p])=>({albumId:id,title:id,isrcMismatchCount:n,tagIsrcMismatchCount:t,providerIsrcMismatchCount:p,status:{},counts:{album:0,track:0},missing:{album:0,track:0}}))
- const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,check,checks,filtered,isrcFilter,isrcFilterOptions,IsrcFilter')
- await mount();vm.tab.value='all';vm.check.value='isrcMismatch';assert.equal(vm.checks.value.find(t=>t.id==='isrcMismatch').n,3)
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:f=>mount=f,onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({}),dispatch:async()=>({albums,roots:[],profile:{}})},'tab,checks,filtered,isrcFilter,isrcFilterOptions,IsrcFilter')
+ await mount();vm.tab.value='isrcMismatch';assert.equal(vm.checks.value.find(t=>t.id==='isrcMismatch').n,3)
  assert.deepEqual(vm.isrcFilterOptions.value.map(f=>f.n),[3,2,2]);assert.equal(vm.isrcFilter.value,vm.IsrcFilter.TAG);assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['tag','both'])
  vm.isrcFilter.value=vm.IsrcFilter.ALL;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['tag','remote','both'])
  vm.isrcFilter.value=vm.IsrcFilter.PROVIDER;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),['remote','both'])
- vm.check.value='all';assert.equal(vm.filtered.value.length,4)
+ vm.tab.value='all';assert.equal(vm.filtered.value.length,4)
  assert.match(text,/title="查看字段明细"[^>]*@click="preview\(\[a\]\)"/)
  assert.match(text,/p.isrcDiagnostics/);assert.match(text,/v-for="\(value,provider\) in t.providers"/)
 })
@@ -236,4 +236,33 @@ test('processing evidence distinguishes untouched, partial saved, cached, and fa
  assert.deepEqual(vm.tabs.value.map(t=>t.n),[3,3,6,13])
  vm.rows.value=vm.rows.value.map(a=>a.albumId==='pending-tag'?{...a,hasSavedResult:true,counts:{album:0,track:0}}:a)
  vm.tab.value='processed';assert.ok(ids().includes('pending-tag'));vm.tab.value='unprocessed';assert.ok(!ids().includes('pending-tag'))
+})
+
+
+test('original product groups separate identity, audio and unmatched, and keep actual values together',async()=>{
+ const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tab,filtered,navigationTabs,originalFilter,originalFilterOptions,groupOriginal')
+ const d=(trackId,field,original,linked)=>({provider:'mora',trackId,field,original,linked})
+ const row=(albumId,originalProductDifferences)=>({albumId,title:albumId,status:{},counts:{album:0,track:0},missing:{album:1,track:0},originalProductDifferences})
+ vm.rows.value=[row('winter',[d('a','product','5851990','45566511')]),row('fripSide',[d('b','product','17334290','39039914'),d('b','bits',24,16),d('b','rate',96000,44100)]),row('HIKARI',[d('c','product','19632685','19557886'),d('d','unmatched','19632700',null)]),row('clean',[])]
+ vm.tab.value='originalProduct'
+ assert.deepEqual(vm.originalFilterOptions.value.map(o=>o.n),[3,2,1,1]);assert.equal(vm.navigationTabs.value.length,5)
+ assert.deepEqual(vm.navigationTabs.value[4].options.map(o=>o.value),['partial','isrcMismatch','originalProduct'])
+ for(const [type,ids] of [['all',['winter','fripSide','HIKARI']],['identity',['winter','HIKARI']],['audio',['fripSide']],['unmatched',['HIKARI']]]){vm.originalFilter.value=type;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),ids)}
+ const [group]=vm.groupOriginal(vm.rows.value[1]);assert.equal(group.type,'audio');assert.equal(group.values.length,3);assert.equal(group.values[0].linked,'39039914')
+ assert.match(text,/difference.linked\?\?'—'/);assert.match(text,/groupOriginal\(p\)/)
+ vm.tab.value='all';assert.equal(vm.filtered.value.length,4)
+})
+
+
+test('shared dropdown tab focuses the dropdown without activating a non-existent tab and selects a child view',async()=>{
+ const text=await src('components/ui/UiTabs.vue'),select=await src('components/ui/UiSelect.vue')
+ const props={items:[{id:'all',label:'全部'},{id:'checks',label:'检查项',options:[{value:'partial',label:'Partial'},{value:'originalProduct',label:'原商品差异 (13)'}]}],modelValue:'all',disabled:false},focus=[],changes=[]
+ const vm=state(text,{defineProps:()=>props,defineEmits:()=> (name,id)=>{changes.push([name,id]);props.modelValue=id}},'tabKey,active,selectTab')
+ const key=(key,index)=>{let prevented=false;vm.tabKey({key,preventDefault:()=>prevented=true,currentTarget:{parentElement:{children:props.items.map(t=>({focus:()=>focus.push(t.id)}))}}},index);return prevented}
+ assert.equal(key('ArrowRight',0),true);assert.deepEqual(focus,['checks']);assert.deepEqual(changes,[])
+ vm.selectTab('originalProduct');assert.equal(vm.active(props.items[1]),true);assert.equal(vm.active(props.items[0]),false)
+ assert.equal(key('Home',1),true);assert.equal(props.modelValue,'all');assert.deepEqual(focus,['checks','all'])
+ props.disabled=true;assert.equal(key('End',0),false);vm.selectTab('partial');assert.equal(props.modelValue,'all')
+ assert.match(text,/<UiSelect v-if="item.options"/);assert.match(select,/selected\?\.label\|\|placeholder/);assert.match(select,/!e.defaultPrevented/)
 })
