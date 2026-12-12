@@ -97,6 +97,55 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_batch_plan_reuses_facts_across_diagnostics_and_scopes(self):
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import TrackMapping
+        before = self.db_state()
+        apple = Mock(wraps=handlers.resolve_handler('json.decode'))
+        mora = Mock(wraps=handlers.resolve_handler('mora.decode'))
+        with patch.dict(handlers._HANDLERS, {'json.decode': apple, 'mora.decode': mora}), \
+             patch.object(TrackMapping, 'facts', autospec=True, side_effect=TrackMapping.facts) as facts:
+            plan = self.preview()
+            # Candidate validation and native matching remain separate from the
+            # operation's shared configured facts used by both fill scopes.
+            self.assertEqual((apple.call_count, mora.call_count, facts.call_count), (3, 2, 6))
+        self.assertEqual(self.db_state(), before)
+        values = {(w['scope'], w.get('trackId'), w['field']): w['value'] for w in plan['writes']}
+        self.assertEqual(values[('album', None, 'record_label')], 'Mora Label')
+        self.assertEqual(values[('track', 'a', 'composer')], ['Remote C'])
+        self.assertTrue(any(c['provider'] == 'apple' for c in plan['isrcConflicts']))
+        # A subsequent plan must see the new cached response rather than the previous facts.
+        self.mora_data['labelcompanyname'] = 'Updated label'
+        self.mora_data['trackList'][0]['composer'] = 'Updated composer'
+        self.cache_mora()
+        before = self.db_state()
+        updated = self.preview()
+        values = {(w['scope'], w.get('trackId'), w['field']): w['value'] for w in updated['writes']}
+        self.assertEqual(values[('album', None, 'record_label')], 'Updated label')
+        self.assertEqual(values[('track', 'a', 'composer')], ['Updated composer'])
+        self.assertNotEqual(updated['signature'], plan['signature'])
+        self.assertEqual(self.db_state(), before)
+        for network in self.network: network.assert_not_called()
+
+    def test_interactive_batch_reuses_facts_for_isrc_confirmation(self):
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import TrackMapping
+        local = self.svc.metadata_context({'albumId':'album','field':'identifiers'}, include_tracks=True)
+        candidate = self.svc.metadata.candidate({'provider':'apple','url':'123','field':'identifiers'},local,cache_only=True)
+        profile = self.svc.policy()
+        profile['track']['composer'] = profile['track']['isrc'] = ['apple']
+        decoder = Mock(wraps=handlers.resolve_handler('json.decode'))
+        before = self.db_state()
+        with patch.object(self.svc.metadata, 'candidate', return_value=candidate) as fetch, \
+             patch.dict(handlers._HANDLERS, {'json.decode': decoder}), \
+             patch.object(TrackMapping, 'facts', autospec=True, side_effect=TrackMapping.facts) as facts:
+            result = self.svc.batch_metadata({'albumId':'album','scope':'track'}, profile=profile, only_fields=['composer','isrc'])
+            self.assertEqual((fetch.call_count, decoder.call_count, facts.call_count), (1, 1, 2))
+        self.assertEqual(result['missing'], {})
+        self.assertEqual(result['isrcConflicts'], [dict(id='a',title='A',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345',provider='apple')])
+        self.assertEqual(self.db_state(), before)
+        for network in self.network: network.assert_not_called()
+
     def test_bulk_fields_share_decoded_product_and_track_facts(self):
         from backend.extensions.catalog import handlers
         from backend.extensions.catalog.product_facts import TrackMapping

@@ -122,13 +122,13 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
     return out
 
 
-def product_isrc_rows(metadata, provider, result):
+def product_isrc_rows(metadata, provider, result, *, product=None):
     """Extract ISRC via the standard mapping, including already cached resources."""
     cfg = metadata.registry.get(provider)
     rule = cfg['mapping']['track']['isrc']
     if rule is None:
         return []
-    product = ProductFacts(cfg, result['raw'])
+    product = ProductFacts.for_response(cfg, result['raw'], product)
     if isinstance(rule, dict) and 'resource' in rule:
         try:
             resource, _ = metadata.resource(provider, rule['resource'], result['url'], cache_only=True)
@@ -143,10 +143,10 @@ def mapped_isrc(row):
     return field_isrc(row['fieldResult']) if row else ''
 
 
-def isrc_preview(metadata, provider, result, rows, *, remote=None):
+def isrc_preview(metadata, provider, result, rows, *, remote=None, product=None):
     """Compare original tags only for one-to-one matched tracks."""
     if remote is None:
-        remote = product_isrc_rows(metadata, provider, result)
+        remote = product_isrc_rows(metadata, provider, result, product=product)
     if not remote:
         return {}
     tracks = [dict(title=r['title'], isrc=mapped_isrc(r)) for r in remote]
@@ -160,9 +160,9 @@ def isrc_preview(metadata, provider, result, rows, *, remote=None):
     return dict(productTracks=tracks, isrcConflicts=conflicts)
 
 
-def cached_isrc_comparison(metadata, provider, result, rows):
+def cached_isrc_comparison(metadata, provider, result, rows, *, product=None):
     """Compare a single cached product for diagnostics and write confirmation."""
-    remote = product_isrc_rows(metadata, provider, result)
+    remote = product_isrc_rows(metadata, provider, result, product=product)
     if not remote:
         return {}, []
     # Matching can normalize disc positions in-place; keep the two comparisons independent.

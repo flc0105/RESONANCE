@@ -3,6 +3,7 @@ import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
 from ..catalog.track_credits import TRACK_FIELDS, cached_isrc_comparison
+from ..catalog.product_facts import ProductFacts
 from ..catalog.results import failure, field_result, FieldStatus
 from ..catalog.identifiers import links_from_identifiers
 from .service import FIELD_KEYS
@@ -93,9 +94,12 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     # Cache existence, independent ISRC diagnosis and permission to use a
     # product for filling are distinct. Never bypass original-tag confirmation.
     provider_values, provider_conflicts, isrc_failures = {}, {}, {}
+    products = {}
     for provider, candidate in candidates.items():
         try:
-            values, conflicts = cached_isrc_comparison(service.metadata, provider, candidate, rows)
+            product = ProductFacts(registry.get(provider), candidate['raw'])
+            values, conflicts = cached_isrc_comparison(service.metadata, provider, candidate, rows, product=product)
+            products[provider] = product
         except Exception as exc:
             # Provider-supplied matching/field handlers may fail during execution,
             # not only during import. Isolate the complete product comparison.
@@ -116,7 +120,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
         for scope, needed in (('album', missing_album), ('track', [actions[k] for k in fields['track'] if k in missing_track_keys])):
             if needed:
                 results[scope] = service._batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
-                    cached_candidates=usable, cached_failures=fill_failures, profile=profile, only_fields=needed)
+                    cached_candidates=usable, cached_failures=fill_failures, profile=profile, only_fields=needed, products=products)
 
     def unavailable(scope, field, action):
         attempts = results.get(scope, {}).get('missingAttempts', {}).get(action)
