@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from contextlib import ExitStack
 
 from backend.extensions.catalog.registry import registry_for
@@ -97,6 +97,27 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
+    def test_bulk_fields_share_decoded_product_and_track_facts(self):
+        from backend.extensions.catalog import handlers
+        from backend.extensions.catalog.product_facts import TrackMapping
+        local = self.svc.metadata_context({'albumId':'album','field':'identifiers'}, include_tracks=True)
+        candidate = self.svc.metadata.candidate({'provider':'mora','url':self.mora,'field':'identifiers'},local,cache_only=True)
+        before = self.db_state()
+        decoder = handlers.resolve_handler('mora.decode')
+        with patch.dict(handlers._HANDLERS, {'mora.decode': Mock(wraps=decoder)}), \
+             patch.object(TrackMapping, 'facts', autospec=True, side_effect=TrackMapping.facts) as facts:
+            decode = handlers._HANDLERS['mora.decode']
+            result = self.svc._batch_metadata({'albumId':'album','scope':'track'}, cache_only=True,
+                cached_candidates={'mora':candidate},only_fields=['composer','lyricist','producer'])
+            self.assertEqual(decode.call_count,1)
+            self.assertEqual(facts.call_count,2)
+        self.assertEqual(result['missing'],{})
+        self.assertEqual([row['composer'] for row in result['results']['composer']['trackCredits']], [['Remote C'],['Remote C2']])
+        self.assertEqual([row['lyricist'] for row in result['results']['lyricist']['trackCredits']], [['Remote L'],['Remote L2']])
+        self.assertEqual([row['producer'] for row in result['results']['producer']['trackCredits']], [['P','Q'],['Remote P2']])
+        self.assertEqual(self.db_state(),before)
+        for network in self.network: network.assert_not_called()
+
     def test_invalid_manifest_preserves_stored_association_and_other_cache(self):
         from backend.extensions.catalog.registry import ProviderRegistry
         registry = self.svc.metadata.registry
@@ -127,6 +148,99 @@ class MetadataBatchFillTests(unittest.TestCase):
             path.write_bytes(original); self.svc.reload_providers({})
         self.assertEqual(self.svc.fill_list({}), expected)
         self.assertEqual(self.db_state(), before)
+
+    def test_unavailable_supplemental_association_does_not_become_batch_source(self):
+        from backend.extensions.catalog.registry import ProviderRegistry
+        registry = self.svc.metadata.registry
+        save_identifiers(self.lib, 'album', normalize_links({'ototoy':'1266083'}, registry))
+        path = registry.path/'ototoy.json'; original = path.read_bytes()
+        before = self.db_state(); expected = self.svc.fill_list({})
+        path.write_text('{')
+        try:
+            registry.reload()
+            for current in (registry, ProviderRegistry(self.lib.data)):
+                with patch.object(self.svc.metadata, 'registry', current):
+                    result = self.svc.fill_list({})
+                    self.assertEqual(result['providerDetails'], expected['providerDetails'])
+                    album = next(a for a in result['albums'] if a['albumId']=='album')
+                    prior = next(a for a in expected['albums'] if a['albumId']=='album')
+                    self.assertEqual(album['status'], prior['status'])
+                    self.assertEqual(album['counts'], prior['counts'])
+                    self.assertEqual(album['cacheErrors'], prior['cacheErrors'])
+                    ctx = self.svc.metadata_context({'albumId':'album','field':'identifiers'})
+                    self.assertIn('ototoy', ctx['storedOnlyProviders'])
+                    self.assertEqual(album['storedIdentifiers']['ototoy'], ctx['identifiers']['ototoy'])
+                    self.assertNotIn('ototoy', ctx['providers'])
+                    self.assertEqual(self.db_state(), before)
+        finally:
+            path.write_bytes(original); registry.reload()
+        self.assertEqual(self.svc.fill_list({}), expected)
+        self.assertEqual(self.db_state(), before)
+
+    def test_cached_isrc_capability_failure_keeps_other_sources_and_write_guard(self):
+        from backend.extensions.catalog import handlers
+        registry = self.svc.metadata.registry
+        cfg = {'id':'fixture','label':'Fixture Catalog','enabled':True,
+               'api':{'baseUrl':'https://example.invalid',
+                      'search':{'path':'/search','items':'results','fields':{'catalog':'id','title':'title'}},
+                      'metadata':{'path':'/albums/$id','fields':{'catalog':'id','title':'title'}}},
+               'response':{'albumRoot':'$.album','tracksRoot':'$.tracks','trackAttributes':'$'},
+               'mapping':{'album':{'record_label':'label'},'track':{'isrc':'isrc'}},
+               'matching':{'remoteTrack':{'id':'id','title':'title','positionHandler':'qobuz.position','isrc':'isrc'}}}
+        (registry.path/'fixture.json').write_text(json.dumps(cfg)); registry.reload()
+        save_identifiers(self.lib,'album',normalize_links({'fixture':'r1'},registry))
+        self.cache.save('fixture','r1','','',json.dumps({'album':{'id':'r1','title':'Album','label':'Fixture label'},
+            'tracks':[{'id':'1','title':'A','media_number':1,'track_number':1,'isrc':'USABC2512345'}]}))
+        profile = self.svc.policy(); profile['album']['record_label'].insert(0,'fixture')
+        self.svc.save_settings({'profile':profile})
+        before = self.db_state(); expected = self.svc.fill_list({}); normal = self.preview()
+        self.assertTrue(any(w['field']=='record_label' and w['source']=='fixture' for w in normal['writes']))
+        real_import = handlers.import_module
+        def unavailable(module, *args, **kwargs):
+            if module.endswith('qobuz_provider.product'):
+                raise ModuleNotFoundError('injected optional position implementation unavailable')
+            return real_import(module,*args,**kwargs)
+        with patch.object(handlers,'import_module',side_effect=unavailable):
+            registry.reload()
+            result = self.svc.fill_list({})
+            album = next(a for a in result['albums'] if a['albumId']=='album')
+            self.assertEqual(album['status'], {'apple':'cached','mora':'cached','qobuz':'bound','fixture':'cached'})
+            self.assertEqual(album['cacheErrors'], {})
+            self.assertEqual(set(album['isrcErrors']), {'fixture'})
+            self.assertIn('optional position implementation',album['isrcErrors']['fixture'])
+            plan = self.preview()
+            self.assertEqual(plan['isrcErrors'], album['isrcErrors'])
+            self.assertTrue(any(w['field']=='record_label' and w['source']=='mora' for w in plan['writes']))
+            self.assertTrue(any(w['source']=='apple' for w in plan['writes']))
+            self.assertFalse(any(w['source']=='fixture' for w in plan['writes']))
+            self.assertEqual(plan['counts'], normal['counts'])
+            self.assertTrue(any(row['provider']=='apple' for row in plan['isrcConflicts']))
+            with self.assertRaisesRegex(ValueError,'重新预览'):
+                self.apply(normal,confirmIsrc=True)
+            with self.assertRaisesRegex(ValueError,'ISRC 不一致'):
+                self.apply(plan)
+            self.assertEqual(self.db_state(),before)
+        self.assertEqual(self.svc.fill_list({}),expected)
+        self.assertEqual(self.preview(),normal)
+        self.assertEqual(self.db_state(),before)
+        # The actual handler may also fail after a successful import.
+        with patch('backend.extensions.qobuz_provider.product.track_pos',side_effect=RuntimeError('position execution failed')):
+            album = next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
+            self.assertIn('position execution failed',album['isrcErrors']['fixture'])
+            self.assertEqual(album['status']['fixture'],'cached')
+            self.assertEqual(album['counts'],next(a for a in expected['albums'] if a['albumId']=='album')['counts'])
+            self.assertEqual(self.db_state(),before)
+        # A verified plan may still commit unaffected fields from a healthy source.
+        with patch.object(handlers,'import_module',side_effect=unavailable):
+            plan = self.preview()
+            committed = self.apply(plan,applyFields={'album':['record_label'],'track':[]})
+            self.assertEqual(committed['counts'], {'album':1,'track':0})
+        with self.lib.db() as c:
+            overlay = get_meta(c,'album')
+            self.assertEqual(overlay['meta']['record_label'],'Mora Label')
+            self.assertEqual(overlay['sources']['record_label'],'mora')
+        self.assertEqual(self.db_state()[1:], before[1:])
+        for network in self.network: network.assert_not_called()
 
     def test_invalid_cache_is_read_failure_not_missing(self):
         from backend.extensions.qobuz_provider.catalog_cache import scope
@@ -483,11 +597,11 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         plan=self.preview()
         self.assertFalse(any(w['field'] in ('composer','lyricist','arranger','record_label') for w in plan['writes']))
         from backend.extensions.catalog.track_credits import mapped_rows
-        from backend.extensions.catalog.product_facts import product_track_rows
+        from backend.extensions.catalog.product_facts import ProductFacts
         q={'raw':json.dumps({'tracks':{'items':[{'id':1,'title':'A','performers':'X, Arranger - Y, Lyricist - Z, Producer','composer':{'name':'Z'}}]}})}
         for field in ('lyricist','arranger','producer','release_date'):
-            self.assertEqual(list(mapped_rows(self.svc.metadata.registry.get('qobuz'),product_track_rows(self.svc.metadata.registry.get('qobuz'),q),[],field))[0]['values'],[])
-        self.assertEqual(list(mapped_rows(self.svc.metadata.registry.get('qobuz'),product_track_rows(self.svc.metadata.registry.get('qobuz'),q),[],'composer'))[0]['values'],['Z'])
+            self.assertEqual(list(mapped_rows(ProductFacts(self.svc.metadata.registry.get('qobuz'),q['raw']),[],field))[0]['values'],[])
+        self.assertEqual(list(mapped_rows(ProductFacts(self.svc.metadata.registry.get('qobuz'),q['raw']),[],'composer'))[0]['values'],['Z'])
         for network in self.network: network.assert_not_called()
 
     def test_preferred_provider_from_active_policy_and_registry_support(self):

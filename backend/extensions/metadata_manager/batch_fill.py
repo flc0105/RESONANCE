@@ -2,7 +2,7 @@
 import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
-from ..catalog.track_credits import TRACK_FIELDS, isrc_preview, cached_isrc_values
+from ..catalog.track_credits import TRACK_FIELDS, cached_isrc_comparison
 from ..catalog.results import failure, field_result, FieldStatus
 from ..catalog.identifiers import links_from_identifiers
 from .service import FIELD_KEYS
@@ -59,6 +59,10 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     links = {p:ref for p,ref in links_from_identifiers(identifiers, registry).items()
              if not registry.is_supplemental(p)}
     stored_only = {p:record for p,record in identifiers.items() if p not in registry.configs}
+    # An unavailable source referenced by the acquisition policy still has a
+    # batch error to report. Other unknown records are stored associations only.
+    policy_sources = {p for fields in profile.values() for order in fields.values() for p in order}
+    unavailable_sources = stored_only.keys() & policy_sources
     effective_album = effective_metadata.album(c, aid, rows, album)['meta']
     protected = service.library.artists.rules.protected
     overlays = track_meta.overlays_for(c, rows)
@@ -73,8 +77,8 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     status = {entry['id']: 'bound' if links.get(entry['id']) else 'unbound'
               for entry in service.metadata.registry.describe() if entry['enabled']}
     candidates = {}
-    cache_failures = {p:field_result(FieldStatus.UNAVAILABLE, reason='config_invalid', message='来源配置不可用或未注册') for p in stored_only}
-    status.update({p:'error' for p in stored_only})
+    cache_failures = {p:field_result(FieldStatus.UNAVAILABLE, reason='config_invalid', message='来源配置不可用或未注册') for p in stored_only if p in unavailable_sources}
+    status.update({p:'error' for p in cache_failures})
     if links:
         local = service.metadata_context({'albumId': aid, 'field': 'identifiers'}, include_tracks=True)
         for provider, ref in links.items():
@@ -86,15 +90,33 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
                 cache_failures[provider]=failure(exc)
                 if cache_failures[provider].reason != 'cache_missing':
                     status[provider] = 'error'
+    # Cache existence, independent ISRC diagnosis and permission to use a
+    # product for filling are distinct. Never bypass original-tag confirmation.
+    provider_values, provider_conflicts, isrc_failures = {}, {}, {}
+    for provider, candidate in candidates.items():
+        try:
+            values, conflicts = cached_isrc_comparison(service.metadata, provider, candidate, rows)
+        except Exception as exc:
+            # Provider-supplied matching/field handlers may fail during execution,
+            # not only during import. Isolate the complete product comparison.
+            result = failure(exc)
+            isrc_failures[provider] = field_result(result.status, reason=result.reason,
+                                                  message=f'ISRC 比较失败：{result.message or type(exc).__name__}')
+            continue
+        for track_id, value in values.items():
+            provider_values.setdefault(track_id, {})[provider] = value
+        provider_conflicts[provider] = conflicts
+    usable = {p: candidate for p, candidate in candidates.items() if p not in isrc_failures}
+    fill_failures = {**cache_failures, **isrc_failures}
     writes, skipped = [], []
     actions = {key: action for action, key in TRACK_FIELDS.items()}
     missing_track_keys = {k for keys in missing_tracks.values() for k in keys}
     results = {}
-    if candidates:
+    if usable:
         for scope, needed in (('album', missing_album), ('track', [actions[k] for k in fields['track'] if k in missing_track_keys])):
             if needed:
                 results[scope] = service._batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
-                    cached_candidates=candidates, cached_failures=cache_failures, profile=profile, only_fields=needed)
+                    cached_candidates=usable, cached_failures=fill_failures, profile=profile, only_fields=needed)
 
     def unavailable(scope, field, action):
         attempts = results.get(scope, {}).get('missingAttempts', {}).get(action)
@@ -108,8 +130,8 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
             elif p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
             elif not registry.supports(p,scope,field): state=(FieldStatus.UNSUPPORTED.value,'field_unsupported','平台不提供此字段')
             elif not links.get(p): state=(FieldStatus.UNAVAILABLE.value,'not_linked','未关联商品')
-            elif p not in candidates:
-                err=cache_failures.get(p) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
+            elif p not in usable:
+                err=fill_failures.get(p) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
                 state=(err.status.value,err.reason,err.message)
             else: state=(FieldStatus.MISSING.value,'field_empty','未提供此字段')
             attempts.append(dict(provider=p,status=state[0],code=state[1],reason=state[2]))
@@ -178,16 +200,17 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     totals = {n for candidate in candidates.values()
               if type(n := candidate.get('tracks')) is int and n > 0}
     remote_count = next(iter(totals)) if len(totals) == 1 else None
-    # Compare each actually used product once; field selections filter these conflicts at apply time.
+    # Retain conflicts only for sources used by the plan; apply filters by selected fields.
     used = {w['source'] for w in writes}
-    conflicts = [dict(row, provider=p) for p, candidate in candidates.items() if compare_isrc and p in used
-                 for row in isrc_preview(service.metadata, p, candidate, rows).get('isrcConflicts', [])]
-    diagnostics = isrc_diagnostics(rows, overlays, cached_isrc_values(service.metadata, candidates, rows))
+    conflicts = [dict(row, provider=p) for p, entries in provider_conflicts.items() if compare_isrc and p in used
+                 for row in entries]
+    diagnostics = isrc_diagnostics(rows, overlays, provider_values)
     first = rows[0]
     return dict(albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 cacheErrors={p: result.message for p, result in cache_failures.items() if status[p] == 'error'},
                 **({'storedIdentifiers':stored_only} if stored_only else {}),
+                **({'isrcErrors':{p:result.message for p,result in isrc_failures.items()}} if isrc_failures else {}),
                 remoteTrackCount=remote_count, partial=remote_count is not None and len(rows) < remote_count,
                 isrcMismatchCount=len(diagnostics), tagIsrcMismatchCount=sum(r['tagMismatch'] for r in diagnostics),
                 providerIsrcMismatchCount=sum(r['providerMismatch'] for r in diagnostics), isrcDiagnostics=diagnostics,
@@ -205,9 +228,9 @@ def list_albums(service, params):
         for aid in ids:
             data = plan_album(service, c, aid, fields, profile, compare_isrc=False)
             albums.append({k: v for k, v in data.items() if k not in ('writes', 'fields', 'skipped', 'isrcConflicts', 'isrcDiagnostics')})
-    # An invalid or removed manifest cannot erase persisted associations. Display
-    # the original records without inventing a storage key or executing stale rules.
-    stored_providers = sorted({p for album in albums for p in album.get('storedIdentifiers', {})})
+    # Only policy-referenced unavailable sources need batch columns. Other
+    # stored records remain accessible via the album's association entry.
+    stored_providers = sorted({p for album in albums for p in album.get('storedIdentifiers', {}) if p in album['status']})
     details = service.metadata.registry.describe()
     details.extend(dict(id=p, label=p, enabled=False, storedOnly=True) for p in stored_providers)
     for album in albums:

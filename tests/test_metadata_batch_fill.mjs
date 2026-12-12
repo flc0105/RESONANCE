@@ -198,3 +198,18 @@ test('batch provider columns retain enabled associations and report read failure
  assert.match(text,/a\.cacheErrors\?\.\[p\]/)
  assert.match(text,/a\.storedIdentifiers\?\.\[p\]/)
 })
+
+
+test('batch distinguishes stored-only associations and ISRC failures from cache misses',async()=>{
+ const text=await src('extensions/metadata-manager/MetadataBatchPage.vue')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'rows,tabs,cacheErrorCount,isrcErrorCount,storedAssociations,isCompleted')
+ const counts={album:0,track:0}
+ const failed={albumId:'diagnostic',status:{apple:'cached',mora:'cached'},counts,isrcErrors:{mora:'ISRC 比较失败'},storedIdentifiers:{ototoy:{id:'123'}}}
+ const stored={albumId:'stored',status:{apple:'error'},counts,storedIdentifiers:{apple:{id:'123'},ototoy:{id:'456'}}}
+ vm.rows.value=[failed,stored]
+ assert.deepEqual(vm.storedAssociations(failed),['ototoy']);assert.deepEqual(vm.storedAssociations(stored),['ototoy'])
+ assert.equal(vm.isrcErrorCount.value,1);assert.equal(vm.cacheErrorCount.value,1)
+ assert.equal(vm.tabs.value.find(t=>t.id==='cached').n,1);assert.equal(vm.tabs.value.find(t=>t.id==='uncached').n,0)
+ assert.equal(vm.isCompleted(failed),false)
+ assert.match(text,/v-for="p in storedAssociations\(a\)"/);assert.match(text,/v-for="\(message,provider\) in p\.isrcErrors"/)
+})

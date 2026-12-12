@@ -4,9 +4,8 @@ from collections import Counter, defaultdict
 
 from ...track_meta import isrc_tags
 from .contracts import ProductMatch
-from .product_facts import (TrackMapping, product_track_rows, positive, text, same_name,
-                            product_upc, audio_compatible, duration_compatible)
-from .track_credits import local_row, mapped_rows, mapped_isrc, disc_positions
+from .product_facts import (ProductFacts, TrackMapping, local_row, disc_positions, field_isrc,
+                            positive, text, same_name, product_upc, audio_compatible, duration_compatible)
 
 
 def native_pairs(local, remote, local_identity, remote_identity):
@@ -49,6 +48,11 @@ def normalized_gtin(value):
     return code.zfill(14)
 
 
+def recording_rows(product):
+    return [dict(facts, recording_isrc=field_isrc(product.field(row, 'isrc')))
+            for row, facts in product.tracks()]
+
+
 def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     """Complete-product evidence. Native identity is stronger than recording identity.
 
@@ -60,8 +64,9 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     if not rows or not result.get('raw') or not result.get('catalogs'):
         return None
     try:
-        source_tracks = product_track_rows(cfg, result)
-        remote = list(mapped_rows(cfg, source_tracks, (), 'isrc'))
+        product = ProductFacts(cfg, result['raw'])
+        source_tracks = product.rows
+        remote = recording_rows(product)
         originals = [local_row(row, cfg, result['catalogs']) for row in rows]
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         # Optional match evidence must not invalidate a usable product preview.
@@ -79,7 +84,7 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
     def compatible(l, r, *, guess=False):
         if not duration_compatible(l['duration'], r['duration']):
             return False
-        original, online = local_isrc[l['id']], mapped_isrc(r)
+        original, online = local_isrc[l['id']], r['recording_isrc']
         if original and online and original != online:
             return False
         if audio_spec:
@@ -108,7 +113,7 @@ def product_match(cfg, result, local, *, audio_spec=None, title_key=text):
             r = remote_by_position[lp[(l['disc'], l['track'])]]
             if not compatible(l, r, guess=True):
                 return False
-            if local_isrc[l['id']] and local_isrc[l['id']] == mapped_isrc(r):
+            if local_isrc[l['id']] and local_isrc[l['id']] == r['recording_isrc']:
                 matches += 1
             elif not (same_name(l['title'], r['title']) and l['duration'] and r['duration']):
                 return False
@@ -158,8 +163,9 @@ def search_product_match(cfg, result, local, *, complete=False, load_cached=None
                     if all(values) and remote_max and max(values) != remote_max:
                         return None
         if result.get('raw'):
-            source_tracks = product_track_rows(cfg, result)
-            remote = list(mapped_rows(cfg, source_tracks, (), 'isrc'))
+            product = ProductFacts(cfg, result['raw'])
+            source_tracks = product.rows
+            remote = recording_rows(product)
             local_by_pos = {(r['disc'], r['track']): (r, row) for r, row in zip(originals, rows)}
             local_by_native = {r['provider_id']: (r, row) for r, row in zip(originals, rows) if r['provider_id']}
             # A partial response cannot establish release-wide numbering; only
@@ -170,7 +176,7 @@ def search_product_match(cfg, result, local, *, complete=False, load_cached=None
             for r in remote:
                 pos = (r['disc'], r['track'])
                 if not all(pos):
-                    if mapped_isrc(r):
+                    if r['recording_isrc']:
                         return None
                     continue
                 if pos in seen:
@@ -184,7 +190,7 @@ def search_product_match(cfg, result, local, *, complete=False, load_cached=None
                 l, row = pair
                 if l['provider_id'] and r['id'] and l['provider_id'] != r['id']:
                     return None
-                original, online = next(iter(isrc_tags(row)), ''), mapped_isrc(r)
+                original, online = next(iter(isrc_tags(row)), ''), r['recording_isrc']
                 if original and online and original != online:
                     return None
                 if not duration_compatible(l['duration'], r['duration']):

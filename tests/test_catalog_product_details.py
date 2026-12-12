@@ -289,7 +289,7 @@ class ProductDetailsTests(unittest.TestCase):
 
     def test_shared_track_facts_keep_preview_and_recording_evidence(self):
         from backend.extensions.catalog import mora, ototoy
-        from backend.extensions.catalog.product_facts import product_track_rows
+        from backend.extensions.catalog.product_facts import ProductFacts
         from backend.extensions.catalog import apple as apple_provider, qobuz as qobuz_provider
         from backend.extensions.catalog.track_credits import mapped_rows
         from backend.extensions.catalog.results import FieldStatus
@@ -318,8 +318,8 @@ class ProductDetailsTests(unittest.TestCase):
         for provider,result,expected in [('apple',ar,['Song 2','Song 1']),('qobuz',qr,['Song 2 (Live)','Song 1']),
                                          ('mora',mr,['Song 1']),('ototoy',or_,['Song 1'])]:
             with self.subTest(provider=provider):
-                cfg=self.registry.get(provider); rows=product_track_rows(cfg,result)
-                projected=list(mapped_rows(cfg,rows,(),'isrc'))
+                cfg=self.registry.get(provider); product=ProductFacts(cfg,result['raw']); rows=product.rows
+                projected=list(mapped_rows(product,(),'isrc'))
                 self.assertEqual(result['trackTitles'],expected)
                 self.assertEqual({'apple':apple_provider,'qobuz':qobuz_provider,'mora':mora,'ototoy':ototoy}[provider].PREVIEW_TRACKS.titles(rows),expected)
                 self.assertEqual([r['title'] for r in projected],expected)
@@ -356,7 +356,7 @@ class ProductDetailsTests(unittest.TestCase):
                     self.assertEqual(hits[0]['url'],AURL)
 
     def test_configured_match_mapping_does_not_change_native_preview(self):
-        from backend.extensions.catalog.product_facts import product_track_rows
+        from backend.extensions.catalog.product_facts import ProductFacts
         from backend.extensions.catalog.track_credits import mapped_rows
         data=apple(); cfg=copy.deepcopy(self.apple_cfg)
         cfg['matching']['remoteTrack']['title']='attributes.altName'
@@ -367,10 +367,54 @@ class ProductDetailsTests(unittest.TestCase):
         result=apple_result(data)
         self.assertEqual(result['trackTitles'],['Song 2','Song 1'])
         self.assertEqual(result['firstIsrc'],ISRC1)
-        projected=list(mapped_rows(cfg,product_track_rows(cfg,result),(),'isrc'))
+        projected=list(mapped_rows(ProductFacts(cfg,result['raw']),(),'isrc'))
         self.assertEqual([r['title'] for r in projected],['Configured 2','Configured 1'])
         self.assertEqual(projected[0]['isrc'],'usabc2300001')
         self.assertEqual(projected[0]['fieldResult'].value,[ISRC2])
+
+    def test_product_facts_reuse_is_scoped_to_mapping_and_response(self):
+        from backend.extensions.catalog.product_facts import ProductFacts, TrackMapping
+        from backend.extensions.catalog.track_credits import match
+        cfg=self.apple_cfg
+        data=apple()
+        data['data'][0]['relationships']['tracks']['data'][0]['attributes']['composerName']='Composer B'
+        result=apple_result(data)
+        product=ProductFacts(cfg,result['raw'])
+        self.assertIs(ProductFacts.for_response(cfg,result['raw'],product),product)
+        changed=copy.deepcopy(cfg)
+        changed['matching']['remoteTrack']['title']='attributes.alternate'
+        fresh=ProductFacts.for_response(changed,result['raw'],product)
+        self.assertIsNot(fresh,product)
+        self.assertIsNone(next(fresh.tracks())[1]['title'])
+        self.assertIsNot(ProductFacts.for_response(cfg,'{}',product),product)
+        rows=context(local_track(1),local_track(2))['trackRows']
+        with patch.object(TrackMapping,'facts',autospec=True,side_effect=TrackMapping.facts) as facts:
+            composer=match('apple',result,rows,field='composer',registry=self.registry,product=product)
+            isrc=match('apple',result,rows,field='isrc',registry=self.registry,product=product)
+            self.assertEqual(facts.call_count,2)
+        self.assertEqual([row['composer'] for row in composer],[[],['Composer B']])
+        self.assertEqual([row['isrc'] for row in isrc],[[ISRC1],[ISRC2]])
+        self.assertEqual(product.raw,result['raw'])
+
+    def test_shared_facts_keep_unknown_disc_and_resource_fields_independent(self):
+        from backend.extensions.catalog.product_facts import ProductFacts
+        from backend.extensions.catalog.track_credits import match
+        mora=self.registry.get('mora')
+        result={'raw':'moraCallback('+json.dumps({'trackList':[{'materialNo':1,'title':'Song 1','trackNo':1,'duration':100,'composer':'C'}]})+');','catalogs':['x']}
+        product=ProductFacts(mora,result['raw'])
+        rows=[local_track(1,tags=[])]
+        self.assertEqual(next(product.tracks())[1]['disc'],0)
+        self.assertEqual(match('mora',result,rows,field='composer',registry=self.registry,product=product)[0]['composer'],['C'])
+        self.assertEqual(next(product.tracks())[1]['disc'],0)
+        data=apple(); result=apple_result(data); product=ProductFacts(self.apple_cfg,result['raw'])
+        resource=copy.deepcopy(data)
+        for row in resource['data'][0]['relationships']['tracks']['data']:
+            row['attributes']['genreNames']=['Music','Rock']
+        without=match('apple',result,rows,field='genre',registry=self.registry,product=product)
+        with_resource=match('apple',result,rows,field='genre',registry=self.registry,product=product,resource=resource)
+        self.assertEqual(without[0]['genre'],[])
+        self.assertEqual(with_resource[0]['genre'],['Music','Rock'])
+        self.assertEqual(match('apple',result,rows,field='genre',registry=self.registry,product=product),without)
 
     def test_shared_audio_comparison_preserves_provider_requirements(self):
         from backend.extensions.catalog import mora

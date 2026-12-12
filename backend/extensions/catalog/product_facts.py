@@ -1,8 +1,12 @@
 """Shared catalog product previews, track facts and evidence comparisons."""
+import json
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TypedDict
-from ...track_meta import name_key, isrc_value
-from .mapping import decode, track_roots, resolve
+from ...track_meta import name_key, isrc_value, original_isrc
+from ...audio_info import tag_fields
+from .mapping import decode, album_root, track_roots, track_attrs, resolve, extract
+from .results import FieldStatus
 from .handlers import resolve_handler
 
 
@@ -71,8 +75,85 @@ def product_preview(facts, rows, mapping, *, url, catalogs, raw, filename, raw_f
                 trackTitles=mapping.titles(rows), raw=raw, filename=filename, format=raw_format)
 
 
-def product_track_rows(cfg, result):
-    return track_roots(cfg, decode(cfg, result['raw']))
+@dataclass(frozen=True)
+class ProductFacts:
+    """Decoded response and track facts for one catalog operation.
+
+    Optional track capabilities are resolved only when track facts are needed.
+    """
+    cfg: dict
+    raw: str
+
+    @classmethod
+    def for_response(cls, cfg, raw, existing=None):
+        if existing is not None and existing.cfg is cfg and existing.raw == raw:
+            return existing
+        return cls(cfg, raw)
+
+    @cached_property
+    def data(self):
+        return decode(self.cfg, self.raw)
+
+    @cached_property
+    def rows(self):
+        return track_roots(self.cfg, self.data)
+
+    def validate_roots(self):
+        album_root(self.cfg, self.data)
+        return self.rows
+
+    @cached_property
+    def _track_facts(self):
+        return {}
+
+    def tracks(self):
+        mapping = TrackMapping(self.cfg['matching']['remoteTrack'])
+        for index, row in enumerate(self.rows):
+            if isinstance(row, dict):
+                if index not in self._track_facts:
+                    self._track_facts[index] = mapping.facts(row)
+                yield row, self._track_facts[index]
+
+    def field(self, row, field, protected=(), *, resource_obj=None):
+        return extract(self.cfg, 'track', field, track_attrs(self.cfg, row), protected,
+                       resource_obj=resource_obj)
+
+
+def field_isrc(status):
+    """Only a validated, single mapped value is usable as ISRC evidence."""
+    values = status.value if status is not None and status.status is FieldStatus.AVAILABLE else None
+    return isrc_value(values[0]) if isinstance(values, list) and len(values) == 1 else ''
+
+
+def local_row(row, cfg, catalogs):
+    tags = tag_fields(json.loads(row['tags'] or '[]'))
+    def unique(key):
+        values = set(tags.get(key, [])) - {''}
+        return next(iter(values)) if len(values) == 1 else ''
+    spec=cfg['matching']; pid=''
+    if 'localIdentityHandler' in spec:
+        pid=resolve_handler(spec['localIdentityHandler'])(unique,tags,row,catalogs)
+    elif 'localProductTag' in spec and unique(spec['localProductTag']) in catalogs and (not spec.get('localSources') or text(row['source']) in spec['localSources']):
+        pid=unique(spec['localTrackTag'])
+    return dict(id=row['id'], provider_id=pid, title=row['title'], disc=row['disc'] or 1, track=row['track'],
+                duration=row['duration'], isrc=text(next(iter(original_isrc(tags)), '') or unique('isrc') or unique('tsrc')))
+
+
+def disc_positions(rows):
+    """Map complete disc-local or release-wide numbering to disc-local positions."""
+    discs = sorted({r['disc'] for r in rows})
+    if not discs or discs != list(range(1, len(discs)+1)):
+        return {}
+    positions = {}
+    offset = 0
+    for disc in discs:
+        numbers = sorted(r['track'] or 0 for r in rows if r['disc'] == disc)
+        within = list(range(1, len(numbers)+1))
+        if numbers != within and numbers != [offset+n for n in within]:
+            return {}
+        positions.update({(disc, n): (disc, i) for n, i in zip(numbers, within)})
+        offset += len(numbers)
+    return positions
 
 
 def same_name(a, b):

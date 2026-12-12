@@ -69,7 +69,7 @@ from backend.sources import MORA_MARKER, MORA_TRACK, MORA_ISRC, detect_source
 from backend.track_meta import isrc_tags
 from backend.extensions.catalog.contracts import MetadataAction
 from backend.extensions.catalog.results import CatalogError
-from backend.extensions.catalog.track_credits import local_row
+from backend.extensions.catalog.product_facts import local_row
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.organizer.service import AlbumOrganizer
 
