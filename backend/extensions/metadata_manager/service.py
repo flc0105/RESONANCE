@@ -211,7 +211,7 @@ class MetadataManager:
     def batch_metadata(self, params, **kwargs):
         return wire_results(self._batch_metadata(params, **kwargs))
 
-    def _batch_metadata(self, params, *, cache_only=False, cached_candidates=None, cached_failures=None, profile=None, only_fields=None):
+    def _batch_metadata(self, params, *, cache_only=False, cached_candidates=None, cached_failures=None, profile=None, only_fields=None, products=None):
         """Read confirmed products only; return candidates without saving overlays."""
         scope = params.get('scope')
         if scope not in ('album', 'track'):
@@ -237,7 +237,8 @@ class MetadataManager:
         unlinked = [p for p in needed if not refs.get(p)]
         if not cache_only and unlinked and len(unlinked) == len(needed):
             return dict(results={}, missing={}, missingProviders=unlinked)
-        resolved, failures, products = {}, {}, {}
+        resolved, failures = {}, {}
+        products = {} if products is None else products
         errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
 
         def resolve(provider):
@@ -355,7 +356,7 @@ class MetadataManager:
                 rows = album_rows(c, params['albumId'])
             for provider, candidate in resolved.items():
                 if provider in used:
-                    preview = isrc_preview(self.metadata, provider, candidate, rows)
+                    preview = isrc_preview(self.metadata, provider, candidate, rows, product=products.get(provider))
                     conflicts.extend(dict(row, provider=provider) for row in preview.get('isrcConflicts', []))
         return dict(results=results, missing=missing, isrcConflicts=conflicts, **({} if cache_only else {'identifiers':local['identifiers'],'providerLabels':{p['id']:p.get('sourceLabel') or p['label'] for p in local['providerDetails']}}))
 

@@ -1,3 +1,10 @@
+## v0.1.269 — Shared facts across batch planning and ISRC confirmation
+
+- Baseline reconstructed from v247 + v256–260 + v262–265 + v268 combined overlay (complete v267, 350 files); exact comparison with the previous verified tree. Candidate: 419 Python passed, 37 skipped, 165 subtests passed; root Node 350/350. Two new tests instrument actual cached planning and interactive bulk acquisition (candidate fetched from SQLite and supplied to the interactive test). No existing business assertions changed.
+- Full cached preview fixture with Apple and mora: configured decoder calls 8 → 5, track facts extraction 8 → 6, all 13 planned writes unchanged. Interactive Apple acquisition with two requested fields: decoder calls 2 → 1, track fact extraction 4 → 2; original-tag ISRC conflict unchanged. A new cached response produces updated field values and a new plan signature; database rows unchanged by preview.
+- Six complete batch list/preview snapshots including signatures and 685 product/matching differential outputs compared directly against the full v267 baseline, all identical. Prior diagnostic failure isolation, write guards, supplemental-source scope, missing shared module recovery and response/mapping isolation remain in the suite. Facts scoped to the operation, with existing response/mapping identity checks. No frontend, provider registration, data format or schema changes. Live API, user database, browser and Vite build not exercised.
+- Incremental overlay verification and syntax checks performed separately; dedicated patch-check script absent from supplied project/context.
+
 ## v0.1.267 — Shared decoded product facts
 
 - Baseline: original v247 + v256–v260 + v262 restore + v263–v266 (350 project files); v261 and v248–v255 excluded. Candidate full suite: 417 Python passed, 37 skipped, 165 subtests; root Node 350/350. Three additional tests exercise actual cached bulk field acquisition, reuse scoped to the response and provider mapping, and independent resource/position semantics. Existing business assertions retained; direct calls to the removed raw-track extraction helper migrated to the shared facts interface.
