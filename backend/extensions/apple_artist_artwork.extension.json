@@ -1,0 +1,6 @@
+{
+  "id": "apple-artist-artwork",
+  "module": ".apple_artist_artwork",
+  "factory": "AppleArtistArtwork",
+  "order": 30
+}

@@ -1,0 +1,6 @@
+{
+  "id": "mora",
+  "module": ".mora.service",
+  "factory": "MoraScanner",
+  "order": 20
+}
