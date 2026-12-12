@@ -1,7 +1,9 @@
 """Named Python capabilities. Manifests reference registered methods, never imports or eval."""
 import json
+from functools import partial
 from urllib.parse import urlsplit
 from .results import CatalogError
+from ...sources import qobuz_album_id, qobuz_tag_id, mora_local_track_id, mora_track_identity
 
 _HANDLERS = {}
 _ADAPTERS = {}
@@ -12,14 +14,22 @@ def register_adapter(name, factory):
     _ADAPTERS[name] = factory
 
 def create_adapter(name, data_dir):
-    return _ADAPTERS[name](data_dir)
+    return _invoke(_ADAPTERS[name], data_dir)
 
+
+
+def _invoke(method, /, *args, **kwargs):
+    # Optional provider imports fail within the requesting capability, not the registry.
+    try:
+        return method(*args, **kwargs)
+    except ImportError as exc:
+        raise CatalogError('config_invalid', str(exc)) from exc
 
 
 def register_handler(name, method):
     if name in _HANDLERS or not callable(method):
         raise ValueError('无效或重复 Handler: '+name)
-    _HANDLERS[name] = method
+    _HANDLERS[name] = partial(_invoke, method)
 
 
 def resolve_handler(name):
@@ -44,8 +54,7 @@ def _apple_id(value):
 
 
 def _qobuz_id(value):
-    from ..qobuz_provider.client import album_id
-    return album_id(value)
+    return qobuz_album_id(value)
 
 
 def _mora_decode(raw):
@@ -69,17 +78,14 @@ def _qobuz_position(row):
 
 
 def _mora_local(unique, tags, row, catalogs):
-    from .mora import local_identity
-    return local_identity(tags)
+    return mora_local_track_id(tags)
 
 
 def _mora_remote(row):
-    from .mora import track_identity
-    return track_identity(row.get('materialNo'))
+    return mora_track_identity(row.get('materialNo'))
 
 
 def _qobuz_local(unique, tags, row, catalogs):
-    from .context import qobuz_tag_id
     return unique('trackid') if qobuz_tag_id(tags) in catalogs else ''
 
 
@@ -159,6 +165,21 @@ def _qobuz_adapter(data_dir):
     return QobuzMetadata(data_dir) if data_dir is not None else None
 
 
+def _ototoy_search(service, cfg, keyword, *, local=None):
+    from .ototoy import search
+    return search(service, cfg, keyword, local=local)
+
+
+def _ototoy_metadata(service, cfg, url, local, **kwargs):
+    from .ototoy import candidate
+    return candidate(service, cfg, url, local, **kwargs)
+
+
+def _ototoy_description(album):
+    from .ototoy import description
+    return description(album)
+
+
 register_adapter('apple', _apple_adapter)
 register_adapter('qobuz', _qobuz_adapter)
 
@@ -171,16 +192,6 @@ for _name, _method in {
     'apple.search': _apple_search, 'apple.metadata': _apple_metadata,
     'qobuz.search': _qobuz_search, 'qobuz.metadata': _qobuz_metadata,
     'apple.album_en': _apple_album_en, 'apple.tracks_en': _apple_tracks_en,
+    'ototoy.search': _ototoy_search, 'ototoy.metadata': _ototoy_metadata, 'ototoy.description': _ototoy_description,
 }.items():
     register_handler(_name, _method)
-
-# Optional catalog adapter: removing the module and its manifest leaves other handlers intact.
-from importlib import import_module
-try:
-    ototoy = import_module('.ototoy', __package__)
-except ModuleNotFoundError as exc:
-    if exc.name != __package__+'.ototoy':
-        raise
-else:
-    for _name, _method in ototoy.HANDLERS.items():
-        register_handler(_name, _method)

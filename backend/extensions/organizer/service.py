@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from mutagen.flac import FLAC
 from ...artwork import NAMES as COVER_NAMES
-from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
+from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT, qobuz_tag_id
 from ...file_locations import file_stamp, validate_locations, relocate_files
 from ...library import EXT, atomic_json, norm, ident, number
 from ..catalog.identifiers import product_ref, links_for
@@ -20,7 +20,6 @@ from ..catalog.metadata import OnlineMetadata
 from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
 from ..catalog.results import wire_results
-from ..catalog.context import qobuz_tag_id
 from ..catalog.track_credits import isrc_preview
 from .rules import source_for, source_label, validate_rules, year_for, year_of
 
@@ -61,7 +60,7 @@ class AlbumOrganizer:
         if not self.settings_path.exists():
             config=json.loads(Path(__file__).with_name('settings.json').read_text(encoding='utf-8'))
             atomic_json(self.settings_path,{'rules':validate_rules(config['rules'])})
-        self.metadata = OnlineMetadata(library.data)
+        self._metadata = None
         self.plan_path=directory/'last-plan.json'
         self.job_path=directory/'last-job.json'
         self.lock=threading.RLock()
@@ -77,6 +76,13 @@ class AlbumOrganizer:
         self.actions={SettingsAction.GET:self.get_settings,SettingsAction.SAVE:self.save_settings,
                       'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
                       MetadataAction.CONTEXT:self.metadata_context,MetadataAction.SEARCH:self.search_metadata,MetadataAction.FETCH:self.fetch_metadata}
+
+    @property
+    def metadata(self):
+        with self.lock:
+            if self._metadata is None:
+                self._metadata = OnlineMetadata(self.library.data)
+            return self._metadata
 
     def close(self):
         with self.lock:

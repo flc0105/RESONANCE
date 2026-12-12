@@ -1,3 +1,9 @@
+## v0.1.257 — Local source and online provider boundary
+
+- Baseline v247 + v256: Python 390 passed, 37 skipped, 156 subtests passed. Candidate: 393 passed, 37 skipped, 159 subtests passed. Root Node suite: 347/347 on both. Existing business assertions retained; relocated identity tests use the canonical source functions.
+- Three additional tests: independent fresh project copies with mora, Qobuz or OTOTOY online code removed while manifests remain; lazy Qobuz settings actions and shared adapter; Organizer scan/preview with an invalid online manifest, then online context after repair. No actual online requests or production library/database were used.
+- Python syntax and exact incremental overlay against v247 + v256 verified; obsolete catalog/context.py must be removed. Provider configuration validation policy unchanged. No frontend changes; actual browser, live platform APIs and Vite build not run. apply_rch_patch.py unavailable; independent CRC and overlay verification used.
+
 ## v0.1.256 — Catalog panel request decoupling
 
 - Independent baseline v0.1.247. Related Node tests: 130/130; root Node: 347/347; combined Node: 375 passed, 1 existing FLAC import failure. Original business assertions retained. Backend unchanged. Python full suite timed out; Vite missing, browser interaction not verified.

@@ -4,7 +4,8 @@ import re
 import time
 from threading import RLock
 from ...library import atomic_json
-from .client import Client, album_id, parse_app_id, parse_secrets, proxy_url
+from .client import Client, parse_app_id, parse_secrets, proxy_url
+from ...sources import qobuz_album_id
 from .product import display_title
 
 DEFAULTS = dict(app_id='', app_secret='', token='', proxy='', max_retries=5, retry_delay=2)
@@ -97,7 +98,7 @@ class ConnectionSettings:
         with _LOCK: cfg=settings(self.snapshot(),params)
         require_credentials(cfg)
         cfg['max_retries']=0
-        aid=album_id(params.get('album') or TEST_ALBUM)
+        aid=qobuz_album_id(params.get('album') or TEST_ALBUM)
         with Client(cfg) as client: data,_,context=client.catalog(aid)
         return dict(language=context['x_language_code'],album=display_title(data),app_id=cfg['app_id'])
 
