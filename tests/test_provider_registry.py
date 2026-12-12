@@ -49,6 +49,102 @@ class RegistryTests(unittest.TestCase):
             self.assertIsNot(first.adapter('fixture'),second.adapter('fixture'))
             with self.assertRaises(ValueError): handlers.register_adapter('fixture',factory)
 
+    def test_removed_provider_modules_do_not_block_other_sources_or_native_tags(self):
+        import os
+        import shutil
+        import subprocess
+        import sys
+
+        root = Path(__file__).resolve().parents[1]
+        # Leave the persisted manifests in place and actually remove provider code.
+        # A fresh process rules out accidentally passing through cached imports.
+        code = r"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from backend.library import Library
+from backend.sources import MORA_MARKER, MORA_TRACK, MORA_ISRC, detect_source
+from backend.track_meta import isrc_tags
+from backend.extensions.catalog.contracts import MetadataAction
+from backend.extensions.catalog.results import CatalogError
+from backend.extensions.catalog.track_credits import local_row
+from backend.extensions.metadata_manager.service import MetadataManager
+from backend.extensions.organizer.service import AlbumOrganizer
+
+provider = sys.argv[1]
+with tempfile.TemporaryDirectory() as temp:
+    base = Path(temp)
+    library = Library(base/'data', base/'config.json')
+    row = dict(id='q', root='r', rel='q.flac', album_id='a', artist='Artist', albumartist='Artist',
+               album='Album', title='Song', disc=1, track=1, source='Qobuz', codec='FLAC', available=1,
+               duration=100, tags=json.dumps([('COMMENT','https://play.qobuz.com/album/abc'),
+                                             ('ALBUMID','abc'),('TRACKID','42')]), search='Song')
+    with library.db() as c:
+        library.index_track(c,row)
+    service = MetadataManager(library)
+    organizer = AlbumOrganizer(library)
+    assert service.metadata_context({'albumId':'a','field':'identifiers'})['qobuzId']=='abc'
+    assert service.get_settings({})['fieldProviders']['track']['composer']==['apple','mora','qobuz']
+    registry = service.metadata.registry
+    assert local_row(row, registry.get('qobuz'), ['abc'])['provider_id']=='42'
+    m = dict(row, source='mora', tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,'123'),(MORA_ISRC,'JPABC2300001')]))
+    assert local_row(m, registry.get('mora'), [])['provider_id']=='123'
+    assert isrc_tags(m)==['JPABC2300001']
+    assert detect_source({MORA_MARKER:['10006001']},'Album/q.flac')=='mora'
+    assert 'qobuz' not in service.metadata._adapters
+    if provider=='qobuz':
+        action = lambda: service.actions[MetadataAction.QOBUZ_SETTINGS_GET]({})
+    else:
+        action = lambda: service.search_metadata({'provider':provider,'albumId':'a','field':'description','keyword':'Album'})
+    try:
+        action()
+    except CatalogError as exc:
+        assert exc.code=='config_invalid', (exc.code,str(exc))
+    else:
+        raise AssertionError('missing provider must report its own failure')
+    with patch.object(service.metadata.adapter('apple'),'search',return_value=[{'url':'123'}]) as search:
+        assert service.search_metadata({'provider':'apple','albumId':'a','field':'identifiers','keyword':'Album'})==[{'url':'123'}]
+        search.assert_called_once()
+    assert service.metadata_context({'albumId':'a','field':'identifiers'})['qobuzId']=='abc'
+    organizer.close()
+"""
+        for provider in ('mora','qobuz','ototoy'):
+            with self.subTest(provider=provider), tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)
+                shutil.copytree(root/'backend',target/'backend',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+                shutil.copytree(root/'contracts',target/'contracts')
+                (target/'backend/extensions/catalog'/f'{provider}.py').unlink()
+                if provider=='qobuz':
+                    shutil.rmtree(target/'backend/extensions/qobuz_provider')
+                run = subprocess.run([sys.executable,'-c',code,provider],cwd=target,
+                                     env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
+                self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
+    def test_qobuz_settings_actions_construct_adapter_only_on_request(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp)
+            library=Library(base/'data',base/'config.json')
+            service=MetadataManager(library)
+            self.assertNotIn('qobuz',service.metadata._adapters)
+            service.get_settings({})
+            self.assertNotIn('qobuz',service.metadata._adapters)
+            connection=Mock()
+            with patch.dict(handlers._ADAPTERS,{'qobuz':Mock(return_value=SimpleNamespace(connection=connection))}):
+                factory=handlers._ADAPTERS['qobuz']
+                for action,method in ((MetadataAction.QOBUZ_SETTINGS_GET,'get_settings'),
+                                      (MetadataAction.QOBUZ_SETTINGS_SAVE,'save_settings'),
+                                      (MetadataAction.QOBUZ_SETTINGS_DISCOVER,'discover'),
+                                      (MetadataAction.QOBUZ_SETTINGS_TEST,'test_connection')):
+                    params={'fixture':method}
+                    expected=getattr(connection,method).return_value
+                    self.assertIs(service.actions[action](params),expected)
+                    getattr(connection,method).assert_called_once_with(params)
+                factory.assert_called_once_with(library.data)
+
     def test_field_result_has_enum_and_explicit_wire_boundary(self):
         cfg=preset_registry().get('apple')
         result=extract(cfg,'album','release_type',{'name':'Foo - EP','isCompilation':False})

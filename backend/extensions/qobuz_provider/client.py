@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit
 
 from ...artist_index import name_key
+from ...sources import qobuz_album_id
 from .product import display_title, name
 
 from PIL import Image
@@ -30,21 +31,6 @@ class ProviderError(ValueError):
     def __init__(self, message, status=None, retry=False):
         super().__init__(message)
         self.status, self.retry = status, retry
-
-
-def album_id(value):
-    if not isinstance(value, str):
-        raise ValueError('请输入 Qobuz 专辑 URL 或 ID')
-    value = value.strip()
-    if '://' in value:
-        u = urlsplit(value)
-        if (u.scheme != 'https' or u.netloc not in ('play.qobuz.com','open.qobuz.com','www.qobuz.com','qobuz.com')
-                or '/album/' not in u.path):
-            raise ValueError('不是 Qobuz 专辑链接')
-        value = u.path.rstrip('/').rsplit('/', 1)[-1]
-    if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', value):
-        raise ValueError('无效专辑 ID')
-    return value
 
 
 def validate_catalog(aid, data):
@@ -147,7 +133,7 @@ def album_summary(item, *, release=False):
         return None
     value = item.get('id')
     try:
-        aid = album_id(str(value) if type(value) is int else value)
+        aid = qobuz_album_id(str(value) if type(value) is int else value)
     except ValueError:
         return None
     result = dict(item, id=aid)

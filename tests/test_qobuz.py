@@ -21,7 +21,8 @@ from PIL import Image
 from mutagen.flac import FLAC, Padding
 from backend.library import Library
 from backend.extensions.state import ExtensionState
-from backend.extensions.qobuz_provider.client import Client, Cancelled, ProviderError, album_id, bundle_url, parse_app_id, parse_secrets, proxy_url
+from backend.extensions.qobuz_provider.client import Client, Cancelled, ProviderError, bundle_url, parse_app_id, parse_secrets, proxy_url
+from backend.sources import qobuz_album_id
 from backend.extensions.qobuz.service import QobuzDownloader
 from backend.extensions.qobuz_provider.settings import DEFAULTS, settings
 from backend.extensions.qobuz.tagging import TAG_ORDER, inspect_audio
@@ -93,10 +94,10 @@ with tempfile.TemporaryDirectory() as tmp:
 
 class DiscoveryTests(unittest.TestCase):
     def test_bundle_and_candidates(self):
-        self.assertEqual(album_id('https://www.qobuz.com/jp-ja/album/x/album123?foo=1'),'album123')
-        self.assertEqual(album_id('https://play.qobuz.com/album/album123'),'album123')
+        self.assertEqual(qobuz_album_id('https://www.qobuz.com/jp-ja/album/x/album123?foo=1'),'album123')
+        self.assertEqual(qobuz_album_id('https://play.qobuz.com/album/album123'),'album123')
         for value in ('https://evil.example/album/a','https://play.qobuz.com/artist/a','../x'):
-            with self.assertRaises(ValueError): album_id(value)
+            with self.assertRaises(ValueError): qobuz_album_id(value)
         self.assertEqual(bundle_url('<script src="/resources/8.3.0-b029/bundle.js"></script>'),'https://play.qobuz.com/resources/8.3.0-b029/bundle.js')
         with self.assertRaises(ValueError): bundle_url('<script src="https://evil.example/resources/bundle.js"></script>')
         encoded=base64.b64encode(b'example-test-secret').decode()+'A'*44

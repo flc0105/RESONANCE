@@ -1,8 +1,9 @@
-"""Read-only source detection. Platform adapters precede folder-name fallback."""
+"""Read-only source detection and native platform identities."""
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Callable, Mapping, Sequence
+from urllib.parse import urlsplit
 
 Fields = Mapping[str, Sequence[str]]
 # Increment when source rules change so old index rows are refreshed.
@@ -50,3 +51,43 @@ def detect_source(fields: Fields, relative_path: str) -> str:
         if match:
             return match[1]
     return ''
+
+
+def mora_track_identity(material):
+    """Native mora track materialNo; distPartNo can change or be shared across formats."""
+    return str(material) if re.fullmatch(r'[0-9]+', str(material)) else ''
+
+
+def mora_local_track_id(tags: Fields) -> str:
+    def unique(key):
+        values = set(tags.get(key, ()))
+        return next(iter(values)) if len(values) == 1 else ''
+    if unique(MORA_MARKER) != '10006001':
+        return ''
+    return mora_track_identity(unique(MORA_TRACK))
+
+
+def qobuz_album_id(value) -> str:
+    if not isinstance(value, str):
+        raise ValueError('请输入 Qobuz 专辑 URL 或 ID')
+    value = value.strip()
+    if '://' in value:
+        u = urlsplit(value)
+        if (u.scheme != 'https' or u.netloc not in ('play.qobuz.com','open.qobuz.com','www.qobuz.com','qobuz.com')
+                or '/album/' not in u.path):
+            raise ValueError('不是 Qobuz 专辑链接')
+        value = u.path.rstrip('/').rsplit('/', 1)[-1]
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', value):
+        raise ValueError('无效专辑 ID')
+    return value
+
+
+def qobuz_tag_id(fields: Fields) -> str | None:
+    comments=set()
+    for value in fields.get('comment', []):
+        if isinstance(value,str) and value.startswith('https://'):
+            try: comments.add(qobuz_album_id(value))
+            except ValueError: pass
+    albumids=set(fields.get('albumid', [])) - {''}
+    return next(iter(comments)) if len(comments)==1 and (not albumids or comments==albumids) else None
+

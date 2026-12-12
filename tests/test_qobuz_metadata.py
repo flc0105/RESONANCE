@@ -176,7 +176,7 @@ from backend.library import Library
 from backend.extensions.metadata_manager.service import MetadataManager
 from backend.extensions.organizer.service import AlbumOrganizer
 from backend.extensions.catalog.identifiers import product_ref
-from backend.extensions.qobuz_provider.client import album_id
+from backend.sources import qobuz_album_id
 assert importlib.util.find_spec('backend.extensions.qobuz') is None
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)
@@ -189,7 +189,7 @@ with tempfile.TemporaryDirectory() as directory:
         factory.return_value.__enter__.return_value.search.return_value=[{'id':'abc','title':'Album','artist':{'name':'Artist'}}]
         assert qobuz.search('Album')[0]['catalog']=='abc'
     assert organizer.metadata.adapter('qobuz').connection.snapshot()['token']=='fixture-token'
-    assert product_ref('qobuz','https://play.qobuz.com/album/abc',service.metadata.registry)==album_id('abc')
+    assert product_ref('qobuz','https://play.qobuz.com/album/abc',service.metadata.registry)==qobuz_album_id('abc')
 """
             run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)

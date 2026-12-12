@@ -13,8 +13,7 @@ from backend.extensions.catalog.metadata import OnlineMetadata
 from backend.extensions.catalog.registry import preset_registry
 from backend.extensions.catalog.track_credits import product_match
 from backend.library import Library
-from backend.extensions.catalog.context import qobuz_tag_id
-from backend.sources import MORA_ISRC
+from backend.sources import MORA_ISRC, qobuz_tag_id
 from test_qobuz_metadata import CFG, AID, URL
 
 ISRC1 = 'JPABC2300001'

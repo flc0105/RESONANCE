@@ -183,6 +183,3 @@ def candidate(service, cfg, url, local, *, raw=None):
     return dict(url=pid, catalogs=[pid], title=title, artist=artist, date='', tracks=len(tracks),
                 trackTitles=[t['title'] for t in tracks], bits=first.get('bit_depth'), rate=first.get('freq'),
                 raw=raw, filename=pid+'.json', format='json')
-
-
-HANDLERS = {'ototoy.search': search, 'ototoy.metadata': candidate, 'ototoy.description': description}

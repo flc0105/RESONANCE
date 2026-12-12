@@ -7,7 +7,8 @@ from contextlib import nullcontext
 from threading import RLock
 from urllib.request import getproxies
 from ..metadata_cache import read_raw, MetadataCache
-from .client import META_LIMIT, album_id, validate_catalog
+from .client import META_LIMIT, validate_catalog
+from ...sources import qobuz_album_id
 
 _LOCK = RLock()
 
@@ -47,7 +48,7 @@ class CatalogCache:
         return self.validate(aid, raw, context), raw, context
 
     def save(self, cfg, aid, raw, context):
-        aid = album_id(aid)
+        aid = qobuz_album_id(aid)
         key = scope(cfg)
         if key:
             self.validate(aid, raw, context)
@@ -55,7 +56,7 @@ class CatalogCache:
                 self.cache.save('qobuz', aid, key, '', raw, context)
 
     def load(self, cfg, aid, *, cache_only=False):
-        aid = album_id(aid)
+        aid = qobuz_album_id(aid)
         key = scope(cfg)
         # SQLite-only reads need no evidence-file lock, particularly while
         # a batch fill holds a library write transaction.

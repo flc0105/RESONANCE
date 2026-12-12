@@ -19,7 +19,8 @@ from mutagen.flac import FLAC
 
 from ...library import atomic_json, safe_path
 from ...media_paths import hidden_media_path
-from ..qobuz_provider.client import Client, Cancelled, ProviderError, album_id
+from ..qobuz_provider.client import Client, Cancelled, ProviderError
+from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, number, track_pos, tracks
@@ -106,7 +107,7 @@ class QobuzDownloader:
         }
 
     def preview(self, params):
-        aid=album_id(params.get('target'))
+        aid=qobuz_album_id(params.get('target'))
         cfg=self.connection.snapshot()
         require_credentials(cfg)
         with Client(cfg) as client: data,raw,context=client.catalog(aid)

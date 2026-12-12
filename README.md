@@ -295,7 +295,7 @@ EXTENSIONS → 批量元数据补全。列表可按可补全、已缓存、未�
 
 #### 商品缓存与持久化
 
-共享 Catalog / Provider 负责平台查询、解析、匹配及原始响应缓存。原始 JSON/JSONP 保存在 `DATA_DIR/library.sqlite3` 的 `metadata_cache` 表，主键为 `provider + product_ref + scope + locale`；缓存按商品、连接范围和语言隔离，响应与校验信息一起更新。Downloader 商品预览也使用共享缓存；历史下载任务的原始证据可按准确商品身份复用。
+本地音源识别和平台原始标签身份解析独立于在线 Provider；整理目录的本地扫描与预览无需初始化在线商品服务。在线平台能力按需加载。共享 Catalog / Provider 负责平台查询、解析、匹配及原始响应缓存。原始 JSON/JSONP 保存在 `DATA_DIR/library.sqlite3` 的 `metadata_cache` 表，主键为 `provider + product_ref + scope + locale`；缓存按商品、连接范围和语言隔离，响应与校验信息一起更新。Downloader 商品预览也使用共享缓存；历史下载任务的原始证据可按准确商品身份复用。
 
 `album_meta.identifiers` 保存当前确认的各平台商品身份（Apple ID 与 JP storefront、mora 商品 URL、Qobuz ID 等）。关联解除保留已保存字段及来源。完整文件迁移保留专辑关联；两个同平台商品冲突时目标关联优先，其他无冲突关联随完整专辑迁移。失效曲目合并采用前述独立归并规则。平台缓存本身与本地曲目、专辑 ID 分离。
 

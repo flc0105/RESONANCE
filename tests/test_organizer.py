@@ -97,6 +97,34 @@ class OrganizerTests(unittest.TestCase):
     def execute(self,plan):
         self.svc.execute({'planId':plan['id']});self.svc.worker.join(10);return self.svc.report({})
 
+    def test_local_scan_and_preview_survive_invalid_online_manifest(self):
+        # A separate data directory prevents reuse of an already loaded registry.
+        data=self.lib.data.parent/'invalid-provider-data'
+        library=Library(data,data/'config.json')
+        library.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]})
+        r,t=[root['id'] for root in library.roots()]
+        manifest=data/'extensions/catalog/providers/mora.json'
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('{')
+        service=AlbumOrganizer(library)
+        self.addCleanup(service.close)
+        scan=service.scan({'rootId':r,'path':'incoming'})
+        self.assertEqual(scan['errors'],[])
+        self.assertEqual(len(scan['groups']),1)
+        group=scan['groups'][0]
+        self.assertEqual((group['source'],group['year'],group['qobuzId']),('Qobuz','2020','abc'))
+        plan=service.preview({'scanId':scan['id'],'destination':{'rootId':t,'rel':''},'edits':{}})
+        self.assertTrue(plan['ready'],plan)
+        self.assertIsNone(service._metadata)
+        params={'scanId':scan['id'],'groupId':group['id']}
+        with self.assertRaises(ValueError):
+            service.metadata_context(params)
+        self.assertEqual(manifest.read_text(),'{')
+        manifest.unlink()
+        result=service.metadata_context(params)
+        self.assertEqual(result['qobuzId'],'abc')
+        self.assertIn('mora',result['providers'])
+
     def test_hidden_entries_excluded_from_scan_preview_and_execution(self):
         (self.source/'._01.flac').write_bytes(b'AppleDouble')
         (self.source/'.DS_Store').write_bytes(b'Finder')

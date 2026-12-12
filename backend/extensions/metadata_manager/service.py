@@ -5,10 +5,9 @@ from threading import RLock
 from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from ...library import atomic_json, norm
-from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
+from ...sources import MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT, qobuz_tag_id
 from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
 from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
-from ..catalog.context import qobuz_tag_id
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
@@ -45,12 +44,13 @@ class MetadataManager:
         if not self.policy_path.exists():
             atomic_json(self.policy_path, POLICY_PRESET)
         self.metadata = OnlineMetadata(library.data)
-        qobuz = self.metadata.adapter('qobuz')
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
                         MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
                         MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
-                        MetadataAction.QOBUZ_SETTINGS_GET: qobuz.connection.get_settings, MetadataAction.QOBUZ_SETTINGS_SAVE: qobuz.connection.save_settings,
-                        MetadataAction.QOBUZ_SETTINGS_DISCOVER: qobuz.connection.discover, MetadataAction.QOBUZ_SETTINGS_TEST: qobuz.connection.test_connection}
+                        MetadataAction.QOBUZ_SETTINGS_GET: lambda params: self.metadata.adapter('qobuz').connection.get_settings(params),
+                        MetadataAction.QOBUZ_SETTINGS_SAVE: lambda params: self.metadata.adapter('qobuz').connection.save_settings(params),
+                        MetadataAction.QOBUZ_SETTINGS_DISCOVER: lambda params: self.metadata.adapter('qobuz').connection.discover(params),
+                        MetadataAction.QOBUZ_SETTINGS_TEST: lambda params: self.metadata.adapter('qobuz').connection.test_connection(params)}
 
     def close(self):
         pass  # Registry drains synchronous requests before closing.

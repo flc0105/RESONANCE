@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
-from ...sources import MORA_MARKER, MORA_TRACK
+from ...sources import mora_track_identity, mora_local_track_id
 from ...artist_index import name_key
 from .contracts import ProductMatch
 
@@ -123,25 +123,11 @@ def audio_spec(row):
                 bitrate=320000 if codec == 'AAC-LC' else None, channels=row.get('channelConf'))
 
 
-def track_identity(material):
-    """Native mora track materialNo; distPartNo can change or be shared across formats."""
-    return str(material) if re.fullmatch(r'[0-9]+', str(material)) else ''
-
-
-def local_identity(tags):
-    def unique(key):
-        values = set(tags.get(key, ()))
-        return next(iter(values)) if len(values) == 1 else ''
-    if unique(MORA_MARKER) != '10006001':
-        return ''
-    return track_identity(unique(MORA_TRACK))
-
-
 def row_identity(row):
     tags = defaultdict(set)
     for key, value in json.loads(row.get('tags') or '[]'):
         tags[key.casefold()].add(value)
-    return local_identity(tags)
+    return mora_local_track_id(tags)
 
 
 def same_name(a, b):
@@ -177,7 +163,7 @@ def native_matches(rows, tracks):
     local_counts = Counter(identity for _, identity in rows if identity)
     by_id = defaultdict(list)
     for track in tracks:
-        identity = track_identity(track.get('materialNo'))
+        identity = mora_track_identity(track.get('materialNo'))
         if identity:
             by_id[identity].append(track)
     return [(row, by_id[identity][0]) for row, identity in rows

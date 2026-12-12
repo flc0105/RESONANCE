@@ -1,7 +1,8 @@
 """Map Qobuz catalog responses into the existing metadata panel contract."""
 import json
 import math
-from ..qobuz_provider.client import Client, album_id
+from ..qobuz_provider.client import Client
+from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, tracks, track_pos
@@ -61,7 +62,7 @@ class QobuzMetadata:
         for item in items:
             try:
                 value = item['id']
-                aid = album_id(str(value) if type(value) is int else value)
+                aid = qobuz_album_id(str(value) if type(value) is int else value)
                 if aid in seen:
                     continue
                 seen.add(aid)
@@ -92,7 +93,7 @@ class QobuzMetadata:
         return unique_product_matches(hits, local)
 
     def candidate(self, value, refresh=False, *, cache_only=False):
-        aid = album_id(value)
+        aid = qobuz_album_id(value)
         cfg = self.connection.snapshot()
         cached = None if refresh else self.cache.load(cfg, aid, **({"cache_only": True} if cache_only else {}))
         if cached:
