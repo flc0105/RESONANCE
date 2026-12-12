@@ -46,8 +46,8 @@ class MetadataTests(unittest.TestCase):
     def test_shared_settings_independent_plugin_and_raw_cache(self):
         self.assertEqual(self.state.dispatch('qobuz','settings.get',{})['app_id'],CFG['app_id'])
         self.state.set_enabled('qobuz',False)
-        self.assertEqual(self.call('metadata.context',{'albumId':'local','field':'description'})['qobuzId'],AID)
-        self.assertEqual(self.call('metadata.context',{'albumId':'local','field':'identifiers'})['qobuzId'],AID)
+        self.assertEqual(self.call('metadata.context',{'albumId':'local','field':'description'})['native']['qobuzId'],AID)
+        self.assertEqual(self.call('metadata.context',{'albumId':'local','field':'identifiers'})['native']['qobuzId'],AID)
         data,raw,ctx=response()
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             client=factory.return_value.__enter__.return_value
@@ -122,8 +122,8 @@ class MetadataTests(unittest.TestCase):
 
     def test_conflicting_local_tags_do_not_identify_remote_album(self):
         with self.lib.db() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['ALBUMID','other'],['COMMENT',URL]]),'1'))
-        self.assertNotIn('qobuzId',self.call('metadata.context',{'albumId':'local','field':'description'}))
-        self.assertNotIn('qobuzId',self.call('metadata.context',{'albumId':'local','field':'identifiers'}))
+        self.assertNotIn('qobuzId',self.call('metadata.context',{'albumId':'local','field':'description'})['native'])
+        self.assertNotIn('qobuzId',self.call('metadata.context',{'albumId':'local','field':'identifiers'})['native'])
         with self.assertRaises(ValueError):self.call('metadata.fetch',dict(self.params,url='https://evil.example/album/'+AID))
 
     def test_search_and_get_api_parameters_and_complete_catalog(self):

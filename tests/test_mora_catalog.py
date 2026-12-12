@@ -41,7 +41,7 @@ def local_row(*, material='20087853', dist=CATALOG+'_48-S01001', native=True, **
 
 
 def context(*rows):
-    return dict(album=TITLE, artist=ARTIST, catalogs=[CATALOG], trackRows=list(rows))
+    return dict(album=TITLE, artist=ARTIST, native=dict(catalogs=[CATALOG]), trackRows=list(rows))
 
 
 def search(local, packages=None, tracks=None):
@@ -203,3 +203,13 @@ class MoraCatalogTests(unittest.TestCase):
             self.assertEqual(again['match'], ProductMatch.EXACT.value)
             self.assertEqual(again['cacheOrigin'], 'cache')
             self.assertEqual(service.metadata_context(request)['links'], {})
+
+    def test_exact_candidates_prevent_summary_fallback(self):
+        packages, tracks = response_rows()
+        with patch.object(mora, 'best_guess', side_effect=AssertionError('exact evidence must take precedence')):
+            hits = search(context(local_row()), packages, tracks)
+            self.assertEqual(matches(hits), [(hits[1]['url'], ProductMatch.EXACT.value)])
+            duplicate = dict(packages[1], packagePage='https://mora.jp/package/99/other/')
+            other = dict(tracks[1], packagePage=duplicate['packagePage'])
+            hits = search(context(local_row()), packages+[duplicate], tracks+[other])
+            self.assertEqual(matches(hits), [])

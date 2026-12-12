@@ -138,16 +138,16 @@ class AlbumMetaTests(unittest.TestCase):
         raw='moraCallback('+json.dumps(source,ensure_ascii=False)+');'
         params={'provider':'mora','url':url,'field':'description'}
         with patch.object(mora,'metadata',return_value=(source,raw)) as fetch:
-            result=service.candidate(params,{'catalogs':['CAT'],'trackIds':['ID']})
+            result=service.candidate(params,{'native':{'catalogs':['CAT'],'trackIds':['ID']}})
             self.assertEqual(result['meta'],{'description':'紹介','release_date':'2025-11-22','copyright':'(P) 2025 sanapri'})
             self.assertEqual(result['catalogMatches'],['CAT'])
             # Reopen a new service and a new local album: cache hit, local matches recomputed.
-            again=OnlineMetadata(self.lib.data).candidate(dict(params,field='copyright'),{'catalogs':[],'trackIds':[]})
+            again=OnlineMetadata(self.lib.data).candidate(dict(params,field='copyright'),{'native':{'catalogs':[],'trackIds':[]}})
             self.assertEqual(again['raw'],raw);self.assertEqual(again['matchedTracks'],0);self.assertEqual(again['catalogMatches'],[])
             fetch.assert_called_once()
-            service.candidate(dict(params,refresh=True),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,2)
+            service.candidate(dict(params,refresh=True),{'native':{'catalogs':[],'trackIds':[]}});self.assertEqual(fetch.call_count,2)
             # A different remote product may never reuse the first product's cache.
-            service.candidate(dict(params,url='https://mora.jp/package/123/XYZ/'),{'catalogs':[],'trackIds':[]});self.assertEqual(fetch.call_count,3)
+            service.candidate(dict(params,url='https://mora.jp/package/123/XYZ/'),{'native':{'catalogs':[],'trackIds':[]}});self.assertEqual(fetch.call_count,3)
         self.assertEqual(service.cache.load(*cache_key('mora',url))[0].decode(),raw)
         with self.assertRaises(ValueError):cache_key('mora','https://evil.test/package/123/ABC/')
 
@@ -176,7 +176,7 @@ class AlbumMetaTests(unittest.TestCase):
         attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','copyright':'℗ 2025 sanapri','trackCount':1}
         def payload():return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
         # Explicitly construct fixtures so each request owns its response.
-        params={'provider':'apple','url':'1','field':'description'}; local={'catalogs':[],'trackIds':[]}
+        params={'provider':'apple','url':'1','field':'description'}; local={'native':{'catalogs':[],'trackIds':[]}}
         with patch.object(service.adapter('apple').client,'catalog',side_effect=lambda *a:payload()) as fetch:
             result=service.candidate(params,local)
             self.assertEqual(result['meta'],{'release_date':'2025-11-21','copyright':'℗ 2025 sanapri','release_type':'Album'})
@@ -203,7 +203,7 @@ class AlbumMetaTests(unittest.TestCase):
             if path.endswith('l=en-US'):
                 return {'data':[{'id':'1','type':'albums','attributes':{'genreNames':['J-Pop','Music','Anime','j-pop']}}]}
             return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
-        params={'provider':'apple','url':'1','field':'description'};local={'catalogs':[],'trackIds':[]}
+        params={'provider':'apple','url':'1','field':'description'};local={'native':{'catalogs':[],'trackIds':[]}}
         with patch.object(service.adapter('apple').client,'catalog',side_effect=payload) as fetch:
             original=service.candidate(params,local)
             self.assertNotIn('genre',original['meta'])

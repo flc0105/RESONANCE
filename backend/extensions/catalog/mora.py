@@ -199,7 +199,7 @@ def candidate(value, local, *, raw=None, product=None):
     pairs = native_pairs(rows, tracks, lambda row: row[1], lambda track: mora_track_identity(track.get('materialNo')))
     facts = dict(title=data.get('title'), artist=data.get('artistName'),
                  date=data.get('dispStartDate') or '', catalog=data.get('distPartNo') or '',
-                 **audio_spec(data), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
+                 **audio_spec(data), catalogMatches=sorted(set(local.get('native', {}).get('catalogs', []))&remote_catalogs),
                  matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows))
     result = product_preview(facts, tracks, PREVIEW_TRACKS, url=mora_product_url(value),
                              catalogs=sorted(remote_catalogs), raw=raw,

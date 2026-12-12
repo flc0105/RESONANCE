@@ -2,6 +2,7 @@
 import hashlib
 import json
 from ... import album_meta, track_meta, effective_metadata
+from ...metadata_contract import TAG_SOURCE, TAG_RECOMMENDATIONS
 from ..catalog.track_credits import TRACK_FIELDS, cached_isrc_comparison
 from ..catalog.product_facts import ProductFacts
 from ..catalog.results import failure, field_result, FieldStatus
@@ -72,7 +73,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     # Composer and ISRC tag values are suggestions until an overlay is saved.
     missing_tracks = {r['id']: [k for k in fields['track']
                        if k not in (overlays.get(r['id'], {}).get('meta', {})
-                                    if k in ('composer', 'isrc') else effective_tracks[r['id']])]
+                                    if k in TAG_RECOMMENDATIONS else effective_tracks[r['id']])]
                       for r in rows}
     # Display saved associations even when the enabled implementation is unavailable.
     status = {entry['id']: 'bound' if links.get(entry['id']) else 'unbound'
@@ -117,7 +118,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
     actions = {key: action for action, key in TRACK_FIELDS.items()}
     missing_track_keys = {k for keys in missing_tracks.values() for k in keys}
     results = {}
-    if usable:
+    if usable or TAG_SOURCE in policy_sources:
         for scope, needed in (('album', missing_album), ('track', [actions[k] for k in fields['track'] if k in missing_track_keys])):
             if needed:
                 results[scope] = service._batch_metadata({'albumId': aid, 'scope': scope}, cache_only=True,
@@ -131,7 +132,8 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True):
         for p in profile[scope][field]:
             registry=service.metadata.registry
             if registry.is_supplemental(p): continue
-            if p in stored_only: state=(FieldStatus.UNAVAILABLE.value,'config_invalid',cache_failures[p].message)
+            if p == TAG_SOURCE: state=(FieldStatus.MISSING.value,'field_empty','未提供此字段')
+            elif p in stored_only: state=(FieldStatus.UNAVAILABLE.value,'config_invalid',cache_failures[p].message)
             elif p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
             elif not registry.supports(p,scope,field): state=(FieldStatus.UNSUPPORTED.value,'field_unsupported','平台不提供此字段')
             elif not links.get(p): state=(FieldStatus.UNAVAILABLE.value,'not_linked','未关联商品')
@@ -295,5 +297,5 @@ def apply(service, params):
         if counts['album']:
             album_meta.put(c, aid, album['meta'], album['sources'], album_meta.identifiers_for(c, aid))
         if changes:
-            track_meta.save_changes(c, aid, [dict(id=tid, **overlay) for tid, overlay in changes.items()])
+            track_meta.save_changes(c, aid, [dict(id=tid, **overlay) for tid, overlay in changes.items()], service.library.artists.rules.protected)
     return {'albumId': aid, 'counts': counts}

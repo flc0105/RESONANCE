@@ -85,9 +85,9 @@ with tempfile.TemporaryDirectory() as temp:
         library.index_track(c,row)
     service = MetadataManager(library)
     organizer = AlbumOrganizer(library)
-    assert service.metadata_context({'albumId':'a','field':'identifiers'})['qobuzId']=='abc'
+    assert service.metadata_context({'albumId':'a','field':'identifiers'})['native']['qobuzId']=='abc'
     settings=service.get_settings({})
-    assert settings['fieldProviders']['track']['composer']==['apple','mora','qobuz']
+    assert settings['fieldProviders']['track']['composer']==['apple','mora','qobuz','tag']
     registry = service.metadata.registry
     assert provider in registry.ids(role=None)
     descriptor=next(p for p in settings['providerDetails'] if p['id']==provider)
@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory() as temp:
     with patch.object(service.metadata.adapter('apple'),'search',return_value=[{'url':'123'}]) as search:
         assert service.search_metadata({'provider':'apple','albumId':'a','field':'identifiers','keyword':'Album'})==[{'url':'123'}]
         search.assert_called_once()
-    assert service.metadata_context({'albumId':'a','field':'identifiers'})['qobuzId']=='abc'
+    assert service.metadata_context({'albumId':'a','field':'identifiers'})['native']['qobuzId']=='abc'
     organizer.close()
 """
         for provider in ('mora','qobuz','ototoy'):

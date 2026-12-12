@@ -58,7 +58,7 @@ export function batchEditorResult(scope,data,session){
       const raw=row[f.key],values=Array.isArray(raw)?raw:[],value=f.key==='genre'?defaultGenres(values):values
       if(availableTrack(row)&&value.length){
         const source=row.source||result.source
-        edits.push(set(scope,f.key,value,source,row.id));remember(links,source,row.productRef||result.productRef);delete state.candidates[source]
+        edits.push(set(scope,f.key,value,source,row.id));remember(links,source,source===result.source?(row.productRef??result.productRef):row.productRef);delete state.candidates[source]
       }else{
         if(missingTrack(row)&&clearableTrackField(f.key))edits.push(clear(f.key,row.id))
         rows[row.id]=row.fieldResult?.message||(row.matched?'未提供此字段':'未匹配')
