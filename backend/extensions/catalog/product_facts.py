@@ -74,6 +74,14 @@ def same_name(a, b):
     return bool(text(a) and text(a) == text(b))
 
 
+DURATION_TOLERANCE_SECONDS = 3
+
+
+def duration_compatible(a, b):
+    """Known durations in seconds may differ by at most three seconds."""
+    return not (a and b and abs(a-b) > DURATION_TOLERANCE_SECONDS)
+
+
 def audio_compatible(local, remote, *, fields=('bits', 'rate', 'channels'), required=(), number=positive):
     """Compare known like-for-like numeric audio facts; callers choose required evidence."""
     for key in fields:

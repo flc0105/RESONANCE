@@ -1,3 +1,9 @@
+## v0.1.260 — Shared release matching
+
+- Reconstructed v247 + v256–v259: 399 Python tests passed, 37 skipped, 163 subtests passed. Candidate: 402 passed, 37 skipped, 163 subtests passed. Root Node suite: 347/347 both. Three new tests cover unique native identity pairing and candidate precedence, lazy cache evidence, and exact candidates preventing summary fallback. Original business assertions retained; two imports updated to the canonical release matcher.
+- Differential run: 685 identical-input result checks, zero differences and no exception outputs, including actual search handlers with mocked provider responses, partial and complete evidence, cache conflicts and read counts, native duplicates, purchased subsets and duration boundaries. Production library, live APIs, Vite and browser not tested.
+- No frontend, configuration or persistence changes. Incremental ZIP independently checked against reconstructed baseline; apply_rch_patch.py unavailable.
+
 ## v0.1.259 — Shared online catalog facts
 
 - Baseline v247 + v256 + v257 + v258: Python 395 passed, 37 skipped, 159 subtests passed. Candidate: 399 passed, 37 skipped, 163 subtests passed. Root Node suite: 347/347 on both. Four added tests cover shared preview and recording evidence, configured matching independence, audio requirements, and one response decode. Existing business assertions retained; direct mapping test calls moved to the decoded-row API.

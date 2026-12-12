@@ -6,7 +6,7 @@ from ...sources import qobuz_album_id
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
 from ..qobuz_provider.product import display_title, name, tracks
-from .track_credits import search_product_match, unique_product_matches
+from .release_match import search_product_match, unique_product_matches
 from .product_facts import native_track_mapping, product_upc, positive
 from .results import CatalogError
 
@@ -80,13 +80,8 @@ class QobuzMetadata:
                     evidence = dict(hit, catalogs=[aid])
                     if detailed:
                         evidence['raw'] = json.dumps(dict(item, tracks={'items':detailed}))
-                    cached = None
-                    if not complete:
-                        try:
-                            cached = self.candidate(aid, cache_only=True)
-                        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-                            pass
-                    if match := search_product_match(cfg, evidence, local, complete=complete, cached=cached, audio_spec=audio_spec):
+                    if match := search_product_match(cfg, evidence, local, complete=complete,
+                                                     load_cached=lambda: self.candidate(aid, cache_only=True), audio_spec=audio_spec):
                         hit['match'] = match
                 hits.append(hit)
             except (ValueError, KeyError, TypeError, AttributeError):
