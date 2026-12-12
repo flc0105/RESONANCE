@@ -1,3 +1,10 @@
+## v0.1.264 — Shared product projection and presentation
+
+- Baseline: original v247 + v256–v260 + v262 restore + v263; 349 project files verified byte-for-byte against the previous accepted development tree. v261 and v248–v255 excluded. Python: 408 passed, 37 skipped, 165 subtests passed; Node root suite: 349/349. Targeted Python suite: 64 passed, 45 subtests passed. Previous baseline: 407 Python passed, 37 skipped and 349 Node passed.
+- Native search/detail regression: Apple declared count and Qobuz returned count remain distinct, absent track titles retain source semantics, full raw payload and identifiers retained; four built-in providers and custom JSON provider exercise the same detail projection. Existing matching and cache-only batch assertions retained. Missing shared matching module incident test still passes.
+- Cumulative differential against v247: all 685 product/matching outputs identical. Original UI strings and action callbacks preserved; existing frontend assertions moved to the shared component, not changed to accept different displayed values. Node tests exercise formatting and panel behavior. Vite build attempted but unavailable because vite is not installed in this environment; browser and live library/API not verified.
+- Incremental ZIP CRC and independent overlay checked; no deletions. Dedicated patch-check script not present in supplied project/context; independent byte comparison used.
+
 ## v0.1.263 — Boundary fixes and cache-read failure regression
 
 - Implementation baseline: v247 + v256–v260, with the original v260 release_match.py restored (v262). v261 is not a prerequisite. 407 Python tests passed, 37 skipped, 165 subtests passed; root Node tests 349/349. Baseline v260 previously verified 402 Python passed and 347 Node passed.

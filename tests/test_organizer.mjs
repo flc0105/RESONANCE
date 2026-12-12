@@ -13,6 +13,8 @@ await loadExtensions()
 const root='../frontend/src/extensions/organizer/'
 const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),'utf8')
 const panel=await readFile(new URL(root+'../shared/catalog/MetadataPanel.vue',import.meta.url),'utf8')
+const productFacts=await readFile(new URL(root+'../shared/catalog/ProductFacts.vue',import.meta.url),'utf8')
+const productPresentation=new Function('defineProps','ProductMatch',productFacts.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')+'\nreturn {explicitAudioSpec,matchLabel,catalogAudioSpec}')(()=>{},ProductMatch)
 const css=await readFile(new URL(root+'../shared/catalog/organizer.css',import.meta.url),'utf8')
 const ref=value=>({value})
 const confirmationSource=await readFile(new URL('../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
@@ -34,7 +36,7 @@ function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},se
     }}}
   if(code===panel){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('organizer',action,params,signal)})}
   const script=code.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-  const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,moraSpec,matchLabel,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
+  const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
   const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))
   return {state,calls,events,mount:()=>mount(),dispose:()=>dispose()}
 }
@@ -68,25 +70,25 @@ test('Organizer year query and raw data download are shared',async()=>{
 })
 test('floating notice and unknown mora spec preserved',()=>{
   assert.match(css,/\.organizer \.org-toast\{position:fixed;/);assert.doesNotMatch(css,/\.org-toast\{position:sticky/)
-  const {state}=fixture(panel);assert.equal(state.moraSpec({bits:null,rate:44100}),'位深未知 / 44100 Hz');assert.equal(state.moraSpec({bits:16,rate:44100}),'16 bit / 44100 Hz');assert.equal(state.moraSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
-  assert.equal(state.moraSpec({codec:'AAC-LC',bitrate:320000,bits:null,rate:44100}),'AAC-LC 320 kbps / 44100 Hz')
-  assert.equal(state.moraSpec({codec:'FLAC',bits:24,rate:48000}),'FLAC 24 bit / 48000 Hz')
-  assert.equal(state.moraSpec({codec:null,bits:null,rate:44100}),'格式未知 位深未知 / 44100 Hz')
-  assert.equal(state.matchLabel({match:ProductMatch.EXACT}),'Exact Match');assert.equal(state.matchLabel({match:ProductMatch.BEST_GUESS}),'Best Guess');assert.equal(state.matchLabel({}),'')
-  assert.match(panel,/metadata\.catalog\?\?metadata\.catalogs\.join/)
+  assert.equal(productPresentation.explicitAudioSpec({bits:null,rate:44100}),'位深未知 / 44100 Hz');assert.equal(productPresentation.explicitAudioSpec({bits:16,rate:44100}),'16 bit / 44100 Hz');assert.equal(productPresentation.explicitAudioSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
+  assert.equal(productPresentation.explicitAudioSpec({codec:'AAC-LC',bitrate:320000,bits:null,rate:44100}),'AAC-LC 320 kbps / 44100 Hz')
+  assert.equal(productPresentation.explicitAudioSpec({codec:'FLAC',bits:24,rate:48000}),'FLAC 24 bit / 48000 Hz')
+  assert.equal(productPresentation.explicitAudioSpec({codec:null,bits:null,rate:44100}),'格式未知 位深未知 / 44100 Hz')
+  assert.equal(productPresentation.matchLabel({match:ProductMatch.EXACT}),'Exact Match');assert.equal(productPresentation.matchLabel({match:ProductMatch.BEST_GUESS}),'Best Guess');assert.equal(productPresentation.matchLabel({}),'')
+  assert.match(productFacts,/item\.catalog\?\?item\.catalogs\.join/)
 })
 test('matching tags stay inside both product titles and exact uses theme green',()=>{
-  for(const item of ['metadata','c']){
-    const title=panel.match(new RegExp('<strong class="org-product-title"><span>[^<]+</span><small v-if="matchLabel\\('+item+'\\)"[^>]+>[^<]+</small></strong>'))
-    assert.ok(title);assert.ok(title[0].includes(item+'.match===ProductMatch.EXACT'))
-  }
-  assert.match(panel,/\.org-product-title\{display:flex;align-items:center;/)
-  assert.match(panel,/\.org-match-tag\.org-match-exact\{color:var\(--green\)/)
+  assert.match(panel,/<ProductFacts :item="metadata" :descriptor="descriptor" detail>/)
+  assert.match(panel,/<ProductFacts :item="c" :descriptor="descriptor"\/>/)
+  const title=productFacts.match(/<strong class="org-product-title">[\s\S]*?<small v-if="matchLabel\(item\)"[^>]+>[^<]+<\/small><\/strong>/)
+  assert.ok(title);assert.ok(title[0].includes('item.match===ProductMatch.EXACT'))
+  assert.match(productFacts,/\.org-product-title\{display:flex;align-items:center;/)
+  assert.match(productFacts,/\.org-match-tag\.org-match-exact\{color:var\(--green\)/)
 })
 test('already-organized files are labeled unchanged',()=>assert.match(source,/f\.unchanged\?'无需移动':f\.copy\?'复制':'移动'/))
 
 test('download uses raw text and provider filename without executing JSONP',async()=>{
-  const fn=panel.slice(panel.indexOf('function downloadMetadata()'),panel.indexOf('function moraSpec('))
+  const fn=panel.slice(panel.indexOf('function downloadMetadata()'),panel.indexOf('const candidateYear='))
   for(const [format,raw,filename] of [['jsonp','moraCallback({"title":"テスト"});','packageMeta.jsonp'],['json','{"data":[]}\n','123.json']]){
     let blob,clicked=false,removed=false,revoked=false
     const link={click(){clicked=true},remove(){removed=true}}

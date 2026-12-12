@@ -249,6 +249,44 @@ class ProductDetailsTests(unittest.TestCase):
                 r=svc.candidate({'provider':'qobuz','url':AID},context(local_track(1),local_track(2,rate=48000)))
                 self.assertEqual(r['match'],'best_guess');self.assertEqual(r['rate'],96000);call.assert_not_called()
 
+    def test_native_search_and_detail_share_facts_preserving_counts_and_raw(self):
+        # Search summaries and detail lists have deliberately different count semantics.
+        data = apple()
+        album = data['data'][0]
+        album['attributes'].update(trackCount=3, releaseDate='2024-01-02')
+        album['relationships']['tracks']['data'][0]['attributes']['name'] = ''
+        raw = json.dumps(data, ensure_ascii=False, indent=2)
+        adapter = AppleMetadata()
+        with patch.object(adapter.client, 'catalog', return_value={'results': {'albums': {'data': [album]}}}):
+            hit = adapter.search('Album')[0]
+        detail = adapter.candidate('123', raw=raw)
+        for key in ('title', 'artist', 'date', 'audioQuality', 'upc', 'firstIsrc'):
+            self.assertEqual(hit[key], detail[key], key)
+        self.assertEqual((hit['tracks'], detail['tracks'], detail['trackTitles']), (3, 3, ['', 'Song 1']))
+        self.assertEqual((detail['catalogs'], detail['filename'], detail['format'], detail['raw']),
+                         (['123'], '123.json', 'json', raw))
+        self.assertNotIn('catalog', detail)
+        self.assertNotIn('raw', hit)
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = OnlineMetadata(Path(directory)).adapter('qobuz')
+            adapter.connection.save_settings(CFG)
+            data = qobuz()
+            data.update(tracks_count=3, release_date_original='2024-01-02')
+            data['tracks']['items'][0].pop('title')
+            raw = json.dumps(data, ensure_ascii=False, indent=2).encode()
+            with patch('backend.extensions.catalog.qobuz.Client') as factory:
+                factory.return_value.__enter__.return_value.search.return_value = [data]
+                hit = adapter.search('Album')[0]
+            with patch.object(adapter.cache, 'load', return_value=(data, raw, {}, 'cache')):
+                detail = adapter.candidate(AID, cache_only=True)
+            for key in ('title', 'artist', 'date', 'bits', 'rate', 'codec', 'upc', 'firstIsrc'):
+                self.assertEqual(hit[key], detail[key], key)
+            self.assertEqual((hit['tracks'], detail['tracks'], detail['trackTitles']), (3, 2, [None, 'Song 1']))
+            self.assertEqual((detail['catalogs'], detail['filename'], detail['format'], detail['raw'], detail['cacheOrigin']),
+                             ([AID], AID+'.json', 'json', raw.decode(), 'cache'))
+            self.assertNotIn('catalog', detail)
+            self.assertNotIn('raw', hit)
+
     def test_shared_track_facts_keep_preview_and_recording_evidence(self):
         from backend.extensions.catalog import mora, ototoy
         from backend.extensions.catalog.product_facts import product_track_rows

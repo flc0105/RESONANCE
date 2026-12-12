@@ -9,10 +9,10 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 from ...audio_info import tag_fields
 from ...sources import mora_track_identity, mora_local_track_id
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
-from .product_facts import TrackMapping, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
+from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, DURATION_TOLERANCE_SECONDS
 
 # Native response fields; user-defined matching paths are independent.
-PREVIEW_TRACKS = TrackMapping({'title':['title','musicTitle']})
+PREVIEW_TRACKS = TrackMapping({'title':['title','musicTitle']}, title_fallback='')
 
 
 PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})
@@ -222,12 +222,13 @@ def candidate(value, local, *, raw=None):
     tracks = [t for t in (data.get('trackList') or []) if isinstance(t, dict)]
     rows = local_evidence(local)
     pairs = native_pairs(rows, tracks, lambda row: row[1], lambda track: mora_track_identity(track.get('materialNo')))
-    result = dict(url=product_url(value), raw=raw, filename='packageMeta.jsonp', format='jsonp', title=data.get('title'), artist=data.get('artistName'),
-                date=data.get('dispStartDate') or '', catalog=data.get('distPartNo') or '',
-                tracks=len(tracks), **audio_spec(data),
-                catalogs=sorted(remote_catalogs), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
-                matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows),
-                trackTitles=[title or '' for title in PREVIEW_TRACKS.titles(tracks)])
+    facts = dict(title=data.get('title'), artist=data.get('artistName'),
+                 date=data.get('dispStartDate') or '', catalog=data.get('distPartNo') or '',
+                 **audio_spec(data), catalogMatches=sorted(set(local.get('catalogs', []))&remote_catalogs),
+                 matchedTracks=len(pairs), localTracks=sum(bool(identity) for _, identity in rows))
+    result = product_preview(facts, tracks, PREVIEW_TRACKS, url=product_url(value),
+                             catalogs=sorted(remote_catalogs), raw=raw,
+                             filename='packageMeta.jsonp', raw_format='jsonp')
     if match := classify_release(len(rows), pairs, lambda row, track: pair_compatible(row[0], track, result)):
         result['match'] = match
     return result
