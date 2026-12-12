@@ -500,16 +500,33 @@ test('parallel association requests keep per-provider results and commit only co
  }finally{dispose()}
 })
 
-test('30-second timeout releases only its provider, retry preserves original URL and ignores late result',async()=>{
+test('120-second timeout releases only its provider, retry preserves original URL and ignores late result',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue'),timers=new Map(),calls=[];let mount,dispose,next=0,late,attempt=0
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},setTimeout:(fn,ms)=>{timers.set(++next,{fn,ms});return next},clearTimeout:id=>timers.delete(id),defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'mora'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,p,signal)=>{calls.push({action,p,signal});if(action==='metadata.context')return {artist:'A',album:'B',providers:['mora','apple'],links:{}};if(p.provider==='mora'&&++attempt===1)return new Promise(resolve=>late=resolve);return {url:p.url,productRef:p.url}}},'provider,busy,anyBusy,metadata,notice,retryNotice,retryCurrent,error,fetchMetadata,switchProvider,associationChanges')
  try{
-  await mount();const first=vm.fetchMetadata('slow',true),deadline=[...timers.values()].find(t=>t.ms===30000);assert.ok(deadline)
+  await mount();const first=vm.fetchMetadata('slow',true),deadline=[...timers.values()].find(t=>t.ms===120000);assert.ok(deadline)
   await vm.switchProvider('apple');await vm.fetchMetadata('apple-id');assert.equal(vm.metadata.value.url,'apple-id')
-  deadline.fn();await first;assert.equal(calls.find(c=>c.p.url==='slow').signal.aborted,true);assert.equal(vm.anyBusy.value,false);assert.match(vm.notice.value,/30 秒/);assert.equal(vm.metadata.value.url,'apple-id')
+  deadline.fn();await first;assert.equal(calls.find(c=>c.p.url==='slow').signal.aborted,true);assert.equal(vm.anyBusy.value,false);assert.match(vm.notice.value,/120 秒/);assert.equal(vm.metadata.value.url,'apple-id')
   await vm.retryNotice.value();assert.equal(vm.provider.value,'mora');assert.deepEqual(calls.at(-1).p,{albumId:'a',field:'identifiers',initialProvider:'mora',provider:'mora',url:'slow',refresh:true});assert.equal(vm.metadata.value.url,'slow');assert.equal(vm.error.value,'')
   late({url:'late',productRef:'late'});await Promise.resolve();await Promise.resolve();assert.equal(vm.metadata.value.url,'slow');assert.deepEqual(vm.associationChanges.value,{apple:'apple-id',mora:'slow'})
  }finally{dispose()}
+})
+
+test('all three catalog providers share the 120-second Search and Fetch deadline',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue')
+ for(const provider of ['apple','mora','qobuz']){
+  for(const action of [MetadataAction.SEARCH,MetadataAction.FETCH]){
+   const timers=new Map();let mount,dispose,next=0,signal,finish
+   const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},setTimeout:(fn,ms)=>{timers.set(++next,{fn,ms});return next},clearTimeout:id=>timers.delete(id),defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:provider}}),defineEmits:()=>()=>{},dispatch:async(ext,a,p,s)=>{if(a===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['apple','mora','qobuz'],links:{}};assert.equal(a,action);assert.equal(p.provider,provider);signal=s;return new Promise(resolve=>finish=resolve)}},'request,anyBusy,notice')
+   try{
+    await mount();const result=vm.request(action,{provider,...(action===MetadataAction.SEARCH?{keyword:'B'}:{url:'fixture'})})
+    assert.deepEqual([...timers.values()].map(t=>t.ms),[120000]);assert.equal(signal.aborted,false);assert.equal(vm.anyBusy.value,true)
+    if(action===MetadataAction.SEARCH){finish([]);assert.deepEqual(await result,[]);assert.equal(signal.aborted,false)}
+    else{[...timers.values()][0].fn();assert.equal(await result,null);assert.equal(signal.aborted,true);assert.match(vm.notice.value,/120 秒/)}
+    assert.equal(vm.anyBusy.value,false);assert.ok(![...timers.values()].some(t=>t.ms===120000))
+   }finally{dispose()}
+  }
+ }
 })
 
 test('closing the panel aborts every concurrent lookup without late state or toast',async()=>{

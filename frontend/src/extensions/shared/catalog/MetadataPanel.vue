@@ -43,6 +43,7 @@ const searchOptions=computed(()=>{
   const title=(local.value?.album||'').trim(),artist=(local.value?.artist||'').trim()
   return [{label:'专辑名',term:title},{label:'专辑艺人',term:artist},{label:'专辑艺人 + 专辑名',term:[artist,title].filter(Boolean).join(' ')}]
 })
+const lookupTimeoutSeconds=120
 const controller=new AbortController();let noticeTimer=null,noticeVersion=0
 const valid=()=>!controller.signal.aborted
 // Capture the caller's request function: staged saves outlive this dialog.
@@ -82,7 +83,7 @@ async function request(action,params,retry=null){
     const deadline=new Promise((_,reject)=>{
       abort=()=>{child.abort();reject(new Error('请求已取消'))}
       controller.signal.addEventListener('abort',abort,{once:true})
-      timer=setTimeout(()=>{reject(new Error('请求超时（30 秒）'));child.abort()},30000)
+      timer=setTimeout(()=>{reject(new Error(`请求超时（${lookupTimeoutSeconds} 秒）`));child.abort()},lookupTimeoutSeconds*1000)
     })
     return await Promise.race([call(action,params,child.signal),deadline])
   }catch(e){

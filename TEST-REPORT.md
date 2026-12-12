@@ -1,3 +1,8 @@
+## v0.1.281 — Shared catalog lookup deadline
+
+- Node focused album metadata tests: 75/75 passed; root Node suite: 359/359 passed. Simulated timers cover Search and Fetch on Apple Music, mora and Qobuz, 120,000 ms deadline, cancellation, successful response cleanup, per-provider isolation, retry with original parameters and rejection of late responses. Changed Vue script and test JavaScript syntax checks passed.
+- Vite build attempted; unavailable (vite not found). Live provider requests and browser UI not tested. Python suite not rerun because backend files are unchanged. Provider HTTP timeouts, retry policy and downloads unchanged.
+
 ## v0.1.280 — Original product diagnostics and dropdown tabs
 
 - Replayed all 13 affected albums (102 tracks) from the user-provided read-only diagnostic output through the actual mora diagnostic function using reconstructed native tag and cached-track facts: 70 identity-only tracks (11 albums), 30 audio-spec conflicts (one fripSide album), two unmatched tracks (HIKARI and Greatest Works Of Art). Album counts overlap. The replay is not a live-library test. Original identities and actual paired remote materialNo values remain visible; unmatched linked values are null.
