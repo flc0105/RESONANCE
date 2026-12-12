@@ -1,6 +1,8 @@
 """Core extension discovery, management and explicit JSON action dispatch."""
-from flask import jsonify, request
 from importlib import import_module
+from pathlib import Path
+import json
+import re
 from .state import ExtensionState
 
 
@@ -11,21 +13,39 @@ def service_factory(module, name):
     return create
 
 
-EXTENSIONS = {
-    'demo': service_factory('.demo', 'DemoService'),
-    'integrity': service_factory('.integrity.service', 'IntegrityScanner'),
-    'mora': service_factory('.mora.service', 'MoraScanner'),
-    'apple-artist-artwork': service_factory('.apple_artist_artwork', 'AppleArtistArtwork'),
-    'qobuz': service_factory('.qobuz.service', 'QobuzDownloader'),
-    'organizer': service_factory('.organizer.service', 'AlbumOrganizer'),
-    'metadata-manager': service_factory('.metadata_manager.service', 'MetadataManager'),
-    'online-lyrics': service_factory('.online_lyrics.service', 'OnlineLyrics'),
-    'flac-manager': service_factory('.flac_manager.actions', 'FlacManager'),
-}
+def discover_extensions(root=None):
+    root = Path(root) if root is not None else Path(__file__).parent
+    entries = []
+    for path in sorted([*root.glob('*.extension.json'), *root.glob('*/extension.json')]):
+        try:
+            spec = json.loads(path.read_text(encoding='utf-8'))
+            id, module, name = spec['id'], spec['module'], spec['factory']
+            if not re.fullmatch(r'[a-z][a-z0-9-]*', id) or not re.fullmatch(r'\.[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*', module) or not name.isidentifier():
+                raise ValueError('Invalid extension declaration')
+            target = root.joinpath(*module[1:].split('.'))
+            if not (target.with_suffix('.py').is_file() or (target/'__init__.py').is_file()):
+                continue  # physically removed implementation
+            entries.append((int(spec.get('order', 100)), id, service_factory(module, name)))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            # A malformed installed declaration is visible as an isolated initialization error.
+            id = (path.parent.name if path.name == 'extension.json' else path.name.split('.')[0]).replace('_', '-')
+            def invalid(library, reason=str(exc)):
+                raise ValueError(reason)
+            entries.append((100, id, invalid))
+    factories = {}
+    for _, id, factory in sorted(entries, key=lambda item: item[:2]):
+        if id in factories:
+            def duplicate(library):
+                raise ValueError('Duplicate extension ID')
+            factories[id] = duplicate
+        else:
+            factories[id] = factory
+    return factories
 
 
 def register_extensions(app, library):
-    state = ExtensionState(library.data / 'extensions.json', EXTENSIONS, library)
+    from flask import jsonify, request
+    state = ExtensionState(library.data / 'extensions.json', discover_extensions(), library)
 
     @app.get('/api/extensions')
     def extension_list():

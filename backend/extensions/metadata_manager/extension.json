@@ -1,0 +1,6 @@
+{
+  "id": "metadata-manager",
+  "module": ".metadata_manager.service",
+  "factory": "MetadataManager",
+  "order": 60
+}

@@ -3,7 +3,7 @@ export const ID='flac-manager'
 const label='管理 FLAC'
 const nonempty=value=>typeof value==='string'&&value.length>0
 export default {
-  id:ID,name:'FLAC Manager',
+  id:ID,order:80,name:'FLAC Manager',
   actions:[
     {id:'album',mount:Mount.ALBUM_ACTIONS,pageContext:c=>({scope:'album',album:c.albumId})},
     {id:'track',mount:Mount.TRACK_ACTIONS,when:c=>c?.track?.codec==='FLAC'&&c.track.available!==0,pageContext:c=>({scope:'track',id:c.trackId})},

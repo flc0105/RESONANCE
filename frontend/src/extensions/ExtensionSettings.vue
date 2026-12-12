@@ -14,7 +14,7 @@ function stateLabel(item){
 }
 </script>
 <template>
-  <SettingsPanel title="插件管理">
+  <SettingsPanel v-if="management?.length||managing||managementError" title="插件管理">
     <div v-if="management?.length" class="extension-list" :aria-busy="managing">
       <div v-for="item in management" :key="item.id" class="extension-row">
         <span class="extension-symbol"><Puzzle class="ic"/></span>
@@ -24,7 +24,6 @@ function stateLabel(item){
       </div>
     </div>
     <p v-else-if="managing" class="muted" role="status">正在加载…</p>
-    <p v-else-if="management" class="muted">暂无插件</p>
     <p v-if="management?.some(item=>item.configError)" class="error-text" role="alert">{{management.find(item=>item.configError).error}}</p>
     <p v-if="management?.some(item=>item.enabled&&extensionLoadError(item.id))" class="error-text" role="alert">部分插件界面加载失败，请重新加载页面。</p>
     <div v-if="managementError" class="extension-error"><p class="error-text" role="alert">{{managementError}}</p><button class="btn" :disabled="managing" @click="manage()">重试</button></div>

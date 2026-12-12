@@ -1,4 +1,4 @@
-"""Source library index. Original writes are isolated in the explicit FLAC Manager."""
+"""Source library index and library-scoped operations."""
 import hashlib, json, os, re, sqlite3, unicodedata, threading, stat
 from pathlib import Path, PurePosixPath
 from contextlib import contextmanager

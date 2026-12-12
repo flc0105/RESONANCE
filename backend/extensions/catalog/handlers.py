@@ -38,16 +38,24 @@ def create_adapter(name, data_dir):
     return _invoke(_ADAPTERS[name], data_dir)
 
 
-def register_handler(name, method):
+def register_handler(name, method, *, track_filter=None, settings=None):
     if name in _HANDLERS or not callable(method):
         raise ValueError('无效或重复 Handler: '+name)
-    _HANDLERS[name] = update_wrapper(partial(_invoke, method), method)
+    handler = update_wrapper(partial(_invoke, method), method)
+    handler.track_filter = track_filter
+    handler.settings = settings
+    _HANDLERS[name] = handler
 
 
 def resolve_handler(name):
     if name not in _HANDLERS:
         raise ValueError('未注册 Handler: '+str(name))
     return _HANDLERS[name]
+
+
+def metadata_capability(cfg, name):
+    handler = cfg.get('handlers', {}).get('metadata')
+    return getattr(resolve_handler(handler), name, None) if handler else None
 
 
 def _mora_cache(ref):
@@ -84,9 +92,14 @@ for _name, (_module, _entry) in {
     'qobuz.title': ('..qobuz_provider.product', 'display_title'),
     'qobuz.position': ('..qobuz_provider.product', 'track_pos'),
     'mora.search': ('.mora', 'catalog_search'), 'mora.metadata': ('.mora', 'catalog_candidate'),
-    'apple.search': ('.apple', 'catalog_search'), 'apple.metadata': ('.apple', 'catalog_candidate'),
-    'qobuz.search': ('.qobuz', 'catalog_search'), 'qobuz.metadata': ('.qobuz', 'catalog_candidate'),
+    'apple.search': ('.apple', 'catalog_search'),
+    'qobuz.search': ('.qobuz', 'catalog_search'),
     'apple.album_en': ('.apple', 'album_en'), 'apple.tracks_en': ('.apple', 'tracks_en'),
     'ototoy.search': ('.ototoy', 'search'), 'ototoy.metadata': ('.ototoy', 'candidate'), 'ototoy.description': ('.ototoy', 'description'),
 }.items():
     register_handler(_name, partial(_call_implementation, _module, _entry))
+
+register_handler('apple.metadata', partial(_call_implementation, '.apple', 'catalog_candidate'),
+                 track_filter=partial(_call_implementation, '.apple', 'song_rows'))
+register_handler('qobuz.metadata', partial(_call_implementation, '.qobuz', 'catalog_candidate'),
+                 settings=('qobuz', partial(_call_implementation, '.qobuz', 'catalog_settings')))

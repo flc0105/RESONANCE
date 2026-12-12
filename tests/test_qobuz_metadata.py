@@ -34,7 +34,7 @@ class MetadataTests(unittest.TestCase):
         self.state=ExtensionState(self.lib.data/'extensions.json',{'metadata-manager':MetadataManager,'qobuz':QobuzDownloader},self.lib)
         self.addCleanup(lambda:self.state.set_enabled('qobuz',False));self.addCleanup(lambda:self.state.set_enabled('metadata-manager',False))
         self.call=lambda action,params={}:self.state.dispatch('metadata-manager',action,params)
-        self.call('qobuz.settings.save',CFG)
+        self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':CFG})
         profile=self.call('settings.get')['profile']
         profile['album']['release_date']=['qobuz']
         self.call('settings.save',{'profile':profile})
@@ -66,7 +66,7 @@ class MetadataTests(unittest.TestCase):
             refreshed=self.call('metadata.fetch',dict(self.params,refresh=True))
             self.assertEqual(refreshed['meta'],{'release_date':'2021-10-13','copyright':'(P) 2021 Sony Music Labels Inc.'})
             self.assertEqual(self.call('metadata.fetch',self.params)['meta'],refreshed['meta']);self.assertEqual(client.catalog.call_count,2)
-        self.call('qobuz.settings.save',{'token':'new-token'})
+        self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':{'token':'new-token'}})
         self.state.set_enabled('qobuz',True)
         self.assertEqual(self.state.dispatch('qobuz','settings.get',{})['has_token'],True)
         self.assertEqual(self.state.services['qobuz'].connection.snapshot()['token'],'new-token')
@@ -76,7 +76,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_missing_credentials_point_to_plugin_management_without_network(self):
         self.state.set_enabled('qobuz',False)
-        self.call('qobuz.settings.save',{'token':''})
+        self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':{'token':''}})
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             for action,params in [('metadata.search',dict(self.params,keyword='TK')),('metadata.fetch',dict(self.params,refresh=True))]:
                 with self.assertRaisesRegex(ValueError,'插件管理.*Metadata Manager.*Qobuz 连接设置'):
@@ -96,11 +96,11 @@ class MetadataTests(unittest.TestCase):
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=response()
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'online');factory.assert_called_once()
-        self.call('qobuz.settings.save',{'token':'other'})
+        self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':{'token':'other'}})
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=response('different')
             self.assertEqual(self.call('metadata.fetch',self.params)['meta']['description'],'different');factory.assert_called_once()
-        self.call('qobuz.settings.save',{'token':''})
+        self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':{'token':''}})
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache');factory.assert_not_called()
 

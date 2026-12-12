@@ -50,10 +50,7 @@ class MetadataManager:
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
                         MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
                         MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
-                        MetadataAction.QOBUZ_SETTINGS_GET: lambda params: self.metadata.adapter('qobuz').connection.get_settings(params),
-                        MetadataAction.QOBUZ_SETTINGS_SAVE: lambda params: self.metadata.adapter('qobuz').connection.save_settings(params),
-                        MetadataAction.QOBUZ_SETTINGS_DISCOVER: lambda params: self.metadata.adapter('qobuz').connection.discover(params),
-                        MetadataAction.QOBUZ_SETTINGS_TEST: lambda params: self.metadata.adapter('qobuz').connection.test_connection(params)}
+                        MetadataAction.PROVIDER_SETTINGS: self.metadata.settings}
 
     def close(self):
         pass  # Registry drains synchronous requests before closing.
@@ -76,8 +73,9 @@ class MetadataManager:
             registry = self.metadata.registry
             field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)] + ([TAG_SOURCE] if field in TAG_FIELDS[scope] else [])
                                       for field in fields} for scope, fields in FIELD_KEYS.items()}
+            details = registry.describe(role=None, include_settings=True)
             return {'profile': profile, 'fieldProviders': field_providers,
-                    'factoryProfile': POLICY_PRESET, 'providerDetails': registry.describe(role=None), 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
+                    'factoryProfile': POLICY_PRESET, 'providerDetails': details, 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
 
     def save_settings(self, params):
         with self.lock:

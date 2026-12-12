@@ -1,7 +1,7 @@
 import {Mount} from '../../extension-contracts.js'
 const trackInfo=()=>import('./DemoDialog.vue')
 export default {
-  id:'demo',
+  id:'demo',order:0,
   name:'Demo',
   actions:[{
     id:'track-info',

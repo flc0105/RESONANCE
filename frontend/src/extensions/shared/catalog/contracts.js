@@ -1,4 +1,4 @@
-import contract from '../../../../../contracts/catalog.json' with {type:'json'}
+import contract from '../../../../../backend/extensions/catalog/contract.json' with {type:'json'}
 
 export const FieldStatus=Object.freeze(contract.fieldStatus)
 export const ProductMatch=Object.freeze(contract.productMatch)

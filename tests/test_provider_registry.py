@@ -99,7 +99,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert detect_source({MORA_MARKER:['10006001']},'Album/q.flac')=='mora'
     assert 'qobuz' not in service.metadata._adapters
     if provider=='qobuz':
-        action = lambda: service.actions[MetadataAction.QOBUZ_SETTINGS_GET]({})
+        action = lambda: service.actions[MetadataAction.PROVIDER_SETTINGS]({'provider':'qobuz','action':'settings.get','params':{}})
     else:
         action = lambda: service.search_metadata({'provider':provider,'albumId':'a','field':'description','keyword':'Album'})
     try:
@@ -248,13 +248,13 @@ with tempfile.TemporaryDirectory() as d:
             connection=Mock()
             with patch.dict(handlers._ADAPTERS,{'qobuz':Mock(return_value=SimpleNamespace(connection=connection))}):
                 factory=handlers._ADAPTERS['qobuz']
-                for action,method in ((MetadataAction.QOBUZ_SETTINGS_GET,'get_settings'),
-                                      (MetadataAction.QOBUZ_SETTINGS_SAVE,'save_settings'),
-                                      (MetadataAction.QOBUZ_SETTINGS_DISCOVER,'discover'),
-                                      (MetadataAction.QOBUZ_SETTINGS_TEST,'test_connection')):
+                for action,method in ((SettingsAction.GET,'get_settings'),
+                                      (SettingsAction.SAVE,'save_settings'),
+                                      (SettingsAction.DISCOVER,'discover'),
+                                      (SettingsAction.TEST,'test_connection')):
                     params={'fixture':method}
                     expected=getattr(connection,method).return_value
-                    self.assertIs(service.actions[action](params),expected)
+                    self.assertIs(service.actions[MetadataAction.PROVIDER_SETTINGS]({'provider':'qobuz','action':action,'params':params}),expected)
                     getattr(connection,method).assert_called_once_with(params)
                 factory.assert_called_once_with(library.data)
 

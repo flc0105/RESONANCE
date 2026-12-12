@@ -1,0 +1,6 @@
+{
+  "id": "flac-manager",
+  "module": ".flac_manager.actions",
+  "factory": "FlacManager",
+  "order": 80
+}

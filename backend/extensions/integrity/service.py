@@ -146,6 +146,8 @@ def scan_batch(library, tracks, executable, stop, on_row=None):
         try:
             path = library.path(t)
             snapshot = read(path)
+            if sum(b.code==4 for b in snapshot.blocks)>1:
+                raise ValueError('Multiple VORBIS COMMENT blocks')
             info = streaminfo(snapshot.blocks[0])
             row['header'] = 'passed'
             row['md5'] = info['audio_md5']
