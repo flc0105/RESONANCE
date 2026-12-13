@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 from backend.library.service import Library
 from backend.metadata import album as album_meta, track as track_meta
-from backend.library.indexes.artists import ArtistRules
+from backend.library.artists.rules import ArtistRules
 
 
 class IdentityLifecycleTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class IdentityLifecycleTests(unittest.TestCase):
         key,raw=self.artwork(old,'red',73)
         self.lib.artists.set_pin(old,True); self.lib.artists.set_pin(old,True,'composer')
         self.add('a','a','優里'); new=self.artist('優里')
-        self.assertFalse(self.lib.queries.facets('artist',q='yuuri'))
+        self.assertFalse(self.lib.artist_queries.facets('artist',q='yuuri'))
         preview=self.lib.settings.set_artist_aliases(new,['yuuri'])['merge_plan']
         self.assertEqual(preview['groups'][0]['sources'][0]['tracks'],0)
         self.assertEqual(preview['groups'][0]['presentation'],old)
@@ -51,8 +51,8 @@ class IdentityLifecycleTests(unittest.TestCase):
             self.assertTrue(self.lib.artists.require(c,new)['pinned'])
             self.assertTrue(c.execute('SELECT 1 FROM composer_pins WHERE artist_id=?',(new,)).fetchone())
         self.add('b','b','YUURI',composer='Yuuri')
-        self.assertEqual(self.lib.queries.facets('artist',q='yuuri')[0]['id'],new)
-        self.assertEqual(self.lib.queries.facets('composer',q='yuuri')[0]['id'],new)
+        self.assertEqual(self.lib.artist_queries.facets('artist',q='yuuri')[0]['id'],new)
+        self.assertEqual(self.lib.artist_queries.facets('composer',q='yuuri')[0]['id'],new)
         self.lib.settings.set_artist_aliases(new,[])
         self.lib.artist_artwork.prune()
         self.assertEqual(self.lib.artist_artwork.original(old)[0].read_bytes(),raw)
@@ -95,9 +95,9 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.assertEqual(rules.canonical('エメ'),'Aimer')
         self.assertEqual(rules.canonical('Cafe\u0301'),'Café')
         self.assertEqual(ArtistRules(rules.config).config,rules.config)
-        self.assertEqual(self.lib.queries.facets('artist',q='aimer')[0]['id'],target)
-        self.assertEqual(self.lib.queries.facets('artist',q='aimer')[0]['count'],2)
-        self.assertEqual(self.lib.queries.facets('composer',q='aimer')[0]['id'],target)
+        self.assertEqual(self.lib.artist_queries.facets('artist',q='aimer')[0]['id'],target)
+        self.assertEqual(self.lib.artist_queries.facets('artist',q='aimer')[0]['count'],2)
+        self.assertEqual(self.lib.artist_queries.facets('composer',q='aimer')[0]['id'],target)
         self.assertEqual(self.lib.artist_artwork.original(target)[0].read_bytes(),raw)
         with self.lib.database.connect() as c:
             self.assertEqual(self.lib.artist_artwork.presentation(c,target,key)['x'],36)
@@ -110,7 +110,7 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.assertEqual(p['groups'][0]['sources'][0]['id'],old)
         self.lib.settings.set_artist_aliases(target,['aimer'],{'signature':p['signature']})
         self.lib=Library(self.base/'data',self.base/'config.json')
-        self.assertEqual(self.lib.queries.facets('artist',q='aimer')[0]['count'],2)
+        self.assertEqual(self.lib.artist_queries.facets('artist',q='aimer')[0]['count'],2)
         self.assertEqual(self.lib.artist_artwork.original(target)[0].read_bytes(),raw)
         with self.lib.database.connect() as c:
             self.assertEqual(self.lib.artist_artwork.presentation(c,target,key)['x'],62)
@@ -297,7 +297,7 @@ class IdentityLifecycleTests(unittest.TestCase):
     def test_standard_album_query_and_save_do_not_expose_associations(self):
         self.add('a','album')
         album_meta.save_identifiers(self.lib,'album',{'apple':{'id':'123'}})
-        self.assertNotIn('album_identifiers',self.lib.queries.tracks(album='album'))
+        self.assertNotIn('album_identifiers',self.lib.tracks.tracks(album='album'))
         album_meta.save_identifiers(self.lib,'album',{'apple':{'id':'456'}})
         result=album_meta.save_meta(self.lib,'album',{'description':'Manual'},{'description':'custom'})
         self.assertEqual(result,{'meta':{'description':'Manual'},'sources':{'description':'custom'}})

@@ -21,7 +21,7 @@ class HomeTests(unittest.TestCase):
 
     def play(self,id,seconds,days=0,session=None):
         import time
-        session=session or str(uuid.uuid4()); result=self.lib.collections.record(id,session,[segment(seconds,time.time()-days*86400-1)])
+        session=session or str(uuid.uuid4()); result=self.lib.listening.record(id,session,[segment(seconds,time.time()-days*86400-1)])
         return result,session
 
     def test_empty_home(self):
@@ -47,10 +47,10 @@ class HomeTests(unittest.TestCase):
         self.add('a','A','one',20);self.add('b','B','two',30)
         import time
         end=time.time()-120;session=str(uuid.uuid4());first=segment(30,end);second=segment(70,end+70)
-        self.assertEqual(self.lib.collections.record('a',session,[second])['count'],1)
-        self.assertEqual(self.lib.collections.record('a',session,[first])['count'],1)
-        self.assertEqual(self.lib.collections.record('a',session,[first,second])['count'],1)
-        with self.assertRaises(ValueError):self.lib.collections.record('b',session,[second])
+        self.assertEqual(self.lib.listening.record('a',session,[second])['count'],1)
+        self.assertEqual(self.lib.listening.record('a',session,[first])['count'],1)
+        self.assertEqual(self.lib.listening.record('a',session,[first,second])['count'],1)
+        with self.assertRaises(ValueError):self.lib.listening.record('b',session,[second])
         self.assertEqual(self.home.read()['summary'],{'seconds':100,'plays':1})
         self.assertEqual(self.lib.collections.state()['counts'],{'a':1})
 
@@ -90,9 +90,9 @@ class HomeTests(unittest.TestCase):
         # A session qualifies before the cutoff; only the overlapping tail and
         # the later resumed interval are attributed to the new window.
         first=segment(60,cutoff+10);later=segment(20,now-5)
-        self.lib.collections.record('a',key,[later])
-        self.lib.collections.record('a',key,[first,later])
-        self.lib.collections.record('b',str(uuid.uuid4()),[segment(8,now-1)])
+        self.lib.listening.record('a',key,[later])
+        self.lib.listening.record('a',key,[first,later])
+        self.lib.listening.record('b',str(uuid.uuid4()),[segment(8,now-1)])
         with patch('backend.library.home.time.time',return_value=now):
             self.assertEqual(self.home.read('7')['summary'],{'seconds':38,'plays':0})
             self.assertEqual(self.home.read('all')['summary'],{'seconds':88,'plays':1})
@@ -125,7 +125,7 @@ class HomeTests(unittest.TestCase):
         # Out-of-order delivery: the earlier 20 seconds move the threshold
         # crossing to 5 seconds after the cutoff, not to the final segment end.
         before=segment(20,cutoff-5);after=segment(35,cutoff+30)
-        self.lib.collections.record('a',key,[after]);self.lib.collections.record('a',key,[before])
+        self.lib.listening.record('a',key,[after]);self.lib.listening.record('a',key,[before])
         with self.lib.database.connect() as c:
             row=c.execute('SELECT counted_at,listened FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertAlmostEqual(row['counted_at'],cutoff+5);self.assertEqual(row['listened'],55)

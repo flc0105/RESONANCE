@@ -27,14 +27,14 @@ class AlbumMetaTests(unittest.TestCase):
                     date='1990', tags=json.dumps([['DATE','1990'],['ALBUMRELEASEDATE','1995']]), duration=100, search=tid))
 
     def test_saved_meta_only_and_filtered_summary(self):
-        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'],{'meta':{},'sources':{}})
+        self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta'],{'meta':{},'sources':{}})
         meta = save_meta(self.lib,'album',{'description':'Intro','release_date':'2025/11/21 00:00:00'},{'description':'mora','release_date':'apple'})
         self.assertEqual(meta['meta'],{'description':'Intro','release_date':'2025-11-21'})
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
             self.assertEqual(get_meta(c,'other')['meta'],{})
         self.lib = Library(self.base/'data',self.base/'config.json')
-        result = self.lib.queries.tracks(album='album',q='one',limit=1)
+        result = self.lib.tracks.tracks(album='album',q='one',limit=1)
         self.assertEqual(result['album_meta'],meta)
         self.assertEqual(result['album_summary'],{'count':2,'duration':200.0})
         self.assertEqual(result['total'],1)
@@ -93,9 +93,9 @@ class AlbumMetaTests(unittest.TestCase):
         value='© 2025 Label ℗ 2025 Recording'
         saved=save_meta(self.lib,'album',{'description':'Intro','copyright':value},{'description':'mora','copyright':'qobuz'})
         self.assertEqual(saved['meta'],{'description':'Intro','copyright':value})
-        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta']['sources']['copyright'],'qobuz')
+        self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta']['sources']['copyright'],'qobuz')
         with self.assertRaises(ValueError):save_meta(self.lib,'album',{'copyright':123},{})
-        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'],saved)
+        self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta'],saved)
         self.assertEqual(save_meta(self.lib,'album',{'description':'Intro','copyright':' '},{'copyright':'qobuz'})['meta'],{'description':'Intro'})
 
     def test_validation_and_atomicity(self):
@@ -104,7 +104,7 @@ class AlbumMetaTests(unittest.TestCase):
             with self.assertRaises(ValueError): save_meta(self.lib,'album',{'description':'bad','release_date':invalid},{})
         with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':'Pop'}, {})
         with self.assertRaises(KeyError): save_meta(self.lib,'missing',{'description':'no'}, {})
-        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta']['meta'],{'release_date':'2025-11-21'})
+        self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta']['meta'],{'release_date':'2025-11-21'})
         self.assertEqual(release_date('2024.02.29'),'2024-02-29')
 
     def test_move_only_complete_album_and_conflict(self):
@@ -190,10 +190,10 @@ class AlbumMetaTests(unittest.TestCase):
     def test_genre_storage_normalization_and_clear(self):
         saved = save_meta(self.lib, 'album', {'genre':[' J-Pop ', 'j-pop','J-POP','ロック','Rock','EDM','Cafe\u0301','Café',''], 'copyright':'℗ Label'}, {'genre':'apple'})
         self.assertEqual(saved['meta']['genre'], ['J-Pop','ロック','Rock','EDM','Cafe\u0301'])
-        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'], saved)
+        self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta'], saved)
         for invalid in (None, 'Rock', [1], ['x'*257], ['x']*129):
             with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':invalid},{})
-            self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'], saved)
+            self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta'], saved)
         self.assertEqual(save_meta(self.lib,'album',{'genre':[], 'copyright':'℗ Label'},{'genre':'manual'}), {'meta':{'copyright':'℗ Label'},'sources':{'copyright':'custom'}})
 
     def test_apple_genre_localization_is_separate_and_cached(self):

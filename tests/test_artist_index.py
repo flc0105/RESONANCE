@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from mutagen.flac import FLAC
 from PIL import Image
-from backend.library.indexes.artists import ArtistRules
+from backend.library.artists.rules import ArtistRules
 from backend.library.service import Library
 
 
@@ -53,13 +53,13 @@ class ArtistIdentityTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             for tid,artist,primary in [('a','Guest','Aimer'),('b','Other','Cafe\u0301')]:
                 self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist=artist,albumartist=primary,album_id=tid,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist',q='aIM')],['Aimer'])
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist',q='CAFÉ')],['Cafe\u0301'])
-        self.assertEqual(self.lib.queries.facets('artist',q='guest'),[])
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist','all',q='guest')],['Guest'])
-        self.assertEqual(self.lib.queries.facets('artist','all',q='%'),[])
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist',q='aIM')],['Aimer'])
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist',q='CAFÉ')],['Cafe\u0301'])
+        self.assertEqual(self.lib.artist_queries.facets('artist',q='guest'),[])
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist','all',q='guest')],['Guest'])
+        self.assertEqual(self.lib.artist_queries.facets('artist','all',q='%'),[])
 
-    def rows(self): return {r['name']:r for r in self.lib.queries.facets('artist')}
+    def rows(self): return {r['name']:r for r in self.lib.artist_queries.facets('artist')}
 
     def rules(self, **rules):
         config=dict(self.lib.settings.config(),artist_rules=rules)
@@ -70,15 +70,15 @@ class ArtistIdentityTests(unittest.TestCase):
     def test_rebuild_identity_pagination_and_raw_metadata(self):
         self.add('1','Jay Chou','周杰倫'); self.add('2','周杰伦、Aimer'); self.add('3','MYTH & ROID'); self.add('4','周杰伦')
         with self.lib.database.connect() as c: before = [tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')]
-        self.lib.collections.favorite('1',True)
+        self.lib.favorites.favorite('1',True)
         playlist = self.lib.playlists.create_playlist('Test'); self.lib.playlists.add_items(playlist['id'],['1','2'])
         self.rules(separators=['、',' & '],protected_names=['MYTH & ROID'],aliases={'Jay Chou':'周杰伦','周杰倫':'周杰伦'})
         rows=self.rows(); self.assertEqual({k:v['count'] for k,v in rows.items()},{'周杰伦':3,'Aimer':1,'MYTH & ROID':1})
         aid=rows['周杰伦']['id']
-        self.assertEqual(self.lib.queries.tracks(artist_id=aid,limit=1)['total'],3)
-        self.assertEqual(self.lib.queries.tracks(artist_id=aid,limit=1,offset=1)['items'][0]['id'],'2')
-        self.assertEqual(self.lib.queries.tracks(artist_id=aid,favorite=True)['total'],1)
-        self.assertEqual(self.lib.queries.stats()['tracks'],4); self.assertEqual(self.lib.queries.stats()['artists'],3)
+        self.assertEqual(self.lib.tracks.tracks(artist_id=aid,limit=1)['total'],3)
+        self.assertEqual(self.lib.tracks.tracks(artist_id=aid,limit=1,offset=1)['items'][0]['id'],'2')
+        self.assertEqual(self.lib.tracks.tracks(artist_id=aid,favorite=True)['total'],1)
+        self.assertEqual(self.lib.discovery.stats()['tracks'],4); self.assertEqual(self.lib.discovery.stats()['artists'],3)
         with self.lib.database.connect() as c:
             self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')],before)
             self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
@@ -86,10 +86,10 @@ class ArtistIdentityTests(unittest.TestCase):
             self.assertIn('PRIMARY KEY',plan)
         self.assertEqual([x['id'] for x in self.lib.playlists.get(playlist['id'])['items']],['1','2'])
         self.add('2','Other')
-        self.assertEqual(self.lib.queries.tracks(artist_id=aid)['total'],2)
+        self.assertEqual(self.lib.tracks.tracks(artist_id=aid)['total'],2)
         self.assertNotIn('Aimer',self.rows())
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE id='4'")
-        self.assertEqual(self.lib.queries.tracks(artist_id=aid)['total'],1)
+        self.assertEqual(self.lib.tracks.tracks(artist_id=aid)['total'],1)
         self.lib=Library(self.base/'data',self.base/'config.json')
         self.assertEqual(self.rows()['周杰伦']['id'],aid)
         self.assertEqual(self.rows()['周杰伦']['count'],1)
@@ -119,7 +119,7 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertEqual(self.lib.settings.config(),before);self.assertEqual(self.rows()['A']['id'],aid)
         with self.lib.database.connect() as c:
             with self.assertRaises(ValueError): self.lib.indexer.index_track(c,dict(id='1',root=self.root,rel='1.flac',artist='B',tags='not json'))
-        self.assertEqual(self.lib.queries.tracks(artist_id=aid)['items'][0]['artist'],'A')
+        self.assertEqual(self.lib.tracks.tracks(artist_id=aid)['items'][0]['artist'],'A')
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'FFmpeg required')
     def test_real_scan_and_rule_rebuild_do_not_write_audio(self):
@@ -143,18 +143,18 @@ class ArtistIdentityTests(unittest.TestCase):
         identity=self.rows()['Lead']['id']
         save_meta(self.lib,'a',{'release_type':'Album'},{'release_type':'custom'})
         save_meta(self.lib,'c',{'release_type':'Single'},{'release_type':'custom'})
-        detail=self.lib.queries.artist_detail(identity)
+        detail=self.lib.artist_queries.artist_detail(identity)
         self.assertEqual({a['id']:a['release_type'] for a in detail['primary']},{'a':'Album','b':None})
         self.assertEqual([a['id'] for a in detail['appearances']],['c'])
         self.assertNotIn('release_type',detail['appearances'][0])
-        self.assertTrue(all('release_type' not in a for a in self.lib.queries.albums()['items']))
-        composer=self.lib.queries.artist_detail(identity,'composer')['primary']
+        self.assertTrue(all('release_type' not in a for a in self.lib.albums.albums()['items']))
+        composer=self.lib.artist_queries.artist_detail(identity,'composer')['primary']
         self.assertEqual({a['id'] for a in composer},{'a','b','c'})
         self.assertTrue(all('release_type' not in a for a in composer))
         save_meta(self.lib,'a',{'release_type':'EP'},{})
-        self.assertEqual(self.lib.queries.artist_detail(identity)['primary'][0]['release_type'],'EP')
+        self.assertEqual(self.lib.artist_queries.artist_detail(identity)['primary'][0]['release_type'],'EP')
         save_meta(self.lib,'a',{}, {})
-        self.assertTrue(all(a['release_type'] is None for a in self.lib.queries.artist_detail(identity)['primary']))
+        self.assertTrue(all(a['release_type'] is None for a in self.lib.artist_queries.artist_detail(identity)['primary']))
 
     def test_primary_and_participation_share_identity_and_complete_album_rows(self):
         self.rules(separators=[' & '],aliases={'Lead alias':'Lead'},protected_names=['MYTH & ROID'])
@@ -170,35 +170,35 @@ class ArtistIdentityTests(unittest.TestCase):
         add('4','Guest album',['Other'],['Various Artists'])
         add('5','Missing',['Lead'],['Lead'],0)
         add('6','Fallback',['Solo','MYTH & ROID'])
-        primary=self.rows();all_rows={r['name']:r for r in self.lib.queries.facets('artist','all')}
+        primary=self.rows();all_rows={r['name']:r for r in self.lib.artist_queries.facets('artist','all')}
         self.assertEqual(set(primary),{'Lead','Co-owner','Various Artists','Solo','MYTH & ROID'})
         self.assertEqual(set(all_rows)-set(primary),{'Guest','Other'})
-        self.assertEqual(self.lib.queries.stats()['artists'],5)
+        self.assertEqual(self.lib.discovery.stats()['artists'],5)
         lead=primary['Lead']['id'];co=primary['Co-owner']['id'];guest=all_rows['Guest']['id']
         self.assertEqual({k:v['count'] for k,v in primary.items()},
                          {'Lead':2,'Co-owner':2,'Various Artists':2,'Solo':1,'MYTH & ROID':1})
         self.assertEqual({k:v['count'] for k,v in all_rows.items()},
                          {'Lead':3,'Co-owner':2,'Various Artists':2,'Solo':1,'MYTH & ROID':1,'Guest':1,'Other':3})
         various=primary['Various Artists']['id']
-        self.assertEqual(self.lib.queries.artist_detail(various)['primary'][0]['count'],2)
-        self.assertEqual(self.lib.queries.artist_detail(various)['artist']['count'],0)
-        self.assertEqual(self.lib.queries.tracks(artist_id=various)['total'],0)
-        self.lib.collections.favorite('1',True);self.lib.collections.favorite('3',True);self.lib.collections.favorite('5',True)
-        detail=self.lib.queries.artist_detail(lead)
+        self.assertEqual(self.lib.artist_queries.artist_detail(various)['primary'][0]['count'],2)
+        self.assertEqual(self.lib.artist_queries.artist_detail(various)['artist']['count'],0)
+        self.assertEqual(self.lib.tracks.tracks(artist_id=various)['total'],0)
+        self.lib.favorites.favorite('1',True);self.lib.favorites.favorite('3',True);self.lib.favorites.favorite('5',True)
+        detail=self.lib.artist_queries.artist_detail(lead)
         self.assertEqual(detail['artist']['count'],2)
         self.assertEqual([(a['id'],a['count']) for a in detail['primary']],[('Main',2)])
         self.assertEqual([(a['id'],a['count']) for a in detail['appearances']],[('Guest album',2)])
         self.assertEqual({t['id'] for t in detail['favorites']},{'1','3'});self.assertEqual(detail['favorite_count'],2)
-        self.assertEqual({t['id'] for t in self.lib.queries.tracks(artist_id=lead)['items']},{'1','3'})
-        self.assertEqual(self.lib.queries.artist_detail(co)['primary'][0]['id'],'Main')
-        self.assertEqual(self.lib.queries.artist_detail(guest)['primary'],[])
-        self.assertEqual(self.lib.queries.artist_detail(guest)['appearances'][0]['id'],'Main')
+        self.assertEqual({t['id'] for t in self.lib.tracks.tracks(artist_id=lead)['items']},{'1','3'})
+        self.assertEqual(self.lib.artist_queries.artist_detail(co)['primary'][0]['id'],'Main')
+        self.assertEqual(self.lib.artist_queries.artist_detail(guest)['primary'],[])
+        self.assertEqual(self.lib.artist_queries.artist_detail(guest)['appearances'][0]['id'],'Main')
         # Re-index a track, preserve identity and pin; startup rebuild must agree.
         self.lib.artists.set_pin(lead,True)
         add('3','Guest album',['Other'],['Various Artists'])
-        self.assertEqual(self.lib.queries.artist_detail(lead)['appearances'],[])
+        self.assertEqual(self.lib.artist_queries.artist_detail(lead)['appearances'],[])
         self.lib=Library(self.base/'data',self.base/'config.json')
-        self.assertEqual(self.lib.queries.artist_detail(lead)['artist']['id'],lead);self.assertTrue(self.lib.queries.artist_detail(lead)['artist']['pinned'])
+        self.assertEqual(self.lib.artist_queries.artist_detail(lead)['artist']['id'],lead);self.assertTrue(self.lib.artist_queries.artist_detail(lead)['artist']['pinned'])
         self.rules(separators=[' & '],aliases={'Lead':'Display','Lead alias':'Display'},protected_names=['MYTH & ROID'])
         self.assertNotEqual(self.rows()['Display']['id'],lead)
         with self.lib.database.connect() as c:
@@ -208,18 +208,18 @@ class ArtistIdentityTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             c.execute("DELETE FROM tracks WHERE id='2'")
             self.assertEqual(c.execute("SELECT count(*) FROM primary_track_artists WHERE track_id='2'").fetchone()[0],0)
-        with self.assertRaises(ValueError): self.lib.queries.facets('artist','invalid')
-        with self.assertRaises(KeyError): self.lib.queries.artist_detail(999999)
+        with self.assertRaises(ValueError): self.lib.artist_queries.facets('artist','invalid')
+        with self.assertRaises(KeyError): self.lib.artist_queries.artist_detail(999999)
 
     def test_detail_limits_favorite_preview_and_builds_high_resolution_photo(self):
         for i in range(8):
-            self.add(str(i),'A');self.lib.collections.favorite(str(i),True)
+            self.add(str(i),'A');self.lib.favorites.favorite(str(i),True)
         aid=self.rows()['A']['id']
-        self.assertEqual(self.lib.queries.artist_detail(aid)['favorite_count'],8)
-        self.assertEqual(len(self.lib.queries.artist_detail(aid)['favorites']),6)
+        self.assertEqual(self.lib.artist_queries.artist_detail(aid)['favorite_count'],8)
+        self.assertEqual(len(self.lib.artist_queries.artist_detail(aid)['favorites']),6)
         raw=io.BytesIO();Image.new('RGB',(3000,1800),'red').save(raw,'PNG')
         self.lib.artist_artwork.replace(aid,raw.getvalue(),'a.png')
-        artist=self.lib.queries.artist_detail(aid)['artist'];self.assertTrue(artist['custom_avatar'])
+        artist=self.lib.artist_queries.artist_detail(aid)['artist'];self.assertTrue(artist['custom_avatar'])
         thumb=self.lib.artist_artwork.preview_path(artist['cover'])
         hero=self.lib.artist_artwork.preview_path(artist['photo'])
         with Image.open(thumb) as im:self.assertEqual(im.size,(640,384))
@@ -227,13 +227,13 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertEqual(self.lib.artist_artwork.original(aid)[0].read_bytes(),raw.getvalue())
         with patch('backend.media.artist_artwork.cache_image',side_effect=AssertionError('must reuse preview')):
             self.assertEqual(self.lib.artist_artwork.preview_path(artist['photo']),hero)
-        self.lib.artist_artwork.delete(aid);self.assertFalse(hero.exists());self.assertIsNone(self.lib.queries.artist_detail(aid)['artist']['photo'])
+        self.lib.artist_artwork.delete(aid);self.assertFalse(hero.exists());self.assertIsNone(self.lib.artist_queries.artist_detail(aid)['artist']['photo'])
 
     def test_artist_presentation_settings_persist_and_reset_crop_on_new_photo(self):
         self.add('1','A'); self.add('2','B')
         aid,bid=(self.rows()[n]['id'] for n in ('A','B'))
         defaults=dict(mode='avatar',x=50,y=20,blur=36)
-        def detail(identity): return self.lib.queries.artist_detail(identity)['artist']
+        def detail(identity): return self.lib.artist_queries.artist_detail(identity)['artist']
         self.assertEqual(detail(aid)['presentation'],defaults)
         with self.assertRaises(ValueError):
             self.lib.artist_artwork.set_presentation(aid,dict(defaults,mode='banner',photo=None))

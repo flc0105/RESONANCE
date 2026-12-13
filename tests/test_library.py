@@ -26,12 +26,12 @@ class LibraryTests(unittest.TestCase):
     def setUp(self):
         self.work=tempfile.TemporaryDirectory(); self.addCleanup(self.work.cleanup)
         self.lib=Library(Path(self.work.name)/'data',Path(self.work.name)/'config.json'); self.lib.settings.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{'sidecar':True,'directory':str(self.lyrics)}});self.lib.scanner.scan()
-        self.track=self.lib.queries.tracks()['items'][0]
+        self.track=self.lib.tracks.tracks()['items'][0]
     def merge_fixture(self):
         music=Path(self.work.name)/'merge';music.mkdir()
         for name in ('old.flac','new.flac','copy.flac'): shutil.copy2(self.file,music/name)
         self.lib.settings.set_config({'roots':[{'name':'Merge','path':str(music)}]});self.lib.scanner.scan()
-        tracks={t['rel']:t['id'] for t in self.lib.queries.tracks()['items']}
+        tracks={t['rel']:t['id'] for t in self.lib.tracks.tracks()['items']}
         return music,tracks['old.flac'],tracks['new.flac'],tracks['copy.flac']
 
     def test_manual_merge_preserves_personal_data_and_live_copies(self):
@@ -39,8 +39,8 @@ class LibraryTests(unittest.TestCase):
         from backend.media.lyrics import save_lyric_offset, lyric_offset
         music,a,b,d=self.merge_fixture()
         for id in (a,b):
-            self.lib.collections.favorite(id,True)
-            self.lib.collections.record(id,str(uuid.uuid4()),[segment(2)])
+            self.lib.favorites.favorite(id,True)
+            self.lib.listening.record(id,str(uuid.uuid4()),[segment(2)])
         p=self.lib.playlists.create_playlist('both')['id'];q=self.lib.playlists.create_playlist('old only')['id']
         self.lib.playlists.add_items(p,[a,d,b]);self.lib.playlists.add_items(q,[a])
         with self.lib.database.connect() as c:
@@ -48,10 +48,10 @@ class LibraryTests(unittest.TestCase):
             c.execute('UPDATE tracks SET added_at=100 WHERE id=?',(a,))
             c.execute('UPDATE tracks SET added_at=200 WHERE id=?',(b,))
         save_lyric_offset(self.lib,a,200);save_lyric_offset(self.lib,b,-100)
-        before=self.lib.playlists.get(p)['items'][0]['item_id'];target=self.lib.queries.track(b)
+        before=self.lib.playlists.get(p)['items'][0]['item_id'];target=self.lib.tracks.track(b)
         (music/'old.flac').unlink();self.lib.scanner.scan()
         self.assertIn(a,[t['id'] for t in self.lib.maintenance.unavailable_tracks()['items']])
-        self.assertEqual({t['id'] for t in self.lib.queries.related_tracks(a)},{b,d})
+        self.assertEqual({t['id'] for t in self.lib.tracks.related_tracks(a)},{b,d})
         preview=self.lib.maintenance.merge_preview(a,b)
         self.assertEqual(preview['source']['plays'],1);self.assertEqual(preview['target']['offset_ms'],-100)
         with self.assertRaises(ValueError):self.lib.maintenance.merge_tracks(a,b,[200,-100],signature=preview['signature'])
@@ -64,21 +64,21 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([t['id'] for t in self.lib.playlists.get(p)['items']],[b,d])
         self.assertEqual(self.lib.playlists.get(p)['items'][0]['item_id'],before)
         self.assertEqual(self.lib.playlists.get(q)['items'][0]['id'],b)
-        self.assertEqual(self.lib.queries.track(b),dict(target,added_at=100));self.assertEqual(self.lib.queries.track(d)['available'],1)
-        self.assertEqual(self.lib.queries.related_tracks(b)[0]['id'],d)
+        self.assertEqual(self.lib.tracks.track(b),dict(target,added_at=100));self.assertEqual(self.lib.tracks.track(d)['available'],1)
+        self.assertEqual(self.lib.tracks.related_tracks(b)[0]['id'],d)
         self.assertTrue(any('collection.changed' in frame for frame in sub.wait(0)))
-        with self.assertRaises(KeyError):self.lib.queries.track(a)
+        with self.assertRaises(KeyError):self.lib.tracks.track(a)
         with self.lib.database.connect() as c:
             for table in ('favorites','play_events','playlist_items','lyric_offsets','track_artists'):
                 self.assertEqual(c.execute(f'SELECT count(*) FROM {table} WHERE track_id=?',(a,)).fetchone()[0],0)
             self.assertEqual(c.execute('SELECT added FROM favorites WHERE track_id=?',(b,)).fetchone()[0],'2020-01-01')
         for name in ('new.flac','copy.flac'):self.assertEqual(hashlib.sha256((music/name).read_bytes()).hexdigest(),self.digest)
-        with self.assertRaises(KeyError):self.lib.collections.favorite(a,True)
+        with self.assertRaises(KeyError):self.lib.favorites.favorite(a,True)
         with self.assertRaises(KeyError):save_lyric_offset(self.lib,a,100)
 
     def test_manual_merge_rejects_live_stale_and_rolls_back(self):
         import sqlite3
-        music,a,b,d=self.merge_fixture();self.lib.collections.favorite(a,True)
+        music,a,b,d=self.merge_fixture();self.lib.favorites.favorite(a,True)
         with self.assertRaises(ValueError):self.lib.maintenance.merge_preview(a,b)
         with self.lib.database.connect() as c:c.execute('UPDATE tracks SET available=0 WHERE id=?',(a,))
         with self.assertRaises(ValueError):self.lib.maintenance.merge_tracks(a,b,[None,None])
@@ -95,7 +95,7 @@ class LibraryTests(unittest.TestCase):
         os.utime(music/'new.flac',ns=(original.st_atime_ns,original.st_mtime_ns))
         with self.lib.database.connect() as c:c.execute("CREATE TRIGGER block_merge BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
         with self.assertRaises(sqlite3.IntegrityError):self.lib.maintenance.merge_tracks(a,b,[None,None],signature=self.lib.maintenance.merge_preview(a,b)['signature'])
-        self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.queries.track(a)['available'],0)
+        self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.tracks.track(a)['available'],0)
         self.assertFalse(self.lib.lock.locked())
         with self.lib.database.connect() as c:c.execute('DROP TRIGGER block_merge')
         self.lib.maintenance.merge_tracks(a,b,[None,None],signature=self.lib.maintenance.merge_preview(a,b)['signature']);self.assertEqual(self.lib.collections.state()['favorites'],[b])
@@ -104,15 +104,15 @@ class LibraryTests(unittest.TestCase):
         from unittest.mock import patch
         from backend.media.lyrics import save_lyric_offset, lyric_offset
         music,a,b,d=self.merge_fixture()
-        self.lib.collections.favorite(a,True)
+        self.lib.favorites.favorite(a,True)
         playlist=self.lib.playlists.create_playlist('alias')['id'];self.lib.playlists.add_items(playlist,[a])
         save_lyric_offset(self.lib,a,135)
         # Simulate a case spelling change on an insensitive filesystem: the
         # enumerated name changes, but the old spelling still resolves.
         renamed=music/'OLD.flac';(music/'old.flac').rename(renamed)
         self.lib.scanner.scan();self.lib.scanner.scan(True)
-        new=next(t['id'] for t in self.lib.queries.tracks()['items'] if t['rel']=='OLD.flac')
-        self.assertEqual(self.lib.queries.track(a)['available'],0)
+        new=next(t['id'] for t in self.lib.tracks.tracks()['items'] if t['rel']=='OLD.flac')
+        self.assertEqual(self.lib.tracks.track(a)['available'],0)
         original_path=self.lib.settings.path
         def path(t): return renamed if t['id']==a else original_path(t)
         with patch.object(self.lib.settings,'path',side_effect=path):
@@ -127,7 +127,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lib.collections.state()['favorites'],[new])
         self.assertEqual(lyric_offset(self.lib,new),135)
         self.assertEqual(renamed.read_bytes(),self.file.read_bytes())
-        with self.assertRaises(KeyError):self.lib.queries.track(a)
+        with self.assertRaises(KeyError):self.lib.tracks.track(a)
 
     def test_same_spelling_different_file_remains_protected(self):
         from unittest.mock import patch
@@ -138,13 +138,13 @@ class LibraryTests(unittest.TestCase):
         # but must never bypass protection if it resolves to a different inode.
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET rel='other.flac',available=0 WHERE id=?",(a,))
-        new=next(t['id'] for t in self.lib.queries.tracks()['items'] if t['rel']=='OTHER.flac')
+        new=next(t['id'] for t in self.lib.tracks.tracks()['items'] if t['rel']=='OTHER.flac')
         original_path=self.lib.settings.path
         def path(t): return music/'old.flac' if t['id']==a else original_path(t)
         with patch.object(self.lib.settings,'path',side_effect=path):
             with self.assertRaisesRegex(ValueError,'没有对应的可用索引'):self.lib.maintenance.merge_preview(a)
             with self.assertRaises(ValueError):self.lib.maintenance.merge_tracks(a,new,[None,None])
-        self.assertEqual(self.lib.queries.track(a)['available'],0)
+        self.assertEqual(self.lib.tracks.track(a)['available'],0)
         self.assertEqual((music/'old.flac').read_bytes(),other.read_bytes())
 
     def test_unicode_path_alias_after_scan(self):
@@ -152,7 +152,7 @@ class LibraryTests(unittest.TestCase):
         music=Path(self.work.name)/'unicode';music.mkdir()
         original=music/'が.flac';shutil.copy2(self.file,original)
         self.lib.settings.set_config({'roots':[{'path':str(music)}]});self.lib.scanner.scan()
-        new=self.lib.queries.tracks()['items'][0]['id']
+        new=self.lib.tracks.tracks()['items'][0]['id']
         # Seed the previous spelling independently of the host filesystem's
         # enumeration normalization, which differs between APFS and HFS+.
         with self.lib.database.connect() as c:
@@ -164,20 +164,20 @@ class LibraryTests(unittest.TestCase):
             stale.update(id=old,rel=alternate,available=0)
             self.lib.indexer.index_track(c,stale)
         self.lib.scanner.scan(True)
-        self.assertEqual(self.lib.queries.track(old)['available'],0)
+        self.assertEqual(self.lib.tracks.track(old)['available'],0)
         original_path=self.lib.settings.path
         actual=music/rel
         with patch.object(self.lib.settings,'path',side_effect=lambda t:actual if t['id']==old else original_path(t)):
             self.assertEqual([t['id'] for t in self.lib.maintenance.merge_preview(old)['same_file_targets']],[new])
             self.lib.maintenance.merge_tracks(old,new,[None,None],signature=self.lib.maintenance.merge_preview(old,new)['signature'])
-        self.assertEqual(self.lib.queries.track(new)['available'],1)
-        with self.assertRaises(KeyError):self.lib.queries.track(old)
+        self.assertEqual(self.lib.tracks.track(new)['available'],1)
+        with self.assertRaises(KeyError):self.lib.tracks.track(old)
 
     def test_present_unindexed_file_reports_scan_problem(self):
         music,a,b,d=self.merge_fixture()
         (music/'old.flac').write_bytes(b'not a FLAC')
         self.lib.scanner.scan(True)
-        self.assertEqual(self.lib.queries.track(a)['available'],0)
+        self.assertEqual(self.lib.tracks.track(a)['available'],0)
         self.assertTrue(any('old.flac' in e for e in self.lib.scanner.scan_status()['errors']))
         with self.assertRaisesRegex(ValueError,'没有对应的可用索引'):
             self.lib.maintenance.merge_preview(a)
@@ -190,15 +190,15 @@ class LibraryTests(unittest.TestCase):
         shutil.copy2(self.file,oldroot/'old.flac');shutil.copy2(self.file,newroot/'new.flac')
         roots=[{'name':'Old','path':str(oldroot)},{'name':'New','path':str(newroot)}]
         self.lib.settings.set_config({'roots':roots});self.lib.scanner.scan()
-        tracks={t['rel']:t['id'] for t in self.lib.queries.tracks()['items']};a,b=tracks['old.flac'],tracks['new.flac']
-        self.lib.collections.favorite(a,True)
+        tracks={t['rel']:t['id'] for t in self.lib.tracks.tracks()['items']};a,b=tracks['old.flac'],tracks['new.flac']
+        self.lib.favorites.favorite(a,True)
         oldroot.rename(base/'unmounted');self.lib.scanner.scan()
         self.assertEqual(self.lib.maintenance.merge_preview(a,b)['target']['id'],b)
         self.lib.settings.set_config({'roots':roots[1:]})
         self.assertEqual(self.lib.maintenance.merge_preview(a,b)['target']['id'],b)
         self.lib.maintenance.merge_tracks(a,b,[None,None],signature=self.lib.maintenance.merge_preview(a,b)['signature']);self.assertEqual(self.lib.collections.state()['favorites'],[b])
         self.assertEqual((base/'unmounted'/'old.flac').read_bytes(),(newroot/'new.flac').read_bytes())
-        with self.assertRaises(KeyError):self.lib.queries.track(a)
+        with self.assertRaises(KeyError):self.lib.tracks.track(a)
 
     def test_unavailable_cleanup_filters_and_protects_offline_roots(self):
         import uuid
@@ -211,10 +211,10 @@ class LibraryTests(unittest.TestCase):
         roots=[{'name':r.name,'path':str(r)} for r in (live,offline,removed)]
         self.lib.settings.set_config({'roots':roots});self.lib.scanner.scan()
         self.lib.maintenance.remove_unavailable([self.track['id']],False,0,self.lib.maintenance.removal_preview([self.track['id']])['signature'])
-        ids={t['rel']:t['id'] for t in self.lib.queries.tracks()['items']}
+        ids={t['rel']:t['id'] for t in self.lib.tracks.tracks()['items']}
         a,b,p,u,t,o,r=[ids[n+'.flac'] for n in ('missing','empty','present','uncertain','target','offline','removed')]
-        for id in (a,t,o,r):self.lib.collections.favorite(id,True)
-        self.lib.collections.record(a,str(uuid.uuid4()),[segment(2)]);save_lyric_offset(self.lib,a,100)
+        for id in (a,t,o,r):self.lib.favorites.favorite(id,True)
+        self.lib.listening.record(a,str(uuid.uuid4()),[segment(2)]);save_lyric_offset(self.lib,a,100)
         playlist=self.lib.playlists.create_playlist('cleanup')['id'];self.lib.playlists.add_items(playlist,[a,t,o])
         (live/'missing.flac').unlink();(live/'empty.flac').unlink()
         offline.rename(base/'unmounted');self.lib.settings.set_config({'roots':roots[:2]});self.lib.scanner.scan()
@@ -223,7 +223,7 @@ class LibraryTests(unittest.TestCase):
         def path_check(root,rel):
             if rel=='uncertain.flac': raise PermissionError('test')
             return original(root,rel)
-        with patch('backend.library.maintenance.safe_path',side_effect=path_check):
+        with patch('backend.library.tracks.maintenance.safe_path',side_effect=path_check):
             rows=self.lib.maintenance.unavailable_tracks(limit=100); self.assertEqual(rows['counts'],{'all':6,'personal':3,'empty':3})
             states={x['id']:x['unavailable_reason'] for x in rows['items']};self.assertEqual(states,{a:'missing',b:'missing',p:'present',u:'unknown',o:'offline',r:'removed'})
             self.assertEqual({x['id'] for x in self.lib.maintenance.unavailable_tracks(personal='personal')['items']},{a,o,r})
@@ -246,11 +246,11 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lib.maintenance.unavailable_tracks()['total'],0)
         for file in (live/'present.flac',live/'uncertain.flac',live/'target.flac',base/'unmounted'/'offline.flac',removed/'removed.flac'):
             self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),self.digest)
-        self.assertEqual(self.lib.collections.state()['favorites'],[t]);self.assertEqual(self.lib.queries.track(t)['available'],1)
+        self.assertEqual(self.lib.collections.state()['favorites'],[t]);self.assertEqual(self.lib.tracks.track(t)['available'],1)
 
     def test_unavailable_cleanup_rechecks_preview_and_rolls_back(self):
         import sqlite3
-        music,a,b,d=self.merge_fixture();self.lib.collections.favorite(a,True)
+        music,a,b,d=self.merge_fixture();self.lib.favorites.favorite(a,True)
         (music/'old.flac').unlink();self.lib.scanner.scan();plan=self.lib.maintenance.removal_preview()
         # A reappeared file and a disconnected root both invalidate default cleanup.
         shutil.copy2(self.file,music/'old.flac')
@@ -260,7 +260,7 @@ class LibraryTests(unittest.TestCase):
         moved.rename(music)
         with self.lib.database.connect() as c:c.execute("CREATE TRIGGER stop_cleanup BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
         with self.assertRaises(sqlite3.IntegrityError):self.lib.maintenance.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])
-        self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.queries.track(a)['available'],0)
+        self.assertEqual(self.lib.collections.state()['favorites'],[a]);self.assertEqual(self.lib.tracks.track(a)['available'],0)
         self.assertFalse(self.lib.lock.locked())
         with self.lib.lock:
             with self.assertRaises(ValueError):self.lib.maintenance.remove_unavailable(plan['ids'],True,plan['personal'],plan['signature'])
@@ -271,8 +271,8 @@ class LibraryTests(unittest.TestCase):
         import uuid
         from backend.media.lyrics import save_lyric_offset
         music,a,b,d=self.merge_fixture();old=self.track['id']
-        self.lib.collections.favorite(a,True)
-        self.lib.collections.record(b,str(uuid.uuid4()),[segment(2)])
+        self.lib.favorites.favorite(a,True)
+        self.lib.listening.record(b,str(uuid.uuid4()),[segment(2)])
         save_lyric_offset(self.lib,d,200)
         playlist=self.lib.playlists.create_playlist('old')['id'];self.lib.playlists.add_items(playlist,[old])
         with self.lib.database.connect() as c:
@@ -310,7 +310,7 @@ class LibraryTests(unittest.TestCase):
         root=self.lib.settings.roots()[0];rid=root['id']
         self.assertEqual(self.lib.scanner.scan_status()['error_count'],0)
         self.assertEqual(self.lib.scanner.scan_status()['processed'],1)
-        self.assertEqual([t['rel'] for t in self.lib.queries.tracks()['items']],['01.flac'])
+        self.assertEqual([t['rel'] for t in self.lib.tracks.tracks()['items']],['01.flac'])
         self.assertEqual([f['name'] for f in self.lib.folders.folder(rid)],['01.flac'])
         self.assertEqual([f['rel'] for f in self.lib.folders.folder(rid,q='flac')],['01.flac'])
         for rel in ('._01.flac','.hidden/02.flac','.hidden'):
@@ -327,11 +327,11 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lib.scanner.scan_status()['error_count'],0)
 
     def test_scan_specs_and_integrity(self):
-        self.assertEqual(self.lib.queries.stats()['tracks'],1); self.assertEqual(self.track['bits'],24);self.assertEqual(self.track['rate'],96000);self.assertEqual(self.track['channels'],2)
-        self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.queries.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())
-        raw=self.lib.queries.track(self.track['id'],True)['tags'];self.assertEqual([x for x in raw if x[0]=='X-Custom'],[['X-Custom','A'],['X-Custom','B']]);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
+        self.assertEqual(self.lib.discovery.stats()['tracks'],1); self.assertEqual(self.track['bits'],24);self.assertEqual(self.track['rate'],96000);self.assertEqual(self.track['channels'],2)
+        self.assertEqual(self.track['source'],'mora');self.assertEqual(self.lib.albums.albums()['items'][0]['album'],'試験盤');self.assertTrue((self.lib.art/(self.track['cover']+'.jpg')).is_file())
+        raw=self.lib.tracks.track(self.track['id'],True)['tags'];self.assertEqual([x for x in raw if x[0]=='X-Custom'],[['X-Custom','A'],['X-Custom','B']]);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
         self.lib.scanner.scan();self.assertEqual(self.lib.scanner.scan_status()['indexed'],0);self.lib.scanner.scan(True);self.assertEqual(self.lib.scanner.scan_status()['indexed'],1);self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
-        self.assertEqual(self.lib.queries.track(self.track['id'])['added_at'],self.track['added_at']);self.assertEqual(self.lib.queries.albums()['items'][0]['added_at'],self.track['added_at'])
+        self.assertEqual(self.lib.tracks.track(self.track['id'])['added_at'],self.track['added_at']);self.assertEqual(self.lib.albums.albums()['items'][0]['added_at'],self.track['added_at'])
     def test_scoped_scan_isolates_prefixes_roots_and_missing_rows(self):
         from unittest.mock import patch
         from backend.core.identity import ident
@@ -341,7 +341,7 @@ class LibraryTests(unittest.TestCase):
         nested=a/'CD1';nested.mkdir()
         for f in (a/'a.flac',nested/'b.flac',sibling/'c.flac',other/'d.flac'):shutil.copy2(self.file,f)
         self.lib.settings.set_config({'roots':[{'path':str(music)},{'path':str(other)}]});self.lib.scanner.scan()
-        root=ident(str(music)); other_root=ident(str(other)); before={t['rel']:t for t in self.lib.queries.tracks()['items']}
+        root=ident(str(music)); other_root=ident(str(other)); before={t['rel']:t for t in self.lib.tracks.tracks()['items']}
         self.assertEqual(len(before),4)
         # A missing file inside the selected range is marked unavailable. Missing files
         # outside that range must retain their prior indexed state.
@@ -352,16 +352,16 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual({Path(c.args[0]) for c in walk.call_args_list},{a,nested})
         self.assertEqual(self.lib.scanner.scan_status()['processed'],2)
         self.assertEqual(self.lib.scanner.scan_status()['indexed'],1)
-        self.assertEqual(self.lib.queries.track(before['Record_%/a.flac']['id'])['available'],0)
-        self.assertEqual(self.lib.queries.track(before['Record_% extra/c.flac']['id'])['available'],1)
-        self.assertEqual(self.lib.queries.track(before['d.flac']['id'])['available'],1)
-        self.assertEqual(self.lib.queries.track(before['Record_%/CD1/b.flac']['id'])['available'],1)
+        self.assertEqual(self.lib.tracks.track(before['Record_%/a.flac']['id'])['available'],0)
+        self.assertEqual(self.lib.tracks.track(before['Record_% extra/c.flac']['id'])['available'],1)
+        self.assertEqual(self.lib.tracks.track(before['d.flac']['id'])['available'],1)
+        self.assertEqual(self.lib.tracks.track(before['Record_%/CD1/b.flac']['id'])['available'],1)
         self.lib.scanner.scan(root=root)
-        self.assertEqual(self.lib.queries.track(before['Record_% extra/c.flac']['id'])['available'],0)
-        self.assertEqual(self.lib.queries.track(before['d.flac']['id'])['available'],1)
+        self.assertEqual(self.lib.tracks.track(before['Record_% extra/c.flac']['id'])['available'],0)
+        self.assertEqual(self.lib.tracks.track(before['d.flac']['id'])['available'],1)
         self.lib.scanner.scan(root=other_root)
-        self.assertEqual(self.lib.queries.track(before['d.flac']['id'])['available'],0)
-        self.assertEqual(self.lib.queries.stats()['tracks'],2)
+        self.assertEqual(self.lib.tracks.track(before['d.flac']['id'])['available'],0)
+        self.assertEqual(self.lib.discovery.stats()['tracks'],2)
 
     def test_incremental_fast_path_and_cover_fingerprint_per_directory(self):
         from unittest.mock import patch
@@ -402,31 +402,31 @@ class LibraryTests(unittest.TestCase):
             with patch('backend.library.scanner.os.scandir',side_effect=PermissionError('denied')):
                 self.lib.scanner.scan(root=root,folder=rel)
             self.assertEqual(self.lib.scanner.scan_status()['error_count'],1)
-            self.assertEqual(self.lib.queries.track(self.track['id'])['available'],1)
+            self.assertEqual(self.lib.tracks.track(self.track['id'])['available'],1)
         finally:link.unlink()
 
     def test_detail_stored_flac_metadata(self):
         from backend.media.flac.reader import read, streaminfo, tags
         snapshot=read(self.file); vendor, raw=tags(snapshot)
-        detail=self.lib.queries.track(self.track['id'],True)
+        detail=self.lib.tracks.track(self.track['id'],True)
         self.assertEqual(detail['audio_md5'],streaminfo(snapshot.blocks[0])['audio_md5'])
         self.assertEqual(detail['vendor'],vendor)
         self.assertEqual(detail['tags'],raw)
         self.assertEqual(detail['album_id'],self.track['album_id'])
-        self.assertNotIn('audio_md5',self.lib.queries.track(self.track['id']))
-        self.assertNotIn('vendor',self.lib.queries.tracks()['items'][0])
+        self.assertNotIn('audio_md5',self.lib.tracks.track(self.track['id']))
+        self.assertNotIn('vendor',self.lib.tracks.tracks()['items'][0])
         self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
     def test_missing_detail_file_keeps_indexed_tags(self):
         moved=self.file.with_suffix('.temporarily-missing')
         self.file.rename(moved)
         try:
-            detail=self.lib.queries.track(self.track['id'],True)
+            detail=self.lib.tracks.track(self.track['id'],True)
             self.assertEqual(detail['title'],self.track['title'])
             self.assertIn(['DATE','2024'],detail['tags'])
             self.assertNotIn('audio_md5',detail)
         finally:moved.rename(self.file)
     def test_search_and_folder(self):
-        self.assertEqual(self.lib.queries.tracks(q='晴る')['total'],1);self.assertEqual(self.lib.queries.tracks(q='MORA')['total'],1);self.assertEqual(self.lib.queries.tracks(q='%')['total'],0)
+        self.assertEqual(self.lib.tracks.tracks(q='晴る')['total'],1);self.assertEqual(self.lib.tracks.tracks(q='MORA')['total'],1);self.assertEqual(self.lib.tracks.tracks(q='%')['total'],0)
         self.assertEqual(self.lib.folders.folder(self.track['root'],'')[0]['name'],'Japanese'); self.assertTrue(any('track' in x for x in self.lib.folders.folder(self.track['root'],'Japanese/Artist/Record [mora]')))
         with self.assertRaises(ValueError):safe_path(self.music,'../Lyrics')
         link=self.music/'escape';link.symlink_to(self.lyrics,target_is_directory=True)
@@ -463,9 +463,9 @@ class LibraryTests(unittest.TestCase):
         p=self.lib.playlists.create_playlist('offline');self.lib.playlists.add_items(p['id'],[self.track['id']]);moved=self.music.with_name('Disconnected')
         self.music.rename(moved)
         try:
-            self.lib.scanner.scan();self.assertEqual(self.lib.queries.stats()['tracks'],0);self.assertEqual(self.lib.playlists.get(p['id'])['items'][0]['available'],0)
+            self.lib.scanner.scan();self.assertEqual(self.lib.discovery.stats()['tracks'],0);self.assertEqual(self.lib.playlists.get(p['id'])['items'][0]['available'],0)
         finally:moved.rename(self.music)
-        self.lib.scanner.scan();self.assertEqual(self.lib.queries.stats()['tracks'],1);self.assertEqual(self.lib.queries.track(self.track['id'])['available'],1)
+        self.lib.scanner.scan();self.assertEqual(self.lib.discovery.stats()['tracks'],1);self.assertEqual(self.lib.tracks.track(self.track['id'])['available'],1)
 
 class LyricsTests(unittest.TestCase):
     def test_same_file_and_timestamps(self):

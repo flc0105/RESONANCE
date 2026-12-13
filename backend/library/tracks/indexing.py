@@ -1,6 +1,7 @@
 """Read audio facts and persist track membership in the caller’s transaction."""
 from mutagen import File
 from backend.core.text import norm
+from backend.library.tracks import repository as repo
 from backend.core.identity import ident
 from backend.media.audio_info import read_audio
 from backend.library.sources import detect_source, SOURCE_POLICY_VERSION
@@ -38,9 +39,7 @@ class TrackIndexer:
         if not c.in_transaction: c.execute('BEGIN')
         c.execute('SAVEPOINT index_track')
         try:
-            keys=list(track)
-            updates=','.join(f"{k}=excluded.{k}" for k in keys if k not in ('id','added_at'))
-            c.execute(f"INSERT INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))}) ON CONFLICT(id) DO UPDATE SET {updates}",[track[k] for k in keys])
+            repo.upsert(c,track)
             self.library.artists.replace_track(c, track)
         except Exception:
             c.execute('ROLLBACK TO index_track')

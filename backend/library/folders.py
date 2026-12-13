@@ -29,7 +29,7 @@ class FolderBrowser:
                     count,size=totals.get(head,(0,0))
                     totals[head]=(count+1,size+(row['size'] or 0))
             rows=c.execute("SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=? AND instr(substr(rel,?),'/')=0",(root,len(prefix),prefix,len(prefix)+1)).fetchall()
-            tracks={r['rel']:r for r in self.library.queries.public_tracks(c,rows)}
+            tracks={r['rel']:r for r in self.library.tracks.public_tracks(c,rows)}
         for f in sorted((x for x in p.iterdir() if not hidden_media_path(x.name) and not x.is_symlink()),key=lambda x:(not x.is_dir(),norm(x.name))):
             path=(Path(rel)/f.name).as_posix(); entry={'name':f.name,'rel':path,'directory':f.is_dir()}
             if entry['directory']:
@@ -45,7 +45,7 @@ class FolderBrowser:
         with self.library.database.connect() as c:
             c.execute('BEGIN')
             rows=[row for row in c.execute('SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?',(root,len(prefix),prefix)) if not hidden_media_path(row['rel'])]
-            for row in self.library.queries.public_tracks(c,rows):
+            for row in self.library.tracks.public_tracks(c,rows):
                 tracks[row['rel']]=row
                 for parent in PurePosixPath(row['rel']).parents:
                     key=str(parent)

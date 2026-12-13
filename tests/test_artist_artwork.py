@@ -30,13 +30,13 @@ class ArtistArtworkTests(unittest.TestCase):
             self.lib.artists.rebuild(c,self.lib.artists.rules)
 
     def row(self, artist='A / B'):
-        return next(r for r in self.lib.queries.facets('artist') if r['name']==artist)
+        return next(r for r in self.lib.artist_queries.facets('artist') if r['name']==artist)
 
     def identity(self, name='A / B'):
         return self.row(name)['id']
 
     def test_track_cover_only_uses_associated_custom_previews(self):
-        from backend.library.indexes.artists import ArtistRules
+        from backend.library.artists.rules import ArtistRules
         with self.lib.database.connect() as c:
             self.lib.artists.rebuild(c, ArtistRules({'separators': [' / ']}))
         self.assertIsNone(self.art.track_cover('1'))
@@ -68,7 +68,7 @@ class ArtistArtworkTests(unittest.TestCase):
         with Image.open(preview) as img:
             self.assertEqual(img.size,(640,640)); self.assertEqual(img.format,'JPEG')
         self.assertEqual(self.row('Other')['cover'],self.default)
-        self.assertEqual(self.lib.queries.tracks()['items'][0]['cover'],self.default)
+        self.assertEqual(self.lib.tracks.tracks()['items'][0]['cover'],self.default)
         self.lib=Library(self.base/'data',self.base/'config.json'); self.art=self.lib.artist_artwork
         self.assertEqual(self.row()['cover'],'artist-'+self.key)
         self.art.delete(self.identity('A / B'))
@@ -117,29 +117,29 @@ class ArtistArtworkTests(unittest.TestCase):
                 ('3','r','z.flac','zebra','T','Album'), ('4','r','b2.flac','beta','T','Album'),
                 ('5','r','a2.flac','Alpha','T','Album')])
             self.lib.artists.rebuild(c,self.lib.artists.rules)
-        baseline = [r['name'] for r in self.lib.queries.facets('artist')]
-        sources = self.lib.queries.facets('source')
+        baseline = [r['name'] for r in self.lib.artist_queries.facets('artist')]
+        sources = self.lib.discovery.sources()
         self.assertEqual(baseline, ['A / B','Alpha','beta','Other','zebra'])
-        self.assertTrue(all(not r['pinned'] for r in self.lib.queries.facets('artist')))
+        self.assertTrue(all(not r['pinned'] for r in self.lib.artist_queries.facets('artist')))
         for name in ('zebra','Other','beta','Other'):
             self.assertEqual(self.lib.artists.set_pin(self.identity(name),True),{'pinned':True})
-        rows = self.lib.queries.facets('artist')
+        rows = self.lib.artist_queries.facets('artist')
         self.assertEqual([r['name'] for r in rows],['beta','Other','zebra','A / B','Alpha'])
         self.assertEqual([r['pinned'] for r in rows],[True,True,True,False,False])
         self.art.replace(self.identity('Other'),self.raw,'a.jpg'); self.art.delete(self.identity('Other'))
         self.assertTrue(self.row('Other')['pinned']); self.assertFalse(self.row('Other')['custom_avatar'])
         self.lib = Library(self.base/'data',self.base/'config.json')
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist')],['beta','Other','zebra','A / B','Alpha'])
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist')],['beta','Other','zebra','A / B','Alpha'])
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET available=0 WHERE artist='Other'")
-        self.assertNotIn('Other',[r['name'] for r in self.lib.queries.facets('artist')])
+        self.assertNotIn('Other',[r['name'] for r in self.lib.artist_queries.facets('artist')])
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET available=1 WHERE artist='Other'")
         self.assertTrue(self.row('Other')['pinned'])
         for name in ('beta','zebra','Other','Other'):
             self.assertEqual(self.lib.artists.set_pin(self.identity(name),False),{'pinned':False})
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist')],baseline)
-        self.assertEqual(self.lib.queries.facets('source'),sources)
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist')],baseline)
+        self.assertEqual(self.lib.discovery.sources(),sources)
         for name,value in [('',True),(self.identity('Other'),'false'),(self.identity('Other'),1),(self.identity('Other'),None)]:
             with self.assertRaises(ValueError): self.lib.artists.set_pin(name,value)
         with self.assertRaises(KeyError): self.lib.artists.set_pin(999999,True)

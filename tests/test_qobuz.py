@@ -278,7 +278,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(tagged['COMMENT'],['https://play.qobuz.com/album/album123']);self.assertEqual(tagged.tags.vendor,'reference libFLAC 1.3.1 20141125')
         self.assertEqual([k for k,v in tagged.tags], [k for k in TAG_ORDER if k in tagged]);self.assertEqual([b.length for b in tagged.metadata_blocks if isinstance(b,Padding)],[8192])
         self.assertEqual(len(tagged.pictures),1);self.assertEqual(meta['artwork']['width'],tagged.pictures[0].width);self.assertEqual(final.read_bytes()[read(final).audio_offset:],self.original[read(self.source).audio_offset:])
-        self.lib.scanner.scan();self.assertEqual(len(self.lib.queries.tracks()['items']),2)
+        self.lib.scanner.scan();self.assertEqual(len(self.lib.tracks.tracks()['items']),2)
         for path in (root/'task.json',root/'.evidence/qd.log',root/'.evidence/album123.meta.json'):
             raw=path.read_text();self.assertNotIn('test-token',raw);self.assertNotIn('test-secret',raw)
 

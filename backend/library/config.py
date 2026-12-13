@@ -5,7 +5,7 @@ from backend.core.identity import ident
 from backend.core.json_store import atomic_json
 from backend.library.paths import safe_path
 from backend.media.streaming import settings as streaming_settings
-from backend.library.indexes.artists import ArtistRules, name_key
+from backend.library.artists.rules import ArtistRules, name_key
 from backend.library.indexes import composers as composer_index
 
 

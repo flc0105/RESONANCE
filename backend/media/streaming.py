@@ -137,7 +137,7 @@ class Streaming:
     def prepare(self,track_id,profile,foreground=True):
         if not isinstance(profile,str) or profile not in PROFILES:raise ValueError('Unknown quality profile')
         if not isinstance(track_id,str):raise ValueError('Invalid track ID')
-        t=self.lib.queries.track(track_id)
+        t=self.lib.tracks.track(track_id)
         if not t['available']:raise FileNotFoundError('Track offline')
         p=self.lib.settings.path(t); fp=fingerprint(p)
         if profile=='original':

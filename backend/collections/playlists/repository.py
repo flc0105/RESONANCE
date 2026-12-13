@@ -1,5 +1,5 @@
 """Playlist persistence using the caller's SQLite connection."""
-from backend.library.queries import RELATED_COUNT
+from backend.library.tracks.repository import RELATED_COUNT
 
 
 def list_playlists(c):

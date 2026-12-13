@@ -3,7 +3,7 @@ import json, os, threading
 from pathlib import Path
 from backend.library.paths import hidden_media_path, safe_path
 from backend.media.formats import EXT
-from backend.library.indexing import scan_stamp
+from backend.library.tracks.indexing import scan_stamp
 
 
 class LibraryScanner:

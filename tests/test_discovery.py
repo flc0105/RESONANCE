@@ -22,21 +22,21 @@ class DiscoveryTests(unittest.TestCase):
                 self.lib.indexer.index_track(c,dict(id=id,root=self.root,rel=rel,artist=artist,albumartist=primary,album_id=id,title=title,mtime=999999999,added_at=added_at,size=4,duration=180,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
             c.executemany('INSERT INTO favorites(track_id,added) VALUES(?,?)',[('a','2026-02-01'),('b','2026-01-01')])
         import uuid
-        for track in ('a','a','b','c','c'):self.lib.collections.record(track,str(uuid.uuid4()),[segment(30)])
+        for track in ('a','a','b','c','c'):self.lib.listening.record(track,str(uuid.uuid4()),[segment(30)])
 
     def test_tracks_sorts_and_favorites_date_before_pagination(self):
         for sort,expected in [('artist',['c','b','a']),('title',['a','c','b']),('recent',['b','c','a']),('plays',['c','a','b'])]:
-            result=[self.lib.queries.tracks(sort=sort,offset=i,limit=1)['items'][0]['id'] for i in range(3)]
+            result=[self.lib.tracks.tracks(sort=sort,offset=i,limit=1)['items'][0]['id'] for i in range(3)]
             self.assertEqual(result,expected,sort)
-        self.assertEqual([t['id'] for t in self.lib.queries.tracks(favorite=True,sort='favorite_added')['items']],['a','b'])
+        self.assertEqual([t['id'] for t in self.lib.tracks.tracks(favorite=True,sort='favorite_added')['items']],['a','b'])
 
     def test_artist_scope_plays_pin_and_search(self):
-        all_artists=self.lib.queries.facets('artist','all',sort='plays')
+        all_artists=self.lib.artist_queries.facets('artist','all',sort='plays')
         self.assertEqual([(r['name'],r['total_plays']) for r in all_artists],[('Alpha',3),('Various Artists',2),('Zeta',2)])
         self.lib.artists.set_pin(all_artists[-1]['id'],True)
-        self.assertEqual(self.lib.queries.facets('artist',pinned=True),[])
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist','all',pinned=True,q='ZE')],['Zeta'])
-        self.assertEqual(self.lib.queries.facets('artist','all',sort='plays')[0]['name'],'Zeta')
+        self.assertEqual(self.lib.artist_queries.facets('artist',pinned=True),[])
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist','all',pinned=True,q='ZE')],['Zeta'])
+        self.assertEqual(self.lib.artist_queries.facets('artist','all',sort='plays')[0]['name'],'Zeta')
 
     def test_recursive_folder_search_hidden_links_and_scope(self):
         hidden=self.music/'One/.hidden';hidden.mkdir();(hidden/'Café.flac').write_bytes(b'x')

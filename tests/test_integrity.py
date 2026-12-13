@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,7 @@ class IntegrityTests(unittest.TestCase):
         base = self.music
         rows = self.rows(paths)
         class FakeLibrary:
-            def __init__(self): self.queries = self.settings = self
+            def __init__(self): self.settings = self; self.tracks = SimpleNamespace(tracks=self.tracks)
             def path(self,t): return base/t['rel']
             def get_root(self,id): return {'path':str(base)}
             def tracks(self,limit,offset,**scope): return {'items':rows[offset:offset+limit], 'total':len(rows)}
@@ -186,14 +187,14 @@ class IntegrityTests(unittest.TestCase):
         self.good.unlink()
         lib=Library(self.base/'data',self.base/'config.json')
         lib.settings.set_config({'roots':[{'name':'Music','path':str(self.music)}]}); lib.scanner.scan()
-        track=next(t for t in lib.queries.tracks()['items'] if t['title']=='0')
+        track=next(t for t in lib.tracks.tracks()['items'] if t['title']=='0')
         scanner=service.IntegrityScanner(lib)
         folder=self.wait(scanner.start({'rootId':track['root'],'path':'folder'}))
         album=self.wait(scanner.start({'albumId':track['album_id']}))
         for report in (folder,album):
             self.assertEqual(report['total'],2); self.assertEqual(report['counts']['passed'],2)
             self.assertEqual({r['title'] for r in report['items']},{'0','1'})
-        self.assertEqual(lib.queries.stats()['tracks'],3)
+        self.assertEqual(lib.discovery.stats()['tracks'],3)
 
     def test_mora_profile_is_separate_and_missing_cli(self):
         a=FLAC(self.good); a[MARKER]='10006001'; a['title']='wrong structure'; a.save()
@@ -220,10 +221,10 @@ class IntegrityTests(unittest.TestCase):
     def test_single_running_scan_and_empty_scope(self):
         lib,_=self.fixture([]); scanner=service.IntegrityScanner(lib)
         release=threading.Event()
-        original=lib.queries.tracks
+        original=lib.tracks.tracks
         def blocked(**kwargs):
             release.wait(3); return original(**kwargs)
-        with patch.object(lib.queries,'tracks',side_effect=blocked):
+        with patch.object(lib.tracks,'tracks',side_effect=blocked):
             scan=scanner.start({'rootId':'root','path':''})
             with self.assertRaises(ValueError): scanner.start({'albumId':'other'})
             scan.stop.set(); release.set()

@@ -1,5 +1,8 @@
 """Unavailable track cleanup and transactional record merging."""
-from backend.library.queries import RELATED_COUNT
+
+from backend.collections.favorites import repository as favorites_repo
+from backend.collections.references import PersonalReferences
+from backend.library.tracks.repository import RELATED_COUNT
 from backend.collections.playlists import repository as playlist_repo
 import os, stat
 from pathlib import Path
@@ -45,7 +48,7 @@ class TrackMaintenance:
 
     def unavailable_tracks(self, q='', limit=50, offset=0, personal='all'):
         if personal not in ('all','personal','empty'): raise ValueError('Invalid personal data filter')
-        present='tracks.id IN ('+self.library.collections.unavailable_personal_ids_sql()+')'
+        present='tracks.id IN ('+PersonalReferences.unavailable_personal_ids_sql()+')'
         where='available=0'; args=[]
         if q:
             where+=" AND instr(search,?)>0"; args.append(norm(q))
@@ -56,7 +59,7 @@ class TrackMaintenance:
             total=counts['total'] if personal=='all' else counts['personal'] if personal=='personal' else counts['total']-counts['personal']
             rows=c.execute('SELECT tracks.*, '+RELATED_COUNT+', ('+present+') AS has_personal_data FROM tracks WHERE '+where+
                            ' ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
-            items=self.library.queries.public_tracks(c,rows)
+            items=self.library.tracks.public_tracks(c,rows)
         reasons=self._unavailable_reasons(rows)
         return {'items':[dict(r,has_personal_data=bool(r['has_personal_data']),unavailable_reason=reasons[r['id']]) for r in items],
                 'total':total,'counts':{'all':counts['total'],'personal':counts['personal'],'empty':counts['total']-counts['personal']}}
@@ -66,8 +69,8 @@ class TrackMaintenance:
             raise ValueError('Invalid track selection')
         if type(safe_only) is not bool or (ids is None and not safe_only): raise ValueError('Invalid removal scope')
         selected=set(ids) if ids is not None else None
-        present='tracks.id IN ('+self.library.collections.unavailable_personal_ids_sql()+')'
-        track_present='tracks.id IN ('+self.library.collections.personal_track_ids_sql()+')'
+        present='tracks.id IN ('+PersonalReferences.unavailable_personal_ids_sql()+')'
+        track_present='tracks.id IN ('+PersonalReferences.personal_track_ids_sql()+')'
         rows=[r for r in c.execute('SELECT id,root,rel,album_id,album,albumartist,size,mtime,('+present+') AS personal,('+track_present+') AS track_personal FROM tracks WHERE available=0 ORDER BY id') if selected is None or r['id'] in selected]
         if selected is not None and selected!={r['id'] for r in rows}: raise ValueError('曲目状态已变化，请重新选择')
         reasons=self._unavailable_reasons(rows)
@@ -83,7 +86,7 @@ class TrackMaintenance:
             row=next(r for r in eligible if r['album_id']==aid)
             albums.append(dict(id=aid,album=row['album'],artist=row['albumartist'],tracks=len(members),**data))
         signature=ident([dict(r) for r in eligible],[(i,reasons[i]) for i in ids],albums,
-                        self.library.collections.track_data_snapshot(c,ids),safe_only)
+                        PersonalReferences.track_data_snapshot(c,ids),safe_only)
         return {'ids':ids, 'personal':sum(r['personal'] for r in eligible),
                 'albums':albums,'signature':signature,'track_personal':sum(r['track_personal'] for r in eligible),
                 'protected':len(rows)-len(eligible),'offline':sum(reasons[r['id']]=='offline' for r in eligible),
@@ -102,10 +105,10 @@ class TrackMaintenance:
                 c.execute('BEGIN IMMEDIATE')
                 plan=self._removal_plan(c,ids,safe_only)
                 if plan['protected'] or plan['personal']!=personal or plan['signature']!=signature: raise ValueError('曲目状态或个人数据已变化，请重新预览')
-                self.library.collections.remove_track_data(c,plan['ids'])
+                PersonalReferences.remove_track_data(c,plan['ids'])
                 c.executemany('DELETE FROM tracks WHERE id=?',((id,) for id in plan['ids']))
                 album_ids=[a['id'] for a in plan['albums']]
-                self.library.collections.remove_album_data(c,album_ids)
+                favorites_repo.remove_album_data(c,album_ids)
                 c.executemany('DELETE FROM album_meta WHERE album_id=?',((aid,) for aid in album_ids))
             self.library.events.publish(**{'collection.changed': {'removed':len(plan['ids'])}})
             return {'removed':len(plan['ids'])}
@@ -114,7 +117,7 @@ class TrackMaintenance:
     def _merge_summary(self, c, id):
         row=c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()
         if row is None: raise KeyError('Track not found')
-        t=self.library.queries.public(row)
+        t=self.library.tracks.public(row)
         t['saved_track_meta']=track_meta.saved(c,id)
         t['track_meta']=track_meta.effective(row,t['saved_track_meta'],self.library.artists.rules.protected)
         t['favorite']=bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(id,)).fetchone())
@@ -154,7 +157,7 @@ class TrackMaintenance:
                     alias_ids=[row['id'] for row in c.execute(
                         'SELECT id,root,rel,available FROM tracks WHERE root=? AND available=1 AND id<>?',(old['root'],old['id']))
                         if self._same_indexed_file(old,source_path,row)]
-                    aliases=[self.library.queries.public(c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()) for id in alias_ids]
+                    aliases=[self.library.tracks.public(c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()) for id in alias_ids]
                     if not aliases:
                         raise ValueError('原文件仍存在，但没有对应的可用索引，请检查完整重扫的扫描日志')
         if target is not None:
@@ -178,7 +181,7 @@ class TrackMaintenance:
             album['has_data']=bool(album['source']['meta'] or album['source']['favorite'] is not None)
             album['can_merge']=bool(a and b and not album['remaining'])
             result['album_plan']=album
-        result['signature']=ident(old,new,result,self.library.collections.track_data_snapshot(c,[old['id'],new['id']]))
+        result['signature']=ident(old,new,result,PersonalReferences.track_data_snapshot(c,[old['id'],new['id']]))
         return result
 
     def merge_preview(self, id, target=None):
@@ -222,12 +225,12 @@ class TrackMaintenance:
                 overlays=[old['saved_track_meta'],new['saved_track_meta']]
                 if (metadata_preview is not None or any(v['meta'] for v in overlays)) and metadata_preview!=overlays:
                     raise ValueError('曲目元数据已变化，请重新预览')
-                self.library.collections.transfer_track_data(c,id,target,offset)
+                PersonalReferences.transfer_track_data(c,id,target,offset)
                 c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(old['added_at'],target))
                 c.execute('DELETE FROM tracks WHERE id=?',(id,))
                 if merge_album:
                     album_meta.merge_track_album(c,album,album_metadata_choice)
-                    self.library.collections.transfer_album_favorites(c,{old['album_id']:new['album_id']})
+                    favorites_repo.transfer_album_favorites(c,{old['album_id']:new['album_id']})
                 elif album and not album['remaining'] and not album['has_data']:
                     # No standard album data to retain after the last record is merged.
                     c.execute('DELETE FROM album_meta WHERE album_id=?',(old['album_id'],))

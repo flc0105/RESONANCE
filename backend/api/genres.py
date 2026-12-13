@@ -8,6 +8,6 @@ def create_blueprint(lib):
 
     @bp.get('/api/genres')
     def genres():
-        return jsonify(lib.queries.genres(request.args.get('key'), request.args.get('scope','albums'), sort=request.args.get('sort',''), **paging()))
+        return jsonify(lib.discovery.genres(request.args.get('key'), request.args.get('scope','albums'), sort=request.args.get('sort',''), **paging()))
 
     return bp

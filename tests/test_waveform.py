@@ -11,7 +11,7 @@ from backend.media.waveform import Waveforms, WaveformBusy, extract_levels, POIN
 class FixtureLibrary:
     def __init__(self, root, path):
         self.data, self.file, self.available = root, path, True
-        self.queries = self.settings = self
+        self.tracks = self.settings = self
 
     def track(self, id):
         if id != 'track': raise KeyError(id)

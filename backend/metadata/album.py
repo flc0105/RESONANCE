@@ -153,14 +153,14 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
 
 
 def snapshot(c, album_id):
-    from backend.collections.service import Collections
+    from backend.collections.favorites import repository as favorites_repo
     return dict(get_meta(c,album_id), identifiers=identifiers_for(c,album_id),
-                favorite=Collections.album_favorite(c,album_id))
+                favorite=favorites_repo.album_favorite(c,album_id))
 
 
 def merge_plan(c, old, target):
-    from backend.collections.service import Collections
-    a,b=(dict(get_meta(c,aid),favorite=Collections.album_favorite(c,aid)) for aid in (old,target))
+    from backend.collections.favorites import repository as favorites_repo
+    a,b=(dict(get_meta(c,aid),favorite=favorites_repo.album_favorite(c,aid)) for aid in (old,target))
     conflicts=sorted(k for k in a['meta'].keys() & b['meta'].keys()
                      if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
     return dict(source=a,target=b,conflicts=conflicts)

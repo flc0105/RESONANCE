@@ -1,7 +1,7 @@
 """Shared per-track metadata overlay; the original tags remain read-only."""
 import json
 import re
-from backend.library.indexes.artists import ArtistRules, name_key
+from backend.library.artists.rules import ArtistRules, name_key
 from backend.media.audio_info import row_tag_fields
 from backend.metadata.album import genre_values, release_date
 

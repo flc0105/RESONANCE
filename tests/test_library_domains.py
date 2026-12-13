@@ -47,13 +47,13 @@ class LibraryDomainTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'rollback'):
                 with lib.database.connect() as c:
                     lib.indexer.index_track(c, row)
-                    self.assertEqual(lib.queries.public_tracks(c, c.execute('SELECT * FROM tracks'))[0]['id'], 't')
+                    self.assertEqual(lib.tracks.public_tracks(c, c.execute('SELECT * FROM tracks'))[0]['id'], 't')
                     raise RuntimeError('rollback')
-            self.assertEqual(lib.queries.tracks()['total'], 0)
+            self.assertEqual(lib.tracks.tracks()['total'], 0)
             with lib.database.connect() as c:
                 lib.indexer.index_track(c, row)
-            self.assertEqual(lib.queries.track('t')['id'], 't')
-            self.assertEqual(lib.queries.albums()['items'][0]['id'], 'a')
+            self.assertEqual(lib.tracks.track('t')['id'], 't')
+            self.assertEqual(lib.albums.albums()['items'][0]['id'], 'a')
             pid = lib.playlists.create_playlist('Test')['id']
             lib.playlists.add_items(pid, ['t'])
             self.assertEqual(lib.playlists.get(pid)['items'][0]['id'], 't')

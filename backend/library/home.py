@@ -49,7 +49,7 @@ class Home:
                     rows = c.execute(aggregate + '''SELECT t.*,s.played_at,s.seconds FROM listened s
                         JOIN tracks t ON t.id=s.track_id WHERE t.available=1
                         ORDER BY s.seconds DESC,t.id LIMIT ? OFFSET ?''', args + page).fetchall()
-                    items = lib.queries.public_tracks(c, rows)
+                    items = lib.tracks.public_tracks(c, rows)
                 elif key == 'artists':
                     # Credit each Track Artist once per listened track, independently of the global total.
                     rows = c.execute(aggregate + '''SELECT a.id,a.name,a.pinned,a.artwork_key,max(t.cover) AS cover,sum(s.seconds) AS seconds
@@ -70,6 +70,6 @@ class Home:
         ids = [r['id'] for r in rows]
         if not ids:
             return []
-        albums = self.library.queries.album_page(c, 'available=1 AND album_id IN ('+','.join('?' for _ in ids)+')', ids)['items']
+        albums = self.library.albums.album_page(c, 'available=1 AND album_id IN ('+','.join('?' for _ in ids)+')', ids)['items']
         by_id = {a['id']: a for a in albums}
         return [dict(by_id[r['id']], **{metric: r[metric]}) for r in rows]

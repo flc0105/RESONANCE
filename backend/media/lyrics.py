@@ -36,13 +36,13 @@ def lyric_filename(artist,title):
     return re.sub(r'[\\/:*?"<>|\x00]', '_', f'{artist} - {title}.lrc')
 
 def local_identity(library,id):
-    t=library.queries.track(id)
+    t=library.tracks.track(id)
     with library.database.connect() as c:
         artist=c.execute('SELECT lyrics_artist FROM tracks WHERE id=?',(id,)).fetchone()[0]
     return artist or t['artist'],t['title']
 
 def matched_file(library,id):
-    t=library.queries.track(id); p=library.settings.path(t); cfg=library.settings.config().get('lyrics',{}); choices=[]
+    t=library.tracks.track(id); p=library.settings.path(t); cfg=library.settings.config().get('lyrics',{}); choices=[]
     if cfg.get('sidecar',True): choices.append(('sidecar',p.parent,p.stem+'.lrc'))
     directory=cfg.get('directory','')
     if directory:

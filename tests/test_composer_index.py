@@ -19,28 +19,28 @@ class ComposerIndexTests(unittest.TestCase):
             self.lib.indexer.index_track(c, dict(id=tid,root='r',rel=tid+'.flac',album_id=album_id,album='Album',title=tid,artist=artist,albumartist=artist,codec=codec,available=1,cover='album-cover',tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',artist],['COMPOSER',composer],['TCOM','Wrong']])))
 
     def composers(self):
-        return {r['name']:r for r in self.lib.queries.facets('composer')}
+        return {r['name']:r for r in self.lib.artist_queries.facets('composer')}
 
     def test_shared_identity_and_strict_role_artwork(self):
         self.add('a','Aimer','TK & Other'); self.add('b','TK','tk'); self.add('c','TK','Someone Else'); self.add('d','Aimer','MP3 Composer','MP3')
-        performers={r['name']:r for r in self.lib.queries.facets('artist')}
+        performers={r['name']:r for r in self.lib.artist_queries.facets('artist')}
         composers=self.composers(); self.assertEqual(set(composers),{'TK','Other','Someone Else'})
         tk=composers['TK']; self.assertEqual(tk['id'],performers['TK']['id']); self.assertEqual(tk['count'],2)
         self.assertIsNone(tk['cover']); self.assertEqual(performers['TK']['cover'],'album-cover')
-        detail=self.lib.queries.artist_detail(tk['id'],'composer'); self.assertEqual(detail['artist']['count'],2); self.assertEqual(detail['primary'][0]['count'],4); self.assertEqual(detail['appearances'],[]); self.assertIsNone(detail['artist']['cover'])
-        self.assertEqual({x['id'] for x in self.lib.queries.tracks(composer_id=tk['id'])['items']},{'a','b'})
-        self.assertEqual({x['id'] for x in self.lib.queries.random_tracks({'composer_id':str(tk['id'])},[],[],10)['items']},{'a','b'})
-        self.lib.collections.favorite('a',True);self.lib.collections.favorite('c',True)
-        self.assertEqual(self.lib.queries.artist_detail(tk['id'],'composer')['favorite_count'],1)
-        self.assertEqual([x['id'] for x in self.lib.queries.tracks(composer_id=tk['id'],favorite=True)['items']],['a'])
-        self.assertEqual(self.lib.queries.track('a',True)['composer_links'][0],{'id':tk['id'],'text':'TK'})
+        detail=self.lib.artist_queries.artist_detail(tk['id'],'composer'); self.assertEqual(detail['artist']['count'],2); self.assertEqual(detail['primary'][0]['count'],4); self.assertEqual(detail['appearances'],[]); self.assertIsNone(detail['artist']['cover'])
+        self.assertEqual({x['id'] for x in self.lib.tracks.tracks(composer_id=tk['id'])['items']},{'a','b'})
+        self.assertEqual({x['id'] for x in self.lib.tracks.random_tracks({'composer_id':str(tk['id'])},[],[],10)['items']},{'a','b'})
+        self.lib.favorites.favorite('a',True);self.lib.favorites.favorite('c',True)
+        self.assertEqual(self.lib.artist_queries.artist_detail(tk['id'],'composer')['favorite_count'],1)
+        self.assertEqual([x['id'] for x in self.lib.tracks.tracks(composer_id=tk['id'],favorite=True)['items']],['a'])
+        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'][0],{'id':tk['id'],'text':'TK'})
         img=io.BytesIO(); Image.new('RGB',(64,64),'red').save(img,format='PNG')
         self.lib.artist_artwork.replace(tk['id'],img.getvalue(),'tk.png')
-        self.assertEqual(self.composers()['TK']['cover'],{r['name']:r for r in self.lib.queries.facets('artist')}['TK']['cover'])
-        self.assertTrue(self.lib.queries.artist_detail(tk['id'],'composer')['artist']['photo'])
+        self.assertEqual(self.composers()['TK']['cover'],{r['name']:r for r in self.lib.artist_queries.facets('artist')}['TK']['cover'])
+        self.assertTrue(self.lib.artist_queries.artist_detail(tk['id'],'composer')['artist']['photo'])
         self.lib.artist_artwork.delete(tk['id']);self.assertIsNone(self.composers()['TK']['cover'])
-        self.assertNotIn('Other',{r['name']:r for r in self.lib.queries.facets('artist','all')})
-        self.assertEqual([r['id'] for r in self.lib.queries.facets('composer',q='tK')],[tk['id']])
+        self.assertNotIn('Other',{r['name']:r for r in self.lib.artist_queries.facets('artist','all')})
+        self.assertEqual([r['id'] for r in self.lib.artist_queries.facets('composer',q='tK')],[tk['id']])
 
     def test_effective_overlay_refresh_and_restart(self):
         self.add('a','Artist','One');self.add('b','Artist','one');old=self.composers()['One']['id']
@@ -60,7 +60,7 @@ class ComposerIndexTests(unittest.TestCase):
         self.add('z1','Zeta','Zeta',album_id='two')
         self.add('z2','Zeta','Zeta',album_id='three')
         self.add('b','Beta','Beta',album_id='four')
-        names=lambda role,**kw:[r['name'] for r in self.lib.queries.facets(role,**kw)]
+        names=lambda role,**kw:[r['name'] for r in self.lib.artist_queries.facets(role,**kw)]
         self.assertEqual(names('artist',sort='count'),['Zeta','Alpha','Beta'])
         self.assertEqual(names('composer',sort='count'),['Alpha','Zeta','Beta'])
         alpha=self.composers()['Alpha']['id']; zeta=self.composers()['Zeta']['id']
@@ -75,9 +75,9 @@ class ComposerIndexTests(unittest.TestCase):
         self.assertEqual(names('artist',pinned=True),['Alpha'])
         self.assertEqual(names('artist',sort='count'),['Alpha','Zeta','Beta'])
         self.assertEqual(names('composer',sort='count'),['Zeta','Alpha','Beta'])
-        self.assertFalse(self.lib.queries.artist_detail(alpha,'composer')['artist']['pinned'])
-        self.assertTrue(self.lib.queries.artist_detail(zeta,'composer')['artist']['pinned'])
-        self.assertFalse(self.lib.queries.artist_detail(zeta)['artist']['pinned'])
+        self.assertFalse(self.lib.artist_queries.artist_detail(alpha,'composer')['artist']['pinned'])
+        self.assertTrue(self.lib.artist_queries.artist_detail(zeta,'composer')['artist']['pinned'])
+        self.assertFalse(self.lib.artist_queries.artist_detail(zeta)['artist']['pinned'])
         self.lib=Library(self.base/'data',self.base/'config.json')
         self.assertEqual(names('composer',pinned=True),['Zeta'])
         self.assertEqual(names('artist',pinned=True),['Alpha'])
