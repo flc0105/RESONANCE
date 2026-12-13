@@ -1,5 +1,7 @@
 """Canonical library schema for file identities and their collection dates."""
 
+from backend.collections.playlists.schema import PLAYLIST_SCHEMA
+
 # UTC Unix milliseconds; filesystem mtime remains nanoseconds for change detection.
 NOW_MS = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))"
 TRACK_SCHEMA = f'''
@@ -58,8 +60,6 @@ def initialize(database):
         c.execute('PRAGMA journal_mode=WAL')
         c.executescript("BEGIN;\n" + TRACK_SCHEMA + TRACK_INDEXES + LIBRARY_SCHEMA + ALBUM_TRIGGERS + '''
             CREATE TABLE IF NOT EXISTS lyric_offsets(track_id TEXT PRIMARY KEY, offset_ms INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, track_id TEXT NOT NULL, position INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS ix_playlist ON playlist_items(playlist_id,position);
+            ''' + PLAYLIST_SCHEMA + '''
             COMMIT;
             ''')

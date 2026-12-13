@@ -1,4 +1,6 @@
 """Unavailable track cleanup and transactional record merging."""
+from backend.library.queries import RELATED_COUNT
+from backend.collections.playlists import repository as playlist_repo
 import os, stat
 from pathlib import Path
 from backend.core.text import norm
@@ -52,7 +54,7 @@ class TrackMaintenance:
             counts=c.execute('SELECT count(*) AS total, coalesce(sum('+present+'),0) AS personal FROM tracks WHERE '+where,args).fetchone()
             if personal!='all': where+=' AND '+('NOT ' if personal=='empty' else '')+'('+present+')'
             total=counts['total'] if personal=='all' else counts['personal'] if personal=='personal' else counts['total']-counts['personal']
-            rows=c.execute('SELECT tracks.*, '+self.library.queries.RELATED_COUNT+', ('+present+') AS has_personal_data FROM tracks WHERE '+where+
+            rows=c.execute('SELECT tracks.*, '+RELATED_COUNT+', ('+present+') AS has_personal_data FROM tracks WHERE '+where+
                            ' ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             items=self.library.queries.public_tracks(c,rows)
         reasons=self._unavailable_reasons(rows)
@@ -117,7 +119,7 @@ class TrackMaintenance:
         t['track_meta']=track_meta.effective(row,t['saved_track_meta'],self.library.artists.rules.protected)
         t['favorite']=bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(id,)).fetchone())
         t['plays']=c.execute('SELECT count(*) FROM play_events WHERE track_id=? AND counted_at IS NOT NULL',(id,)).fetchone()[0]
-        t['playlists']=[dict(r) for r in c.execute('SELECT DISTINCT p.id,p.name FROM playlists p JOIN playlist_items i ON i.playlist_id=p.id WHERE i.track_id=? ORDER BY p.id',(id,))]
+        t['playlists']=[dict(r) for r in playlist_repo.track_memberships(c,id)]
         offset=c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?',(id,)).fetchone()
         t['offset_ms']=offset[0] if offset else None
         root=next((r for r in self.library.settings.config()['roots'] if ident(r['path'])==t['root']),None)

@@ -5,11 +5,12 @@ from pathlib import Path
 
 from backend.core.text import norm
 from backend.library.paths import safe_path
+from backend.collections.playlists import repository as playlist_repo
+from backend.collections.playlists.service import MAX_TRACKS, validate_track_ids
 
 PLAYLIST = 'resonance.playlist'
 FAVORITES = 'resonance.favorites'
 FIELDS = ('library_id', 'relative_path', 'title', 'artist', 'album')
-MAX_TRACKS = 10000  # Same batch size as playlist insertion.
 MAX_FILE_BYTES = 16 * 1024 * 1024
 
 
@@ -19,12 +20,11 @@ def export_collection(library, target, playlist_id, file_format, sort=''):
     with library.database.connect() as c:
         c.execute('BEGIN')
         if target == 'playlist':
-            playlist = c.execute('SELECT name FROM playlists WHERE id=?', (playlist_id,)).fetchone()
+            playlist = playlist_repo.get(c, playlist_id)
             if not playlist:
                 raise KeyError('Playlist not found')
             name, kind = playlist['name'], PLAYLIST
-            rows = c.execute('''SELECT t.* FROM playlist_items i JOIN tracks t ON t.id=i.track_id
-                WHERE i.playlist_id=? ORDER BY i.position,i.id''', (playlist_id,)).fetchall()
+            rows = playlist_repo.export_tracks(c, playlist_id)
         elif target == 'favorites':
             name, kind = '我的收藏', FAVORITES
             rows = c.execute('SELECT tracks.* FROM tracks WHERE EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id) ORDER BY '+library.queries.track_order(sort)).fetchall()
@@ -49,6 +49,33 @@ def export_collection(library, target, playlist_id, file_format, sort=''):
         text = '\n'.join(lines)+'\n'
     return {'name': name, 'text': text}
 
+
+def import_collection(library,target,ids,*,name=None,playlist_id=None):
+    """Commit the explicitly selected current track IDs, in preview order."""
+    validate_track_ids(ids)
+    if not ids: raise ValueError('没有可导入的曲目')
+    if target not in ('new','playlist','favorites'): raise ValueError('Invalid import target')
+    if target=='new' and not isinstance(name,str): raise ValueError('Invalid playlist name')
+    if target=='playlist' and (type(playlist_id) is not int or playlist_id<=0): raise ValueError('Invalid playlist ID')
+    if not library.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
+    try:
+        roots={r['id']:r['path'] for r in library.settings.roots() if r['online']}
+        with library.database.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for t in dict.fromkeys(ids):
+                row=c.execute('SELECT root,rel FROM tracks WHERE id=? AND available=1',(t,)).fetchone()
+                try:
+                    valid=row is not None and row['root'] in roots and safe_path(roots[row['root']],row['rel']).is_file()
+                except (OSError,ValueError): valid=False
+                if not valid: raise ValueError('曲目已不可用，请重新匹配后导入')
+            if target=='favorites':
+                added=library.collections.insert_favorites(c,reversed(list(dict.fromkeys(ids))))
+                playlist_id=None
+            else:
+                if target=='new': playlist_id=library.playlists.create_in_transaction(c,name)
+                added=library.playlists.add_in_transaction(c,playlist_id,ids,skip_duplicates=True)
+        return {'playlist_id':playlist_id,'added':added,'duplicates':len(ids)-added}
+    finally: library.lock.release()
 
 def parse_collection(text, file_format):
     if file_format == 'json':

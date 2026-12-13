@@ -65,7 +65,7 @@ def create_app(test_config=None):
     app.register_blueprint(favorites_blueprint(lib))
     app.register_blueprint(listening_blueprint(lib))
     app.register_blueprint(collections_blueprint(lib))
-    app.register_blueprint(playlists_blueprint(lib))
+    app.register_blueprint(playlists_blueprint(lib.playlists))
     app.register_blueprint(extensions_blueprint(lib))
     app.register_blueprint(web_blueprint())
     install_offline_shell(app)

@@ -1,4 +1,5 @@
 """Read-only global metadata search over the existing library and artist memberships."""
+from backend.library.queries import RELATED_COUNT
 
 
 class GlobalSearch:
@@ -52,7 +53,7 @@ class GlobalSearch:
             CASE WHEN search_rank(search)<5 THEN 4 ELSE 5 END) AS rank
             FROM tracks WHERE available=1)'''
         total = self.c.execute(ranked+' SELECT count(*) FROM ranked WHERE rank<5').fetchone()[0]
-        rows = self.c.execute(ranked+' SELECT tracks.*, '+self.library.queries.RELATED_COUNT+'''
+        rows = self.c.execute(ranked+' SELECT tracks.*, '+RELATED_COUNT+'''
             FROM ranked JOIN tracks ON tracks.id=ranked.id WHERE rank<5
             ORDER BY rank,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,tracks.id
             LIMIT ? OFFSET ?''', (limit, offset)).fetchall()

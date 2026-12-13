@@ -35,6 +35,12 @@ def album_year_key(raw_tags, date, rel):
     return None
 
 
+# Exact stored artist/title equality; no album, source or checksum constraint.
+# The covering index keeps this lookup independent of the displayed page.
+RELATED_COUNT = """(SELECT count(*) FROM tracks other
+        WHERE other.available=1 AND other.artist=tracks.artist AND other.title=tracks.title
+        AND other.id<>tracks.id AND trim(tracks.artist)<>'' AND trim(tracks.title)<>'') AS related_count"""
+
 class LibraryQueries:
     def __init__(self, library):
         self.library = library
@@ -84,12 +90,6 @@ class LibraryQueries:
             except (OSError, ValueError, KeyError, MutagenError):
                 pass  # Keep the indexed information usable when the file is unavailable.
         return result
-
-    # Exact stored artist/title equality; no album, source or checksum constraint.
-    # The covering index keeps this lookup independent of the displayed page.
-    RELATED_COUNT = """(SELECT count(*) FROM tracks other
-        WHERE other.available=1 AND other.artist=tracks.artist AND other.title=tracks.title
-        AND other.id<>tracks.id AND trim(tracks.artist)<>'' AND trim(tracks.title)<>'') AS related_count"""
 
     def related_tracks(self,id):
         with self.library.database.connect() as c:
@@ -144,7 +144,7 @@ class LibraryQueries:
             where=' AND '.join(clauses)
             total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
             order=self.track_order(sort,folder=folder is not None)
-            rows=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+            rows=c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
             summary=self.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
             album_metadata=get_meta(c,album) if album else None
             album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
@@ -177,7 +177,7 @@ class LibraryQueries:
                 result = self.album_page(c, 'available=1 AND album_id IN (SELECT album_id FROM album_genres WHERE genre_key=?)', [key], limit, offset, sort)
             else:
                 where = 'available=1 AND id IN (SELECT track_id FROM track_genres WHERE genre_key=?)'
-                rows = c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+self.track_order(sort)+' LIMIT ? OFFSET ?', (key,limit,offset)).fetchall()
+                rows = c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+self.track_order(sort)+' LIMIT ? OFFSET ?', (key,limit,offset)).fetchall()
                 result = {'items':self.public_tracks(c,rows), 'total':genre['tracks']}
             return dict(result, genre=genre)
 
@@ -302,7 +302,7 @@ class LibraryQueries:
             artist['count']=c.execute('SELECT count(*) FROM tracks WHERE '+track_where,(identity,)).fetchone()[0]
             where=track_where+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
             favorite_count=c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
-            favorites=c.execute('SELECT tracks.*, '+self.RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
+            favorites=c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
             return dict(artist=artist,primary=primary,appearances=appearances,favorites=self.public_tracks(c,favorites),favorite_count=favorite_count)
 
     def facets(self,field,scope='primary',q='',pinned=False,sort=''):
