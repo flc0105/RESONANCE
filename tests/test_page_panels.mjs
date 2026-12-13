@@ -1,0 +1,81 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
+import {playlistTracks,trackSortOptions,favoriteSortOption} from '../frontend/src/features/library/track-sort.js'
+import {trackFields} from '../frontend/src/features/metadata/metadata-fields.js'
+import {acceptedMetadataEdits} from '../frontend/src/features/metadata/accepted-edits.js'
+import {EditOperation} from '../frontend/src/features/metadata/metadata-editor.js'
+import {adoptTag,resetTrack,trackValues,editTrack} from '../frontend/src/features/metadata/track-draft.js'
+
+const read=file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
+const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+const factory=text=>text.replace(/^import .*\n/gm,'').replace(/^export function /gm,'function ')
+const make=(source,deps,expression)=>new Function(...Object.keys(deps),source+'\nreturn '+expression)(...Object.values(deps))
+
+test('playlist page retains request-generation ownership and per-page filter state',async()=>{
+ const pending=[],r={params:{id:'one'}},l={favorites:[],counts:{}},p={}
+ const view=await readFeatureSource('features/collections/PlaylistsView.vue')
+ const args={ref,computed,watch:()=>{},useRoute:()=>r,useRouter:()=>({}),useLibrary:()=>l,usePlayer:()=>p,getWorkspace:()=>({}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},playlistTracks,trackSortOptions,favoriteSortOption,api:path=>new Promise(resolve=>pending.push({path,resolve}))}
+ const vm=make(featureScript(view),args,'{load,pl,id,sort,setFilter,visible}')
+ const old=vm.load();r.params.id='two';const current=vm.load()
+ assert.deepEqual(pending.map(x=>x.path),['/playlists/one','/playlists/two'])
+ pending[1].resolve({id:'two',items:[{id:'b',title:'B'}]});await current
+ pending[0].resolve({id:'one',items:[{id:'a'}]});await old
+ assert.equal(vm.pl.value.id,'two');assert.deepEqual(vm.visible.value.map(x=>x.id),['b'])
+ vm.setFilter('sort','title');const next=make(featureScript(view),args,'{sort,pl}');assert.equal(next.sort.value,'');assert.equal(next.pl.value,null)
+})
+
+test('settings save keeps the submitted snapshot across artist merge confirmation and defers the scan',async()=>{
+ const source=factory(await read('features/settings/settings-page.js')),calls=[],events=[];let mount,requireConfirmation=true
+ const initial={roots:[{path:'/music',name:'Music'}],artist_rules:{separators:[';']}}
+ const l={refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>assert.fail(e.message),stats:{roots:[]},scan:{running:false}},player={loadStreamingSettings:async()=>events.push('streaming')}
+ const api=async(path,method,data)=>{calls.push([path,method,data]);if(!method)return structuredClone(initial);if(requireConfirmation){requireConfirmation=false;return {merge_plan:{signature:'sig'}}}return {roots:data.roots,artist_rules:data.artist_rules}}
+ const vm=make(source,{ref,onMounted:fn=>mount=fn,api,l,player},'useSettingsPage({l,player})');await mount()
+ vm.cfg.value.artist_rules.separators=['&'];await vm.save(true);assert.deepEqual(events,[]);assert.equal(vm.mergePlan.value.signature,'sig');assert.equal(vm.busy.value,false)
+ vm.cfg.value.roots[0].name='Changed after preview';vm.mergeChoices.value={one:2};await vm.confirmArtistMerge()
+ assert.deepEqual(calls[2][2],{roots:initial.roots,artist_rules:{separators:['&']},artist_merge:{signature:'sig',choices:{one:2}}});assert.deepEqual(events,['refresh','streaming','notify','scan']);assert.equal(vm.mergePlan.value,null)
+ requireConfirmation=true;vm.cfg.value.artist_rules.separators=['/'];await vm.save();vm.cancelArtistMerge();assert.deepEqual(vm.cfg.value.artist_rules.separators,['&']);assert.equal(vm.mergePlan.value,null);assert.deepEqual(vm.mergeChoices.value,{})
+})
+
+test('administrator settings keep credentials local, validate confirmation and clear only after successful save',async()=>{
+ const source=factory(await read('features/settings/admin-settings.js')),calls=[],errors=[],notices=[],events=[];let fail=true
+ const l={fail:e=>errors.push(e.message),notify:m=>notices.push(m)},api=async(...args)=>{calls.push(args);if(fail)throw Error('denied')}
+ const vm=make(source,{ref,api,l,window:{dispatchEvent:e=>events.push(e.type)},Event},'useAdminSettings(l)')
+ vm.changing.value=true;vm.currentPassword.value='old';vm.newPassword.value='new';vm.confirmation.value='other';await vm.updatePassword();assert.equal(calls.length,0);assert.equal(errors.length,1)
+ vm.confirmation.value='new';await vm.updatePassword();assert.equal(errors.at(-1),'denied');assert.equal(vm.currentPassword.value,'old');assert.equal(vm.passwordBusy.value,false)
+ fail=false;await vm.updatePassword();assert.deepEqual(calls.at(-1),['/password','POST',{current_password:'old',new_password:'new'}]);assert.equal(vm.currentPassword.value,'');assert.equal(vm.newPassword.value,'');assert.equal(vm.confirmation.value,'');assert.equal(vm.changing.value,false);assert.equal(notices.length,1)
+ await vm.logout();assert.deepEqual(events,['auth-expired'])
+})
+
+test('track metadata draft loads once, preserves explicit overlays and ignores a disposed editor response',async()=>{
+ const source=factory(await read('features/metadata/track-metadata-draft.js')),tab=ref('tracks'),clearTracks=ref(false);let alive=true,requests=0,resolve
+ const load=()=>{requests++;return new Promise(done=>resolve=done)}
+ const create=()=>make(source,{ref,computed,trackFields,adoptTag,tab,clearTracks,load,isAlive:()=>alive},'useTrackMetadataDraft({tab,clearTracks,load,isAlive})')
+ const vm=create();vm.trackField.value='composer';const pending=vm.loadTracks();await vm.loadTracks();assert.equal(requests,1)
+ const rows=[{id:'a',disc:1,tag_meta:{composer:['Tag A']}},{id:'b',disc:2,tag_meta:{composer:['Tag B']}},{id:'c',tag_meta:{composer:['Tag C']}}]
+ resolve(rows);await pending;assert.equal(vm.trackLoaded.value,true);assert.equal(vm.multiDisc.value,true)
+ resetTrack(vm.trackRows.value[0],'composer');editTrack(vm.trackRows.value[1],'composer',[]);vm.adoptViewedTags()
+ assert.deepEqual(vm.trackRows.value.map(t=>trackValues(t,'composer')),[['Tag A'],[],['Tag C']]);assert.deepEqual(vm.trackChanges.value.map(t=>[t.id,t.meta.composer]),[['a',undefined],['b',[]],['c',['Tag C']]])
+ await vm.loadTracks();assert.equal(requests,1)
+ const late=create(),promise=late.loadTracks();alive=false;resolve(rows);await promise;assert.deepEqual(late.trackRows.value,[]);assert.equal(late.trackLoaded.value,false)
+})
+
+test('standard editor validates extension edits without accepting unknown fields, rows or sources',()=>{
+ const set=(scope,field,value,source,trackId)=>({scope,field,operation:EditOperation.SET,value,source,trackId})
+ const valid=set('album','genre',['Rock'],'custom'),blank=set('album','genre',[' '],'custom'),wrong=set('album','genre',['Rock'],' '),unknown=set('album','not-a-field','x','custom')
+ assert.deepEqual(acceptedMetadataEdits({edits:[valid,blank,wrong,unknown]},'album',null,new Map()),[valid])
+ const track=set('track','composer',['A'],'custom','a'),foreign=set('track','composer',['B'],'custom','b'),other=set('track','lyricist',['B'],'custom','a'),clear={scope:'track',field:'composer',operation:EditOperation.CLEAR,trackId:'a'}
+ assert.deepEqual(acceptedMetadataEdits({edits:[valid,track,foreign,other,clear]},'track','composer',new Map([['a',{}]])),[track,clear])
+})
+
+test('playback panel adapters retain a single owner for actions, data and lyric scroll references',async()=>{
+ const view=await read('features/playback/PlaybackView.vue'),queue=await read('features/playback/components/PlaybackQueuePanel.vue'),credits=await read('features/playback/components/TrackCreditsPanel.vue'),info=await read('features/playback/components/TrackInfoPanel.vue'),signal=await read('features/playback/components/SignalPathPanel.vue')
+ assert.match(view,/<PlaybackQueuePanel[^>]*:queue-length="p.queue.length"[^>]*:rolling-selection="!!p.rollingSelection"[^>]*@play="p.playQueueItem\(\$event\)"[^>]*@move="\(i,d\)=>p.move\(i,d\)"[^>]*@remove="p.remove\(\$event\)"/)
+ assert.match(queue,/import \{[^}]*ChevronUp,ChevronDown\}/);assert.match(queue,/:disabled="position===0" @click="emit\('move',i,-1\)"/);assert.match(queue,/:disabled="position===queueLength-1" @click="emit\('move',i,1\)"/)
+ assert.match(view,/<TrackCreditsPanel[^>]*:composer-link="composerLink"/);assert.match(credits,/role==='Composer'&&composerLink\(value\)/)
+ assert.match(view,/<TrackInfoPanel[^>]*@play="playInspected" @select="infoAction"/);assert.match(info,/@select="emit\('select',\$event\)"/)
+ assert.match(view,/<SignalPathPanel[^>]*@refresh-output="p.refreshOutput\(\)"/);assert.match(signal,/@click="emit\('refresh-output'\)"/)
+ assert.equal((view.match(/<SyncedLyricLines ref="scroller"/g)||[]).length,2)
+ for(const panel of [queue,credits,info,signal])assert.doesNotMatch(panel,/usePlayer\(|useLibrary\(|new Audio\(|\bwatch\(|\bapi\(/)
+})
