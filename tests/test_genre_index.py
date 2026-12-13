@@ -21,19 +21,19 @@ class GenreTests(unittest.TestCase):
             for r in rows:self.lib.indexer.index_track(c,r)
 
     def genres(self):
-        return {r['id']:r for r in self.lib.queries.genres()}
+        return {r['id']:r for r in self.lib.discovery.genres()}
 
     def test_independent_overlays_and_case_identity(self):
         self.add(row('a','one',[('GENRE','j-pop'),('GENRE','J-POP'),('STYLE','Wrong')]),row('b','one',[('genre','J-Pop')]),row('c','two',[('GENRE','Rock')]),row('d','two',[('TCON','Wrong'),('GENRE','Wrong')],codec='MP3'))
         save_meta(self.lib,'one',{'genre':['J-Pop']},{'genre':'apple'},[{'id':'b','meta':{'genre':['Rock']},'sources':{'genre':'apple'}}])
         g=self.genres();self.assertEqual(set(g),{'j-pop','rock'});self.assertEqual((g['j-pop']['name'],g['j-pop']['albums'],g['j-pop']['tracks']),('J-Pop',1,1));self.assertEqual((g['rock']['albums'],g['rock']['tracks']),(1,2))
-        self.assertEqual([x['id'] for x in self.lib.queries.genres('rock','albums')['items']],['two'])
-        self.assertEqual({x['id'] for x in self.lib.queries.genres('rock','tracks')['items']},{'b','c'})
-        self.assertEqual(self.lib.queries.genres('rock','tracks',limit=1)['total'],2)
-        self.assertEqual(self.lib.queries.genres('rock','tracks',limit=1,offset=1)['items'][0]['id'],self.lib.queries.genres('rock','tracks')['items'][1]['id'])
+        self.assertEqual([x['id'] for x in self.lib.discovery.genres('rock','albums')['items']],['two'])
+        self.assertEqual({x['id'] for x in self.lib.discovery.genres('rock','tracks')['items']},{'b','c'})
+        self.assertEqual(self.lib.discovery.genres('rock','tracks',limit=1)['total'],2)
+        self.assertEqual(self.lib.discovery.genres('rock','tracks',limit=1,offset=1)['items'][0]['id'],self.lib.discovery.genres('rock','tracks')['items'][1]['id'])
         save_meta(self.lib,'one',{}, {},[{'id':'b','meta':{},'sources':{}}])
         self.assertEqual(self.genres()['j-pop']['tracks'],2)
-        self.assertEqual(self.lib.queries.tracks(album='one')['effective_album_meta']['sources']['genre'],'tag')
+        self.assertEqual(self.lib.tracks.tracks(album='one')['effective_album_meta']['sources']['genre'],'tag')
         with self.lib.database.connect() as c:c.execute("UPDATE tracks SET available=0 WHERE id='a'")
         self.assertEqual(self.genres()['j-pop']['tracks'],1)
         with self.lib.database.connect() as c:c.execute("UPDATE tracks SET album_id='three',tags=? WHERE id='b'",(json.dumps([['GENRE','Anime']]),))
@@ -43,13 +43,13 @@ class GenreTests(unittest.TestCase):
 
     def test_credits_and_strict_tags(self):
         self.add(row('a','one',[('ALBUMARTIST','Primary'),('ARTIST','Other'),('COMPOSER','A & B、a'),('LYRICIST','Writer'),('COPYRIGHT','Tag copyright'),('GENRE','Pop'),('TCOM','Wrong')]),row('b','one',[('ARTIST','Fallback'),('TCOM','Wrong'),('©wrt','Wrong'),('TCON','Wrong')]))
-        self.assertEqual(self.lib.queries.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'lyricist':['Writer'],'arranger':[],'producer':[],'copyright':['Tag copyright'],'record_label':[]})
-        self.assertEqual(self.lib.queries.track('b',True)['credits'],dict(primary_artist=[],composer=[],lyricist=[],arranger=[],producer=[],copyright=[],record_label=[]))
+        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'lyricist':['Writer'],'arranger':[],'producer':[],'copyright':['Tag copyright'],'record_label':[]})
+        self.assertEqual(self.lib.tracks.track('b',True)['credits'],dict(primary_artist=[],composer=[],lyricist=[],arranger=[],producer=[],copyright=[],record_label=[]))
         save_meta(self.lib,'one',{'copyright':'External copyright'},{'copyright':'apple'},[{'id':'a','meta':{'composer':['C'],'lyricist':[]},'sources':{'composer':'mora','lyricist':'custom'}}])
-        self.assertEqual(self.lib.queries.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['C'],'lyricist':[],'arranger':[],'producer':[],'copyright':['External copyright'],'record_label':[]})
-        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['genre'],['Pop'])
+        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['C'],'lyricist':[],'arranger':[],'producer':[],'copyright':['External copyright'],'record_label':[]})
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta']['genre'],['Pop'])
         self.assertEqual(track_tags(row('x','x',[('COMPOSER','A & B')],codec='MP3')), {})
-        self.assertEqual(self.lib.queries.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})
+        self.assertEqual(self.lib.tracks.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})
 
     def test_first_open_existing_database_and_transaction_rollback(self):
         self.add(row('a','one',[('GENRE','Anime')]))

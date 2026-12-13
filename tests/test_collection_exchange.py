@@ -51,7 +51,7 @@ class CollectionExchangeTests(unittest.TestCase):
         self.assertEqual(result['name'],'Aimer Favorites')
         self.assertEqual([r['title'] for r in result['tracks']],['夜','Brave Shine','Ref:rain'])
         self.assertEqual(result['tracks'][-1],self.entry())
-        self.lib.collections.favorite('b',True);self.lib.collections.favorite('d',True)
+        self.lib.favorites.favorite('b',True);self.lib.favorites.favorite('d',True)
         fav=json.loads(export_collection(self.lib,'favorites',None,'json')['text'])
         self.assertEqual(fav['format'],'resonance.favorites')
         self.assertEqual([r['title'] for r in fav['tracks']],['Brave Shine','夜'])
@@ -90,7 +90,7 @@ class CollectionExchangeTests(unittest.TestCase):
         self.assertEqual([x['id'] for x in self.lib.playlists.get(pid)['items']],['c','a','b','d'])
         with self.assertRaises(DuplicatePlaylistTrack): self.lib.playlists.add_items(pid,['a','e'])
         self.assertEqual(len(self.lib.playlists.get(pid)['items']),4)
-        self.lib.collections.favorite('e',True)
+        self.lib.favorites.favorite('e',True)
         out=import_collection(self.lib,'favorites',['b','a','b','e'])
         self.assertEqual((out['added'],out['duplicates']),(2,2))
         self.assertEqual(self.lib.collections.state()['favorites'][:2],['b','a'])
@@ -116,7 +116,7 @@ class CollectionExchangeTests(unittest.TestCase):
         finally: self.lib.lock.release()
 
     def test_export_unavailable_reference_and_removed_root(self):
-        self.lib.collections.favorite('c',True)
+        self.lib.favorites.favorite('c',True)
         self.lib.settings.set_config({'roots':[{'name':'Music','path':str(self.dirs[0])}]})
         self.assertEqual(json.loads(export_collection(self.lib,'favorites',None,'json')['text'])['tracks'][0]['library_id'],self.roots[1])
         with self.assertRaises(ValueError): export_collection(self.lib,'favorites',None,'m3u8')
@@ -125,13 +125,13 @@ class CollectionExchangeTests(unittest.TestCase):
     def test_favorite_export_order_matches_listing_and_roundtrips(self):
         # Deliberately make favorite time differ from album order, including timestamp ties.
         for t in ('b','d','a','e','c'):
-            self.lib.collections.favorite(t,True)
+            self.lib.favorites.favorite(t,True)
         with self.lib.database.connect() as db:
             db.execute("UPDATE favorites SET added='2026-01-01' WHERE track_id IN ('a','c')")
             db.execute("UPDATE favorites SET added='2026-02-01' WHERE track_id IN ('b','d','e')")
             db.execute("UPDATE tracks SET added_at=123 WHERE id='b'")
         for sort in ('','artist','title','plays','recent','favorite_added'):
-            expected=[r['id'] for r in self.lib.queries.tracks(favorite=True,sort=sort)['items']]
+            expected=[r['id'] for r in self.lib.tracks.tracks(favorite=True,sort=sort)['items']]
             for fmt in ('json','m3u8'):
                 with self.subTest(sort=sort,fmt=fmt):
                     text=export_collection(self.lib,'favorites',None,fmt,sort)['text']
@@ -139,13 +139,13 @@ class CollectionExchangeTests(unittest.TestCase):
                     self.assertEqual(ids,expected)
                     pid=import_collection(self.lib,'new',ids,name='roundtrip')['playlist_id']
                     self.assertEqual([r['id'] for r in self.lib.playlists.get(pid)['items']],expected)
-        self.assertNotEqual([r['id'] for r in self.lib.queries.tracks(favorite=True)['items']],
-                            [r['id'] for r in self.lib.queries.tracks(favorite=True,sort='favorite_added')['items']])
+        self.assertNotEqual([r['id'] for r in self.lib.tracks.tracks(favorite=True)['items']],
+                            [r['id'] for r in self.lib.tracks.tracks(favorite=True,sort='favorite_added')['items']])
 
     def test_batch_remove_is_scoped_and_atomic(self):
         pid=self.lib.playlists.create_playlist('source')['id']; other=self.lib.playlists.create_playlist('other')['id']
         self.lib.playlists.add_items(pid,['c','b','a','d']); self.lib.playlists.add_items(other,['b','d'])
-        self.lib.collections.favorite('b',True)
+        self.lib.favorites.favorite('b',True)
         items=self.lib.playlists.get(pid)['items']; foreign=self.lib.playlists.get(other)['items'][0]['item_id']
         for invalid in ([items[0]['item_id'],foreign],[items[0]['item_id'],99999],[],[True],['1']):
             with self.assertRaises(ValueError): self.lib.playlists.remove_items(pid,invalid)

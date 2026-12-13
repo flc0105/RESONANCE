@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import hashlib
 import tempfile
 import time
@@ -69,7 +70,7 @@ class MoraTests(unittest.TestCase):
             base=Path(tmp);path=base/'sample.flac'
             track=dict(id='T',rel=path.name,available=True,codec='FLAC')
             class Library:
-                def __init__(self): self.queries = self.settings = self
+                def __init__(self): self.tracks = self.settings = self
                 def track(self,id):
                     if id!='T': raise KeyError(id)
                     return track
@@ -106,7 +107,7 @@ class MoraTests(unittest.TestCase):
             paths.extend((base/'missing.flac',base/'other.mp3'))
             rows=[dict(id=str(i),root='R',title=p.name,rel=p.name,source='fixture',codec='FLAC' if p.suffix=='.flac' else 'MP3') for i,p in enumerate(paths)]
             class Library:
-                def __init__(self): self.queries = self.settings = self
+                def __init__(self): self.settings = self; self.tracks = SimpleNamespace(tracks=self.tracks)
                 def path(self,t):return base/t['rel']
                 def get_root(self,id):return {'path':str(base)}
                 def tracks(self,offset,limit,**scope):return {'items':rows[offset:offset+limit],'total':len(rows)}
@@ -125,7 +126,7 @@ class MoraTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'test.flac'
             class Library:
-                def __init__(self): self.queries = self.settings = self
+                def __init__(self): self.tracks = self.settings = self
                 def path(self,track):return p
             track=dict(id='T',title='Title',rel='test.flac',source='mora',codec='FLAC')
             for layout,key in (((0,4,4,6,1),'tags'),((0,4,6,1,1),'padding'),((0,4,6),'padding')):

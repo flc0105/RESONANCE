@@ -14,7 +14,7 @@ class ApiTests(unittest.TestCase):
         a=FLAC(self.file);a['title']='Test';a['artist']='Artist';a['album']='Album';a.save()
         self.token='x'*32;output=io.StringIO()
         with contextlib.redirect_stdout(output): self.app=create_app({'TESTING':True,'ADMIN_TOKEN':self.token,'SECRET_KEY':'z'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')})
-        self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.addCleanup(self.app.extensions['streaming'].close);self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scanner.scan();self.track=self.lib.queries.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
+        self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.addCleanup(self.app.extensions['streaming'].close);self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
@@ -117,12 +117,12 @@ class ApiTests(unittest.TestCase):
 
     def test_artist_alias_edit_and_album_summary_routes(self):
         h={'Authorization':'Bearer '+self.token}
-        artist=self.lib.queries.facets('artist')[0];path=f"/api/artists/{artist['id']}/aliases"
+        artist=self.lib.artist_queries.facets('artist')[0];path=f"/api/artists/{artist['id']}/aliases"
         self.assertEqual(self.c.put(path,json={'aliases':['Example Alias']}).status_code,401)
         self.assertEqual(self.c.put(path,headers=h,json={'aliases':['Artist']}).status_code,400)
         self.assertEqual(self.c.put(path,headers=h,json={'aliases':['Example Alias']}).json,{'aliases':['Example Alias'],'active':True})
         self.assertEqual(self.c.get(f"/api/artists/{artist['id']}",headers=h).json['artist']['aliases'],['Example Alias'])
-        self.lib.collections.favorite(self.track['id'],True)
+        self.lib.favorites.favorite(self.track['id'],True)
         for target in ('artists','albums','tracks','tracks?favorite=1'):
             url='/api/'+target+('&' if '?' in target else '?')+'q=Example+Alias'
             result=self.c.get(url,headers=h);self.assertEqual(result.status_code,200)
@@ -143,7 +143,7 @@ class ApiTests(unittest.TestCase):
     def test_manual_merge_routes(self):
         h={'Authorization':'Bearer '+self.token};old=self.track['id']
         renamed=self.file.with_name('renamed.flac');self.file.rename(renamed);self.lib.scanner.scan()
-        new=self.lib.queries.tracks()['items'][0]['id']
+        new=self.lib.tracks.tracks()['items'][0]['id']
         self.assertEqual(self.c.get('/api/tracks/unavailable').status_code,401)
         self.assertEqual(self.c.get('/api/tracks/unavailable',headers=h).json['items'][0]['id'],old)
         path='/api/tracks/'+old+'/merge';preview=self.c.get(path,query_string={'target':new},headers=h).json
@@ -154,7 +154,7 @@ class ApiTests(unittest.TestCase):
 
     def test_unavailable_cleanup_routes(self):
         h={'Authorization':'Bearer '+self.token};id=self.track['id'];path='/api/tracks/unavailable/remove'
-        self.lib.collections.favorite(id,True);self.file.unlink();self.lib.scanner.scan()
+        self.lib.favorites.favorite(id,True);self.file.unlink();self.lib.scanner.scan()
         self.assertEqual(self.c.post(path+'/preview',json={'ids':None}).status_code,401)
         self.assertEqual(self.c.get('/api/tracks/unavailable?personal=personal',headers=h).json['total'],1)
         plan=self.c.post(path+'/preview',json={'ids':None},headers=h).json
@@ -242,10 +242,10 @@ class ApiTests(unittest.TestCase):
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
         self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','audio_integrity','mora_tag_validator','apple_artist_artwork','qobuz_downloader','album_organizer','online_metadata_manager','netease_lyrics','flac_manager'])
-        with patch.object(self.lib.queries,'track',wraps=self.lib.queries.track) as track:
+        with patch.object(self.lib.tracks,'track',wraps=self.lib.tracks.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])
-        self.assertEqual(result.json,{'ok':True,'data':self.lib.queries.track(self.track['id'])})
+        self.assertEqual(result.json,{'ok':True,'data':self.lib.tracks.track(self.track['id'])})
         self.assertNotIn('tags',result.json['data'])
         for extension,action,args in [('demo','track.info',{'trackId':'missing'}),('missing','track.info',params),('demo','close',{})]:
             result=self.dispatch(extension,action,args,h);self.assertEqual(result.status_code,404);self.assertFalse(result.json['ok'])
@@ -262,7 +262,7 @@ class ApiTests(unittest.TestCase):
         from unittest.mock import patch
         from PIL import Image
         h={'Authorization':'Bearer '+self.token};plugin='apple_artist_artwork'
-        artist=self.lib.queries.facets('artist')[0]['id'];target='https://music.apple.com/jp/artist/test/123'
+        artist=self.lib.artist_queries.facets('artist')[0]['id'];target='https://music.apple.com/jp/artist/test/123'
         meta={'data':[{'id':'123','type':'artists','attributes':{'name':'Test','url':target,'artwork':{'url':'https://is1.mzstatic.com/image/thumb/a/{w}x{h}bb.jpg','width':12,'height':8}}}]}
         params={'artistId':artist,'url':target};raw=io.BytesIO();Image.new('RGB',(12,8),'red').save(raw,'PNG')
         self.assertEqual(self.dispatch(plugin,'artist.preview',params).status_code,401)
@@ -395,7 +395,7 @@ class ApiTests(unittest.TestCase):
         h={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.get(url).status_code,401)
         self.assertEqual(self.c.get(url,headers=h).json,{'cover':None})
-        artist=self.lib.queries.facets('artist')[0]['id']
+        artist=self.lib.artist_queries.facets('artist')[0]['id']
         raw=io.BytesIO();Image.new('RGB',(16,16),'red').save(raw,'PNG')
         self.lib.artist_artwork.replace(artist,raw.getvalue(),'avatar.png')
         self.assertEqual(self.c.get(url,headers=h).json,{'cover':'artist-'+hashlib.sha256(raw.getvalue()).hexdigest()})
@@ -407,7 +407,7 @@ class ApiTests(unittest.TestCase):
         import os
         raw=io.BytesIO(); Image.frombytes('RGB',(900,900),os.urandom(900*900*3)).save(raw,'PNG'); image=raw.getvalue()
         self.assertGreater(len(image),1024*1024)  # Per-route upload limit, not the normal JSON limit.
-        url=f"/api/artists/{self.lib.queries.facets('artist')[0]['id']}/avatar"; h={'Authorization':'Bearer '+self.token}
+        url=f"/api/artists/{self.lib.artist_queries.facets('artist')[0]['id']}/avatar"; h={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(image),'a.png')}).status_code,401)
         original=self.file.read_bytes(); previous=self.c.get('/api/artists',headers=h).json[0]['cover']
         self.assertEqual(self.c.post(url,data={'image':(io.BytesIO(image),'a.png')},headers=h).status_code,200)
@@ -426,7 +426,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(),original)
 
     def test_artist_pin_roundtrip(self):
-        url=f"/api/artists/{self.lib.queries.facets('artist')[0]['id']}/pin"; h={'Authorization':'Bearer '+self.token}
+        url=f"/api/artists/{self.lib.artist_queries.facets('artist')[0]['id']}/pin"; h={'Authorization':'Bearer '+self.token}
         payload={'pinned':True}
         self.assertEqual(self.c.put(url,json=payload).status_code,401)
         self.assertEqual(self.c.put(url,json=payload,headers=h).status_code,200)
@@ -454,7 +454,7 @@ class ApiTests(unittest.TestCase):
 
     def test_artist_detail_route_and_large_photo(self):
         h={'Authorization':'Bearer '+self.token}
-        artist=self.lib.queries.facets('artist')[0]
+        artist=self.lib.artist_queries.facets('artist')[0]
         url='/api/artists/'+str(artist['id'])
         self.assertEqual(self.c.get(url).status_code,401)
         detail=self.c.get(url,headers=h).json

@@ -1,4 +1,7 @@
 """Explicit filesystem changes and shared library relocation transactions."""
+
+from backend.collections.favorites import repository as favorites_repo
+from backend.collections.references import PersonalReferences
 import errno
 import hashlib
 import os
@@ -207,10 +210,10 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     library.indexer.index_track(c, track)
                     offset = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (old,)).fetchone()
                     metadata_moves.append((old,new))
-                    library.collections.transfer_track_data(c, old, new, offset[0] if offset else None)
+                    PersonalReferences.transfer_track_data(c, old, new, offset[0] if offset else None)
                     c.execute('DELETE FROM tracks WHERE id=?', (old,))
                     moved_audio += 1
-                library.collections.transfer_album_favorites(c, relocate_meta(c, album_moves))
+                favorites_repo.transfer_album_favorites(c, relocate_meta(c, album_moves))
                 for old,new in metadata_moves:
                     transfer_track_meta(c,old,new)
                 if tree is not None:

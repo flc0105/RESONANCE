@@ -153,12 +153,12 @@ class FileLocationTests(unittest.TestCase):
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1:sample_rate=44100','-c:a','flac',str(file)],check=True)
         tags=FLAC(file);tags['artist']='Artist';tags['album']='Album';tags['title']='Song';tags.save()
         (file.with_suffix('.lrc')).write_text('[00:00.00]hello');(album/'Empty').mkdir()
-        self.lib.scanner.scan();old=ident(self.r,'Album/Disc/Song.flac'); self.lib.collections.favorite(old,True)
-        self.lib.collections.record(old,str(uuid.uuid4()),[segment(1)])
+        self.lib.scanner.scan();old=ident(self.r,'Album/Disc/Song.flac'); self.lib.favorites.favorite(old,True)
+        self.lib.listening.record(old,str(uuid.uuid4()),[segment(1)])
         playlist=self.lib.playlists.create_playlist('Test')['id'];self.lib.playlists.add_items(playlist,[old]);item=self.lib.playlists.get(playlist)['items'][0]['item_id']
         save_lyric_offset(self.lib,old,123)
-        album_id=self.lib.queries.track(old)['album_id']
-        self.lib.collections.favorite_album(album_id,True)
+        album_id=self.lib.tracks.track(old)['album_id']
+        self.lib.favorites.favorite_album(album_id,True)
         save_meta(self.lib,album_id,{}, {},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}])
         with self.lib.database.connect() as c:c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(old,))
         digest=hashlib.sha256(file.read_bytes()).hexdigest()
@@ -172,12 +172,12 @@ class FileLocationTests(unittest.TestCase):
         result=self.op('move','Album',target_root=self.t,target_path='');new=ident(self.t,'Album/Disc/Song.flac')
         self.assertEqual(result['tracks'],1);self.assertFalse(album.exists());dest=self.b/'Album'/'Disc'/'Song.flac'
         self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertTrue(dest.with_suffix('.lrc').exists())
-        self.assertEqual(self.lib.queries.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'album_favorites':[self.lib.queries.track(new)['album_id']],'favorites':[new],'counts':{new:1}})
+        self.assertEqual(self.lib.tracks.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'album_favorites':[self.lib.tracks.track(new)['album_id']],'favorites':[new],'counts':{new:1}})
         self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['id'],new)
         self.assertEqual(lyric_offset(self.lib,new),123)
-        self.assertEqual(self.lib.queries.track(new)['track_meta']['meta'],{'composer':['Composer']})
+        self.assertEqual(self.lib.tracks.track(new)['track_meta']['meta'],{'composer':['Composer']})
         with self.lib.database.connect() as c:self.assertIsNone(c.execute('SELECT 1 FROM track_meta WHERE track_id=?',(old,)).fetchone())
-        with self.assertRaises(KeyError):self.lib.queries.track(old)
+        with self.assertRaises(KeyError):self.lib.tracks.track(old)
         self.assertEqual(self.lib.folders.folder(self.t,'Album',q='Song')[0]['track']['id'],new)
         # Single-file rename leaves LRC untouched and transfers the indexed track.
         self.op('rename','Album/Disc/Song.flac',False,root=self.t,name='Renamed.flac');renamed=ident(self.t,'Album/Disc/Renamed.flac')
@@ -194,7 +194,7 @@ class FileLocationTests(unittest.TestCase):
             tags=FLAC(path);tags['artist']='Artist';tags['album']='Album';tags['title']=name;tags.save()
         self.lib.scanner.scan()
         old=ident(self.r,'Old.flac');target=ident(self.t,'Target.flac')
-        a=self.lib.queries.track(old)['album_id'];b=self.lib.queries.track(target)['album_id']
+        a=self.lib.tracks.track(old)['album_id'];b=self.lib.tracks.track(target)['album_id']
         self.assertNotEqual(a,b)
         save_meta(self.lib,a,{'description':'Old intro'},{'description':'apple'},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}],{'apple':{'id':'123'}})
         save_meta(self.lib,b,{'copyright':'Rights'},{'copyright':'apple'},identifier_changes={'apple':{'id':'456'}})
@@ -212,7 +212,7 @@ class FileLocationTests(unittest.TestCase):
     def test_unindexed_audio_keeps_unindexed_status(self):
         (self.a/'bad.flac').write_bytes(b'not parsed yet')
         result=self.op('move','bad.flac',False,target_root=self.t,target_path='')
-        self.assertEqual(result['tracks'],0);self.assertEqual((self.b/'bad.flac').read_bytes(),b'not parsed yet');self.assertEqual(self.lib.queries.stats()['tracks'],0)
+        self.assertEqual(result['tracks'],0);self.assertEqual((self.b/'bad.flac').read_bytes(),b'not parsed yet');self.assertEqual(self.lib.discovery.stats()['tracks'],0)
 
 
 @unittest.skipUnless(create_app,'Flask required')

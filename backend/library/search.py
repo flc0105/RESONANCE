@@ -1,5 +1,5 @@
 """Read-only global metadata search over the existing library and artist memberships."""
-from backend.library.queries import RELATED_COUNT
+from backend.library.tracks.repository import RELATED_COUNT
 
 
 class GlobalSearch:
@@ -40,7 +40,7 @@ class GlobalSearch:
         ids = [row[0] for row in self.c.execute(ranked+''' SELECT album_id FROM matched
             ORDER BY rank,artist_order COLLATE NOCASE,album_order COLLATE NOCASE,album_id LIMIT ? OFFSET ?''', (limit, offset))]
         if not ids: return {'total':total,'items':[]}
-        rows = self.library.queries.album_page(self.c, 'available=1 AND album_id IN ('+','.join('?' for _ in ids)+')', ids)['items']
+        rows = self.library.albums.album_page(self.c, 'available=1 AND album_id IN ('+','.join('?' for _ in ids)+')', ids)['items']
         by_id = {row['id']:row for row in rows}
         return {'total':total,'items':[by_id[i] for i in ids]}
 
@@ -57,4 +57,4 @@ class GlobalSearch:
             FROM ranked JOIN tracks ON tracks.id=ranked.id WHERE rank<5
             ORDER BY rank,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,tracks.id
             LIMIT ? OFFSET ?''', (limit, offset)).fetchall()
-        return {'total':total,'items':self.library.queries.public_tracks(self.c,rows)}
+        return {'total':total,'items':self.library.tracks.public_tracks(self.c,rows)}

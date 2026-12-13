@@ -113,7 +113,7 @@ class Scanner:
         try:
             tracks, seen, offset = [], set(), 0
             while not scan.cancelled():
-                page = self.library.queries.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
+                page = self.library.tracks.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
                 for t in page['items']:
                     if t['id'] not in seen and not hidden_media_path(t['rel']):
                         tracks.append({key:t[key] for key in ('id','root','rel','title','source','codec')}); seen.add(t['id'])

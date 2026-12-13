@@ -57,7 +57,7 @@ class ArtworkTests(unittest.TestCase):
     def make_cover(self,color):
         Image.new('RGB',(32,32),color).save(self.external,'JPEG'); return hashlib.sha256(self.external.read_bytes()).hexdigest()
     def scan(self):
-        self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['error_count'],0); track=self.lib.queries.tracks()['items'][0]; self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest); self.assertEqual(track['source'],'OTOTOY'); return track
+        self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['error_count'],0); track=self.lib.tracks.tracks()['items'][0]; self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest); self.assertEqual(track['source'],'OTOTOY'); return track
     def test_priority_and_incremental_changes(self):
         first=self.make_cover('red'); t=self.scan(); self.assertEqual(t['cover'],first)
         self.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],0)
@@ -72,12 +72,12 @@ class ArtworkTests(unittest.TestCase):
         album=self.album.with_name('Album [AMZ] [FLAC 24-48]'); self.album.rename(album)
         self.file=album/self.file.name
         before=self.file.read_bytes()
-        self.lib.scanner.scan(); track=self.lib.queries.tracks()['items'][0]
+        self.lib.scanner.scan(); track=self.lib.tracks.tracks()['items'][0]
         self.assertEqual(track['source'],'AMZ')
         with self.lib.database.connect() as db:
             db.execute("UPDATE tracks SET source='Unknown', index_stamp='1:' || substr(index_stamp,3)")
         self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],1)
-        self.assertEqual(self.lib.queries.track(track['id'])['source'],'AMZ')
+        self.assertEqual(self.lib.tracks.track(track['id'])['source'],'AMZ')
         self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],0)
         self.assertEqual(self.file.read_bytes(),before)
 

@@ -1,4 +1,7 @@
 """Portable playlist/favorites files and explicit, read-only match previews."""
+
+from backend.library.tracks.repository import track_order
+from backend.collections.favorites import repository as favorites_repo
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -27,7 +30,7 @@ def export_collection(library, target, playlist_id, file_format, sort=''):
             rows = playlist_repo.export_tracks(c, playlist_id)
         elif target == 'favorites':
             name, kind = '我的收藏', FAVORITES
-            rows = c.execute('SELECT tracks.* FROM tracks WHERE EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id) ORDER BY '+library.queries.track_order(sort)).fetchall()
+            rows = favorites_repo.export_tracks(c,track_order(sort))
         else:
             raise ValueError('Invalid collection')
     if file_format == 'json':
@@ -69,7 +72,7 @@ def import_collection(library,target,ids,*,name=None,playlist_id=None):
                 except (OSError,ValueError): valid=False
                 if not valid: raise ValueError('曲目已不可用，请重新匹配后导入')
             if target=='favorites':
-                added=library.collections.insert_favorites(c,reversed(list(dict.fromkeys(ids))))
+                added=favorites_repo.insert_favorites(c,reversed(list(dict.fromkeys(ids))))
                 playlist_id=None
             else:
                 if target=='new': playlist_id=library.playlists.create_in_transaction(c,name)

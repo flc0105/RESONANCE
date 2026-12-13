@@ -63,7 +63,7 @@ class Waveforms:
         self.lock = threading.Lock()
 
     def get(self, track_id):
-        track = self.lib.queries.track(track_id)
+        track = self.lib.tracks.track(track_id)
         if not track['available']:
             raise FileNotFoundError('Track offline')
         path = self.lib.settings.path(track)

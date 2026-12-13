@@ -1,9 +1,10 @@
+from backend.collections.references import PersonalReferences
 from listening_fixture import segment
 import tempfile, unittest, uuid
 from pathlib import Path
 from backend.library.service import Library
 from backend.collections.errors import DuplicatePlaylistTrack
-from backend.collections.service import play_threshold
+from backend.collections.listening.service import play_threshold
 
 class CollectionsTests(unittest.TestCase):
     def setUp(self):
@@ -12,58 +13,58 @@ class CollectionsTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             for id,duration in [('a',180),('b',29),('c',60)]:
                 c.execute('INSERT INTO tracks(id,root,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES(?,?,?,?,?,?,?,?,?,?,1)',(id,'r',id+'.flac',id,'Test','Artist','Artist','album',duration,id))
-    def record(self,id,seconds,key=None): return self.c.record(id,key or str(uuid.uuid4()),[segment(seconds)])
+    def record(self,id,seconds,key=None): return self.lib.listening.record(id,key or str(uuid.uuid4()),[segment(seconds)])
     def test_favorites_and_filter(self):
-        self.c.favorite('b',True); self.c.favorite('b',True)
-        self.assertEqual(self.c.state()['favorites'],['b']);self.assertEqual(self.lib.queries.tracks(favorite=True)['total'],1)
-        self.assertEqual(self.lib.queries.tracks(favorite=True,album='album',q='b')['items'][0]['id'],'b');self.assertEqual(self.lib.queries.tracks(favorite=True,q='a')['total'],0)
-        self.c.favorite('b',False);self.assertEqual(self.c.state()['favorites'],[])
+        self.lib.favorites.favorite('b',True); self.lib.favorites.favorite('b',True)
+        self.assertEqual(self.c.state()['favorites'],['b']);self.assertEqual(self.lib.tracks.tracks(favorite=True)['total'],1)
+        self.assertEqual(self.lib.tracks.tracks(favorite=True,album='album',q='b')['items'][0]['id'],'b');self.assertEqual(self.lib.tracks.tracks(favorite=True,q='a')['total'],0)
+        self.lib.favorites.favorite('b',False);self.assertEqual(self.c.state()['favorites'],[])
     def test_album_favorites_independent_and_persistent(self):
         with self.lib.database.connect() as c:
             c.execute("INSERT INTO tracks(id,root,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES('d','r','d.flac','d','Other','Artist','Artist','other',60,'d',1)")
-        self.c.favorite('d',True)
-        self.assertEqual(self.lib.queries.albums(favorite=True)['total'],0)
-        self.c.favorite_album('album',True);self.c.favorite_album('album',True)
+        self.lib.favorites.favorite('d',True)
+        self.assertEqual(self.lib.albums.albums(favorite=True)['total'],0)
+        self.lib.favorites.favorite_album('album',True);self.lib.favorites.favorite_album('album',True)
         self.assertEqual(self.c.state()['album_favorites'],['album'])
         self.assertEqual(self.c.state()['favorites'],['d'])
-        self.assertEqual(self.lib.queries.albums()['total'],2)
-        result=self.lib.queries.albums(favorite=True,limit=1,sort='recent')
+        self.assertEqual(self.lib.albums.albums()['total'],2)
+        result=self.lib.albums.albums(favorite=True,limit=1,sort='recent')
         self.assertEqual((result['total'],result['items'][0]['id']),(1,'album'))
-        self.assertEqual(self.lib.queries.albums(favorite=True,q='a')['total'],1)
-        self.assertEqual(self.lib.queries.albums(favorite=True,q='d')['total'],0)
-        self.assertEqual(self.lib.queries.albums(favorite=True,offset=1)['items'],[])
+        self.assertEqual(self.lib.albums.albums(favorite=True,q='a')['total'],1)
+        self.assertEqual(self.lib.albums.albums(favorite=True,q='d')['total'],0)
+        self.assertEqual(self.lib.albums.albums(favorite=True,offset=1)['items'],[])
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE album_id='album'")
-        self.assertEqual(self.lib.queries.albums(favorite=True)['total'],0)
+        self.assertEqual(self.lib.albums.albums(favorite=True)['total'],0)
         lib=Library(self.base/'data',self.base/'config.json')
         self.assertEqual(lib.collections.state()['album_favorites'],['album'])
         with lib.database.connect() as c: c.execute("UPDATE tracks SET available=1 WHERE album_id='album'")
-        self.assertEqual(lib.queries.albums(favorite=True)['total'],1)
-        lib.collections.favorite_album('album',False)
+        self.assertEqual(lib.albums.albums(favorite=True)['total'],1)
+        lib.favorites.favorite_album('album',False)
         self.assertEqual(lib.collections.state()['album_favorites'],[])
         self.assertEqual(lib.collections.state()['favorites'],['d'])
-        with self.assertRaises(ValueError):lib.collections.favorite_album('album','true')
-        with self.assertRaises(KeyError):lib.collections.favorite_album('missing',True)
+        with self.assertRaises(ValueError):lib.favorites.favorite_album('album','true')
+        with self.assertRaises(KeyError):lib.favorites.favorite_album('missing',True)
 
     def test_threshold_and_idempotency(self):
         import time
         key=str(uuid.uuid4());end=time.time()-100
         first=segment(20,end);second=segment(10,end+10)
-        self.assertEqual(self.c.record('a',key,[first])['count'],0)
-        self.assertEqual(self.c.record('a',key,[second])['count'],1)
-        self.assertEqual(self.c.record('a',key,[first,second])['count'],1)
+        self.assertEqual(self.lib.listening.record('a',key,[first])['count'],0)
+        self.assertEqual(self.lib.listening.record('a',key,[second])['count'],1)
+        self.assertEqual(self.lib.listening.record('a',key,[first,second])['count'],1)
         self.assertEqual(self.record('a',30)['count'],2)
-        with self.assertRaises(ValueError):self.c.record('c',key,[second])
+        with self.assertRaises(ValueError):self.lib.listening.record('c',key,[second])
         self.assertEqual(self.record('b',26)['count'],0)
         self.assertEqual(self.record('b',play_threshold(29))['count'],1)
         with self.assertRaises(ValueError):self.record('a',float('nan'))
-        self.assertEqual([t['id'] for t in self.lib.queries.tracks(sort='plays')['items']],['a','b','c'])
+        self.assertEqual([t['id'] for t in self.lib.tracks.tracks(sort='plays')['items']],['a','b','c'])
     def test_reindex_and_restart_preserve_data(self):
-        self.c.favorite('a',True);self.record('a',30)
+        self.lib.favorites.favorite('a',True);self.record('a',30)
         with self.lib.database.connect() as c:
             c.execute("INSERT OR REPLACE INTO tracks(id,root,rel,duration,available) VALUES('a','r','a.flac',180,0)")
         lib=Library(self.base/'data',self.base/'config.json')
         self.assertEqual(lib.collections.state(),{'album_favorites':[],'favorites':['a'],'counts':{'a':1}})
-        self.assertEqual(lib.queries.tracks(favorite=True)['items'][0]['available'],0)
+        self.assertEqual(lib.tracks.tracks(favorite=True)['items'][0]['available'],0)
     def test_playlist_duplicates_atomic_and_concurrent(self):
         from concurrent.futures import ThreadPoolExecutor
         p=self.lib.playlists.create_playlist('One')['id'];q=self.lib.playlists.create_playlist('Two')['id']
@@ -79,23 +80,23 @@ class CollectionsTests(unittest.TestCase):
         with self.assertRaises(KeyError):self.lib.playlists.add_items(p,['c','missing'])
         self.assertEqual(len(self.lib.playlists.get(p)['items']),2)
     def test_invalid_inputs(self):
-        with self.assertRaises(ValueError): self.c.favorite('a','true')
-        with self.assertRaises(KeyError): self.c.favorite('missing',True)
-        with self.assertRaises(ValueError): self.c.record('a','invalid',[segment(30)])
-        with self.assertRaises(ValueError): self.c.record('a',str(uuid.uuid4()),True)
+        with self.assertRaises(ValueError): self.lib.favorites.favorite('a','true')
+        with self.assertRaises(KeyError): self.lib.favorites.favorite('missing',True)
+        with self.assertRaises(ValueError): self.lib.listening.record('a','invalid',[segment(30)])
+        with self.assertRaises(ValueError): self.lib.listening.record('a',str(uuid.uuid4()),True)
 
     def test_segment_conflict_transaction_and_cleanup(self):
         import time
         key=str(uuid.uuid4());first=segment(12,time.time()-20)
-        self.c.record('a',key,[first]);self.assertEqual(self.c.state()['counts'],{})
+        self.lib.listening.record('a',key,[first]);self.assertEqual(self.c.state()['counts'],{})
         second=segment(5);conflict={**first,'seconds':11}
-        with self.assertRaises(ValueError):self.c.record('a',key,[second,conflict])
+        with self.assertRaises(ValueError):self.lib.listening.record('a',key,[second,conflict])
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],1)
             self.assertEqual(c.execute('SELECT listened FROM play_events').fetchone()[0],12)
-            self.c.transfer_track_data(c,'a','c',None)
+            PersonalReferences.transfer_track_data(c,'a','c',None)
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],1)
-            self.c.remove_track_data(c,['c'])
+            PersonalReferences.remove_track_data(c,['c'])
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],0)
         for invalid in ({**first,'start':first['end']},{**first,'seconds':float('nan')},{**first,'end':time.time()+1000}):
-            with self.assertRaises(ValueError):self.c.record('a',key,[invalid])
+            with self.assertRaises(ValueError):self.lib.listening.record('a',key,[invalid])

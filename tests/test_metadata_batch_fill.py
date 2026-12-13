@@ -304,7 +304,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             self.assertEqual(saved(c,'a')['meta']['composer'],['Remote C'])
             self.assertEqual(saved(c,'a')['meta']['isrc'],['USABC2512345'])
             self.assertEqual(saved(c,'a')['sources']['isrc'],'apple')
-        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
     def test_batch_plan_reuses_facts_across_diagnostics_and_scopes(self):
@@ -913,7 +913,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
 
     def test_tag_suggestions_do_not_skip_composer_and_isrc_and_are_persisted(self):
         fields={'album':[],'track':['composer','isrc']}
-        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
         plan=self.preview(fields)
         self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
             ('a','composer'):(['Remote C'],'mora'),('a','isrc'):(['USABC2512345'],'apple'),
@@ -926,7 +926,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             self.assertEqual(a['meta']['composer'],['Remote C'])
             self.assertEqual(a['sources']['composer'],'mora')
             self.assertEqual(b['meta']['composer'],['Keep C'])
-        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         self.assertEqual(self.preview(fields)['writes'],[])
         for network in self.network: network.assert_not_called()
 
@@ -1163,8 +1163,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['meta']['release_date'],['2017-01-02'])
             self.assertNotIn('producer',saved(c,'b')['meta'])
-        self.assertEqual(self.lib.queries.track('a',True)['credits']['producer'],['P','Q'])
-        self.assertEqual(self.lib.queries.track('b',True)['credits']['producer'],['Local producer'])
+        self.assertEqual(self.lib.tracks.track('a',True)['credits']['producer'],['P','Q'])
+        self.assertEqual(self.lib.tracks.track('b',True)['credits']['producer'],['Local producer'])
         for network in self.network: network.assert_not_called()
 
     def test_missing_field_details_identify_scope_track_and_actual_providers(self):

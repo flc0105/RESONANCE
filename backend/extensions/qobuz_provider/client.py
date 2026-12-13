@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit
 
-from backend.library.indexes.artists import name_key
+from backend.library.artists.rules import name_key
 from .product import display_title, name, qobuz_album_id
 
 from PIL import Image

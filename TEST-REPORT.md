@@ -1,3 +1,10 @@
+## v0.1.290 — Favorites, listening and library domain layers
+
+- Final full Python: 458 passed, 40 skipped, 165 subtests passed (v289: 454 passed, 40 skipped, 165 subtests passed). Four new domain tests cover explicit service dependencies, transaction ownership, favorite rollback, listening session/segment failure rollback and retry/idempotency, and consistent cross-domain projections. Initial migration exposed stale collection test aliases and scan mock service collisions; all fixed and rerun. Root Node: 366/366 passed.
+- Actual v289 database with three indexed tracks, track/album favorites, listening events and a playlist opened by v290: all 74 sqlite_master objects, 22 non-system tables, stored rows and track/album/artist/search/collection/playlist projections match. Fresh v290 schema also matches exactly. v290 favorite and listening writes read identically by v289; integrity_check=ok, foreign_key_check empty.
+- All 74 route declarations match v289, including unregistered audio diagnostics. Python 3.10 grammar: 131 backend files. Shared SQLite connection policy and frontend unchanged. Artist identity/index mutations, track maintenance, cross-domain read models and some existing SQL predicates remain for subsequent refactors. No new database dependency or schema migration.
+- Flask and Waitress unavailable; actual HTTP registration/authentication integration and browser tests not run. Supplementary frontend suite not rerun. Patch application verified by independent ZIP member/overlay comparison, not apply_rch_patch.py.
+
 ## v0.1.289 — Playlist service and repository
 
 - Full Python: 454 passed, 40 skipped, 165 subtests passed (v288: 450 passed, 40 skipped, 165 subtests passed). Initial focused suite: 22 passed, 2 skipped, 12 subtests passed. Four new playlist layer tests passed, covering caller-owned transactions and visibility, rollback of a partially inserted new playlist using a failing SQLite trigger, retry and lock release, reorder/removal/merge identity/cascade, and layer constraints. Root Node: 366/366 passed.

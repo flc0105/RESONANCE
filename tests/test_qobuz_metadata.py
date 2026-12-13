@@ -60,7 +60,7 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(self.call('metadata.fetch',dict(self.params,field='release_date'))['cacheOrigin'],'cache')
             self.assertEqual(result['meta']['copyright'],'(P) 2021 Sony Music Labels Inc.')
             client.catalog.assert_called_once_with(AID)
-            self.assertEqual(self.lib.queries.tracks(album='local')['album_meta']['meta'],{})
+            self.assertEqual(self.lib.tracks.tracks(album='local')['album_meta']['meta'],{})
             save_meta(self.lib,'local',result['meta'],{'description':'qobuz','release_date':'qobuz','copyright':'qobuz'})
             client.catalog.return_value=response('')
             refreshed=self.call('metadata.fetch',dict(self.params,refresh=True))
@@ -71,7 +71,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(self.state.dispatch('qobuz_downloader','settings.get',{})['has_token'],True)
         self.assertEqual(self.state.services['qobuz_downloader'].connection.snapshot()['token'],'new-token')
         self.state.set_enabled('online_metadata_manager',False)
-        self.assertEqual(self.lib.queries.tracks(album='local')['album_meta']['sources']['description'],'qobuz')
+        self.assertEqual(self.lib.tracks.tracks(album='local')['album_meta']['sources']['description'],'qobuz')
         self.assertEqual(self.state.dispatch('qobuz_downloader','task.list',{}),[])
 
     def test_missing_credentials_point_to_plugin_management_without_network(self):

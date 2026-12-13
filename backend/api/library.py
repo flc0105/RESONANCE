@@ -7,7 +7,7 @@ def create_blueprint(lib):
     bp = Blueprint('library', __name__)
 
     @bp.get('/api/stats')
-    def stats(): return jsonify(lib.queries.stats())
+    def stats(): return jsonify(lib.discovery.stats())
 
     @bp.get('/api/scan')
     def scan_status(): return jsonify(lib.scanner.scan_status())
@@ -19,6 +19,6 @@ def create_blueprint(lib):
         return jsonify(lib.scanner.scan_status()),202
 
     @bp.get('/api/sources')
-    def sources(): return jsonify(lib.queries.facets('source'))
+    def sources(): return jsonify(lib.discovery.sources())
 
     return bp

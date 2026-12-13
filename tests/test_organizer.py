@@ -155,7 +155,7 @@ class OrganizerTests(unittest.TestCase):
             audio['fixture-code']=['X','Y'];audio['fixture-link']=['same'];audio.save()
             self.lib.scanner.scan(True)
             manager=MetadataManager(self.lib)
-            indexed=manager.metadata_context({'albumId':self.lib.queries.track(self.old)['album_id'],'field':'identifiers'})
+            indexed=manager.metadata_context({'albumId':self.lib.tracks.track(self.old)['album_id'],'field':'identifiers'})
             scan=self.scan();group=scan['groups'][0]
             scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
             self.assertEqual(indexed['native']['fixtureCodes'],['X','Y'])
@@ -185,7 +185,7 @@ class OrganizerTests(unittest.TestCase):
         digests={path:hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.file,second)}
         self.lib.scanner.scan(True)
         manager=MetadataManager(self.lib)
-        aid=self.lib.queries.track(self.old)['album_id']
+        aid=self.lib.tracks.track(self.old)['album_id']
         indexed=manager.metadata_context({'albumId':aid,'field':'identifiers'},include_tracks=True)
         scan=self.scan();self.assertEqual(scan['errors'],[]);self.assertEqual(len(scan['groups']),1)
         group=scan['groups'][0];self.assertEqual((group['count'],group['spec'],group['year']),(2,'16-44+24-96','2020'))
@@ -206,7 +206,7 @@ class OrganizerTests(unittest.TestCase):
         audio[PRODUCT]=['CAT1','CAT2'];audio[TRACK]=['T1','T2'];audio.save()
         self.lib.scanner.scan(True)
         manager=MetadataManager(self.lib)
-        indexed=manager.metadata_context({'albumId':self.lib.queries.track(self.old)['album_id'],'field':'identifiers'})
+        indexed=manager.metadata_context({'albumId':self.lib.tracks.track(self.old)['album_id'],'field':'identifiers'})
         scan=self.scan();group=scan['groups'][0]
         local=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
         self.assertEqual((indexed['native']['catalogs'],indexed['native']['trackIds']),(['CAT1','CAT2'],['T1','T2']))
@@ -246,15 +246,15 @@ class OrganizerTests(unittest.TestCase):
     def test_move_personal_data_and_companions(self):
         (self.source/'01.LRC').write_text('[00:00.00]hello');Image.new('RGB',(8,8),'red').save(self.source/'cover.jpg');(self.source/'notes.txt').write_text('retain')
         with self.lib.database.connect() as c: c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(self.old,))
-        digest=hashlib.sha256(self.file.read_bytes()).hexdigest();self.lib.collections.favorite(self.old,True);self.lib.collections.record(self.old,str(uuid.uuid4()),[segment(1)])
+        digest=hashlib.sha256(self.file.read_bytes()).hexdigest();self.lib.favorites.favorite(self.old,True);self.lib.listening.record(self.old,str(uuid.uuid4()),[segment(1)])
         playlist=self.lib.playlists.create_playlist('test')['id'];self.lib.playlists.add_items(playlist,[self.old]);item=self.lib.playlists.get(playlist)['items'][0]['item_id'];save_lyric_offset(self.lib,self.old,123)
         scan=self.scan();self.assertEqual(scan['groups'][0]['year'],'2020');plan=self.preview(scan);self.assertTrue(plan['ready'],plan)
         self.assertEqual(len(plan['groups'][0]['files']),3);self.assertTrue(self.file.exists());self.assertEqual(list(self.target.iterdir()),[])
         job=self.execute(plan);self.assertEqual(job['state'],'completed',job);folder='Artist - Album (2020) [Qobuz] [FLAC 16-44]';dest=self.target/folder/'01.flac';new=ident(self.t,folder+'/01.flac')
         self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertFalse(self.file.exists());self.assertTrue((self.source/'cover.jpg').exists());self.assertFalse((self.source/'01.LRC').exists());self.assertTrue((self.source/'notes.txt').exists());self.assertNotEqual((self.source/'cover.jpg').stat().st_ino,(dest.parent/'cover.jpg').stat().st_ino)
         self.assertEqual(self.lib.collections.state(),{'album_favorites':[],'favorites':[new],'counts':{new:1}});self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['id'],new);self.assertEqual(resolve(self.lib,new)['offset_ms'],123);self.assertEqual(resolve(self.lib,new)['lines'][0]['text'],'hello')
-        with self.assertRaises(KeyError):self.lib.queries.track(self.old)
-        self.lib.scanner.scan();self.assertEqual(self.lib.maintenance.unavailable_tracks()['total'],0);self.assertEqual(self.lib.queries.track(new)['source'],'Qobuz');self.assertEqual(self.lib.queries.track(new)['added_at'],123456);self.assertEqual(self.lib.queries.albums()['items'][0]['added_at'],123456)
+        with self.assertRaises(KeyError):self.lib.tracks.track(self.old)
+        self.lib.scanner.scan();self.assertEqual(self.lib.maintenance.unavailable_tracks()['total'],0);self.assertEqual(self.lib.tracks.track(new)['source'],'Qobuz');self.assertEqual(self.lib.tracks.track(new)['added_at'],123456);self.assertEqual(self.lib.albums.albums()['items'][0]['added_at'],123456)
         with self.assertRaises(ValueError):self.svc.execute({'planId':plan['id']})
 
     def test_directory_labels_do_not_supply_source(self):
@@ -278,9 +278,9 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(dest.read_bytes(),b'collision');self.assertTrue(self.file.exists());dest.unlink()
         scan=self.scan();plan=self.preview(scan);os.utime(self.file,ns=(self.file.stat().st_atime_ns,self.file.stat().st_mtime_ns+1000000))
         with self.assertRaises(ValueError):self.svc.execute({'planId':plan['id']})
-        scan=self.scan();plan=self.preview(scan);self.lib.collections.favorite(self.old,True)
+        scan=self.scan();plan=self.preview(scan);self.lib.favorites.favorite(self.old,True)
         with self.lib.database.connect() as c:c.execute("CREATE TRIGGER block_move BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'rollback fixture'); END")
-        job=self.execute(plan);self.assertEqual(job['state'],'failed');self.assertTrue(self.file.exists());self.assertFalse(dest.exists());self.assertEqual(self.lib.collections.state()['favorites'],[self.old]);self.assertEqual(self.lib.queries.track(self.old)['available'],1)
+        job=self.execute(plan);self.assertEqual(job['state'],'failed');self.assertTrue(self.file.exists());self.assertFalse(dest.exists());self.assertEqual(self.lib.collections.state()['favorites'],[self.old]);self.assertEqual(self.lib.tracks.track(self.old)['available'],1)
         with self.lib.database.connect() as c:c.execute('DROP TRIGGER block_move')
 
     def test_json_rules_edit_delete_and_persist(self):
@@ -301,7 +301,7 @@ class OrganizerTests(unittest.TestCase):
 
     def test_online_metadata_shared_context(self):
         audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scanner.scan()
-        album_id=self.lib.queries.track(self.old)['album_id']
+        album_id=self.lib.tracks.track(self.old)['album_id']
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id,'field':'description'}
         manager=MetadataManager(self.lib)
         local=self.svc.metadata_context(scope)
@@ -355,7 +355,7 @@ class OrganizerTests(unittest.TestCase):
 
     def test_organizer_reuses_confirmed_mora_product_and_cache(self):
         from backend.metadata.album import save_meta
-        album_id=self.lib.queries.track(self.old)['album_id']
+        album_id=self.lib.tracks.track(self.old)['album_id']
         url='https://mora.jp/package/43000188/AICL04124B00Z/'
         save_meta(self.lib,album_id,{}, {},identifier_changes=normalize_links({'mora':url}, registry_for(self.lib.data)))
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
@@ -373,7 +373,7 @@ class OrganizerTests(unittest.TestCase):
 
     def test_metadata_and_organizer_disable_independently(self):
         state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'online_metadata_manager':MetadataManager},self.lib)
-        album={'albumId':self.lib.queries.track(self.old)['album_id'],'field':'description'}
+        album={'albumId':self.lib.tracks.track(self.old)['album_id'],'field':'description'}
         state.set_enabled('organizer',False)
         self.assertEqual(state.dispatch('online_metadata_manager','metadata.context',album)['album'],'Album')
         with self.assertRaises(KeyError):state.dispatch('organizer','scan',{})

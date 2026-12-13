@@ -14,7 +14,7 @@ class StreamingTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         base=Path(self.tmp.name);music=base/'music';music.mkdir();self.file=music/'test.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=3:sample_rate=96000','-ac','2','-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(self.file)],check=True)
-        self.lib=Library(base/'data',base/'data/config.json');self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan();self.track=self.lib.queries.tracks()['items'][0]
+        self.lib=Library(base/'data',base/'data/config.json');self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0]
         self.service=Streaming(self.lib);self.addCleanup(self.service.close)
     def wait(self,r):
         deadline=time.monotonic()+30

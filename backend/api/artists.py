@@ -8,22 +8,22 @@ def create_blueprint(lib):
     bp = Blueprint('artists', __name__)
 
     @bp.post('/api/tracks/artist-credits')
-    def track_artist_credits(): return jsonify(lib.queries.artist_credits(body().get('track_ids')))
+    def track_artist_credits(): return jsonify(lib.tracks.artist_credits(body().get('track_ids')))
 
     @bp.get('/api/tracks/<id>/artist-cover')
     def track_artist_cover(id): return jsonify(cover=lib.artist_artwork.track_cover(id))
 
     @bp.get('/api/artists')
-    def artists(): return jsonify(lib.queries.facets('artist',request.args.get('scope','primary'),q=request.args.get('q',''),pinned=request.args.get('pinned')=='1',sort=request.args.get('sort','')))
+    def artists(): return jsonify(lib.artist_queries.facets('artist',request.args.get('scope','primary'),q=request.args.get('q',''),pinned=request.args.get('pinned')=='1',sort=request.args.get('sort','')))
 
     @bp.get('/api/composers')
-    def composers(): return jsonify(lib.queries.facets('composer',q=request.args.get('q',''),pinned=request.args.get('pinned')=='1',sort=request.args.get('sort','')))
+    def composers(): return jsonify(lib.artist_queries.facets('composer',q=request.args.get('q',''),pinned=request.args.get('pinned')=='1',sort=request.args.get('sort','')))
 
     @bp.get('/api/composers/<int:artist_id>')
-    def composer_detail(artist_id): return jsonify(lib.queries.artist_detail(artist_id,'composer'))
+    def composer_detail(artist_id): return jsonify(lib.artist_queries.artist_detail(artist_id,'composer'))
 
     @bp.get('/api/artists/<int:artist_id>')
-    def artist_detail(artist_id): return jsonify(lib.queries.artist_detail(artist_id))
+    def artist_detail(artist_id): return jsonify(lib.artist_queries.artist_detail(artist_id))
 
     @bp.put('/api/artists/<int:artist_id>/aliases')
     def artist_aliases(artist_id):

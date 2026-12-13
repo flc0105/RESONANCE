@@ -19,24 +19,24 @@ class ArtistCreditsTests(unittest.TestCase):
 
     def test_visible_credits_and_existing_routes(self):
         self.add('one',['Jay Chou、 Aimer','MYTH & ROID','A / B'],['Aimer & MYTH & ROID','Hidden'])
-        track=self.lib.queries.track('one')
-        identities={a['name']:a['id'] for a in self.lib.queries.facets('artist','all')}
+        track=self.lib.tracks.track('one')
+        identities={a['name']:a['id'] for a in self.lib.artist_queries.facets('artist','all')}
         for field,names in [('artist',['周杰伦','Aimer','MYTH & ROID','A / B']),('albumartist',['Aimer','MYTH & ROID'])]:
             links=track[field+'_links']
             self.assertEqual(''.join(p['text'] for p in links),track[field])
             self.assertEqual([p['id'] for p in links if 'id' in p],[identities[name] for name in names])
             for p in links:
-                if 'id' in p:self.assertEqual(self.lib.queries.artist_detail(p['id'])['artist']['id'],p['id'])
-        self.lib.collections.favorite('one',True)
+                if 'id' in p:self.assertEqual(self.lib.artist_queries.artist_detail(p['id'])['artist']['id'],p['id'])
+        self.lib.favorites.favorite('one',True)
         playlist=self.lib.playlists.create_playlist('Test');self.lib.playlists.add_items(playlist['id'],['one'])
-        for item in [self.lib.queries.tracks()['items'][0],self.lib.queries.tracks(favorite=True)['items'][0],self.lib.playlists.get(playlist['id'])['items'][0],self.lib.queries.artist_detail(identities['Aimer'])['favorites'][0]]:
+        for item in [self.lib.tracks.tracks()['items'][0],self.lib.tracks.tracks(favorite=True)['items'][0],self.lib.playlists.get(playlist['id'])['items'][0],self.lib.artist_queries.artist_detail(identities['Aimer'])['favorites'][0]]:
             self.assertEqual(item['artist_links'],track['artist_links'])
-        self.assertEqual(self.lib.queries.albums()['items'][0]['albumartist_links'],track['albumartist_links'])
-        self.assertEqual(self.lib.queries.artist_credits(['one','missing','one']),[{'id':'one','artist_links':track['artist_links'],'albumartist_links':track['albumartist_links']}])
+        self.assertEqual(self.lib.albums.albums()['items'][0]['albumartist_links'],track['albumartist_links'])
+        self.assertEqual(self.lib.tracks.artist_credits(['one','missing','one']),[{'id':'one','artist_links':track['artist_links'],'albumartist_links':track['albumartist_links']}])
 
     def test_literal_and_multivalue_same_display(self):
         self.add('one',['A / B']);self.add('two',['A','B'])
-        a,b=(self.lib.queries.track(id) for id in ['one','two'])
+        a,b=(self.lib.tracks.track(id) for id in ['one','two'])
         self.assertEqual(a['artist'],b['artist'])
         self.assertEqual(len(a['artist_links']),1)
         self.assertEqual(len(b['artist_links']),3)
@@ -44,11 +44,11 @@ class ArtistCreditsTests(unittest.TestCase):
 
     def test_unavailable_and_rule_rebuild(self):
         self.add('one',['Jay Chou']);self.add('two',['Other']);self.add('missing',['Gone'],available=0)
-        old=self.lib.queries.artist_credits(['one'])[0]['artist_links'][0]['id']
-        other=self.lib.queries.track('two')['artist_links'][0]['id']
+        old=self.lib.tracks.artist_credits(['one'])[0]['artist_links'][0]['id']
+        other=self.lib.tracks.track('two')['artist_links'][0]['id']
         self.lib.settings.set_config(dict(self.lib.settings.config(),artist_rules={'aliases':{'Jay Chou':'Other'}}))
         self.assertNotEqual(old,other)
-        self.assertEqual(self.lib.queries.artist_credits(['one'])[0]['artist_links'],[{'text':'Jay Chou','id':other}])
-        self.assertEqual(self.lib.queries.artist_credits(['missing'])[0]['artist_links'],[])
+        self.assertEqual(self.lib.tracks.artist_credits(['one'])[0]['artist_links'],[{'text':'Jay Chou','id':other}])
+        self.assertEqual(self.lib.tracks.artist_credits(['missing'])[0]['artist_links'],[])
         for ids in [[],[1],['']*501,['x'*129],None]:
-            with self.assertRaises(ValueError):self.lib.queries.artist_credits(ids)
+            with self.assertRaises(ValueError):self.lib.tracks.artist_credits(ids)

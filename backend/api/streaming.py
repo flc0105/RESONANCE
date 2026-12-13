@@ -31,7 +31,7 @@ def create_blueprint(lib, streams):
     @bp.get('/api/stream/<id>')
     @bp.get('/api/download/<id>')
     def stream(id):
-        t=lib.queries.track(id)
+        t=lib.tracks.track(id)
         if not t['available']: abort(404,description='Track offline; scan library')
         p=lib.settings.path(t)
         mime={'FLAC':'audio/flac','AAC':'audio/mp4' if p.suffix.lower() in ('.m4a','.mp4') else 'audio/aac','ALAC':'audio/mp4','MP3':'audio/mpeg','WAV':'audio/wav','OGG':'audio/ogg','OPUS':'audio/ogg'}.get(t['codec'],mimetypes.guess_type(p.name)[0] or 'application/octet-stream')

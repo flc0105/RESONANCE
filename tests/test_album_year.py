@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from backend.library.service import Library
-from backend.library.queries import album_year_key
+from backend.library.albums.repository import album_year_key
 
 
 class AlbumYearTests(unittest.TestCase):
@@ -33,15 +33,15 @@ class AlbumYearTests(unittest.TestCase):
                   ('c','root','Other (2016)/01.flac','C','Other','Artist','','other','third',json.dumps([]))]
             with lib.database.connect() as c:
                 c.executemany('INSERT INTO tracks(id,root,rel,title,album,albumartist,date,album_id,search,tags) VALUES (?,?,?,?,?,?,?,?,?,?)',rows)
-            self.assertEqual(lib.queries.albums(q='first')['items'][0]['year'],'2015')
-            self.assertEqual(lib.queries.tracks(album='release',limit=1)['year'],'2015')
-            self.assertEqual(lib.queries.tracks(album='release',favorite=True)['year'],'2015')
-            self.assertEqual(lib.queries.tracks(album='other')['year'],'2016')
-            self.assertEqual(lib.queries.albums()['items'][0]['date'],'')
-            self.assertEqual(lib.queries.track('a',True)['tags'],[])
-            self.assertEqual(lib.queries.track('b',True)['tags'],[['YEAR','2015']])
-            self.assertEqual(lib.queries.track('a')['album_id'],'release')
-            self.assertNotIn('year',lib.queries.tracks())
+            self.assertEqual(lib.albums.albums(q='first')['items'][0]['year'],'2015')
+            self.assertEqual(lib.tracks.tracks(album='release',limit=1)['year'],'2015')
+            self.assertEqual(lib.tracks.tracks(album='release',favorite=True)['year'],'2015')
+            self.assertEqual(lib.tracks.tracks(album='other')['year'],'2016')
+            self.assertEqual(lib.albums.albums()['items'][0]['date'],'')
+            self.assertEqual(lib.tracks.track('a',True)['tags'],[])
+            self.assertEqual(lib.tracks.track('b',True)['tags'],[['YEAR','2015']])
+            self.assertEqual(lib.tracks.track('a')['album_id'],'release')
+            self.assertNotIn('year',lib.tracks.tracks())
 
     def test_album_sorting_across_pages_and_search(self):
         with tempfile.TemporaryDirectory() as work:
@@ -51,12 +51,12 @@ class AlbumYearTests(unittest.TestCase):
                   ('gone','b','Zulu','Alpha',999,0,'other')]
             with lib.database.connect() as c:
                 c.executemany('INSERT INTO tracks(id,album_id,album,albumartist,added_at,available,search,root,rel) VALUES (?,?,?,?,?,?,?,\'root\',?)', [(*r,r[0]+'.flac') for r in rows])
-            ids=lambda **kw:[r['id'] for r in lib.queries.albums(**kw)['items']]
+            ids=lambda **kw:[r['id'] for r in lib.albums.albums(**kw)['items']]
             self.assertEqual(ids(),['b','c','a'])
             self.assertEqual(ids(sort='album'),['a','c','b'])
             self.assertEqual(ids(sort='recent'),['a','c','b'])
             self.assertEqual(ids(q='match',sort='recent',limit=1,offset=1),['c'])
             self.assertEqual(ids(q='match',sort='recent'),['a','c','b'])
-            with self.assertRaises(ValueError): lib.queries.albums(sort='invalid')
+            with self.assertRaises(ValueError): lib.albums.albums(sort='invalid')
 
 if __name__ == '__main__': unittest.main()

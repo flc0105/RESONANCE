@@ -140,7 +140,7 @@ def block_summary(b,i):
 
 
 def track_snapshot(library,id):
-    t=library.queries.track(id)
+    t=library.tracks.track(id)
     if not t['available'] or t['codec']!='FLAC': raise ValueError('Select an available FLAC track')
     return t,read(library.settings.path(t))
 

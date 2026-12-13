@@ -34,7 +34,7 @@ class ManagerTests(unittest.TestCase):
             rows=[['ARTIST','A'],['ARTIST',f'B{i}'],['artist','C'],['TITLE',f'Title {i}'],['ALBUM','Album'],['ALBUMARTIST','Album Artist'],[MARKER,'10006001'],[LAST[0],'x']]
             blocks=[self.stream,Block(4,encode_tags('Original vendor',rows)),Block(6,picture_payload({'data':self.image})),Block(1,b'\0'*8244),Block(2,b'TESTopaque'),Block(6,picture_payload({'data':self.image,'type':4})),Block(1,b'\0'*40)]
             p.write_bytes(serialize(blocks)+self.frames)
-        self.lib=Library(self.base/'data',self.base/'config.json');self.lib.settings.set_config({'roots':[{'path':str(self.music),'name':'Music'}]});self.lib.scanner.scan();self.ids=[x['id'] for x in self.lib.queries.tracks()['items']];self.m=Manager(self.lib)
+        self.lib=Library(self.base/'data',self.base/'config.json');self.lib.settings.set_config({'roots':[{'path':str(self.music),'name':'Music'}]});self.lib.scanner.scan();self.ids=[x['id'] for x in self.lib.tracks.tracks()['items']];self.m=Manager(self.lib)
         self.original=[p.read_bytes() for p in self.paths]
     def edit(self,i=0,**change):
         s=self.m.inspect(self.ids[i]);return {'id':s['id'],'token':s['token'],'changes':change}
@@ -96,29 +96,29 @@ class ManagerTests(unittest.TestCase):
             self.m.inspect(self.ids[0])
         with self.assertRaisesRegex(ValueError,'Multiple VORBIS COMMENT'):
             plan(snap,{'vendor':'Changed'})
-        result = scan_batch(self.lib,[self.lib.queries.track(self.ids[0])],None,lambda:False)
+        result = scan_batch(self.lib,[self.lib.tracks.track(self.ids[0])],None,lambda:False)
         self.assertEqual(result[0]['header'],'failed')
         self.assertEqual(result[0]['status'],'failed')
         self.assertEqual(path.read_bytes(),before)
 
     def test_explicit_save_preserves_frames_and_other_blocks(self):
-        before=self.lib.queries.track(self.ids[0]);album_added=self.lib.queries.albums()['items'][0]['added_at']
+        before=self.lib.tracks.track(self.ids[0]);album_added=self.lib.albums.albums()['items'][0]['added_at']
         s=read(self.paths[0]);v,rows=tags(s);rows[3][1]='New title';rows=rows[2:3]+rows[:2]+rows[3:]+[['ARTIST','D']]
-        e=self.edit(tags=rows,vendor='New',padding={'index':3,'length':8192});preview=self.m.preview([e]);self.assertUnchanged();result=self.m.save([e],preview['token'],True);self.assertEqual(len(result['saved']),1);self.assertIsNone(result['failure']);n=read(self.paths[0]);self.assertEqual(tags(n),('New',rows));self.assertEqual(n.blocks[0].data,s.blocks[0].data);self.assertEqual([(b.code,b.data) for b in n.blocks if b.code not in (1,4)],[(b.code,b.data) for b in s.blocks if b.code not in (1,4)]);self.assertEqual(len(n.blocks[-1].data),8232);self.assertIn('padding_layout',preview['files'][0]['diff']);self.assertEqual(self.paths[0].read_bytes()[n.audio_offset:],self.frames);self.assertEqual(self.lib.queries.track(self.ids[0])['title'],'New title');self.assertEqual(self.paths[1].read_bytes(),self.original[1]);self.assertEqual(result['saved'][0]['audio_frame_sha256'],hashlib.sha256(self.frames).hexdigest());self.assertEqual(self.m.checksums(self.ids[0],n.token,True)['verification']['status'],'verified')
-        self.assertEqual(self.lib.queries.track(self.ids[0])['added_at'],before['added_at'])
-        self.assertEqual(self.lib.queries.albums()['items'][0]['added_at'],album_added)
+        e=self.edit(tags=rows,vendor='New',padding={'index':3,'length':8192});preview=self.m.preview([e]);self.assertUnchanged();result=self.m.save([e],preview['token'],True);self.assertEqual(len(result['saved']),1);self.assertIsNone(result['failure']);n=read(self.paths[0]);self.assertEqual(tags(n),('New',rows));self.assertEqual(n.blocks[0].data,s.blocks[0].data);self.assertEqual([(b.code,b.data) for b in n.blocks if b.code not in (1,4)],[(b.code,b.data) for b in s.blocks if b.code not in (1,4)]);self.assertEqual(len(n.blocks[-1].data),8232);self.assertIn('padding_layout',preview['files'][0]['diff']);self.assertEqual(self.paths[0].read_bytes()[n.audio_offset:],self.frames);self.assertEqual(self.lib.tracks.track(self.ids[0])['title'],'New title');self.assertEqual(self.paths[1].read_bytes(),self.original[1]);self.assertEqual(result['saved'][0]['audio_frame_sha256'],hashlib.sha256(self.frames).hexdigest());self.assertEqual(self.m.checksums(self.ids[0],n.token,True)['verification']['status'],'verified')
+        self.assertEqual(self.lib.tracks.track(self.ids[0])['added_at'],before['added_at'])
+        self.assertEqual(self.lib.albums.albums()['items'][0]['added_at'],album_added)
     def test_artist_memberships_refresh_after_explicit_save(self):
-        old={r['name']:r for r in self.lib.queries.facets('artist','all')}
+        old={r['name']:r for r in self.lib.artist_queries.facets('artist','all')}
         self.assertEqual(old['B0']['count'],1)
-        self.assertEqual([r['name'] for r in self.lib.queries.facets('artist')],['Album Artist'])
+        self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist')],['Album Artist'])
         rows=self.m.inspect(self.ids[0])['tags'];rows[1][1]='New Artist';rows[5][1]='New Album Artist'
         edit=self.edit(tags=rows);preview=self.m.preview([edit]);result=self.m.save([edit],preview['token'],True)
         self.assertEqual(result['warnings'],[])
-        current={r['name']:r for r in self.lib.queries.facets('artist','all')}
-        self.assertEqual({r['name'] for r in self.lib.queries.facets('artist')},{'Album Artist','New Album Artist'})
-        self.assertEqual(self.lib.queries.artist_detail(current['New Album Artist']['id'])['primary'][0]['count'],1)
+        current={r['name']:r for r in self.lib.artist_queries.facets('artist','all')}
+        self.assertEqual({r['name'] for r in self.lib.artist_queries.facets('artist')},{'Album Artist','New Album Artist'})
+        self.assertEqual(self.lib.artist_queries.artist_detail(current['New Album Artist']['id'])['primary'][0]['count'],1)
         self.assertNotIn('B0',current)
-        self.assertEqual(self.lib.queries.tracks(artist_id=current['New Artist']['id'])['items'][0]['id'],self.ids[0])
+        self.assertEqual(self.lib.tracks.tracks(artist_id=current['New Artist']['id'])['items'][0]['id'],self.ids[0])
         self.assertEqual(current['A']['id'],old['A']['id'])
 
     def test_mutagen_save_only_on_confirmed_commit(self):
@@ -146,7 +146,7 @@ class ManagerTests(unittest.TestCase):
             with self.assertRaises(ValueError): self.m.save([e],pr['token'],True)
         self.assertUnchanged()
     def test_batch_preserves_per_file_rows_and_collections(self):
-        p=self.lib.playlists.create_playlist('Test');self.lib.playlists.add_items(p['id'],self.ids);self.lib.collections.favorite(self.ids[0],True)
+        p=self.lib.playlists.create_playlist('Test');self.lib.playlists.add_items(p['id'],self.ids);self.lib.favorites.favorite(self.ids[0],True)
         edits=[]
         for i in range(2):
             rows=self.m.inspect(self.ids[i])['tags'];rows[4][1]='New album';edits.append(self.edit(i,tags=rows))
@@ -209,7 +209,7 @@ class ManagerTests(unittest.TestCase):
         e=self.edit(layout=[r for r in self.layout() if r['code']!=3]);pr=self.m.preview([e]);self.m.save([e],pr['token'],True)
         self.assertNotIn(3,[b.code for b in read(self.paths[0]).blocks])
     def test_scope(self):
-        t=self.lib.queries.track(self.ids[0]);self.assertEqual(len(self.m.files('album',album=t['album_id'])),2);self.assertEqual(len(self.m.files('folder',root=t['root'],folder='')),2);self.assertEqual(len(self.m.files('track',id=t['id'])),1)
+        t=self.lib.tracks.track(self.ids[0]);self.assertEqual(len(self.m.files('album',album=t['album_id'])),2);self.assertEqual(len(self.m.files('folder',root=t['root'],folder='')),2);self.assertEqual(len(self.m.files('track',id=t['id'])),1)
     def test_non_original_source_is_not_a_write_gate(self):
         # mora marker is present: no source-based prohibition.
         e=self.edit(vendor='changed');r=self.m.save([e],self.m.preview([e])['token'],True);self.assertEqual(len(r['saved']),1)
@@ -226,7 +226,7 @@ class ManagerApiTests(unittest.TestCase):
             p=Path(tmp); music=p/'music';music.mkdir();f=music/'test.flac'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=1','-c:a','flac',str(f)],check=True)
             app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'z'*64,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')});self.addCleanup(app.extensions['streaming'].close)
-            lib=app.extensions['library'];lib.settings.set_config({'roots':[{'path':str(music)}]});lib.scanner.scan();id=lib.queries.tracks()['items'][0]['id'];c=app.test_client();h={'Authorization':'Bearer '+'x'*32};before=f.read_bytes()
+            lib=app.extensions['library'];lib.settings.set_config({'roots':[{'path':str(music)}]});lib.scanner.scan();id=lib.tracks.tracks()['items'][0]['id'];c=app.test_client();h={'Authorization':'Bearer '+'x'*32};before=f.read_bytes()
             def call(action,params,headers=h,**extra):
                 return c.post('/api/extensions/dispatch',json={'extension':'flac_manager','action':action,'params':params},headers={**headers,**extra})
             self.assertEqual(c.get('/api/flac-manager/'+id,headers=h).status_code,404)
@@ -235,7 +235,7 @@ class ManagerApiTests(unittest.TestCase):
             self.assertEqual(call('save',payload).status_code,400);pr=call('preview',payload);self.assertEqual(pr.status_code,200);self.assertEqual(f.read_bytes(),before)
             token=pr.json['data']['token']
             self.assertEqual(call('save',{**payload,'token':token,'confirmed':False}).status_code,400);self.assertEqual(f.read_bytes(),before)
-            r=call('save',{**payload,'token':token,'confirmed':True});self.assertEqual(r.status_code,200);self.assertEqual(lib.queries.track(id)['title'],'New');self.assertNotEqual(f.read_bytes(),before)
+            r=call('save',{**payload,'token':token,'confirmed':True});self.assertEqual(r.status_code,200);self.assertEqual(lib.tracks.track(id)['title'],'New');self.assertNotEqual(f.read_bytes(),before)
             self.assertEqual(call('inspect',{'id':id,'padding':'x'*(1024*1024)}).status_code,413)
             big={'edits':[], 'images':['x'*(1024*1024)]}
             declared={'X-Resonance-Extension':'flac_manager','X-Resonance-Action':'preview'}

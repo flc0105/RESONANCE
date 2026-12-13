@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import json
 import tempfile
 import unittest
@@ -139,7 +140,7 @@ class ExtensionStateTests(unittest.TestCase):
     def test_disable_cancels_worker_and_new_service_rejects_old_scan(self):
         started=Event()
         class Library:
-            def __init__(self): self.queries = self
+            def __init__(self): self.tracks = SimpleNamespace(tracks=self.tracks)
             def tracks(self,**kw): return {'items':[],'total':0}
         class TestScanner(Scanner):
             def scan_tracks(self,scan,tracks):

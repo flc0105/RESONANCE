@@ -10,17 +10,17 @@ class RelatedTracksTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,album_id,available) VALUES(?,?,?,?,?,?,?,?)', [(i,'r',i+'.flac',artist,title,album,album,available) for i,artist,title,album,available in entries])
     def test_matches_all_library_including_same_album(self):
-        self.assertEqual({x['id'] for x in self.lib.queries.related_tracks('a')},{'b','c'})
-        self.assertEqual({x['id'] for x in self.lib.queries.related_tracks('b')},{'a','c'})
-        self.assertEqual(self.lib.queries.related_tracks('d'),[])
-        self.assertEqual(self.lib.queries.related_tracks('g'),[])
-        self.assertEqual(self.lib.queries.related_tracks('h'),[])
-        with self.assertRaises(KeyError): self.lib.queries.related_tracks('missing')
+        self.assertEqual({x['id'] for x in self.lib.tracks.related_tracks('a')},{'b','c'})
+        self.assertEqual({x['id'] for x in self.lib.tracks.related_tracks('b')},{'a','c'})
+        self.assertEqual(self.lib.tracks.related_tracks('d'),[])
+        self.assertEqual(self.lib.tracks.related_tracks('g'),[])
+        self.assertEqual(self.lib.tracks.related_tracks('h'),[])
+        with self.assertRaises(KeyError): self.lib.tracks.related_tracks('missing')
     def test_counts_not_limited_by_page_or_filter(self):
-        result=self.lib.queries.tracks(album='B',limit=1)
+        result=self.lib.tracks.tracks(album='B',limit=1)
         self.assertEqual(result['items'][0]['id'],'b')
         self.assertEqual(result['items'][0]['related_count'],2)
-        all_rows={x['id']:x for x in self.lib.queries.tracks()['items']}
+        all_rows={x['id']:x for x in self.lib.tracks.tracks()['items']}
         self.assertEqual({k:all_rows[k]['related_count'] for k in ('a','b','c','d','e','g','h','i')},{'a':2,'b':2,'c':2,'d':0,'e':0,'g':0,'h':0,'i':0})
     def test_playlist_and_live_updates(self):
         playlist=self.lib.playlists.create_playlist('Test')
@@ -29,16 +29,16 @@ class RelatedTracksTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET available=0 WHERE id='b'")
             c.execute("UPDATE tracks SET title='Different' WHERE id='c'")
-        self.assertEqual(self.lib.queries.related_tracks('a'),[])
+        self.assertEqual(self.lib.tracks.related_tracks('a'),[])
         self.assertEqual(self.lib.playlists.get(playlist['id'])['items'][0]['related_count'],0)
     def test_collection_membership_is_not_a_version_and_unavailable_can_find_replacement(self):
         p1=self.lib.playlists.create_playlist('First'); p2=self.lib.playlists.create_playlist('Second')
         self.lib.playlists.add_items(p1['id'],['d','f']); self.lib.playlists.add_items(p2['id'],['d'])
         with self.lib.database.connect() as c:
             c.execute("INSERT INTO favorites(track_id) VALUES('d')")
-        self.assertEqual(self.lib.queries.tracks(favorite=True)['items'][0]['related_count'],0)
+        self.assertEqual(self.lib.tracks.tracks(favorite=True)['items'][0]['related_count'],0)
         for p in (p1,p2):
             self.assertEqual(self.lib.playlists.get(p['id'])['items'][0]['related_count'],0)
         old=self.lib.playlists.get(p1['id'])['items'][1]
         self.assertEqual((old['available'],old['related_count']),(0,3))
-        self.assertEqual({r['id'] for r in self.lib.queries.related_tracks('f')},{'a','b','c'})
+        self.assertEqual({r['id'] for r in self.lib.tracks.related_tracks('f')},{'a','b','c'})

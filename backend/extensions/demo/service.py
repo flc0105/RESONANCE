@@ -10,7 +10,7 @@ class DemoService:
         track_id = params.get('trackId')
         if not isinstance(track_id, str) or not track_id:
             raise ValueError('trackId required')
-        return self.library.queries.track(track_id)
+        return self.library.tracks.track(track_id)
 
     def roots(self, params):
         return self.library.settings.roots()
