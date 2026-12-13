@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
 const source=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
+const panel=readFileSync(new URL('../frontend/src/features/playback/components/NowPlayingPanel.vue',import.meta.url),'utf8')
 const code=source.slice(source.indexOf('const artistCover=ref('),source.indexOf('async function load('))
 function fixture(api,offline=false){
  const ref=value=>({value}),target=ref('a'),mode=ref('now-playing');let handler,cleanup
@@ -24,8 +25,8 @@ test('stale responses, lyrics, errors and offline cannot enable the toggle',asyn
  const offline=fixture(()=>assert.fail('offline request'),true);await offline.update('a');assert.equal(offline.artistCover.value,null)
 })
 test('only the cover page renders a button for a custom avatar',()=>{
- assert.match(source,/<button v-if="artistCover"[^>]+@click="toggleArtistCover"/)
- assert.match(source,/<Cover v-else class="now-cover" :cover="t\?\.cover"\/>/)
+ assert.match(panel,/<button v-if="artistCover"[^>]+@click="emit\('toggle-cover'\)"/);assert.match(source,/<NowPlayingPanel[^>]*@toggle-cover="toggleArtistCover"/)
+ assert.match(panel,/<Cover v-else class="now-cover" :cover="t\?\.cover"\/>/)
  const lyrics=source.slice(source.indexOf('<template v-else-if="mode===\'lyrics\'&&t">'))
  assert.doesNotMatch(lyrics.split('</template><template v-else-if="mode===\'info\'&&t">')[0],/toggleArtistCover|artistCover/)
 })

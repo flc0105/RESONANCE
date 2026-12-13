@@ -6,6 +6,7 @@ import {newShuffleOrder,nextShuffleOrder,validShuffleState,remapShuffle,sequenti
 import {createPlaybackSource,networkQuality,savedQuality} from './playback-source'
 import {createPlaybackFade,FADE_MS} from './playback-fade.js'
 import {createOutputDiagnostics} from './audio-diagnostics'
+import {bindMediaSession,clearMediaSession,browserMediaSnapshot,audioOutput,publishMediaSession} from './browser-media.js'
 const outputDiagnostics=createOutputDiagnostics()
 const audio=markRaw(new Audio()); audio.preload='metadata'
 const fade=createPlaybackFade(audio)
@@ -94,10 +95,7 @@ export const usePlayer=defineStore('player',{
    listen(navigator.mediaDevices,'devicechange',()=>{store.syncOutputProbe();store.detectOutput()})
    source.start?.()
    try{const value=Number(localStorage.getItem('resonance.volume')??1);this.volume=Number.isFinite(value)?Math.min(1,Math.max(0,value)):1;this.fadeEnabled=localStorage.getItem('resonance.playbackFade')==='true'}catch{};fade.cancel();fade.setVolume(this.volume)
-   if('mediaSession' in navigator){
-     const handlers={play:()=>this.resume(),pause:()=>this.pause(),nexttrack:()=>this.next(),previoustrack:()=>this.prev(),seekto:d=>this.seek(d.seekTime),seekbackward:d=>this.seek(this.position-(d.seekOffset||10)),seekforward:d=>this.seek(this.position+(d.seekOffset||10))}
-     for(const [action,fn] of Object.entries(handlers)){try{navigator.mediaSession.setActionHandler(action,fn)}catch{}}
-   }
+   bindMediaSession(navigator,this)
  },
  restoreSession(availableTracks){
    if(persistenceActive)return
@@ -192,11 +190,11 @@ export const usePlayer=defineStore('player',{
    return this.shuffleNext[0]
  },
  async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing||probingOutput()?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
- updateBrowser(){let end=0;try{for(let i=0;i<audio.buffered.length;i++)if(audio.buffered.start(i)<=audio.currentTime&&audio.buffered.end(i)>=audio.currentTime)end=audio.buffered.end(i)}catch{};this.browser={...this.browser,ready:audio.readyState,network:audio.networkState,buffered:end,paused:audio.paused,ended:audio.ended,support:this.resource?.stream?.mime?audio.canPlayType(this.resource.stream.mime):''}},
+ updateBrowser(){this.browser=browserMediaSnapshot(audio,this.browser,this.resource)},
  // Keep the last reading visible while a new probe waits for safe playback startup.
  syncOutputProbe(){this.outputProbe=outputDiagnostics.result;this.outputProbePending=outputDiagnostics.refreshPending;this.outputProbeAttempted=outputDiagnostics.attempted},
  refreshOutput(){outputDiagnostics.invalidate();this.syncOutputProbe();this.detectOutput()},
- async detectOutput(){let label='System Default',known=false;try{const devices=await navigator.mediaDevices?.enumerateDevices?.();const outputs=devices?.filter(d=>d.kind==='audiooutput')||[];const id=audio.sinkId||'default';const selected=outputs.find(d=>d.deviceId===id);if(selected?.label){label=selected.label;known=true}}catch{}this.browser={...this.browser,output:label,deviceKnown:known}},
+ async detectOutput(){const output=await audioOutput(navigator,audio);this.browser={...this.browser,...output}},
  async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||probingOutput()||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false,fadeIn=true){
    if(i<0||i>=this.queue.length)return
@@ -232,7 +230,7 @@ export const usePlayer=defineStore('player',{
    persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null
    generation++;wantPlay=false;preparing=false;pendingSeek=null;source?.dispose?.();source=null
    for(const cleanup of modeCleanup)cleanup?.();modeCleanup=[];this._initialized=false
-   if('mediaSession' in navigator){for(const action of ['play','pause','nexttrack','previoustrack','seekto','seekbackward','seekforward']){try{navigator.mediaSession.setActionHandler(action,null)}catch{}}try{navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';navigator.mediaSession.setPositionState()}catch{}}
+   clearMediaSession(navigator)
  },
  // Save the active mode's queue, stop the media resource and invalidate pending reads before navigation.
  leaveMode(){invalidateRandom();this.pause(false);checkpoint(this);generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
@@ -338,6 +336,6 @@ export const usePlayer=defineStore('player',{
    this.shuffleNext=[];this.schedulePrefetch();saveQueue(this)
  },
  reset(){this.clearRandomSource();wantPlay=false;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
- media(){if(!('mediaSession'in navigator))return;try{const t=this.current;navigator.mediaSession.metadata=t?new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:source?.artwork(t,this.resource)||[]}):null;navigator.mediaSession.playbackState=t?(this.playing?'playing':'paused'):'none';if(t&&this.duration>0)navigator.mediaSession.setPositionState({duration:this.duration,position:Math.min(this.duration,this.position),playbackRate:1})}catch{}}
+ media(){publishMediaSession(navigator,this,source)}
  }
 })

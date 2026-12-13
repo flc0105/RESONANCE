@@ -5,7 +5,7 @@ const modules={
  'features/collections/PlaylistsView.vue':['features/collections/playlist-page.js'],
  'features/settings/SettingsView.vue':['features/settings/settings-page.js','features/settings/admin-settings.js'],
  'features/library/LibraryView.vue':['features/library/library-actions.js','features/library/library-page.js'],
- 'features/library/ArtistDetailView.vue':['features/library/artist-aliases.js'],
+ 'features/library/ArtistDetailView.vue':['features/library/artist-aliases.js','features/library/artist-release-groups.js'],
  'features/home/HomeView.vue':['features/home/home-carousel.js','features/home/home-page.js'],
  'features/search/SearchView.vue':['features/search/search-page.js'],
  'features/folders/FoldersView.vue':['features/folders/folder-layout.js','features/folders/folder-menu.js','features/folders/folder-page.js']

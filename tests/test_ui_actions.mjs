@@ -62,7 +62,7 @@ test('cover uses separate shuffle and repeat controls, sharing the same Store as
 test('download and cover retain compact actions, both lyric layouts use shared tools',async()=>{
  const downloads=await src('features/offline/DownloadsView.vue'),view=await src('features/playback/PlaybackView.vue'),menu=await src('shared/ui/UiActionMenu.vue'),tools=await src('features/playback/components/LyricTools.vue')
  assert.doesNotMatch(downloads,/switchMode|进入 Offline|返回 Online/);assert.match(downloads,/<UiActionMenu :items="bulkActions"/);assert.match(downloads,/播放全部/)
- const cover=view.slice(view.indexOf("mode==='now-playing'&&t"),view.indexOf("mode==='lyrics'&&t"));assert.match(cover,/<PlayerControls large\/>/);assert.match(cover,/<div class="now-actions">[\s\S]*<TrackCollectionActions :track="t" link only="favorite"/);assert.match(cover,/添加到歌单/);assert.doesNotMatch(cover,/播放队列|音频链路/)
+ const cover=await src('features/playback/components/NowPlayingPanel.vue');assert.match(view,/<NowPlayingPanel[^>]*@playlist="l.choose\(\[t\]\)"/);assert.match(cover,/<PlayerControls large\/>/);assert.match(cover,/<div class="now-actions">[\s\S]*<TrackCollectionActions :track="t" link only="favorite"/);assert.match(cover,/添加到歌单/);assert.doesNotMatch(cover,/播放队列|音频链路/)
  assert.match(menu,/<slot name="footer"/);assert.match(menu,/menuitemcheckbox/);assert.match(view,/key:'translation'/);assert.doesNotMatch(view,/key:'follow'/);assert.match(view,/key:'favorite'/);assert.match(view,/key:'playlist'/)
  assert.equal((view.match(/<LyricTools /g)||[]).length,2);assert.match(tools,/class="btn lyric-extension-trigger"[\s\S]*<IconButton v-if="!floating" class="lyric-follow" :icon="LocateFixed"[\s\S]*<UiActionMenu/);assert.match(tools,/emit\('adjust-offset',-.25\)/);assert.match(tools,/emit\('adjust-offset',.25\)/)
 })
@@ -90,7 +90,7 @@ test('blur preference defaults off, persists and enables the four playback layou
  const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}
  const init=()=>new Function('ref','watch','localStorage',preference+'\nreturn coverBlur')(ref,(_,fn)=>save=fn,storage)
  assert.equal(init().value,false);save(true);assert.equal(init().value,true);save(false);assert.equal(init().value,false)
- assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal(((view+await src('features/playback/components/TrackCreditsPanel.vue')).match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,4)
+ assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal(((view+await src('features/playback/components/TrackCreditsPanel.vue')+await src('features/playback/components/NowPlayingPanel.vue')).match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,4)
  assert.match(backdrop,/<Cover :cover="cover" alt=""/);assert.match(backdrop,/pointer-events:none/);assert.match(backdrop,/object-fit:cover/);assert.match(backdrop,/transform:translate/);assert.match(backdrop,/blur\(32px\)/);assert.match(backdrop,/\.cover-empty\)\{display:none/)
 })
 

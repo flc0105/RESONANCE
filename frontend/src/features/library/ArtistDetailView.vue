@@ -18,7 +18,7 @@ import ArtistHero from './components/ArtistHero.vue'
 import UiSelect from '../../shared/ui/UiSelect.vue'
 import TrackCollectionActions from '../collections/components/TrackCollectionActions.vue'
 
-import {ReleaseType} from '../metadata/metadata-fields.js'
+import {readReleaseGrouping,saveReleaseGrouping,groupArtistReleases} from './artist-release-groups.js'
 
 const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),workspace=getWorkspace()
 const view=ref(null),detail=ref(null),error=ref(''),loading=ref(false),playingAll=ref(false),sort=ref('desc'),photoFailed=ref(false)
@@ -43,16 +43,14 @@ function sortAlbums(rows){return [...(rows||[])].sort((a,b)=>{
   return (sort.value==='asc'?1:-1)*String(a.year||'').localeCompare(String(b.year||''),undefined,{numeric:true})||name
 })}
 const primary=computed(()=>sortAlbums(detail.value?.primary)),appearances=computed(()=>sortAlbums(detail.value?.appearances))
-const groupByReleaseType=ref(false)
-const releaseGroups=computed(()=>{
-  if(composer.value)return []
-  const groups=new Map([ReleaseType.ALBUM,ReleaseType.EP,ReleaseType.SINGLE,ReleaseType.COMPILATION,''].map(type=>[type,[]]))
-  for(const album of primary.value)(groups.get(album.release_type)||groups.get('')).push(album)
-  return [...groups].filter(([,albums])=>albums.length).map(([type,albums])=>({type,albums}))
-})
+const groupByReleaseType=ref(readReleaseGrouping(storage))
+const releaseGroups=computed(()=>composer.value?[]:groupArtistReleases(primary.value))
 const canGroupByReleaseType=computed(()=>releaseGroups.value.length>1)
-watch([peoplePath,()=>route.params.id],()=>{groupByReleaseType.value=false})
-watch(detail,value=>{if(value&&!canGroupByReleaseType.value)groupByReleaseType.value=false})
+function toggleReleaseGrouping(){
+  if(!canGroupByReleaseType.value)return
+  groupByReleaseType.value=!groupByReleaseType.value
+  saveReleaseGrouping(storage,groupByReleaseType.value)
+}
 const favorites=computed(()=>detail.value?.favorites||[])
 function remember(path){const pane=view.value?.closest('.main');if(pane&&readyPath===path)libraryPositions.remember(path,pane.scrollTop,0)}
 onBeforeRouteLeave((to,from)=>remember(from.fullPath))
@@ -106,7 +104,7 @@ const {aliasBusy,artistAction}=aliasState
       </ArtistHero>
     </ArtistActions>
     <section class="artist-section" aria-labelledby="primary-albums-heading">
-      <div class="section-title"><h2 id="primary-albums-heading">{{composer?'收录专辑':'主创专辑'}} <span class="count">{{primary.length}} 张</span></h2><div class="artist-album-actions"><button v-if="canGroupByReleaseType" type="button" class="icon-btn artist-group-toggle" :aria-pressed="groupByReleaseType" aria-label="按发行类别分组" title="按发行类别分组" @click="groupByReleaseType=!groupByReleaseType"><Layers class="ic"/></button><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div></div>
+      <div class="section-title"><h2 id="primary-albums-heading">{{composer?'收录专辑':'主创专辑'}} <span class="count">{{primary.length}} 张</span></h2><div class="artist-album-actions"><button v-if="canGroupByReleaseType" type="button" class="icon-btn artist-group-toggle" :aria-pressed="groupByReleaseType" aria-label="按发行类别分组" title="按发行类别分组" @click="toggleReleaseGrouping"><Layers class="ic"/></button><UiSelect :model-value="sort" :options="[{value:'desc',label:'发行时间降序'},{value:'asc',label:'发行时间升序'},{value:'name',label:'专辑名称'}]" @update:model-value="setSort" compact class="artist-sort" aria-label="专辑排序"/></div></div>
       <template v-if="groupByReleaseType&&canGroupByReleaseType">
         <div v-for="group in releaseGroups" :key="group.type" class="artist-release-group">
           <h3>{{group.type||'未分类'}} <span class="count">{{group.albums.length}} 张</span></h3>
