@@ -1,3 +1,9 @@
+## v0.1.296 — Playback fade timing refinement
+
+- Root Node: 376/376 passed; focused playback-fade, player-streaming and listening tests: 44/44 passed. JavaScript syntax checks passed for the timing module and both changed test files. Added a deterministic-clock check of all four full envelope durations, midpoint gain, exact endpoint and completion timing. Player integration waits now follow the configured constants.
+- Resume 300 ms, pause 250 ms, manual switch out 400 ms and in 350 ms; the existing browser-only FADE_MS remains the single source. No player action, default preference, gain curve, cancellation, backend, shared contract, schema or plugin implementation changes. The v295 listening and resource-notice changes and v294 plugin boundary fixes are retained.
+- Real browser/audio listening, Vite build and Python suite not rerun for this frontend timing-only change; frontend node_modules, Flask and Waitress are unavailable. Independent ZIP overlay and byte comparison performed; apply_rch_patch.py not provided.
+
 ## v0.1.295 — Playback resource notice, listening threshold and optional fades
 
 - Final Python: 475 passed, 41 skipped, 165 subtests passed. Root Node: 375/375 passed. Focused listening/fade/player regressions passed (51 tests). Python 3.10 grammar: 150 backend files. Existing personal-data preservation tests construct historical short sessions directly rather than bypass the new ingestion rule.

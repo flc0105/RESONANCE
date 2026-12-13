@@ -1,6 +1,7 @@
 // Optional gain envelope for the single media element. Never persist its gain
 // as user volume; every superseded operation resolves without applying its tail.
-export const FADE_MS=Object.freeze({resume:200,pause:150,switchOut:120,switchIn:180})
+// Browser-only transition timings (milliseconds); one source for every player action.
+export const FADE_MS=Object.freeze({resume:300,pause:250,switchOut:400,switchIn:350})
 export function createPlaybackFade(audio,{now=()=>performance.now(),schedule=fn=>setTimeout(fn,16),unschedule=clearTimeout}={}){
   let gain=1,volume=1,timer=null,finish=null,revision=0
   function apply(){

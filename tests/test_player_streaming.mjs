@@ -234,9 +234,9 @@ test('Signal Path follows actual media events, output probing and resource failu
 })
 test('fade is disabled by default, preference survives mount, and manual transitions cancel stale work',async()=>{
  const storage=new Map(),{p,audio}=setup({stored:storage});p.setVolume(.6);assert.equal(p.fadeEnabled,false);p.playList([a,b]);await tick();assert.equal(audio.volume,.6);p.setFadeEnabled(true);assert.equal(storage.get('resonance.playbackFade'),'true')
- const pause=p.pause();assert.equal(audio.paused,false);await p.resume();await pause;await new Promise(r=>setTimeout(r,230));assert.equal(audio.paused,false);assert.equal(audio.volume,.6)
- const next=p.next();await next;await new Promise(r=>setTimeout(r,220));assert.equal(p.current.id,'b');assert.equal(audio.volume,.6)
- const pending=p.pause();p.reset();await pending;await new Promise(r=>setTimeout(r,170));assert.equal(audio.paused,true);assert.equal(audio.volume,.6);assert.equal(p.current,null)
+ const pause=p.pause();assert.equal(audio.paused,false);await p.resume();await pause;await new Promise(r=>setTimeout(r,FADE_MS.resume+80));assert.equal(audio.paused,false);assert.equal(audio.volume,.6)
+ const next=p.next();await next;await new Promise(r=>setTimeout(r,FADE_MS.switchIn+80));assert.equal(p.current.id,'b');assert.equal(audio.volume,.6)
+ const pending=p.pause();p.reset();await pending;await new Promise(r=>setTimeout(r,FADE_MS.pause+80));assert.equal(audio.paused,true);assert.equal(audio.volume,.6);assert.equal(p.current,null)
  const restored=setup({stored:storage});assert.equal(restored.p.fadeEnabled,true);restored.p.setFadeEnabled(false);assert.equal(storage.get('resonance.playbackFade'),'false');restored.p.reset()
 })
 test('quick skips create no listening event; resumed subthreshold session qualifies at fifteen seconds',async()=>{
