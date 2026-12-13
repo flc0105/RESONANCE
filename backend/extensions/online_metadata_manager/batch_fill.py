@@ -1,5 +1,5 @@
 """Preview and fill only missing metadata using confirmed, cached catalog products."""
-from backend.library.albums import repository as album_repo
+from . import repository as repo
 from backend.metadata import repository as metadata_repo
 import hashlib
 import json
@@ -253,7 +253,7 @@ def list_albums(service, params):
     profile = service.policy()
     with service.library.database.connect() as c:
         c.execute('BEGIN')
-        ids = album_repo.indexed_album_ids(c)
+        ids = repo.indexed_album_ids(c)
         albums = []
         for aid in ids:
             data = plan_album(service, c, aid, fields, profile, compare_isrc=False, include_saved_result=True)

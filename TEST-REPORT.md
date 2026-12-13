@@ -1,3 +1,9 @@
+## v0.1.294 — Plugin DAO and architecture-guard correction
+
+- Final Python: 473 passed, 41 skipped, 165 subtests passed. Boundary guard: 7 passed. Root Node: 366/366 passed. Four moved query functions are AST-identical to v293; all 149 backend Python files parse with Python 3.10 grammar. Core-only static import checks and SQL-call classification distinguish ordinary business execute calls from database execution.
+- New HTTP regression copies backend and contracts into an isolated temporary tree, removes all optional plugin implementations and provider helpers, starts a fresh interpreter, and exercises authenticated core APIs, real scan, local lyrics, collection/metadata writes, original audio Range/download and missing-source handling. This test is skipped here because Flask is unavailable; no HTTP/browser pass is claimed.
+- No frontend, schema, connection, playback-history, fade, scanning policy, or Credits implementation changes. Independent ZIP overlay verified against final tree; apply_rch_patch.py was unavailable. Evaluation-only cleanup command was verified on a disposable SQLite fixture, not run on a user's database.
+
 ## v0.1.293 — Core dependency and query-contract boundaries
 
 - Final Python: 470 passed, 40 skipped, 165 subtests passed. Four new tests verify explicit shared service resources and operation lock, literal wildcard search and album selection/artist membership, SQL execution ownership and absence of SQL predicate construction in the targeted services. Focused regression: 14 passed (including v291/v292 boundary tests and random tracks). Root Node: 366/366 passed.

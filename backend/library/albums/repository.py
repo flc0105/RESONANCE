@@ -72,7 +72,3 @@ def representatives(c,batch):
     return c.execute('''WITH selected(album_id,albumartist) AS (VALUES '''+','.join('(?,?)' for _ in batch)+''')
                 SELECT t.id,t.album_id,t.artist,t.albumartist,t.tags FROM selected s JOIN tracks t ON t.id=(
                     SELECT min(id) FROM tracks WHERE available=1 AND album_id=s.album_id AND albumartist IS s.albumartist)''',[v for row in batch for v in (row['id'],row['albumartist'])]).fetchall()
-
-
-def indexed_album_ids(c):
-    return [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]

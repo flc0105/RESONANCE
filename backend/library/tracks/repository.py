@@ -239,15 +239,3 @@ def import_location(c, track_id):
 def import_candidates(c):
     return c.execute('''SELECT id,root,rel,title,artist,album,source,codec,bits,rate
                                 FROM tracks WHERE available=1 ORDER BY root,rel,id''')
-
-
-def indexed_release(c, track_id):
-    return c.execute('SELECT album_id,album,albumartist FROM tracks WHERE id=? AND available=1', (track_id,)).fetchone()
-
-
-def metadata_context_rows(c, album_id):
-    return c.execute("SELECT id,source,albumartist,album,title,artist,date,disc,track,duration,codec,bits,rate,channels,bitrate,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
-
-
-def stored_release(c, album_id):
-    return c.execute('SELECT albumartist,album FROM tracks WHERE album_id=? LIMIT 1',(album_id,)).fetchone()

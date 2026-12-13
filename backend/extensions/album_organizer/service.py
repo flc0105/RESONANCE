@@ -1,5 +1,5 @@
 """Album Organizer: immutable preview, editable source rules, and confirmed relocation."""
-from backend.library.tracks import repository as track_repo
+from . import repository as repo
 import copy
 import json
 import os
@@ -221,7 +221,7 @@ class AlbumOrganizer:
         # Only reuse a confirmed link when every scanned audio file belongs
         # to the same indexed album. Unindexed/ambiguous groups stay manual.
         with self.library.database.connect() as c:
-            rows=[track_repo.indexed_release(c,ident(root,f['rel'])) for f in g['files'] if f['audio']]
+            rows=[repo.indexed_release(c,ident(root,f['rel'])) for f in g['files'] if f['audio']]
             if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
                 ids={r['album_id'] for r in rows}
                 if len(ids)==1:

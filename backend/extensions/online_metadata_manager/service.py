@@ -1,5 +1,5 @@
 """Online metadata editing and source profile, independent of directory organization."""
-from backend.library.tracks import repository as track_repo
+from . import repository as repo
 import json
 from collections import defaultdict
 from threading import RLock
@@ -108,9 +108,9 @@ class MetadataManager:
         with self.library.database.connect() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
-            rows=track_repo.metadata_context_rows(c,album_id)
+            rows=repo.metadata_context_rows(c,album_id)
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
-                old=track_repo.stored_release(c,album_id)
+                old=repo.stored_release(c,album_id)
             else: old=None
         if not rows and (params.get('field') != 'identifiers' or include_tracks or not identifiers): raise KeyError('专辑不存在')
         release=LocalRelease(rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),
