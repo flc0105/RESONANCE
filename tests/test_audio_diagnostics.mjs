@@ -113,10 +113,11 @@ test('preparation and failure are confined to actual selected resource',()=>{
  assert.equal(describePreparation({...ctx,preparation:'等待转码…'}).title,'Queued')
  assert.equal(describePreparation({...ctx,preparation:'正在转码…'}).title,'Converting…')
  assert.equal(describePreparation({...ctx,offline:true}).title,'Loading…')
- for(const [message,title] of [['请安装 FFmpeg 和 FFprobe 后再使用转码音质','转码不可用，可使用 Original'],['转码失败或音源已变化，请检查 FFmpeg 并重试。','转码失败，请重试'],['File or directory unavailable','音源不可用'],['FFprobe 无法读取音源规格','无法读取音源规格'],['other','音频准备失败，请重试']]){
+ for(const [message,title] of [['请安装 FFmpeg 和 FFprobe 后再使用转码音质','转码不可用，可使用 Original'],['转码失败或音源已变化，请检查 FFmpeg 并重试。','转码失败，请重试'],['文件或目录不可访问','音源不可用'],['FFprobe 无法读取音源规格','无法读取音源规格'],['other','音频准备失败，请重试']]){
   const resourceError={message};assert.deepEqual(describePreparation({...ctx,resourceError}),{label:'SERVER',title,detail:'',tone:'error'})
   assert.equal(describePreparation({...ctx,isCurrent:false,resourceError}).title,'Not Started')
  }
+ assert.equal(describePreparation({...ctx,resourceError:{message:'other',code:'resource_unavailable'}}).title,'音源不可用')
  assert.equal(describePreparation({...ctx,track:{available:0}}).title,'音源不可用')
 })
 test('output initial, failure, stale, matching and mismatching sample rates remain distinct',()=>{

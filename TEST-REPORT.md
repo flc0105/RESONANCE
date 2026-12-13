@@ -1,3 +1,20 @@
+## 0.1.0 — Development patch 306: lyric controls, copy and README
+
+- Root Node before/after: 418/419, same pre-existing stale root-layout assertion; focused UI, album metadata, audio diagnostics, fade and batch-fill suite: 143/143. Supplemental frontend before/after: 28/29, same pre-existing obsolete FLAC import.
+- Focused Python: 2 passed, 3 skipped (Flask unavailable); broader Python run did not finish. Changed Python, JS and Vue script syntax: 27/27 passed. Production build blocked by missing Vite; browser visual checks and actual Flask HTTP checks not performed.
+- Both lyric controls share the 80% active background, ordinary border and cover-blur hover rules; favorite retains the filled icon. Authorized copy changes preserve distinct field states and resource-unavailable error consumers; no HTTP status or error code changes. README retains public contracts and actual operation boundaries. Original apply_rch_patch.py is missing; independent ZIP overlay comparison is used, not represented as formal script validation.
+
+## 0.1.0 — Development patch 305: lyric follow contrast
+
+- Focused UI/navigation/shell tests: 46/46 passed before and after. Root test_*.mjs: 418/419 passed; the existing root-layout assertion remains the sole failure. The LyricTools script and template are byte-identical to v304; only the active style and its regression assertion change. Source overlay comparison before documentation changes: 603 files, only the two intended files differ. No browser visual test or production build performed. Original apply_rch_patch.py is unavailable; formal patch delivery validation is blocked.
+
+## 0.1.0 — Development patch 304: navigation and UI refinements
+
+- Root Node: 418/419 passed (baseline from the actual supplied v303 archive: 413/414). The same pre-existing frontend root-layout assertion fails in both trees because obsolete pre-migration source paths are present in the supplied archive. No architecture assertion was removed and no obsolete path was deleted. Focused suite: 104/104 passed, including physical-history navigation, independent-pane scroll restoration and cancellation, collection actions and extension labels. Updated existing source-location/template assertions for the requested changes.
+- Shell navigation uses real router history deltas and retains the latest physical visit for each known full route; native browser history is not rewritten. Unknown pre-refresh history is not guessed. More restores the explicitly marked playback content pane after rendering, retaining bounded retries and user-interaction cancellation; lyrics follow is excluded. Tests use simulated router and DOM fixtures, not a running Vue application.
+- Track tables retain their overflow actions; album and artist links use existing identities, not name guesses. Offline collection restrictions remain. FLAC action is named 编辑 FLAC 元数据, without changing plugin identity or the management page title. Product version remains 0.1.0. No backend, schema, playback engine, queue/resource lifecycle or Qobuz changes.
+- Changed JS and Vue script syntax: 17/17 passed. Offline npm ci fails (ENOTCACHED vue-router 4.6.5); npm run build fails (vite not found). Real Vue template compilation, normal/offline production build, mobile/desktop application visual verification and HTTP were not performed. Python and supplemental frontend suite not rerun. Original apply_rch_patch.py was not included; independent incremental ZIP overlay verification is used instead, not claimed as the original script's result.
+
 ## 0.1.0 — Development patch 303: resource lifecycle, Qobuz settings and mobile More
 
 - Root Node: 414/414 passed, including six new mobile navigation tests and one new Qobuz settings entry test. Player, extension, Qobuz and application shell focused suite: 91/91; More + Qobuz suite: 20/20. Initial extraction missed two references to the playback intent in ternary expressions; corrected and reran the suite. Updated the previous assertion that Qobuz had no settings action to verify its newly requested registration; existing generic host and independent Metadata Manager assertions retained.

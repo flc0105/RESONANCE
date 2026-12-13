@@ -23,6 +23,7 @@ import PlaybackSidebar from './shell/PlaybackSidebar.vue'
 import {useSidebarPane,useSidebarLyrics} from './shell/sidebar-state.js'
 import {useShellSearch} from './shell/search-state.js'
 import {createMoreNavigation} from './shell/more-navigation.js'
+import {createNavigationHistory} from './navigation-history.js'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
 const DownloadDialog=workspace.downloads?.Dialog
 const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();p.init()
@@ -56,9 +57,11 @@ onUnmounted(()=>artistCreditLookup.invalidate())
 
 const lyrics=useSidebarLyrics({p,workspace,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView,lyricSession})
 const groups=computed(()=>navigationGroups(extensions.pages()))
+const navigationHistory=createNavigationHistory(router,{bounded:offline})
+onUnmounted(navigationHistory.dispose)
 const more=createMoreNavigation({storage,offline,router,getRoute:()=>r,getGroups:()=>groups.value,mobile,getPane:()=>main.value})
 watch(()=>r.fullPath,more.routeChanged,{flush:'sync'})
 onUnmounted(more.dispose)
 searchControls.bindRoute()
 </script>
-<template><LoginShell v-if="!ready||!auth||mustChange" :session="session"/><div v-else class="app live-app" :class="{'wide-view':wide,'rightbar-hidden':wide||!rightVisible,'playback-view-active':playbackView,'folders-view-active':r.path==='/folders',[extensions.pages().find(page=>page.path===r.path)?.shellClass||'extension-shell-default']:true}"><ShellNavigation :groups="groups" :l="l" :offline="offline" :home-path="homePath"/><ShellHeader :offline="offline" :home-path="homePath" :page-title="pageTitle" :l="l" :wide="wide" :is-home="isHome" :right-visible="rightVisible" :switch-mode="switchMode" :search-controls="searchControls" @toggle-right="toggleRight"/><main class="main" ref="main"><RouterView/></main><PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"/><PlayerBar/><MobileNavigation :mobile="mobile" :more="more"/><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.error='';l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>
+<template><LoginShell v-if="!ready||!auth||mustChange" :session="session"/><div v-else class="app live-app" :class="{'wide-view':wide,'rightbar-hidden':wide||!rightVisible,'playback-view-active':playbackView,'folders-view-active':r.path==='/folders',[extensions.pages().find(page=>page.path===r.path)?.shellClass||'extension-shell-default']:true}"><ShellNavigation :groups="groups" :l="l" :offline="offline" :home-path="homePath"/><ShellHeader :offline="offline" :home-path="homePath" :page-title="pageTitle" :l="l" :wide="wide" :is-home="isHome" :right-visible="rightVisible" :switch-mode="switchMode" :search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"/><main class="main" ref="main"><RouterView/></main><PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"/><PlayerBar/><MobileNavigation :mobile="mobile" :more="more"/><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.error='';l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>

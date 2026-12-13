@@ -22,8 +22,10 @@ export function createMoreNavigation({storage,offline,router,getRoute,getGroups,
   function active(){return isMoreRoute(getRoute().path,getGroups(),mobile)}
   function target(){return active()||!valid(saved.path)?MENU:saved.path}
   function href(){return router.resolve(target()).href}
+  // Pages with independent scrolling explicitly mark their primary content pane.
+  function scrollPane(){const main=getPane();return main?.querySelector?.('[data-more-scroll]')||main}
   function remember(path){
-    const pane=getPane();if(!isMobile()||!pane||!valid(path))return
+    const pane=scrollPane();if(!isMobile()||!pane||!valid(path))return
     const top=restoring?.path===path?restoring.top:position(pane.scrollTop)
     saved={path,top,menuTop:path===MENU?top:saved.menuTop}
     try{storage.setItem(key,JSON.stringify(saved))}catch{}
@@ -31,16 +33,17 @@ export function createMoreNavigation({storage,offline,router,getRoute,getGroups,
   function cancelRestore(){
     const job=restoring;if(!job)return
     restoring=null;unschedule(job.timer)
-    for(const name of ['pointerdown','touchstart','wheel','keydown'])job.pane.removeEventListener(name,cancelRestore)
+    for(const name of ['pointerdown','touchstart','wheel','keydown'])job.main.removeEventListener(name,cancelRestore)
   }
   function restore(path,top){
-    const pane=getPane();if(!pane||top<=0)return
-    const job={path,top,pane,timer:null,attempts:0};restoring=job
-    for(const name of ['pointerdown','touchstart','wheel','keydown'])pane.addEventListener(name,cancelRestore,{passive:true})
+    const main=getPane();if(!main||top<=0)return
+    const job={path,top,main,timer:null,attempts:0};restoring=job
+    for(const name of ['pointerdown','touchstart','wheel','keydown'])main.addEventListener(name,cancelRestore,{passive:true})
     // Async pages may not have their final height until their first request resolves.
     function apply(){
       if(restoring!==job)return
-      if(!isMobile()||getRoute().fullPath!==path||getPane()!==pane){cancelRestore();return}
+      if(!isMobile()||getRoute().fullPath!==path||getPane()!==main){cancelRestore();return}
+      const pane=scrollPane()
       const max=Math.max(0,pane.scrollHeight-pane.clientHeight)
       if(max>=top||++job.attempts>=64){pane.scrollTop=Math.min(max,top);cancelRestore();return}
       job.timer=schedule(apply,80)

@@ -1,7 +1,7 @@
 import declaration from '../../../../backend/extensions/flac_manager/extension.json' with {type:'json'}
 export const {id:ID,name:NAME}=declaration
 import {Mount} from '../extension-contracts.js'
-const label='管理 FLAC'
+const label='编辑 FLAC 元数据'
 const nonempty=value=>typeof value==='string'&&value.length>0
 export default {
   actions:[
@@ -9,7 +9,7 @@ export default {
     {id:'track',mount:Mount.TRACK_ACTIONS,when:c=>c?.track?.codec==='FLAC'&&c.track.available!==0,pageContext:c=>({scope:'track',id:c.trackId})},
     {id:'folder',mount:Mount.FOLDER_ACTIONS,pageContext:c=>({scope:'folder',root:c.rootId,folder:c.path})}
   ].map(action=>({...action,label,icon:'file-audio',placement:'primary',page:'manager'})),
-  pages:[{id:'manager',label,path:'/flac-manager',layout:'full',shellClass:'flac-manager-active',
+  pages:[{id:'manager',label:'管理 FLAC',path:'/flac-manager',layout:'full',shellClass:'flac-manager-active',
     context(source){
       if(!source)return null
       if(source.scope==='track'&&nonempty(source.id))return {scope:'track',id:source.id}

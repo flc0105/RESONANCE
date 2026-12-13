@@ -89,8 +89,8 @@ export function describePreparation({isCurrent,offline,track,loading,preparation
  const label=offline?'LOCAL':'SERVER'
  const result=(title,detail='',tone='neutral')=>({label,title,detail,tone})
  if(isCurrent&&resourceError){
-  const {message}=resourceError
-  if(track?.available===0||/本地音频缺失|本地曲目不存在|File or directory unavailable|Track offline/i.test(message))return result('音源不可用','','error')
+  const {message,code}=resourceError
+  if(track?.available===0||code==='resource_unavailable'||/本地音频缺失|本地曲目不存在|文件或目录不可访问|Track offline/i.test(message))return result('音源不可用','','error')
   if(/请安装 FFmpeg 和 FFprobe/.test(message))return result('转码不可用，可使用 Original','','error')
   if(/转码失败|音源已变化|转码队列已满|转码任务|transcode failed/i.test(message))return result('转码失败，请重试','','error')
   if(/无法读取音源规格/.test(message))return result('无法读取音源规格','','error')

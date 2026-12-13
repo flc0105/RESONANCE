@@ -26,7 +26,7 @@ async function discover(field){await run(field,async()=>{
   else candidates.value=data.candidates
 })}
 function selectSecret(zone){candidate.value=zone;const item=candidates.value.find(c=>c.label===zone);if(item)form.value.app_secret=item.value}
-async function test(){await run('test',async()=>{const data=await call(SettingsAction.TEST,{...params(),album:props.target||undefined});if(!controller.signal.aborted)status.value=`目录连接成功 · ${data.language||'语言未知'}`})}
+async function test(){await run('test',async()=>{const data=await call(SettingsAction.TEST,{...params(),album:props.target||undefined});if(!controller.signal.aborted)status.value=data.language?`目录连接成功 · ${data.language}`:'目录连接成功'})}
 async function save(){await run('save',async()=>{const data=await call(SettingsAction.SAVE,params());if(!controller.signal.aborted){emit('saved',data);if(props.embedded){saved.value=data;form.value.app_secret='';form.value.token='';status.value='已保存'}else emit('close')}})}
 defineExpose({busy,saved,save})
 onMounted(load);onBeforeUnmount(()=>controller.abort())

@@ -161,7 +161,7 @@ class OnlineMetadata:
         action = SettingsAction(params.get('action'))
         values = params.get('params', {})
         if not isinstance(values, dict):
-            raise ValueError('JSON object required')
+            raise ValueError('请求格式错误，请重试。')
         return capability[1](self, action, values)
 
     def resource(self,provider,name,url,refresh=False,*,cache_only=False):

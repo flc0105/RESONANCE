@@ -184,3 +184,33 @@ class BackendBlueprintTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/settings', headers=self.bearer).status_code, 200)
         self.assertEqual(self.client.get('/api/collection', headers=self.bearer).status_code, 200)
         self.assertFalse(self.client.get('/api/session').json['authenticated'])
+
+    def test_localized_validation_and_error_envelopes(self):
+        from unittest.mock import patch
+
+        for method, path, payload, message in (
+            ('PUT', '/api/settings', [], '请求格式错误，请重试。'),
+            ('PUT', '/api/extensions/manage/demo', [], '请求格式错误，请重试。'),
+            ('POST', '/api/extensions/dispatch', [], '请求格式错误，请重试。'),
+            ('POST', '/api/artists/1/avatar', {}, '请选择图片。'),
+        ):
+            with self.subTest(path=path):
+                response = self.client.open(path, method=method, json=payload, headers=self.bearer)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json['error'], message)
+        with patch('backend.extensions.state.ExtensionState.request_limit', return_value=1024):
+            response = self.client.post('/api/extensions/dispatch',
+                headers={**self.bearer, 'X-Resonance-Extension': 'demo', 'X-Resonance-Action': 'track.info'},
+                json={'extension': 'demo', 'action': 'library.list', 'params': {}})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json, {'ok': False, 'error': '操作目标不一致，请重新打开页面后重试。'})
+        for error, status, expected in (
+            (FileNotFoundError(), 404, {'error': '文件或目录不可访问', 'code': 'resource_unavailable'}),
+            (NotADirectoryError(), 404, {'error': '文件或目录不可访问', 'code': 'resource_unavailable'}),
+            (PermissionError(), 403, {'error': '没有操作权限'}),
+            (RuntimeError('private detail'), 500, {'error': '服务器处理失败，请稍后重试。'}),
+        ):
+            with self.subTest(error=type(error).__name__), patch.dict(self.app.view_functions, {'settings.settings': unittest.mock.Mock(side_effect=error)}):
+                response = self.client.get('/api/settings', headers=self.bearer)
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.json, expected)

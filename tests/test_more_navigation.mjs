@@ -6,18 +6,19 @@ const groups=[{label:'LIBRARY',items:[['/home'],['/folders'],['/albums'],['/arti
 const mobile=[['/home'],['/folders'],['/lyrics'],['/menu']]
 const plugin='/extensions/qobuz_downloader/download'
 function setup({offline=false,stored=new Map(),start=offline?'/downloads':'/home',onMobile=true}={}){
- let available=groups,small=onMobile,route,more,id=0
+ let available=groups,small=onMobile,route,more,id=0,inner=null
  const timers=new Map(),eventTarget=new EventTarget()
  const resolve=fullPath=>({fullPath,path:fullPath.split(/[?#]/)[0],href:fullPath})
  route=resolve(start)
  const pane=new EventTarget();Object.assign(pane,{scrollTop:0,scrollHeight:1000,clientHeight:200,scrollTo(x,y){this.scrollTop=y}})
+ pane.querySelector=selector=>selector==='[data-more-scroll]'?inner:null
  const storage={getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)}
  function go(path){const from=route.fullPath;route=resolve(path);if(from!==path)more.routeChanged(path,from)}
  const router={resolve,push:async path=>go(path)}
  more=createMoreNavigation({storage,offline,router,getRoute:()=>route,getGroups:()=>available,mobile:offline?[['/downloads'],['/now-playing'],['/lyrics'],['/menu']]:mobile,getPane:()=>pane,isMobile:()=>small,eventTarget,schedule:fn=>{timers.set(++id,fn);return id},unschedule:id=>timers.delete(id)})
  function tick(){const first=timers.entries().next().value;if(first){timers.delete(first[0]);first[1]()}}
  const click=()=>more.open({button:0,preventDefault(){}})
- return {more,go,click,pane,tick,timers,eventTarget,stored,route:()=>route.fullPath,resize:v=>small=v,removePlugin:()=>available=available.filter(g=>g.label!=='EXTENSIONS')}
+ return {more,go,click,pane,tick,timers,eventTarget,stored,setInner:value=>inner=value,route:()=>route.fullPath,resize:v=>small=v,removePlugin:()=>available=available.filter(g=>g.label!=='EXTENSIONS')}
 }
 test('More remembers a child route and its scroll; tapping active More returns to the menu scroll',async()=>{
  const f=setup();await f.click();assert.equal(f.route(),'/menu');f.pane.scrollTop=120
@@ -56,4 +57,14 @@ test('App owns the More history and retains the normal playback links for the ot
  const app=await read('App.vue'),nav=await read('shell/MobileNavigation.vue')
  assert.match(app,/watch\(\(\)=>r.fullPath,more.routeChanged,\{flush:'sync'\}\)/);assert.match(app,/onUnmounted\(more.dispose\)/);assert.match(app,/<MobileNavigation :mobile="mobile" :more="more"\/>/)
  assert.match(nav,/@click="more.open"/);assert.match(nav,/:to="playbackLink\(r,n\[0\]\)"/);assert.match(nav,/:replace="replacePlaybackLink/)
+})
+
+
+test('More saves the outgoing independent panel and restores the newly mounted panel, not main or a detached element',async()=>{
+ const f=setup();f.go('/credits');const outgoing={scrollTop:420,scrollHeight:1000,clientHeight:200};f.setInner(outgoing)
+ f.go('/home');f.setInner(null);assert.equal(f.more.target(),'/credits');assert.equal(f.pane.scrollTop,0)
+ await f.click();const incoming={scrollTop:0,scrollHeight:200,clientHeight:200};f.setInner(incoming);f.tick();assert.equal(incoming.scrollTop,0);assert.equal(f.timers.size,1)
+ incoming.scrollHeight=900;f.tick();assert.equal(incoming.scrollTop,420);assert.equal(outgoing.scrollTop,420);assert.equal(f.pane.scrollTop,0)
+ f.go('/home');f.setInner(null);await f.click();const third={scrollTop:0,scrollHeight:200,clientHeight:200};f.setInner(third);f.tick();f.pane.dispatchEvent(new Event('touchstart'));third.scrollHeight=900;f.tick();assert.equal(third.scrollTop,0);assert.equal(f.timers.size,0)
+ f.more.dispose()
 })

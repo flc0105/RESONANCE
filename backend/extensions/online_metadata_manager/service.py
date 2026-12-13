@@ -210,11 +210,11 @@ class MetadataManager:
                 result['trackCredits']=credits
                 result['trackField']=params['field']
             result['trackFieldSupported']=rule is not None
-            if rule is None: result['fieldResult']=field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段')
+            if rule is None: result['fieldResult']=field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='该来源不支持此字段')
             elif resource_error: result['fieldResult']=resource_error
             elif any(r['fieldResult'].status is FieldStatus.AVAILABLE for r in credits): result['fieldResult']=field_result(FieldStatus.AVAILABLE)
             elif any(r['fieldResult'].status is FieldStatus.UNAVAILABLE for r in credits): result['fieldResult']=field_result(FieldStatus.UNAVAILABLE,reason='track_values_unavailable',message='部分曲目获取失败')
-            else: result['fieldResult']=field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此字段')
+            else: result['fieldResult']=field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此信息')
         result['requestedField']=params.get('field')
         result['registrySignature']=registry.signature()
         return result
@@ -229,7 +229,7 @@ class MetadataManager:
     def tag_candidate(self, field, values, rows):
         """Return the standard field outcome for original tags, without a product identity."""
         def outcome(value):
-            return field_result(FieldStatus.AVAILABLE, value) if value else field_result(FieldStatus.MISSING, reason='field_empty', message='未提供此字段')
+            return field_result(FieldStatus.AVAILABLE, value) if value else field_result(FieldStatus.MISSING, reason='field_empty', message='原始标签暂无此信息')
         result = dict(requestedField=field, registrySignature=self.metadata.registry.signature(), meta={}, url=None)
         if field in TRACK_FIELDS:
             key = TRACK_FIELDS[field]
@@ -324,8 +324,8 @@ class MetadataManager:
                     continue
                 if provider != TAG_SOURCE:
                     if not registry.supports(provider,scope,key):
-                        note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
-                        missing[field]=f'{provider}：平台不提供此字段'
+                        note(field,provider,'该来源不支持此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
+                        missing[field]=f'{provider}：该来源不支持此字段'
                         continue
                     if not refs.get(provider):
                         missing[field] = f'{provider}：未关联平台商品'
@@ -346,13 +346,13 @@ class MetadataManager:
                     key = TRACK_FIELDS.get(field)
                     field_status=data.get('fieldResult')
                     if field_status and field_status.status is FieldStatus.UNSUPPORTED:
-                        note(field,provider,'平台不提供此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
-                        missing[field]=f'{provider}：平台不提供此字段'
+                        note(field,provider,'该来源不支持此字段',FieldStatus.UNSUPPORTED,'field_unsupported')
+                        missing[field]=f'{provider}：该来源不支持此字段'
                         continue
                     if key:
                         credits = data['trackCredits']
                         if provider == TAG_SOURCE and not any(row['fieldResult'].status is FieldStatus.AVAILABLE for row in credits):
-                            note(field,provider,'未提供此字段',FieldStatus.MISSING,'field_empty')
+                            note(field,provider,'原始标签暂无此信息',FieldStatus.MISSING,'field_empty')
                             continue
                         if field not in results:
                             results[field] = dict(source=provider, productRef=data['url'], trackCredits=[])
@@ -375,7 +375,7 @@ class MetadataManager:
                         note(field,provider,field_status.message or '获取失败',FieldStatus.UNAVAILABLE,field_status.reason)
                         missing[field]=field_status.message or '获取失败'
                         break
-                    note(field, provider, '未提供此字段',FieldStatus.MISSING,'field_empty')
+                    note(field, provider, '原始标签暂无此信息' if provider == TAG_SOURCE else '该商品暂无此信息',FieldStatus.MISSING,'field_empty')
                 except errors as exc:
                     status=failure(exc)
                     note(field, provider, str(exc),status.status,status.reason)
@@ -385,7 +385,7 @@ class MetadataManager:
                             row.update(source=provider, productRef=refs.get(provider), fieldResult=status)
                     break  # Only a confirmed product with an absent field permits fallback.
             else:
-                missing.setdefault(field, '未提供此字段')
+                missing.setdefault(field, '暂无此信息')
             if field in results:
                 missing.pop(field, None)
         if cache_only:

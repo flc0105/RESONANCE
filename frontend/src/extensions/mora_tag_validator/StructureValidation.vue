@@ -30,4 +30,4 @@ function validationValue(check, expected=false){
       <div class="fm-validation-heading"><span>{{c.name}}</span><span class="pill fm-result" :class="c.passed===true?'passed':c.passed===false?'failed':'unknown'">{{c.passed===true?'PASS':c.passed===false?'FAIL':'N/A'}}</span></div>
       <div v-if="c.passed===false" class="fm-validation-values"><p><span class="muted">Actual:</span> {{validationValue(c)}}</p><p><span class="muted">Expected:</span> {{validationValue(c,true)}}</p></div>
     </li>
-  </ul></template><p v-else class="muted">未匹配 mora Marker。</p><p class="muted small">检查针对磁盘中的原始文件，保存后刷新结果。</p></template></div></template>
+  </ul></template><p v-else class="muted">未匹配 mora Marker。</p><p class="muted small">检查已保存的文件。保存修改后重新检查。</p></template></div></template>

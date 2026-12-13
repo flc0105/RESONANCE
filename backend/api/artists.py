@@ -47,7 +47,7 @@ def create_blueprint(tracks_service, artist_artwork_service, artist_queries_serv
         if request.method == 'POST':
             request.max_content_length = MAX_BYTES + 64 * 1024
             upload = request.files.get('image')
-            if upload is None: raise ValueError('Image required')
+            if upload is None: raise ValueError('请选择图片。')
             return jsonify(artist_artwork_service.replace(artist, upload.stream.read(MAX_BYTES + 1), upload.filename))
         if request.method == 'DELETE':
             return jsonify(artist_artwork_service.delete(artist))
