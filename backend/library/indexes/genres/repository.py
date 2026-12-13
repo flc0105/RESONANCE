@@ -1,0 +1,48 @@
+"""Derived index queries and writes on the caller connection."""
+
+def dirty_albums(c):
+    return c.execute('SELECT album_id FROM genre_dirty')
+
+
+def clear_album(c, aid):
+    return c.execute('DELETE FROM album_genres WHERE album_id=?', (aid,))
+
+
+def clear_tracks(c, aid):
+    return c.execute('DELETE FROM track_genres WHERE album_id=?', (aid,))
+
+
+def album_rows(c, aid):
+    return c.execute('SELECT * FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,id', (aid,))
+
+
+def insert_album(c, memberships):
+    c.executemany('INSERT INTO album_genres VALUES(?,?,?,?)', memberships)
+
+
+def insert_tracks(c, memberships):
+    c.executemany('INSERT INTO track_genres VALUES(?,?,?,?,?)', memberships)
+
+
+def clear_dirty(c, aid):
+    return c.execute('DELETE FROM genre_dirty WHERE album_id=?', (aid,))
+
+
+def list_genres(c):
+    # Source preference and frequency select the display spelling. Cover rank uses
+    # distinct matching tracks, with an album-level membership preferred.
+    return [dict(r) for r in c.execute('''WITH names AS (
+       SELECT genre_key,name,external FROM album_genres UNION ALL SELECT genre_key,name,external FROM track_genres
+    ), spellings AS (SELECT genre_key,name,max(external) AS priority,sum(external) AS saved_count,count(*) AS n FROM names GROUP BY genre_key,name),
+    ranked AS (SELECT *,row_number() OVER(PARTITION BY genre_key ORDER BY priority DESC,saved_count DESC,n DESC,name COLLATE BINARY) AS rank FROM spellings),
+    ac AS (SELECT genre_key,count(*) AS albums FROM album_genres GROUP BY genre_key),
+    tc AS (SELECT genre_key,count(*) AS tracks FROM track_genres GROUP BY genre_key),
+    candidates AS (SELECT genre_key,album_id,1 AS album_match,0 AS track_count FROM album_genres UNION ALL
+                   SELECT genre_key,album_id,0,count(*) FROM track_genres GROUP BY genre_key,album_id),
+    covers AS (SELECT album_id,max(cover) AS cover FROM tracks WHERE available=1 AND cover IS NOT NULL AND cover<>'' GROUP BY album_id),
+    cover_rank AS (SELECT g.genre_key,c.cover,row_number() OVER(PARTITION BY g.genre_key ORDER BY max(g.album_match) DESC,sum(g.track_count) DESC,g.album_id) AS rank
+                   FROM candidates g JOIN covers c ON c.album_id=g.album_id GROUP BY g.genre_key,g.album_id)
+    SELECT r.genre_key AS id,r.name,coalesce(ac.albums,0) AS albums,coalesce(tc.tracks,0) AS tracks,cr.cover
+    FROM ranked r LEFT JOIN ac USING(genre_key) LEFT JOIN tc USING(genre_key)
+    LEFT JOIN cover_rank cr ON cr.genre_key=r.genre_key AND cr.rank=1 WHERE r.rank=1 ORDER BY r.genre_key''')]
+
