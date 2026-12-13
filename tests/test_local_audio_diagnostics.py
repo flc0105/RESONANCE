@@ -86,8 +86,9 @@ class LocalAudioDiagnosticsTests(unittest.TestCase):
             from flask import Flask
         except ImportError:
             self.skipTest('Flask unavailable')
-        app=Flask(__name__);app.register_blueprint(audio.create_diagnostics_blueprint())
-        with app.test_client() as client, patch.object(audio,'local_output',return_value={'name':'Speaker'}) as native:
+        from backend.api import audio_diagnostics as diagnostics_api
+        app=Flask(__name__);app.register_blueprint(diagnostics_api.create_blueprint())
+        with app.test_client() as client, patch.object(diagnostics_api,'local_output',return_value={'name':'Speaker'}) as native:
             for kwargs in ({'base_url':'http://192.168.0.2'}, {'environ_overrides':{'REMOTE_ADDR':'192.168.0.3'}},
                            {'headers':{'X-Resonance-Proxy-Remote':'1','X-Forwarded-For':'127.0.0.1'}}):
                 self.assertEqual(client.get('/api/audio-output',**kwargs).status_code,404)

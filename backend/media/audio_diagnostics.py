@@ -159,16 +159,3 @@ def is_local_request(remote, host, proxied_remote=False):
     # proxy overwrites its deny marker from the incoming socket, not forwarded headers.
     hostname = host.lower().split(']')[0][1:] if host.startswith('[') else host.lower().split(':')[0]
     return not proxied_remote and _loopback(remote) and (hostname == 'localhost' or _loopback(hostname))
-
-
-def create_diagnostics_blueprint():
-    from flask import Blueprint, request, jsonify, abort
-    bp = Blueprint('audio_diagnostics', __name__)
-
-    @bp.get('/api/audio-output')
-    def audio_output():
-        if not is_local_request(request.remote_addr, request.host, request.headers.get('X-Resonance-Proxy-Remote') == '1'):
-            abort(404)
-        return jsonify(output=local_output())
-
-    return bp

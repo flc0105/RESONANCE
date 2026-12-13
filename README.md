@@ -479,7 +479,7 @@ tests/                     后端与跨模块回归测试
 frontend/tests/            前端单元测试
 ```
 
-后端按业务域组织 HTTP 接口和服务。曲库配置、扫描、索引写入、查询、失效维护和目录浏览分别承担独立职责；歌单操作归属集合业务。曲库及集合共用 SQLite 事务入口和曲库操作锁，跨领域写入沿用调用方的事务连接。标准曲库负责索引、有效元数据、个人数据、文件事务及资源读取；通用扩展宿主负责注册、启停、挂载和 Dispatch。Online Metadata Manager 负责在线获取策略、关联管理及草稿的在线提交，标准编辑器负责通用字段与保存。共享 Catalog / Provider 负责平台请求、映射及缓存。播放器核心负责 Audio 生命周期和队列，共享歌词会话负责歌词及临时覆盖；在线和离线通过各自资源策略接入。
+后端 HTTP Controller 集中在 `backend/api/`，按曲库、曲目、专辑、艺术家、歌单、收藏及媒体等职责分别注册 Blueprint；应用入口负责组装与注册，业务服务及持久化逻辑按所属领域组织。曲库配置、扫描、索引写入、查询、失效维护和目录浏览分别承担独立职责；歌单操作归属集合业务。曲库及集合共用 SQLite 事务入口和曲库操作锁，跨领域写入沿用调用方的事务连接。标准曲库负责索引、有效元数据、个人数据、文件事务及资源读取；通用扩展宿主负责注册、启停、挂载和 Dispatch。Online Metadata Manager 负责在线获取策略、关联管理及草稿的在线提交，标准编辑器负责通用字段与保存。共享 Catalog / Provider 负责平台请求、映射及缓存。播放器核心负责 Audio 生命周期和队列，共享歌词会话负责歌词及临时覆盖；在线和离线通过各自资源策略接入。
 
 后端发现实际存在的 `backend/extensions/<id>/extension.json` 与同目录 `service.py:create`；前端对应 `frontend/src/extensions/<id>/index.js`。声明仅包含固定 `id`（必须等于目录名，snake_case）、非空显示 `name` 和展示 `order`。显示名可修改，重启后端并重新构建前端后生效；ID 与目录为固定代码契约。启停状态按固定 ID 保存于 `DATA_DIR/extensions.json`。v0.1.276 一次性升级时迁移该文件中的旧禁用 ID，原有功能数据目录、Provider 身份、商品缓存及私有功能挂载保持不变。物理移除插件实现及声明后，重启后端并重新构建前端，宿主按剩余声明注册；没有插件时不显示空插件管理面板。共享依赖仍由使用它的插件保留。公共挂载及设置操作定义见 [`contracts/extensions.json`](contracts/extensions.json)，Catalog 私有字段状态及操作定义见 [`backend/extensions/catalog/contract.json`](backend/extensions/catalog/contract.json)。扩展私有挂载由所属扩展管理。单个扩展初始化失败独立报告，其他服务继续运行。源码部署需包含 `contracts/` 和所安装插件的声明。
 
