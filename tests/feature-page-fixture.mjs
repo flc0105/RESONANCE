@@ -2,6 +2,8 @@ import {readFile} from 'node:fs/promises'
 
 const read=file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
 const modules={
+ 'features/collections/PlaylistsView.vue':['features/collections/playlist-page.js'],
+ 'features/settings/SettingsView.vue':['features/settings/settings-page.js','features/settings/admin-settings.js'],
  'features/library/LibraryView.vue':['features/library/library-actions.js','features/library/library-page.js'],
  'features/library/ArtistDetailView.vue':['features/library/artist-aliases.js'],
  'features/home/HomeView.vue':['features/home/home-carousel.js','features/home/home-page.js'],

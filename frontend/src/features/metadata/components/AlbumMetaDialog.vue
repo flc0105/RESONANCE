@@ -11,6 +11,9 @@ import {api} from '../../../core/http/api.js'
 import {albumFields as fields,trackFields,releaseTypes} from '../metadata-fields.js'
 import {Mount} from '../../../extensions/extension-contracts.js'
 import {EditOperation} from '../metadata-editor.js'
+import {useTrackMetadataDraft} from '../track-metadata-draft.js'
+import {acceptedMetadataEdits} from '../accepted-edits.js'
+import {sourceValue,trackValues,trackSource,editTrack,clearTrackValue,resetTrack,hasTagRecommendation,adoptTag} from '../track-draft.js'
 const props=defineProps({album:{type:Object,required:true}})
 const emit=defineEmits(['close','saved'])
 const extensions=useExtensions()
@@ -22,44 +25,17 @@ const fetchingAll=ref(false),allNotice=ref(''),allMissing=ref([])
 const batchActions=computed(()=>extensions?.actions(Mount.ALBUM_META_BATCH)||[])
 const associationActions=computed(()=>extensions?.actions(Mount.ALBUM_META_IDENTIFIERS)||[])
 const albumId=props.album.album_id
-const tab=ref('album'),trackRows=ref([]),trackLoading=ref(false),trackLoaded=ref(false),trackError=ref(''),batchNotice=ref('')
-const trackField=ref(trackFields[0].key)
-const tagRecommendations=new Set(['composer','isrc'])
-const viewedTagFields=new Set()
-function rememberTagField(){
-  if(tab.value==='tracks'&&trackLoaded.value&&tagRecommendations.has(trackField.value))viewedTagFields.add(trackField.value)
-}
-const currentField=computed(()=>trackFields.find(f=>f.key===trackField.value))
+const tab=ref('album'),batchNotice=ref('')
+let alive=true
+const controller=new AbortController()
+const {trackRows,trackLoading,trackLoaded,trackError,trackField,currentField,trackChanges,loadTracks,rememberTagField,adoptViewedTags,multiDisc}=useTrackMetadataDraft({tab,clearTracks,load:()=>api('/albums/'+encodeURIComponent(albumId)+'/track-meta','GET',undefined,controller.signal),isAlive:()=>alive})
 const trackActions=computed(()=>extensions?.actions(currentField.value.mount)||[])
-const trackChanges=computed(()=>trackRows.value.filter(t=>t.dirty).map(t=>({id:t.id,meta:{...t.meta},sources:{...t.sources}})))
-async function loadTracks(){
-  if(trackLoaded.value||trackLoading.value)return
-  trackLoading.value=true;trackError.value=''
-  try{
-    const rows=await api('/albums/'+encodeURIComponent(albumId)+'/track-meta','GET',undefined,controller.signal)
-    if(alive){trackRows.value=rows.map(t=>{
-      const sources={...t.saved_track_meta?.sources},meta={...t.saved_track_meta?.meta}
-      return {...t,meta,sources,dirty:false,removedFields:new Set()}
-    });trackLoaded.value=true;rememberTagField()}
-  }catch(e){if(alive)trackError.value=e.message}finally{if(alive)trackLoading.value=false}
-}
 const tokenEditors=new Map()
 function setTokenEditor(id,editor){if(editor)tokenEditors.set(id,editor);else tokenEditors.delete(id)}
 function commitTokens(){for(const editor of tokenEditors.values())editor.commit()}
 function switchTab(value){commitTokens();tab.value=value;allNotice.value='';allMissing.value=[];if(value==='tracks'){rememberTagField();loadTracks()}}
 const tabs=[{id:'album',label:'专辑'},{id:'tracks',label:'曲目'}]
 function switchTrackField(value){commitTokens();trackField.value=value;rememberTagField();batchNotice.value=''}
-// Preview tags for all track fields until an explicit overlay (including empty) exists.
-function trackValues(t,key){return t.meta[key]??(t.tag_meta?.[key]||[])}
-function trackSource(t,key){return t.sources[key]||(t.tag_meta?.[key]?.length?'tag':'')}
-function editTrack(t,key,value){t.meta[key]=[...value];t.sources[key]=sourceValue(t.sources[key]);t.dirty=true}
-function clearTrackValue(t,key){t.meta[key]=[];t.sources[key]='custom';t.dirty=true}
-function resetTrack(t,key){delete t.meta[key];delete t.sources[key];t.removedFields.add(key);t.dirty=true}
-function hasTagRecommendation(t,key){return !!t.tag_meta?.[key]?.length}
-function adoptTag(t,key){
-  if(!hasTagRecommendation(t,key))return
-  t.meta[key]=[...t.tag_meta[key]];t.sources[key]='tag';t.removedFields.delete(key);t.dirty=true
-}
 function trackFieldSourceOptions(t,key){
   const options=Object.hasOwn(t.meta,key)?fieldSourceOptions(t.sources[key]):[]
   return hasTagRecommendation(t,key)||t.sources[key]==='tag'?[{value:'tag',label:sourceLabel('tag'),disabled:!hasTagRecommendation(t,key)},...options]:options
@@ -68,29 +44,12 @@ function selectTrackSource(t,key,value){
   if(value==='tag')adoptTag(t,key)
   else if(Object.hasOwn(t.meta,key)){t.sources[key]=value;t.dirty=true}
 }
-// Adopt recommendations viewed during this editing session on save; explicit edits and removals take precedence.
-function adoptViewedTags(){
-  if(clearTracks.value)return
-  for(const key of viewedTagFields)
-    for(const t of trackRows.value)if(!Object.hasOwn(t.meta,key)&&!t.removedFields.has(key))adoptTag(t,key)
-}
-let alive=true
 const editorSession={}
 let commitDraft
 function editorContext(){return {albumId,name:props.album.album,source:props.album.source,editorSession}}
 function applyEdits(result,scope,onlyField){
-  const applied=[],accepted=[]
-  const allowed=scope==='album'?fields:trackFields
-  const rows=new Map(trackRows.value.map(t=>[t.id,t]))
-  for(const change of result?.edits||[]){
-    const {field,operation,value,source,trackId}=change
-    if(change.scope!==scope||!allowed.some(f=>f.key===field)||(onlyField&&field!==onlyField))continue
-    if(operation===EditOperation.SET&&(typeof source!=='string'||!source.trim()))continue
-    if(scope==='album'){
-      if(operation!==EditOperation.SET||(field==='genre'?(!Array.isArray(value)||!value.length||value.some(v=>typeof v!=='string'||!v.trim())):(typeof value!=='string'||!value.trim())))continue
-      accepted.push(change)
-    }else if(rows.has(trackId)&&(operation===EditOperation.CLEAR||operation===EditOperation.SET&&Array.isArray(value)&&value.length&&value.every(v=>typeof v==='string'&&v.trim())))accepted.push(change)
-  }
+  const applied=[],rows=new Map(trackRows.value.map(t=>[t.id,t]))
+  const accepted=acceptedMetadataEdits(result,scope,onlyField,rows)
   if(accepted.length&&result.stage){
     try{commitDraft=result.stage()||commitDraft}catch(e){error.value=e.message;return []}
   }
@@ -118,8 +77,6 @@ function fetchTrackField(action){
 function editAssociation(action){
   extensions.open(action,editorContext())
 }
-const multiDisc=computed(()=>trackRows.value.some(t=>Number(t.disc)>1))
-const controller=new AbortController()
 const suppliedSources=ref([])
 const sourceOptions=computed(()=>{
   const saved=[...Object.values(sources.value),...trackRows.value.flatMap(t=>Object.values(t.sources))]
@@ -128,7 +85,6 @@ const sourceOptions=computed(()=>{
   for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value)&&!restricted.has(value))values.set(value,metadataSourceLabel(value))
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
-function sourceValue(value){return value&&value!=='tag'?value:'custom'}
 function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.value)}
 // A source may be visible only for its already adopted field.
 function fieldSourceOptions(value){return suppliedSources.value.some(p=>p.value===value&&!p.selectable)?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
