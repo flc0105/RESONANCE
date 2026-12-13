@@ -9,7 +9,7 @@ from backend.library.scanner import LibraryScanner
 from backend.library.queries import LibraryQueries
 from backend.library.maintenance import TrackMaintenance
 from backend.library.folders import FolderBrowser
-from backend.collections.playlists import PlaylistService
+from backend.collections.playlists.service import PlaylistService
 from backend.collections.service import Collections
 from backend.media.artist_artwork import ArtistArtwork
 from backend.library.indexes.artists import ArtistIndex, ArtistRules
@@ -38,4 +38,4 @@ class Library:
         self.queries = LibraryQueries(self)
         self.maintenance = TrackMaintenance(self)
         self.folders = FolderBrowser(self)
-        self.playlists = PlaylistService(self)
+        self.playlists = PlaylistService(self.database, self.queries)

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.collections.exchange import export_collection, parse_collection, preview_import
+from backend.collections.exchange import export_collection, import_collection, parse_collection, preview_import
 from backend.library.service import Library
 from backend.collections.errors import DuplicatePlaylistTrack
 
@@ -82,37 +82,37 @@ class CollectionExchangeTests(unittest.TestCase):
         with self.assertRaises(ValueError): preview_import(self.lib,text,'m3u8','metadata')
 
     def test_import_transaction_and_existing_duplicate_rules(self):
-        out=self.lib.playlists.import_collection('new',['c','a','c','b'],name='Imported')
+        out=import_collection(self.lib,'new',['c','a','c','b'],name='Imported')
         self.assertEqual((out['added'],out['duplicates']),(3,1))
         pid=out['playlist_id'];self.assertEqual([x['id'] for x in self.lib.playlists.get(pid)['items']],['c','a','b'])
-        out=self.lib.playlists.import_collection('playlist',['a','d'],playlist_id=pid)
+        out=import_collection(self.lib,'playlist',['a','d'],playlist_id=pid)
         self.assertEqual((out['added'],out['duplicates']),(1,1))
         self.assertEqual([x['id'] for x in self.lib.playlists.get(pid)['items']],['c','a','b','d'])
         with self.assertRaises(DuplicatePlaylistTrack): self.lib.playlists.add_items(pid,['a','e'])
         self.assertEqual(len(self.lib.playlists.get(pid)['items']),4)
         self.lib.collections.favorite('e',True)
-        out=self.lib.playlists.import_collection('favorites',['b','a','b','e'])
+        out=import_collection(self.lib,'favorites',['b','a','b','e'])
         self.assertEqual((out['added'],out['duplicates']),(2,2))
         self.assertEqual(self.lib.collections.state()['favorites'][:2],['b','a'])
         self.assertEqual(set(self.lib.collections.state()['favorites']),{'a','b','e'})
-        with self.assertRaises(ValueError): self.lib.playlists.import_collection('new',['a','missing'],name='No partial')
+        with self.assertRaises(ValueError): import_collection(self.lib,'new',['a','missing'],name='No partial')
         self.assertEqual(len(self.lib.playlists.list()),1)
 
     def test_unavailable_stale_and_invalid_inputs(self):
         (self.dirs[0]/'new/01.flac').unlink()
         self.assertEqual(self.match([self.entry()],'path')['entries'][0]['candidates'],[])
         self.assertEqual(self.match([self.entry()])['entries'][0]['candidates'],['c'])
-        with self.assertRaises(ValueError): self.lib.playlists.import_collection('new',['a'],name='Stale')
+        with self.assertRaises(ValueError): import_collection(self.lib,'new',['a'],name='Stale')
         self.assertEqual(self.lib.playlists.list(),[])
         malformed=json.loads(self.doc([self.entry()]));malformed['version']=1
         with self.assertRaises(ValueError): parse_collection(json.dumps(malformed),'json')
         malformed.pop('version');malformed['tracks'][0]['duration']=10
         with self.assertRaises(ValueError): parse_collection(json.dumps(malformed),'json')
         with self.assertRaises(ValueError): self.match([self.entry(title=1)])
-        with self.assertRaises(ValueError): self.lib.playlists.import_collection('new',[],name='Empty')
+        with self.assertRaises(ValueError): import_collection(self.lib,'new',[],name='Empty')
         self.lib.lock.acquire()
         try:
-            with self.assertRaises(ValueError): self.lib.playlists.import_collection('favorites',['b'])
+            with self.assertRaises(ValueError): import_collection(self.lib,'favorites',['b'])
         finally: self.lib.lock.release()
 
     def test_export_unavailable_reference_and_removed_root(self):
@@ -137,7 +137,7 @@ class CollectionExchangeTests(unittest.TestCase):
                     text=export_collection(self.lib,'favorites',None,fmt,sort)['text']
                     ids=[row['candidates'][0] for row in preview_import(self.lib,text,fmt,'path')['entries']]
                     self.assertEqual(ids,expected)
-                    pid=self.lib.playlists.import_collection('new',ids,name='roundtrip')['playlist_id']
+                    pid=import_collection(self.lib,'new',ids,name='roundtrip')['playlist_id']
                     self.assertEqual([r['id'] for r in self.lib.playlists.get(pid)['items']],expected)
         self.assertNotEqual([r['id'] for r in self.lib.queries.tracks(favorite=True)['items']],
                             [r['id'] for r in self.lib.queries.tracks(favorite=True,sort='favorite_added')['items']])

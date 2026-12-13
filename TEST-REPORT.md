@@ -1,3 +1,9 @@
+## v0.1.289 — Playlist service and repository
+
+- Full Python: 454 passed, 40 skipped, 165 subtests passed (v288: 450 passed, 40 skipped, 165 subtests passed). Initial focused suite: 22 passed, 2 skipped, 12 subtests passed. Four new playlist layer tests passed, covering caller-owned transactions and visibility, rollback of a partially inserted new playlist using a failing SQLite trigger, retry and lock release, reorder/removal/merge identity/cascade, and layer constraints. Root Node: 366/366 passed.
+- Actual v288 fixture database opened by v289: all 74 SQLite schema objects, 22 non-system tables, playlist detail/list, favorites and JSON export match exactly; v289 reorder/rename/removal read back identically by v288. Schema unchanged; integrity_check=ok, foreign_key_check empty. All 74 route declarations match v288 (including the unregistered audio diagnostic); Python 3.10 grammar: 112 backend files passed.
+- Shared database connection policy and all frontend source files unchanged. Existing cross-domain read models and generic personal-data cleanup remain for subsequent domain refactors. Flask and Waitress unavailable; HTTP integration and browser tests not run. Supplementary frontend suite not rerun.
+
 ## v0.1.288 — Centralized HTTP controllers
 
 - Full Python: 450 passed, 40 skipped, 165 subtests passed (v287: 449 passed, 40 skipped, 165 subtests passed). Focused controller and local diagnostics: 6 passed, 3 skipped. Root Node: 366/366 passed.

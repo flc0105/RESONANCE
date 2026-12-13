@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from backend.collections.exchange import import_collection
 from backend.core.database import SQLiteDatabase
 from backend.library.service import Library
 
@@ -59,7 +60,7 @@ class LibraryDomainTests(unittest.TestCase):
             with lib.lock:
                 self.assertFalse(lib.scanner.start_scan())
                 with self.assertRaisesRegex(ValueError, '音乐库正在更新'):
-                    lib.playlists.import_collection('favorites', ['t'])
+                    import_collection(lib,'favorites', ['t'])
             self.assertFalse(lib.scanner.scan_status()['running'])
             self.assertEqual(lib.collections.state()['favorites'], [])
 

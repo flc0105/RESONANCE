@@ -1,7 +1,7 @@
 """Collections HTTP endpoints."""
 from flask import Blueprint, request, jsonify
 from backend.api.http import body
-from backend.collections.exchange import export_collection, preview_import, MAX_FILE_BYTES
+from backend.collections.exchange import export_collection, preview_import, import_collection, MAX_FILE_BYTES
 
 
 def create_blueprint(lib):
@@ -28,6 +28,6 @@ def create_blueprint(lib):
     @bp.post('/api/collection/import')
     def collection_import():
         v=body()
-        return jsonify(lib.playlists.import_collection(v.get('target'),v.get('track_ids'),name=v.get('name'),playlist_id=v.get('playlist_id')))
+        return jsonify(import_collection(lib,v.get('target'),v.get('track_ids'),name=v.get('name'),playlist_id=v.get('playlist_id')))
 
     return bp
