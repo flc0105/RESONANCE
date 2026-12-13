@@ -41,7 +41,7 @@ const fill=computed(()=>(p.duration?Math.min(100,Math.max(0,p.position/p.duratio
 <style scoped>
 .seek-track{display:flex;flex:1;min-width:0}
 .wave-seek{position:relative;height:28px;isolation:isolate;border-radius:4px}
-.wave-seek-large{height:61.2px}
+.wave-seek-large{height:60px}
 .wave-seek-art{position:absolute;inset:1px 8px;pointer-events:none}
 .wave-seek-art svg{position:absolute;inset:0;width:100%;height:100%;fill:var(--muted);opacity:.50}
 .wave-seek-art .wave-seek-played{fill:var(--accent);opacity:1;clip-path:inset(0 calc(100% - var(--fill)) 0 0)}

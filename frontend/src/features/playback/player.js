@@ -2,7 +2,8 @@ import {defineStore} from 'pinia'
 import {markRaw,watch} from 'vue'
 import {browserStorage,playbackPersistence} from '../../app/session/session-state'
 import {defaultStreaming} from './stream-quality'
-import {newShuffleOrder,nextShuffleOrder,validShuffleState,remapShuffle,sequentialNext} from './queue-order.js'
+import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView,retainAvailableQueue,restoreQueue,replaceQueue,selectShuffle,shuffleCandidate,nextQueueIndex,previousQueueIndex,beginShuffleCycle,materializeShuffleOrder,toggleQueueShuffle,cycleQueueRepeat,addQueueEntries,remapQueueRemoval,removeQueueEntry,moveQueueEntry} from './queue-state.js'
+import {RANDOM_BATCH,RANDOM_LOW,clearRollingQueue,rememberRandom,trimRandomHistory,rollingRequest,acceptRollingTracks} from './rolling-queue.js'
 import {createPlaybackSource,networkQuality,savedQuality} from './playback-source'
 import {createPlaybackFade,FADE_MS} from './playback-fade.js'
 import {createOutputDiagnostics} from './audio-diagnostics'
@@ -12,7 +13,6 @@ const audio=markRaw(new Audio()); audio.preload='metadata'
 const fade=createPlaybackFade(audio)
 let modeCleanup=[],source,persistence
 let persistenceActive=false,checkpointTimer=null,switching=false
-const RANDOM_BATCH=100, RANDOM_LOW=20, RANDOM_HISTORY=100
 let randomGeneration=0, refillPending=null
 function invalidateRandom(){randomGeneration++;refillPending=null}
 function checkpoint(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive&&!switching)persistence.savePosition(store,source?.listening?.snapshot()??null)}
@@ -27,13 +27,8 @@ function newListening(track,id,saved){source?.listening?.select(track,id,saved)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const usePlayer=defineStore('player',{
- state:()=>({queue:[],index:-1,playing:false,position:0,duration:0,volume:1,fadeEnabled:false,shuffle:false,repeat:'off',error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,shuffleOrder:[],shuffleCursor:-1,shuffleNext:[],rollingSelection:null,rollingTotal:0,rollingRecent:[],outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,outputProbeAttempted:outputDiagnostics.attempted,browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:'',output:'System Default',deviceKnown:false}}),
- getters:{current:s=>s.queue[s.index]||null,upNextIndices:s=>s.shuffle?s.shuffleOrder.slice(s.shuffleCursor+1):Array.from({length:Math.max(0,s.queue.length-s.index-1)},(_,i)=>s.index+i+1),upNext:s=>s.upNextIndices.slice(0,50).map(i=>s.queue[i]),
- queuePosition:s=>s.shuffle?s.shuffleCursor:s.index,
- queueView:s=>{
-   const cursor=s.queuePosition,start=Math.max(0,cursor-100),end=Math.min(s.queue.length,cursor+101)
-   return Array.from({length:Math.max(0,end-start)},(_,k)=>{const position=start+k,i=s.shuffle?s.shuffleOrder[position]:position;return {i,position,song:s.queue[i]}})
- },qualityId:s=>source?source.qualityId(s):networkQuality(s)},
+ state:()=>({...queueState(),playing:false,position:0,duration:0,volume:1,fadeEnabled:false,error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,outputProbeAttempted:outputDiagnostics.attempted,browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:'',output:'System Default',deviceKnown:false}}),
+ getters:{current:currentTrack,upNextIndices,upNext:upNextTracks,queuePosition,queueView,qualityId:s=>source?source.qualityId(s):networkQuality(s)},
  actions:{
  init(){
    if(this._initialized)return
@@ -102,15 +97,9 @@ export const usePlayer=defineStore('player',{
    const saved=persistence.load()
    let rebuilt=false
    if(saved){
-     if(availableTracks){
-       const map=new Map(availableTracks.map(t=>[t.id,t])),indices=[],queue=[]
-       for(const t of saved.queue){indices.push(map.has(t.id)?queue.length:-1);if(map.has(t.id))queue.push(map.get(t.id))}
-       if(saved.shuffleOrder){const remapped=remapShuffle(saved.shuffleOrder,saved.shuffleCursor,indices);saved.shuffleOrder=remapped.order;saved.shuffleCursor=remapped.cursor}
-       saved.index=indices[saved.index]??-1;saved.queue=queue;if(saved.index<0)saved.position=0
-     }
-     this.queue=saved.queue;this.index=saved.index;this.position=saved.position;this.duration=this.current?.duration||0;this.shuffle=saved.shuffle;this.repeat=saved.repeat
-     if(source.randomTracks&&this.shuffle){this.rollingSelection=saved.rollingSelection;this.rollingTotal=saved.rollingTotal;this.rollingRecent=saved.rollingRecent}
-     if(this.shuffle&&validShuffleState(saved.shuffleOrder,saved.shuffleCursor,this.queue.length,this.index)){this.shuffleOrder=saved.shuffleOrder;this.shuffleCursor=saved.shuffleCursor;this.shuffleNext=[]}else {this.resetShuffle(this.index);rebuilt=this.shuffle}
+     if(availableTracks)retainAvailableQueue(saved,availableTracks)
+     rebuilt=restoreQueue(this,saved,!!source.randomTracks)
+     this.position=saved.position;this.duration=this.current?.duration||0
      this.playing=false;this.loading=false;wantPlay=false;this.resource=null;if(saved.listening?.trackId===this.current?.id&&saved.listening)newListening(this.current,saved.listening.id,saved.listening);this.media()
    }
    persistenceActive=true;source?.listening?.activate();if(saved&&(availableTracks||rebuilt))saveQueue(this)
@@ -124,12 +113,11 @@ export const usePlayer=defineStore('player',{
    return this.manualSwitch(()=>{this.clearRandomSource();this.replaceQueue(items,i,shuffle)})
  },
  replaceQueue(items,i,shuffle){
-   const list=items.filter(t=>t.available!==0);if(!list.length){this.error=source.emptyMessage;return}
-   const first=i===null&&shuffle?-1:items[i]?.available!==0&&items[i]?items.slice(0,i).filter(t=>t.available!==0).length:0
-   this.queue=list;this.shuffle=shuffle;this.resetShuffle(first)
-   this.select(first<0?this.shuffleOrder[0]:first,true,true)
+   const first=replaceQueue(this,items,i,shuffle)
+   if(first===null){this.error=source.emptyMessage;return}
+   this.select(first,true,true)
  },
- clearRandomSource(){invalidateRandom();this.rollingSelection=null;this.rollingTotal=0;this.rollingRecent=[]},
+ clearRandomSource(){invalidateRandom();clearRollingQueue(this)},
  async startRandom(selection,isCurrent=()=>true,loaded=null){
    if(!isCurrent())return
    if(loaded&&loaded.length<=RANDOM_BATCH){this.playList(loaded,null,true);return}
@@ -141,54 +129,21 @@ export const usePlayer=defineStore('player',{
    if(result.total>result.items.length){this.rollingSelection={...selection};this.rollingTotal=result.total}
    this.replaceQueue(result.items,null,true)
  },
- rememberRandom(id){if(this.rollingSelection&&id)this.rollingRecent=[...this.rollingRecent.filter(t=>t!==id),id].slice(-RANDOM_HISTORY)},
- trimRandomHistory(){
-   if(!this.rollingSelection||this.shuffleCursor<=RANDOM_HISTORY)return false
-   // Trim in chunks so normal track transitions remain small checkpoint writes.
-   const keep=new Set(this.shuffleOrder.slice(this.shuffleCursor-50)),map=[],queue=[]
-   this.queue.forEach((t,i)=>{map.push(keep.has(i)?queue.length:-1);if(keep.has(i))queue.push(t)})
-   const {order,cursor}=remapShuffle(this.shuffleOrder,this.shuffleCursor,map)
-   this.index=map[this.index]??-1;this.queue=queue;this.shuffleOrder=order;this.shuffleCursor=cursor
-   return true
- },
  refillRandom(){
    if(!this.rollingSelection||!source?.randomTracks||this.upNextIndices.length>RANDOM_LOW)return Promise.resolve(false)
    if(refillPending)return refillPending
-   const provider=source,request=randomGeneration,selection={...this.rollingSelection}
-   const exclude=[...new Set([this.current?.id,...this.upNextIndices.map(i=>this.queue[i].id)].filter(Boolean))]
-   const recent=[...this.rollingRecent],limit=RANDOM_BATCH-this.upNextIndices.length
+   const provider=source,request=randomGeneration,{selection,exclude,recent,limit}=rollingRequest(this)
    const active=()=>request===randomGeneration&&source===provider&&!!this.rollingSelection
    const promise=Promise.resolve().then(()=>active()?provider.randomTracks(selection,exclude,recent,limit):null).then(result=>{
      if(!result||!active())return false
-     const blocked=new Set([this.current?.id,...this.upNextIndices.map(i=>this.queue[i].id),...this.rollingRecent.filter(id=>!recent.includes(id))])
-     const items=[];const room=RANDOM_BATCH-this.upNextIndices.length
-     for(const t of result.items){if(items.length>=room)break;if(t.available!==0&&!blocked.has(t.id)){blocked.add(t.id);items.push(t)}}
-     const oldLength=this.queue.length,changed=this.rollingTotal!==result.total
-     this.rollingTotal=result.total
-     if(items.length){this.queue.push(...items);this.shuffleOrder.push(...items.map((_,i)=>oldLength+i));this.shuffleNext=[]}
-     if(items.length||changed)saveQueue(this)
-     if(items.length)this.schedulePrefetch()
-     return items.length>0
+     const {added,changed}=acceptRollingTracks(this,result,recent)
+     if(added||changed)saveQueue(this)
+     if(added)this.schedulePrefetch()
+     return added>0
    }).catch(()=>false).finally(()=>{if(refillPending===promise)refillPending=null})
    refillPending=promise;return promise
  },
- resetShuffle(first=-1){this.shuffleOrder=this.shuffle?newShuffleOrder(this.queue.length,first):[];this.shuffleCursor=this.shuffle&&first>=0?0:-1;this.shuffleNext=[]},
- selectShuffle(i){
-   if(!this.shuffle)return false
-   const at=this.shuffleOrder.indexOf(i)
-   if(at<0){this.resetShuffle(i);return true}
-   // An explicit jump to an unplayed entry promotes it to the next position.
-   const promoted=at>this.shuffleCursor+1
-   if(promoted){this.shuffleOrder.splice(at,1);this.shuffleOrder.splice(this.shuffleCursor+1,0,i);this.shuffleCursor++}
-   else this.shuffleCursor=at
-   this.shuffleNext=[];return promoted
- },
- shuffleCandidate(){
-   if(this.shuffleCursor+1<this.shuffleOrder.length)return this.shuffleOrder[this.shuffleCursor+1]
-   if(this.rollingSelection||this.repeat!=='all'||!this.queue.length)return -1
-   if(!this.shuffleNext.length)this.shuffleNext=nextShuffleOrder(this.queue.length,this.index)
-   return this.shuffleNext[0]
- },
+ shuffleCandidate(){return shuffleCandidate(this)},
  async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing||probingOutput()?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
  updateBrowser(){this.browser=browserMediaSnapshot(audio,this.browser,this.resource)},
  // Keep the last reading visible while a new probe waits for safe playback startup.
@@ -199,8 +154,8 @@ export const usePlayer=defineStore('player',{
  select(i,structural=false,fadeIn=true){
    if(i<0||i>=this.queue.length)return
    stopListening();newListening(null);pauseForChange()
-   const changed=this.selectShuffle(i);this.index=i;this.rememberRandom(this.current.id)
-   const trimmed=this.trimRandomHistory();newListening(this.current);this.position=0;this.duration=this.current.duration||0;this.media()
+   const changed=selectShuffle(this,i);this.index=i;rememberRandom(this,this.current.id)
+   const trimmed=trimRandomHistory(this);newListening(this.current);this.position=0;this.duration=this.current.duration||0;this.media()
    if(structural||changed||trimmed)saveQueue(this);else checkpoint(this)
    this.loadResource(0,true,fadeIn);this.refillRandom()
  },
@@ -282,25 +237,17 @@ export const usePlayer=defineStore('player',{
  setFadeEnabled(value){this.fadeEnabled=!!value;try{localStorage.setItem('resonance.playbackFade',String(this.fadeEnabled))}catch{};if(!this.fadeEnabled){fade.cancel();if(!wantPlay)audio.pause()}},
  toggle(){if(!this.current)return;if(preparing||probingOutput()){wantPlay=!wantPlay;return}(audio.paused||this.fadeEnabled&&!wantPlay)?this.resume():this.pause()},
  seek(v){if(this.current&&Number.isFinite(Number(v))){fade.cancel();if(this.fadeEnabled&&!wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(this.duration||0,Number(v)));if(preparing||pendingSeek!==null)return;if(!this.resource){this.position=t;this.media();return}try{stopListening();audio.currentTime=t;this.position=t}catch{}}},
- schedulePrefetch(){source?.cancelPrefetch?.();const n=this.repeat==='one'?this.index:this.shuffle?this.shuffleCandidate():sequentialNext(this.queue.length,this.index,this.repeat);const t=this.queue[n];if(this.resource&&t&&n!==this.index)source?.prefetch?.(t,this.qualityId)},
+ schedulePrefetch(){source?.cancelPrefetch?.();const n=this.repeat==='one'?this.index:nextQueueIndex(this);const t=this.queue[n];if(this.resource&&t&&n!==this.index)source?.prefetch?.(t,this.qualityId)},
  toggleShuffle(){
-   if(this.rollingSelection){const order=this.shuffleOrder;this.index=this.index<0?-1:order.indexOf(this.index);this.queue=order.map(i=>this.queue[i])}
-   this.clearRandomSource();this.shuffle=!this.shuffle;this.resetShuffle(this.index);this.schedulePrefetch();saveQueue(this)
+   if(this.rollingSelection)materializeShuffleOrder(this)
+   this.clearRandomSource();toggleQueueShuffle(this);this.schedulePrefetch();saveQueue(this)
  },
  setVolume(v){this.volume=Math.max(0,Math.min(1,Number(v)));try{fade.setVolume(this.volume);localStorage.setItem('resonance.volume',String(this.volume))}catch{}},
- add(items,next=false){
-   const list=items.filter(t=>t.available!==0);if(!list.length)return
-   if(this.shuffle){
-     const oldLength=this.queue.length;this.queue.push(...list)
-     const additions=list.map((_,i)=>oldLength+i)
-     this.shuffleOrder.splice(next?this.shuffleCursor+1:this.shuffleOrder.length,0,...additions)
-   }else this.queue.splice(next?this.index+1:this.queue.length,0,...list)
-   this.shuffleNext=[];this.schedulePrefetch();saveQueue(this)
- },
+ add(items,next=false){if(addQueueEntries(this,items,next)){this.schedulePrefetch();saveQueue(this)}},
  next(ended=false,transition=true){
    if(!ended&&transition)return this.manualSwitch(()=>this.next(false,false))
-   const n=this.shuffle?this.shuffleCandidate():sequentialNext(this.queue.length,this.index,this.repeat)
-   if(n>=0){const cycle=this.shuffle&&this.shuffleCursor+1>=this.shuffleOrder.length;if(cycle){this.shuffleOrder=this.shuffleNext;this.shuffleCursor=-1;this.shuffleNext=[]}this.select(n,cycle,!ended);return}
+   const n=nextQueueIndex(this)
+   if(n>=0){this.select(n,beginShuffleCycle(this),!ended);return}
    if(this.rollingSelection){
      fade.cancel()
      const request=randomGeneration,at=this.index,playGeneration=generation
@@ -313,28 +260,17 @@ export const usePlayer=defineStore('player',{
    }
    if(ended){wantPlay=false;newListening(null);this.playing=false;this.loading=false;checkpoint(this)}else {if(!wantPlay&&!audio.paused)audio.pause();fade.cancel()}
  },
- prev(transition=true){if(this.position>3){this.seek(0);return}if(transition)return this.manualSwitch(()=>this.prev(false));if(this.shuffle){const at=this.index<0?this.shuffleCursor:this.shuffleCursor-1;if(at>=0)this.select(this.shuffleOrder[at]);else this.seek(0);return}if(this.index>0)this.select(this.index-1);else if(this.repeat==='all'&&this.queue.length)this.select(this.queue.length-1);else this.seek(0)},
- cycleRepeat(){this.repeat={off:'all',all:'one',one:'off'}[this.repeat];this.shuffleNext=[];this.schedulePrefetch();checkpoint(this)},
+ prev(transition=true){if(this.position>3){this.seek(0);return}if(transition)return this.manualSwitch(()=>this.prev(false));const i=previousQueueIndex(this);if(i>=0)this.select(i);else this.seek(0)},
+ cycleRepeat(){cycleQueueRepeat(this);this.schedulePrefetch();checkpoint(this)},
  remove(i){
    if(i<0||i>=this.queue.length)return
-   this.rememberRandom(this.queue[i].id)
-   if(this.shuffle){const map=Array.from({length:this.queue.length},(_,j)=>j===i?-1:j>i?j-1:j);const {order,cursor}=remapShuffle(this.shuffleOrder,this.shuffleCursor,map);this.shuffleOrder=order;this.shuffleCursor=cursor}
-   if(i===this.index){generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();this.queue.splice(i,1);this.index=-1;this.position=0;this.duration=0;this.playing=false;this.loading=false}else{this.queue.splice(i,1);if(i<this.index)this.index--}
+   rememberRandom(this,this.queue[i].id)
+   remapQueueRemoval(this,i)
+   if(i===this.index){generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();removeQueueEntry(this,i);this.position=0;this.duration=0;this.playing=false;this.loading=false}else removeQueueEntry(this,i)
    if(!this.queue.length)this.clearRandomSource()
    this.shuffleNext=[];saveQueue(this);this.schedulePrefetch();this.refillRandom()
  },
- move(i,d){
-   if(i<0||i>=this.queue.length)return
-   if(this.shuffle){
-     const at=this.shuffleOrder.indexOf(i),j=at+d;if(at<0||j<0||j>=this.shuffleOrder.length)return
-     ;[this.shuffleOrder[at],this.shuffleOrder[j]]=[this.shuffleOrder[j],this.shuffleOrder[at]]
-     if(this.index>=0)this.shuffleCursor=this.shuffleOrder.indexOf(this.index)
-   }else{
-     const j=i+d;if(j<0||j>=this.queue.length)return
-     ;[this.queue[i],this.queue[j]]=[this.queue[j],this.queue[i]];if(this.index===i)this.index=j;else if(this.index===j)this.index=i
-   }
-   this.shuffleNext=[];this.schedulePrefetch();saveQueue(this)
- },
+ move(i,d){if(moveQueueEntry(this,i,d)){this.schedulePrefetch();saveQueue(this)}},
  reset(){this.clearRandomSource();wantPlay=false;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
  media(){publishMediaSession(navigator,this,source)}
  }
