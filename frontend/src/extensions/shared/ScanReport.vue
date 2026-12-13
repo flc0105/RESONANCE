@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,onBeforeUnmount} from 'vue'
 import {ShieldCheck,AlertTriangle,CheckCircle2,Clock,FileAudio,StopCircle,Search} from 'lucide-vue-next'
-import {time} from '../../core/http/api.js'
+import {time} from '../../shared/format/media.js'
 import {dispatch} from '../dispatch.js'
 const props=defineProps({context:{type:Object,required:true},extensionId:{type:String,required:true},intro:{type:String,required:true},checks:{type:Array,required:true},labels:{type:Object,default:()=>({})}})
 const report=ref(null),error=ref(''),busy=ref(false),stopping=ref(false),filter=ref('problems'),offset=ref(0),keyword=ref(''),filtering=ref(false)

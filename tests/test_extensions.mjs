@@ -1,3 +1,4 @@
+import {readFeatureSource} from './feature-page-fixture.mjs'
 import {Mount} from '../frontend/src/extensions/extension-contracts.js'
 import {ID as demoID} from '../frontend/src/extensions/demo/index.js'
 import {ID as moraID} from '../frontend/src/extensions/mora_tag_validator/index.js'
@@ -102,14 +103,14 @@ test('integrity contributes only album and folder actions, without altering Demo
 })
 
 test('album and folder menus forward the selected scope to the common host',async()=>{
-  const albumText=await readFile(new URL('../frontend/src/features/library/LibraryView.vue',import.meta.url),'utf8')
+  const albumText=await readFeatureSource('features/library/LibraryView.vue')
   const section=albumText.slice(albumText.indexOf('const albumActions='),albumText.indexOf('async function action(kind)'))
   const action=registeredActions(['audio_integrity'],'album.actions')[0],opened=[]
   const deps={Mount,computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',Pencil:'Pencil',editingAlbum:ref(''),albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
   const albumState=new Function(...Object.keys(deps),section+'return {albumActions,albumAction}')(...Object.values(deps))
   assert.equal(albumState.albumActions.value.at(-1).key,action.key);albumState.albumAction(action.key)
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])
-  const folderText=await readFile(new URL('../frontend/src/features/folders/FoldersView.vue',import.meta.url),'utf8')
+  const folderText=await readFeatureSource('features/folders/FoldersView.vue')
   const folderFn=folderText.slice(folderText.indexOf('function closeMenu()'),folderText.indexOf('async function openMenu('))
   const folderAction=registeredActions(['audio_integrity'],'folder.actions')[0],menu=ref({root:'R',path:'sub/disc',name:'disc'})
   const {extensionAction}=new Function('menu','extensions',folderFn+'return {extensionAction}')(menu,deps.extensions)

@@ -1,3 +1,4 @@
+import {readFeatureSource} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -16,7 +17,7 @@ test('preview selects only unique matches and preserves input order after explic
   selections[1]='unknown';assert.deepEqual(selectedTracks(entries,selections),['b','a'])
 })
 test('shared collection dialog is wired to playlists and favorites without altering track menus',async()=>{
-  const read=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
+  const read=readFeatureSource
   const [playlist,library,dialog]=await Promise.all(['features/collections/PlaylistsView.vue','features/library/LibraryView.vue','features/collections/components/CollectionExchangeDialog.vue'].map(read))
   assert.match(playlist,/CollectionExchangeDialog v-if="exchange"/);assert.match(playlist,/:target="id\?'playlist':'new'"/)
   assert.match(library,/CollectionExchangeDialog v-if="mode==='favorites'&&exchange"/);assert.match(library,/target="favorites"/)
@@ -27,7 +28,7 @@ test('shared collection dialog is wired to playlists and favorites without alter
 
 
 test('import file picker uses hidden native input and shared styled button',async()=>{
-  const read=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
+  const read=readFeatureSource
   const [dialog,picker,library]=await Promise.all(['features/collections/components/CollectionExchangeDialog.vue','shared/ui/UiFilePicker.vue','features/library/LibraryView.vue'].map(read))
   assert.match(dialog,/<UiFilePicker :model-value="file"/);assert.doesNotMatch(dialog,/type="file"/)
   assert.match(picker,/<input[^>]+type="file"[^>]+hidden/);assert.match(picker,/class="btn ui-file-trigger"/)

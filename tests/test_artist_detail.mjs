@@ -1,14 +1,15 @@
+import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
 import {Mount} from '../frontend/src/extensions/extension-contracts.js'
 import {ReleaseType} from '../frontend/src/features/metadata/metadata-fields.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fetchLibraryPages,createLibraryPositions} from '../frontend/src/features/library/library-position.js'
-import {query,albumDuration,time} from '../frontend/src/core/http/api.js'
+import {query} from '../frontend/src/core/http/api.js';import {albumDuration,time} from '../frontend/src/shared/format/media.js'
 import {trackSortOptions,favoriteSortOption} from '../frontend/src/features/library/track-sort.js'
 import {readListFilters,saveListFilters,initialListFilters,canSaveListFilters} from '../frontend/src/app/session/session-state.js'
-const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
-const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const src=readFeatureSource
+const script=featureScript
 const instantiate=(text,args,result)=>new Function('Mount','ReleaseType',...Object.keys(args),script(text)+'\nreturn '+result)(Mount,ReleaseType,...Object.values(args))
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const response=id=>({artist:{id,name:'Artist '+id,count:3,photo:'artist-photo-hero',cover:'artist-photo'},primary:[{id:'a',album:'Beta',year:'2020'},{id:'b',album:'Alpha',year:'2024'},{id:'c',album:'Zeta',year:''}],appearances:[{id:'d',album:'Guest',year:'2023'}],favorites:[{id:'x'},{id:'y'}],favorite_count:2})
@@ -89,7 +90,7 @@ test('track results random selection keeps active filters without collecting all
 test('artist detail edits only its aliases, preserves draft on conflict and refreshes on success',async()=>{
  const text=await src('features/library/ArtistDetailView.vue'),route={fullPath:'/artists/7',params:{id:'7'},query:{}},calls=[],notices=[],routes=[];let reject=true,active=true,merge=false
  const l={revision:0,scan:{running:false},refresh:async()=>l.revision++,notify:v=>notices.push(v),fail:e=>{throw e}}
- const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>({replace:async v=>routes.push(v)}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},useLibrary:()=>l,usePlayer:()=>({}),getWorkspace:()=>({cover:()=>''}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,api:async(path,method,data)=>{calls.push([path,method,data]);if(method==='PUT'){if(reject)throw new Error('Alias conflict');if(merge&&data.aliases.includes('sana')&&!data.confirmed_merges)return {merge_required:['sana'],merge_plan:{signature:'merge-token',groups:[]}};return {aliases:[...data.aliases],active}}const r=response(7);r.artist.aliases=['Sana'];return r}},'{load,artistAction,aliasDraft,aliasInput,aliasOpen,aliasError,aliasMerges,addAlias,removeAlias,saveAliases}')
+ const vm=instantiate(text,{ref,computed,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},onBeforeRouteLeave:()=>{},onBeforeRouteUpdate:()=>{},useRoute:()=>route,useRouter:()=>({replace:async v=>routes.push(v)}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},useLibrary:()=>l,usePlayer:()=>({}),getWorkspace:()=>({cover:()=>''}),libraryPositions:createLibraryPositions(),fetchLibraryPages,query,api:async(path,method,data)=>{calls.push([path,method,data]);if(method==='PUT'){if(reject)throw new Error('Alias conflict');if(merge&&data.aliases.includes('sana')&&!data.confirmed_merges)return {merge_required:['sana'],merge_plan:{signature:'merge-token',groups:[]}};return {aliases:[...data.aliases],active}}const r=response(7);r.artist.aliases=['Sana'];return r}},'{load,...aliasState}')
  await vm.load();vm.artistAction('pin',key=>assert.equal(key,'pin'));vm.artistAction('aliases');assert.deepEqual(vm.aliasDraft.value,['Sana']);assert.equal(vm.aliasOpen.value,true)
  vm.aliasInput.value=' サナ ';vm.addAlias();assert.deepEqual(vm.aliasDraft.value,['Sana','サナ']);vm.aliasInput.value='Sana';vm.addAlias();assert.equal(vm.aliasDraft.value.length,2)
  await vm.saveAliases();assert.equal(vm.aliasError.value,'Alias conflict');assert.equal(vm.aliasOpen.value,true);assert.equal(l.revision,0)

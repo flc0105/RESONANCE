@@ -1,11 +1,12 @@
+import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {createFolderLoader,createFolderSearch,folderSearchScope,folderSearchScopes} from '../frontend/src/features/folders/folder-data.js'
 import {query} from '../frontend/src/core/http/api.js'
-const viewText=await readFile(new URL('../frontend/src/features/folders/FoldersView.vue',import.meta.url),'utf8')
+const viewText=await readFeatureSource('features/folders/FoldersView.vue')
 const nodeText=await readFile(new URL('../frontend/src/features/folders/components/FolderNode.vue',import.meta.url),'utf8')
-const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const script=featureScript
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 function fixture(initial={root:'a',path:'Japan'},fetchSearch=async()=>[],storage=new Map()){

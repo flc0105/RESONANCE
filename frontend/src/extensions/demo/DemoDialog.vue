@@ -1,7 +1,7 @@
 <script setup>
 import {ID} from './index.js'
 import {ref,onMounted,onBeforeUnmount} from 'vue'
-import {quality,time} from '../../core/http/api.js'
+import {quality,time} from '../../shared/format/media.js'
 import {dispatch} from '../dispatch.js'
 import Cover from '../../features/library/components/Cover.vue'
 const props=defineProps({context:{type:Object,required:true}})

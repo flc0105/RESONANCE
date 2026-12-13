@@ -1,10 +1,11 @@
 <script setup>
-import ArtistMergePreview from './components/ArtistMergePreview.vue'
+import ArtistAliasDialog from './components/ArtistAliasDialog.vue'
+import {useArtistAliases} from './artist-aliases.js'
 import ArtistCredit from './components/ArtistCredit.vue'
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue'
 import {useRoute,useRouter,onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
-import {ChevronRight,Play,Pause,Star,StarOff,ListMusic,Tags,Plus,X,Layers} from 'lucide-vue-next'
-import {api,query,time} from '../../core/http/api'
+import {ChevronRight,Play,Pause,Star,StarOff,ListMusic,Tags,Layers} from 'lucide-vue-next'
+import {api,query} from '../../core/http/api';import {time} from '../../shared/format/media.js'
 import {useLibrary} from './library'
 import {usePlayer} from '../playback/player'
 import {getWorkspace} from '../../app/workspace'
@@ -15,7 +16,6 @@ import AlbumCard from './components/AlbumCard.vue'
 import Cover from './components/Cover.vue'
 import ArtistHero from './components/ArtistHero.vue'
 import UiSelect from '../../shared/ui/UiSelect.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
 import TrackCollectionActions from '../collections/components/TrackCollectionActions.vue'
 
 import {ReleaseType} from '../metadata/metadata-fields.js'
@@ -86,44 +86,8 @@ async function playArtist(){
   }catch(e){l.fail(e)}finally{playingAll.value=false}
 }
 function playFavorite(i){p.playTrack(favorites.value,i)}
-const aliasOpen=ref(false),aliasDraft=ref([]),aliasInput=ref(''),aliasBusy=ref(false),aliasError=ref(''),aliasMerges=ref([]),aliasMergePlan=ref(null),aliasChoices=ref({})
-watch(()=>route.params.id,()=>{aliasOpen.value=false;aliasError.value='';aliasInput.value='';aliasDraft.value=[];aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={}})
-function artistAction(key,select){
-  if(key!=='aliases')return select(key)
-  aliasDraft.value=[...(artist.value?.aliases||[])];aliasInput.value='';aliasError.value='';aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={};aliasOpen.value=true
-}
-function addAlias(){
-  const value=aliasInput.value.trim()
-  if(!value||value===artist.value?.name||aliasDraft.value.includes(value))return
-  aliasDraft.value.push(value);aliasInput.value='';aliasError.value='';aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={}
-}
-function removeAlias(i){aliasDraft.value.splice(i,1);aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={};aliasError.value=''}
-async function saveAliases(){
-  if(aliasBusy.value||l.scan?.running||!artist.value)return
-  const id=artist.value.id
-  if(aliasInput.value.trim()){
-    const value=aliasInput.value.trim()
-    if(value===artist.value.name){aliasError.value='别名不能与艺术家名称相同';return}
-    addAlias()
-  }
-  aliasBusy.value=true;aliasError.value=''
-  try{
-    const data={aliases:[...aliasDraft.value]}
-    if(aliasMergePlan.value)data.confirmed_merges={signature:aliasMergePlan.value.signature,choices:aliasChoices.value}
-    const result=await api('/artists/'+encodeURIComponent(id)+'/aliases','PUT',data)
-    if(result.merge_required){
-      if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id){aliasMerges.value=result.merge_required;aliasMergePlan.value=result.merge_plan;aliasChoices.value={}}
-      return
-    }
-    if(!disposed&&String(route.params.id)===String(id)&&artist.value?.id===id){
-      artist.value.aliases=result.aliases;aliasOpen.value=false;aliasMerges.value=[];aliasMergePlan.value=null;aliasChoices.value={}
-      if(!result.active)await router.replace(listLink.value)
-    }
-    l.notify('别名已保存')
-    try{await l.refresh()}catch(e){l.revision++;l.fail(e)}
-  }catch(e){if(!disposed&&artist.value?.id===id)aliasError.value=e.message}
-  finally{aliasBusy.value=false}
-}
+const aliasState=useArtistAliases({route,router,l,artist,listLink,isDisposed:()=>disposed})
+const {aliasBusy,artistAction}=aliasState
 </script>
 <template>
 <section ref="view" id="artist" class="view runtime-view artist-detail">
@@ -161,26 +125,12 @@ async function saveAliases(){
     </section>
     <div class="track-entry"><RouterLink class="btn" :to="trackLink"><ListMusic class="ic"/>查看全部曲目<ChevronRight class="ic"/></RouterLink></div>
   </template>
-  <UiDialog v-if="artist" v-model="aliasOpen" title="管理别名" :description="artist.name" :busy="aliasBusy">
-    <div class="alias-editor">
-      <div v-if="aliasDraft.length" class="alias-list">
-        <div v-for="(alias,i) in aliasDraft" :key="alias" class="alias-chip"><span>{{alias}}</span><button type="button" class="icon-btn" :aria-label="'移除 '+alias" :disabled="aliasBusy" @click="removeAlias(i)"><X class="ic"/></button></div>
-      </div>
-      <div class="alias-entry"><input v-model="aliasInput" data-autofocus class="field" aria-label="别名" placeholder="输入别名" :disabled="aliasBusy" @input="aliasMerges=[];aliasMergePlan=null;aliasChoices={};aliasError=''" @keydown.enter.prevent="addAlias"><button type="button" class="btn" :disabled="aliasBusy||!aliasInput.trim()||aliasInput.trim()===artist.name||aliasDraft.includes(aliasInput.trim())" @click="addAlias"><Plus class="ic"/>添加</button></div>
-      <p class="alias-hint">别名用于艺术家归类及搜索。</p>
-      <ArtistMergePreview v-if="aliasMergePlan" :plan="aliasMergePlan" v-model:choices="aliasChoices" :busy="aliasBusy"/>
-      <p v-if="aliasMerges.length" class="alias-hint alias-merge" role="status">{{aliasMerges.join('、')}} 已是独立艺术家。确认后将其归并到 {{artist.name}}。</p>
-      <p v-if="aliasError" class="error-text" role="alert">{{aliasError}}</p>
-    </div>
-    <template #footer><button type="button" class="btn" :disabled="aliasBusy" @click="aliasOpen=false">取消</button><button type="button" class="btn primary" :disabled="aliasBusy||l.scan?.running" @click="saveAliases">{{aliasMerges.length?'确认归并':'保存'}}</button></template>
-  </UiDialog>
+  <ArtistAliasDialog v-if="artist" :artist="artist" :state="aliasState" :scanning="!!l.scan?.running"/>
   <div v-if="error" class="notice error-text">{{error}} <button type="button" class="btn" @click="load">重试</button></div>
   <div v-else-if="loading&&!detail" class="empty-state">正在加载…</div>
 </section>
 </template>
 <style scoped>
-.alias-editor{display:grid;gap:12px;min-width:0}.alias-list{display:flex;flex-wrap:wrap;gap:8px;max-height:36dvh;overflow:auto}.alias-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface2);font-size:13px}.alias-chip span{min-width:0;overflow-wrap:anywhere}.alias-chip .icon-btn{width:26px;height:26px;flex:none}.alias-chip .ic{width:14px;height:14px}.alias-entry{display:flex;align-items:center;gap:8px}.alias-entry .field{flex:1;min-width:0;width:0}.alias-entry .btn{flex:none}.alias-hint{color:var(--muted);font-size:12px;line-height:1.5}.alias-merge{overflow-wrap:anywhere}
-
 .artist-detail{max-width:1040px;container-type:inline-size}
 .artist-detail .breadcrumb{margin-bottom:16px;min-width:0}.breadcrumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identity{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin:19px 0 30px;min-width:0}.identity-copy{min-width:0}.identity h1{font-size:clamp(35px,5vw,54px);font-weight:680;letter-spacing:-.045em;line-height:1.08;margin:4px 0 9px;overflow-wrap:anywhere}.identity .summary{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;flex-wrap:wrap}.summary i{width:3px;height:3px;border-radius:50%;background:var(--dim);display:inline-block}.identity-actions{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end;padding-bottom:3px;flex:none}.identity-actions .btn{white-space:nowrap}.identity-actions .btn[aria-pressed=true]{color:var(--accent)}

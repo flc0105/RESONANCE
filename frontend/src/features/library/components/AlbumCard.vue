@@ -2,7 +2,7 @@
 import ArtistCredit from './ArtistCredit.vue'
 import {Play,Plus} from 'lucide-vue-next'
 import Cover from './Cover.vue'
-import {api,query,quality} from '../../../core/http/api'
+import {api,query} from '../../../core/http/api';import {quality} from '../../../shared/format/media.js'
 import {useLibrary} from '../library'
 import {fetchLibraryPages} from '../library-position.js'
 const props=defineProps({album:{type:Object,required:true}}),l=useLibrary()

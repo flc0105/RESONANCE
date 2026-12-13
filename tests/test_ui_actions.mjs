@@ -1,3 +1,4 @@
+import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -7,8 +8,8 @@ import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/
 import {extensionEntries} from './extension-fixture.mjs'
 await loadExtensions(await extensionEntries())
 
-const src=async file=>readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8')
-const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const src=readFeatureSource
+const script=featureScript
 const instantiate=(text,args,result)=>{if(text.includes('const associationActions=')&&!args.useExtensions)args={useExtensions:()=>null,...args};return new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))}
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 
