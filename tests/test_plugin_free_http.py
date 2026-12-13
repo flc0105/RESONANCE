@@ -92,8 +92,12 @@ try:
     saved = call('POST', '/api/playlists/' + str(playlist['id']) + '/items', json={'track_ids':[tid]}).json
     assert saved['items'][0]['id'] == tid
     now = time.time()
-    assert call('POST', '/api/play-events', json={'track_id':tid,'session_id':str(uuid.uuid4()),
-        'segments':[{'id':str(uuid.uuid4()),'start':now-2,'end':now,'seconds':2}]}).json['count'] == 1
+    play_key = str(uuid.uuid4())
+    assert call('POST', '/api/play-events', json={'track_id':tid,'session_id':play_key,
+        'segments':[{'id':str(uuid.uuid4()),'start':now-2,'end':now,'seconds':2}]}).json['count'] == 0
+    assert call('GET', '/api/home').json['summary']['seconds'] == 0
+    assert call('POST', '/api/play-events', json={'track_id':tid,'session_id':play_key,
+        'segments':[{'id':str(uuid.uuid4()),'start':now-15,'end':now,'seconds':15}]}).json['count'] == 1
     assert tid in call('GET', '/api/collection').json['favorites']
     call('GET', '/api/albums/' + aid + '/track-meta')
     assert call('PUT', '/api/albums/' + aid + '/meta', json={'meta':{'description':'Local metadata'},'sources':{'description':'custom'}}).json['meta']['description'] == 'Local metadata'
@@ -108,7 +112,7 @@ try:
     # A missing music root is a resource failure, not a missing plugin.
     music.rename(root / 'disconnected')
     call('GET', '/api/stream/' + tid, 404)
-    call('GET', '/api/lyrics/' + tid, 404)
+    assert call('GET', '/api/lyrics/' + tid, 404).json['code'] == 'resource_unavailable'
     assert call('GET', '/api/tracks/' + tid).json['id'] == tid
     assert tid in call('GET', '/api/collection').json['favorites']
     assert call('GET', '/api/extensions').json == []

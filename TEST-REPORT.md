@@ -1,3 +1,10 @@
+## v0.1.295 — Playback resource notice, listening threshold and optional fades
+
+- Final Python: 475 passed, 41 skipped, 165 subtests passed. Root Node: 375/375 passed. Focused listening/fade/player regressions passed (51 tests). Python 3.10 grammar: 150 backend files. Existing personal-data preservation tests construct historical short sessions directly rather than bypass the new ingestion rule.
+- New sessions require 15 accumulated listening seconds; initial subthreshold or duplicated intervals do not create a history session. Existing qualified sessions accept short subsequent reports; legacy rows are not deleted. The 30-second play-count rule retains its short-track completion rule, with a 15-second minimum for new sessions. Home excludes uncounted legacy subthreshold sessions. Frontend qualification, pending-order recovery, pause/resume and persisted session recovery are covered by Node tests.
+- Resource-unavailable errors carry a stable code and display separately from the playback content; lyric-load failure is distinct from no matching lyrics. Fade is default-off and uses one audio element, temporary gain, cancellation and original volume restoration. Scanner, cleanup, file relocation and all existing schema modules are byte-identical to v294. No SQLAlchemy or database migration.
+- Flask/Waitress and frontend node_modules are unavailable here: HTTP tests remain skipped; no browser visual or Vite build pass is claimed. Supplementary frontend suite not rerun. Independent ZIP extraction and overlay verification replaces unavailable apply_rch_patch.py.
+
 ## v0.1.294 — Plugin DAO and architecture-guard correction
 
 - Final Python: 473 passed, 41 skipped, 165 subtests passed. Boundary guard: 7 passed. Root Node: 366/366 passed. Four moved query functions are AST-identical to v293; all 149 backend Python files parse with Python 3.10 grammar. Core-only static import checks and SQL-call classification distinguish ordinary business execute calls from database execution.

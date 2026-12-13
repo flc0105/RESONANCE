@@ -515,6 +515,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.put('/api/favorites/'+id,json={'favorite':True},headers=h).status_code,200)
         self.assertEqual(self.c.get('/api/tracks?favorite=1',headers=h).json['total'],1)
         payload={'track_id':id,'session_id':str(uuid.uuid4()),'segments':[segment(2)]}
+        self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],0)
+        payload['segments']=[segment(15)]
         self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],1)
         self.assertEqual(self.c.post('/api/play-events',json=payload,headers=h).json['count'],1)
         self.assertEqual(self.c.get('/api/collection',headers=h).json['favorites'],[id])

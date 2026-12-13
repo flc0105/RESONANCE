@@ -16,7 +16,7 @@ from backend.library.service import Library
 from backend.core.identity import ident
 from backend.metadata.album import save_meta
 from backend.media.lyrics import save_lyric_offset, lyric_offset
-from listening_fixture import segment
+from listening_fixture import legacy_play, segment
 
 try:
     from backend.app import create_app
@@ -154,7 +154,7 @@ class FileLocationTests(unittest.TestCase):
         tags=FLAC(file);tags['artist']='Artist';tags['album']='Album';tags['title']='Song';tags.save()
         (file.with_suffix('.lrc')).write_text('[00:00.00]hello');(album/'Empty').mkdir()
         self.lib.scanner.scan();old=ident(self.r,'Album/Disc/Song.flac'); self.lib.favorites.favorite(old,True)
-        self.lib.listening.record(old,str(uuid.uuid4()),[segment(1)])
+        legacy_play(self.lib,old,1)
         playlist=self.lib.playlists.create_playlist('Test')['id'];self.lib.playlists.add_items(playlist,[old]);item=self.lib.playlists.get(playlist)['items'][0]['item_id']
         save_lyric_offset(self.lib,old,123)
         album_id=self.lib.tracks.track(old)['album_id']

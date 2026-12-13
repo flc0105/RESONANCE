@@ -1,10 +1,15 @@
 """Home activity read queries; the caller owns the snapshot."""
-LISTENED = ("""WITH bounds(lo,hi) AS (VALUES (?,?)), listened AS (
+from backend.collections.listening.contract import MINIMUM_HISTORY_SECONDS
+
+# Legacy uncounted short sessions are hidden, never deleted. Counted legacy
+# sessions (including short tracks) remain visible.
+QUALIFIED = f"(e.counted_at IS NOT NULL OR e.listened >= {float(MINIMUM_HISTORY_SECONDS)})"
+LISTENED = (f"""WITH bounds(lo,hi) AS (VALUES (?,?)), listened AS (
             SELECT e.track_id,sum(CASE WHEN s.started_at>=lo AND s.ended_at<=hi THEN s.seconds
                 ELSE s.seconds*max(0,min(s.ended_at,hi)-max(s.started_at,lo))/(s.ended_at-s.started_at) END) AS seconds,
                 max(e.played_at) AS played_at
             FROM listening_segments s JOIN play_events e ON e.session_id=s.session_id CROSS JOIN bounds
-            WHERE s.ended_at>=lo AND s.started_at<=hi
+            WHERE s.ended_at>=lo AND s.started_at<=hi AND {QUALIFIED}
             GROUP BY e.track_id HAVING seconds>0) """)
 
 def summary(c, args):
@@ -19,8 +24,8 @@ def added(c, page):
 
 
 def played(c, page):
-    return c.execute('''SELECT t.album_id AS id,max(e.played_at) AS played_at FROM play_events e
-                        JOIN tracks t ON t.id=e.track_id WHERE t.available=1 AND t.album_id IS NOT NULL
+    return c.execute(f'''SELECT t.album_id AS id,max(e.played_at) AS played_at FROM play_events e
+                        JOIN tracks t ON t.id=e.track_id WHERE t.available=1 AND t.album_id IS NOT NULL AND {QUALIFIED}
                         GROUP BY t.album_id ORDER BY played_at DESC,t.album_id LIMIT ? OFFSET ?''', page)
 
 

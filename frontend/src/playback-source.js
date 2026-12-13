@@ -15,27 +15,36 @@ function listeningTracker(audio,storage){
   const pending=new Map(),prefix='resonance.listening.pending.'
   // Immutable batches are saved before transmission, so retry after refresh is safe.
   try{for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key?.startsWith(prefix)){const event=JSON.parse(storage.getItem(key));if(event?.segments?.length)pending.set(key,event)}}}catch{}
+  function orderedPending(){
+    // localStorage enumeration order is not a delivery guarantee. Always send
+    // the qualifying first batch before any tail for that session.
+    return [...pending].sort(([,a],[,b])=>Number(!!b.initial)-Number(!!a.initial)||a.segments[0].start-b.segments[0].start)
+  }
   function acknowledge(key){pending.delete(key);try{storage.removeItem(key)}catch{}}
   async function flush(){
     if(disposed||!enabled||sending||!pending.size)return
     sending=true
-    try{for(const [key,event] of pending){
-      if(disposed||!enabled)break
+    try{while(!disposed&&enabled&&pending.size){
+      const [key,event]=orderedPending()[0]
       try{await useLibrary().recordPlay(event);acknowledge(key)}
       catch(e){if(disposed)break;if([400,404,422].includes(e.status)){acknowledge(key);continue}break}
     }}finally{sending=false}
   }
-  function report(force=false){const event=listening?.event(force);if(event){const key=prefix+event.segments[0].id;pending.set(key,event);try{storage.setItem(key,JSON.stringify(event))}catch{}flush()}}
-  function select(track,id){report(true);listening=track?new ListeningSession(track.id,id):null}
+  function report(force=false){let event,added=false;while((event=listening?.event(force))){added=true;const key=prefix+event.segments[0].id;pending.set(key,event);try{storage.setItem(key,JSON.stringify(event))}catch{}}if(added)flush()}
+  function select(track,id,saved){report(true);listening=track?new ListeningSession(track.id,id,saved):null}
   function pagehide(){
     report(true)
     if(!enabled)return
-    for(const [key,event] of pending)api('/play-events','POST',event,undefined,{keepalive:true}).then(()=>acknowledge(key)).catch(()=>{})
+    // If qualification is still pending, only send that batch on pagehide;
+    // tails must not overtake it. For already acknowledged sessions, tails
+    // can be delivered out of order (the server deduplicates by segment ID).
+    const initialPending=new Set([...pending.values()].filter(event=>event.initial).map(event=>event.session_id))
+    for(const [key,event] of orderedPending()){if(initialPending.has(event.session_id)&&!event.initial)continue;api('/play-events','POST',event,undefined,{keepalive:true}).then(()=>acknowledge(key)).catch(()=>{})}
   }
   return {flush,select,pagehide,
     activate(){enabled=true;flush()},
     deactivate(){enabled=false},
-    snapshot(){return listening?{trackId:listening.trackId,id:listening.id}:null},
+    snapshot(){return listening?.snapshot()??null},
     start(track){enabled=true;if(!listening&&track)select(track);if(!listening?.anchor)listening?.start(audio.currentTime,performance.now())},
     sample(){if(!listening)return;listening.sample(audio.currentTime,performance.now(),audio.playbackRate);report()},
     stop(){report(true);listening?.stop()},

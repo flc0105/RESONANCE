@@ -1,12 +1,13 @@
 """Business validation and transaction ownership."""
 from backend.collections.listening import repository as repo
+from backend.collections.listening.contract import MINIMUM_HISTORY_SECONDS, PLAY_COUNT_SECONDS, SHORT_TRACK_COMPLETION_RATIO
 import math
 import uuid
 import time
 from datetime import datetime, timezone
 
 def play_threshold(duration):
-    return duration * .9 if 0 < duration <= 30 else 30
+    return duration * SHORT_TRACK_COMPLETION_RATIO if 0 < duration <= PLAY_COUNT_SECONDS else PLAY_COUNT_SECONDS
 
 
 class ListeningService:
@@ -30,12 +31,22 @@ class ListeningService:
             if not 0 < start < end <= time.time()+300 or not 0 < seconds <= (end-start)*16+.5 or end-start>86400:
                 raise ValueError('Invalid listening interval')
             validated.append((key,sid,start,end,seconds))
+        # Deduplicate before testing eligibility; retrying a segment cannot qualify it twice.
+        unique={}
+        for row in validated:
+            if row[1] in unique and unique[row[1]] != row:
+                raise ValueError('Conflicting listening segment')
+            unique[row[1]]=row
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             track=repo.track(c,track_id)
             if not track: raise KeyError('Track not found')
             old=repo.session(c,key)
             if old and old['track_id']!=track_id: raise ValueError('Playback session belongs to another track')
+            # A new session must arrive with its initial qualifying batch. Once
+            # accepted, later small batches (including pause/exit) remain valid.
+            if not old and sum(row[4] for row in unique.values()) < MINIMUM_HISTORY_SECONDS:
+                return {'id':track_id,'count':repo.count(c,track_id)}
             repo.insert_session(c,key,track_id)
             for row in validated:
                 previous=repo.segment(c,row)
@@ -44,7 +55,7 @@ class ListeningService:
             # Derive the first threshold crossing from actual intervals, even when
             # delivery is delayed or out of order. A session can count only once.
             total=0.0; counted_at=None; last=0.0
-            threshold=play_threshold(track['duration'] or 0)
+            threshold=max(MINIMUM_HISTORY_SECONDS,play_threshold(track['duration'] or 0))
             for row in repo.segments(c,key):
                 start,end,seconds=row
                 if counted_at is None and (track['duration'] or 0)>0 and total+seconds>=threshold:
