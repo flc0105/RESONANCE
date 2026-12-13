@@ -4,7 +4,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from backend.auth import AuthStore, verify_password
+from backend.security.auth import AuthStore, verify_password
 
 
 class AuthStoreTests(unittest.TestCase):

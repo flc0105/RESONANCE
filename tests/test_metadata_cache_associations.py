@@ -8,8 +8,8 @@ from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links, cache_key
 from backend.extensions.metadata_cache import MetadataCache
 from backend.extensions.catalog.results import CatalogError
-from backend.library import Library
-from backend.album_meta import save_meta, relocate_meta
+from backend.library.service import Library
+from backend.metadata.album import save_meta, relocate_meta
 
 from backend.extensions.online_metadata_manager.service import MetadataManager
 
@@ -27,16 +27,16 @@ class PersistedAssociationTests(unittest.TestCase):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.data=Path(temp.name)/'data'
         self.lib=Library(self.data,self.data/'config.json')
-        with self.lib.db() as c:
-            self.lib.index_track(c,dict(id='song',root='root',rel='song.flac',album_id='local',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,available=1,duration=100,tags='[]',search='Song'))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c,dict(id='song',root='root',rel='song.flac',album_id='local',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,available=1,duration=100,tags='[]',search='Song'))
 
     def test_cache_table_belongs_to_extension_consumer_and_survives_restart(self):
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='metadata_cache'").fetchone())
         cache=MetadataCache(self.data)
         cache.save('apple','123','catalog','jp',b'{"test":1}')
         reopened=Library(self.data,self.data/'config.json')
-        with reopened.db() as c:
+        with reopened.database.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],1)
         self.assertEqual(MetadataCache(self.data).load('apple','123','catalog','jp')[0],b'{"test":1}')
 
@@ -51,7 +51,7 @@ class PersistedAssociationTests(unittest.TestCase):
             with self.assertRaises(CatalogError) as err:svc.metadata.candidate(params,{},cache_only=True)
             self.assertEqual(err.exception.code,'cache_missing')
         self.assertEqual(legacy.read_bytes(),raw)
-        with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],0)
+        with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],0)
 
     def test_links_are_confirmed_atomic_reused_after_restart_and_relocated(self):
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)
@@ -68,8 +68,8 @@ class PersistedAssociationTests(unittest.TestCase):
             again=svc2.fetch_metadata(dict(params,url=links['apple'],field='composer'))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['trackCredits'][0]['composer'],['鎖那','岸田勇気'])
         with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))
-        with self.lib.db() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
+        with self.lib.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
         save_meta(self.lib,'local',{}, {}) # clear metadata but not links
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='new' WHERE id='song'");relocate_meta(c,{'local':{'new'}})
             self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)

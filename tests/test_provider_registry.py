@@ -12,21 +12,22 @@ from unittest.mock import patch
 
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
-from backend.library import Library, atomic_json
+from backend.library.service import Library
+from backend.core.json_store import atomic_json
 from backend.extensions.catalog.registry import preset_registry, validate, ProviderRole, ProviderRegistry
 from backend.extensions.catalog.mapping import album_fields, extract, path_value
 from backend.extensions.catalog.metadata import HttpJsonProvider, OnlineMetadata
 from backend.extensions.catalog import handlers
 from backend.extensions.catalog.contracts import FieldStatus, MetadataAction
 from backend.extensions.catalog.results import FieldResult, field_result, wire_results
-from backend.metadata_contract import ReleaseType
+from backend.metadata.contract import ReleaseType
 from backend.extensions.contracts import SettingsAction
 from backend.extensions.catalog import ototoy
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
 from backend.extensions.online_metadata_manager.service import MetadataManager
-from backend.album_meta import save_meta, get_meta, identifiers_for
-from backend.track_meta import saved
+from backend.metadata.album import save_meta, get_meta, identifiers_for
+from backend.metadata.track import saved
 from test_track_meta import local
 
 
@@ -64,9 +65,9 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from backend.library import Library
-from backend.sources import MORA_MARKER, MORA_TRACK, MORA_ISRC, detect_source
-from backend.track_meta import isrc_tags
+from backend.library.service import Library
+from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_ISRC, detect_source
+from backend.metadata.track import isrc_tags
 from backend.extensions.catalog.contracts import MetadataAction
 from backend.extensions.catalog.results import CatalogError
 from backend.extensions.catalog.product_facts import local_row
@@ -81,8 +82,8 @@ with tempfile.TemporaryDirectory() as temp:
                album='Album', title='Song', disc=1, track=1, source='Qobuz', codec='FLAC', available=1,
                duration=100, tags=json.dumps([('COMMENT','https://play.qobuz.com/album/abc'),
                                              ('ALBUMID','abc'),('TRACKID','42')]), search='Song')
-    with library.db() as c:
-        library.index_track(c,row)
+    with library.database.connect() as c:
+        library.indexer.index_track(c,row)
     service = MetadataManager(library)
     organizer = AlbumOrganizer(library)
     assert service.metadata_context({'albumId':'a','field':'identifiers'})['native']['qobuzId']=='abc'
@@ -136,7 +137,7 @@ with tempfile.TemporaryDirectory() as temp:
 import json, sys, tempfile
 from pathlib import Path
 from unittest.mock import patch
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.catalog.metadata import OnlineMetadata
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
@@ -146,7 +147,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'backend.extensions.catalog.mora' not in sys.modules
     url='https://mora.jp/package/123/ABC/'
     # Use the actual stored raw response; key is based on the known correct normalized URL.
-    from backend.library import ident
+    from backend.core.identity import ident
     svc.cache.save('mora', ident('/package/123/ABC'), '', '', 'moraCallback({});')
     for op in (lambda:svc.search({'provider':'mora','keyword':'Album'}),
                lambda:svc.candidate({'provider':'mora','field':'identifiers','url':url},{},cache_only=True)):
@@ -171,11 +172,11 @@ with tempfile.TemporaryDirectory() as tmp:
 import json,tempfile
 from pathlib import Path
 from unittest.mock import patch
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.catalog.metadata import OnlineMetadata,HttpJsonProvider
 from backend.extensions.catalog.identifiers import product_ref
-from backend.album_meta import FIELDS as AF
-from backend.track_meta import FIELDS as TF
+from backend.metadata.album import FIELDS as AF
+from backend.metadata.track import FIELDS as TF
 with tempfile.TemporaryDirectory() as d:
  p=Path(d); lib=Library(p/'data',p/'config.json'); svc=OnlineMetadata(lib.data); reg=svc.registry
  cfg={'id':'fixture','label':'Fixture Catalog','enabled':True,'api':{'baseUrl':'https://example.invalid','search':{'path':'/search','items':'results','fields':{'catalog':'id','title':'title'}},'metadata':{'path':'/albums/$id','fields':{'catalog':'id','title':'title'}}},'response':{'albumRoot':'$.album','tracksRoot':'$.tracks','trackAttributes':'$'},'mapping':{'album':{k:None for k in AF},'track':{k:None for k in TF}},'matching':{'remoteTrack':{'id':'id','title':'title'}}}
@@ -354,9 +355,9 @@ with tempfile.TemporaryDirectory() as d:
     def test_custom_http_registry_end_to_end(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json'); svc=MetadataManager(lib)
-        with lib.db() as c:
-            lib.index_track(c,local('a','Song',1))
-            lib.index_track(c,local('b','Other',2))
+        with lib.database.connect() as c:
+            lib.indexer.index_track(c,local('a','Song',1))
+            lib.indexer.index_track(c,local('b','Other',2))
         remote={'album':{'id':'r1','title':'Album','artist':'Artist','about':'Text'},'tracks':[
             {'id':'t1','title':'Song','disc':1,'number':1,'duration':100,'credits':{'composer':['Artist A'],'alternate':['Artist B']}},
             {'id':'t2','title':'Other','disc':1,'number':2,'duration':100,'credits':{}}]}
@@ -394,7 +395,7 @@ with tempfile.TemporaryDirectory() as d:
         preflight=svc.batch_metadata({'albumId':'album','scope':'track'})
         self.assertEqual(preflight['missingProviders'],['apple','mora','fixture'])
         svc.associate_metadata({'albumId':'album','links':{'fixture':'r1'}})
-        with lib.db() as c: self.assertEqual(links_for(c,'album', registry_for(lib.data))['fixture'],'r1')
+        with lib.database.connect() as c: self.assertEqual(links_for(c,'album', registry_for(lib.data))['fixture'],'r1')
         with self.assertRaises(CatalogError) as err: svc.fetch_metadata(dict(base,url='unknown'))
         self.assertEqual(err.exception.code,'product_not_found')
         policy=svc.policy();policy['track']['composer']=['fixture'];atomic_json(svc.policy_path,policy)
@@ -407,7 +408,7 @@ with tempfile.TemporaryDirectory() as d:
             svc.fill_apply({'albumId':'album','fields':fields,'signature':plan['signature']})
             self.assertFalse(svc.fill_preview({'albumId':'album','fields':fields})['writes'])
         self.assertEqual(len(calls),before)
-        with lib.db() as c: self.assertEqual(saved(c,'a')['sources']['composer'],'fixture')
+        with lib.database.connect() as c: self.assertEqual(saved(c,'a')['sources']['composer'],'fixture')
         signature=svc.metadata.registry.signature();bad=copy.deepcopy(cfg);bad['mapping']['track']['composer']={'handler':'unknown'};atomic_json(path,bad)
         settings=svc.reload_providers({})
         self.assertIn(path.name,settings['providerErrors'])
@@ -426,7 +427,7 @@ class OtotoySupplementalTests(unittest.TestCase):
         self.registry=self.svc.metadata.registry
         self.pid='1266083'; self.url=ototoy.BASE+'/_/default/p/'+self.pid
         self.base={'albumId':'album','provider':'ototoy','field':'description'}
-        with self.lib.db() as c: self.lib.index_track(c,local('a','Song',1))
+        with self.lib.database.connect() as c: self.lib.indexer.index_track(c,local('a','Song',1))
         self.og={'og:url':self.url,'og:locale':'ja_JP','og:title':'Album / Artist on OTOTOY Music Store',
                  'og:description':'SEO '+ototoy.MARKER+' TV アニメ ED &quot;テーマ&quot;\n\n第二段落',
                  'og:type':'music.album','og:image':'https://imgs.ototoy.jp/cover.jpg'}
@@ -470,10 +471,10 @@ class OtotoySupplementalTests(unittest.TestCase):
         self.assertEqual(result['cacheOrigin'],'online'); self.assertEqual(result['format'],'json')
         self.assertEqual(json.loads(result['raw']),{'album':self.og,'track_response':self.tracks})
         self.assertNotIn('<html',result['raw'])
-        with self.lib.db() as c: self.assertEqual(identifiers_for(c,'album'),{})
+        with self.lib.database.connect() as c: self.assertEqual(identifiers_for(c,'album'),{})
         # A manual preview caches only structured data; adopting/saving the value writes its identity.
         save_meta(self.lib,'album',result['meta'],{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':result['url']}, registry_for(self.lib.data)))
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'album'),{'ototoy':{'id':self.pid}})
             self.assertEqual(get_meta(c,'album')['sources'],{'description':'ototoy'})
         self.assertEqual(self.svc.metadata_context(self.base)['links'],{'ototoy':self.pid})
@@ -566,7 +567,7 @@ class OtotoySupplementalTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.svc.fetch_metadata(dict(self.base,url=self.pid))
         path.unlink(); self.registry.reload()
         self.assertEqual(self.registry.ids(),['apple','mora','qobuz'])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'description':'Saved'})
             self.assertEqual(get_meta(c,'album')['sources'],{'description':'ototoy'})
             self.assertEqual(identifiers_for(c,'album'),{'ototoy':{'id':self.pid}})

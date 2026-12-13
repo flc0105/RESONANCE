@@ -17,8 +17,9 @@ from urllib.parse import urlsplit
 
 from mutagen.flac import FLAC
 
-from ...library import atomic_json, safe_path
-from ...media_paths import hidden_media_path
+from backend.core.json_store import atomic_json
+from backend.library.paths import safe_path
+from backend.library.paths import hidden_media_path
 from ..qobuz_provider.client import Client, Cancelled, ProviderError
 from ..qobuz_provider.settings import ConnectionSettings, require_credentials
 from ..qobuz_provider.catalog_cache import CatalogCache
@@ -222,7 +223,7 @@ class QobuzDownloader:
             return {'id':job['id']}
 
     def destination(self, plan):
-        r=self.library.get_root(plan['rootId'])
+        r=self.library.settings.get_root(plan['rootId'])
         base=safe_path(r['path'],plan['rel'])
         if not base.is_dir(): raise ValueError('目标音乐库目录不可用')
         # Reject case/normalization collisions even on case-sensitive disks.

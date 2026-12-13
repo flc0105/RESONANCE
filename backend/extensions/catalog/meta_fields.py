@@ -2,8 +2,8 @@
 from datetime import time
 from html.parser import HTMLParser
 import re
-from ...album_meta import release_date
-from ...metadata_contract import ReleaseType
+from backend.metadata.album import release_date
+from backend.metadata.contract import ReleaseType
 
 
 class PlainText(HTMLParser):

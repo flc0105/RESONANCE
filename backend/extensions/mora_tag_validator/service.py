@@ -1,7 +1,7 @@
 """Read-only mora profile scan; no audio decoding or image payload reads."""
 from ..scan import Scanner
-from ...flac.reader import Conflict, read_metadata
-from ...flac.reader import track_snapshot
+from backend.media.flac.reader import Conflict, read_metadata
+from backend.media.flac.reader import track_snapshot
 from .validators import validate_mora
 
 
@@ -10,7 +10,7 @@ def scan_track(library, track):
     row.update(status='skipped',tags='skipped',padding='skipped',layout='skipped',detail=[])
     if track['codec']!='FLAC': return row
     try:
-        blocks=read_metadata(library.path(track), {0,4})
+        blocks=read_metadata(library.settings.path(track), {0,4})
         check=validate_mora(blocks)
         if not check['applicable']: return row
         for key,c in zip(('tags','padding','layout'),check['checks']):

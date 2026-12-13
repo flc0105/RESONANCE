@@ -9,8 +9,8 @@ from shutil import which
 
 from mutagen.flac import FLAC, Picture
 from PIL import Image
-from backend.sources import detect_source
-from backend.library import Library
+from backend.library.sources import detect_source
+from backend.library.service import Library
 
 
 class SourceTests(unittest.TestCase):
@@ -53,17 +53,17 @@ class ArtworkTests(unittest.TestCase):
         a=FLAC(self.file); a['TITLE']='Title'; a['ALBUM']='Album'; a['COMMENT']='Brought to you by OTOTOY.JP original'
         b=io.BytesIO(); Image.new('RGB',(100,100),'blue').save(b,'PNG'); pic=Picture(); pic.type=3; pic.data=b.getvalue(); pic.mime='image/png'; pic.width=100; pic.height=100; pic.depth=24; a.add_picture(pic); a.save()
         self.embedded=hashlib.sha256(pic.data).hexdigest(); self.digest=hashlib.sha256(self.file.read_bytes()).hexdigest()
-        self.lib=Library(base/'data',base/'config.json'); self.lib.set_config({'roots':[{'path':str(self.music),'name':'Music'}]})
+        self.lib=Library(base/'data',base/'config.json'); self.lib.settings.set_config({'roots':[{'path':str(self.music),'name':'Music'}]})
     def make_cover(self,color):
         Image.new('RGB',(32,32),color).save(self.external,'JPEG'); return hashlib.sha256(self.external.read_bytes()).hexdigest()
     def scan(self):
-        self.lib.scan(); self.assertEqual(self.lib.scan_status()['error_count'],0); track=self.lib.tracks()['items'][0]; self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest); self.assertEqual(track['source'],'OTOTOY'); return track
+        self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['error_count'],0); track=self.lib.queries.tracks()['items'][0]; self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest); self.assertEqual(track['source'],'OTOTOY'); return track
     def test_priority_and_incremental_changes(self):
         first=self.make_cover('red'); t=self.scan(); self.assertEqual(t['cover'],first)
-        self.scan(); self.assertEqual(self.lib.scan_status()['indexed'],0)
+        self.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],0)
         second=self.make_cover('green'); self.assertNotEqual(first,second); self.assertEqual(self.scan()['cover'],second)
-        cfg=self.lib.config(); cfg['artwork']['priority']='embedded'; self.lib.set_config(cfg); self.assertEqual(self.scan()['cover'],self.embedded)
-        cfg['artwork']['priority']='directory'; self.lib.set_config(cfg); self.assertEqual(self.scan()['cover'],second)
+        cfg=self.lib.settings.config(); cfg['artwork']['priority']='embedded'; self.lib.settings.set_config(cfg); self.assertEqual(self.scan()['cover'],self.embedded)
+        cfg['artwork']['priority']='directory'; self.lib.settings.set_config(cfg); self.assertEqual(self.scan()['cover'],second)
         self.external.write_bytes(b'invalid image'); self.assertEqual(self.scan()['cover'],self.embedded)
         self.external.unlink(); self.assertEqual(self.scan()['cover'],self.embedded)
         self.assertEqual(self.scan()['id'],t['id'])
@@ -72,23 +72,23 @@ class ArtworkTests(unittest.TestCase):
         album=self.album.with_name('Album [AMZ] [FLAC 24-48]'); self.album.rename(album)
         self.file=album/self.file.name
         before=self.file.read_bytes()
-        self.lib.scan(); track=self.lib.tracks()['items'][0]
+        self.lib.scanner.scan(); track=self.lib.queries.tracks()['items'][0]
         self.assertEqual(track['source'],'AMZ')
-        with self.lib.db() as db:
+        with self.lib.database.connect() as db:
             db.execute("UPDATE tracks SET source='Unknown', index_stamp='1:' || substr(index_stamp,3)")
-        self.lib.scan(); self.assertEqual(self.lib.scan_status()['indexed'],1)
-        self.assertEqual(self.lib.track(track['id'])['source'],'AMZ')
-        self.lib.scan(); self.assertEqual(self.lib.scan_status()['indexed'],0)
+        self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],1)
+        self.assertEqual(self.lib.queries.track(track['id'])['source'],'AMZ')
+        self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],0)
         self.assertEqual(self.file.read_bytes(),before)
 
     def test_existing_index_and_config_defaults(self):
-        cfg=self.lib.config(); cfg.pop('artwork'); self.lib.config_file.write_text(json.dumps(cfg))
-        self.assertEqual(self.lib.config()['artwork']['priority'],'directory')
+        cfg=self.lib.settings.config(); cfg.pop('artwork'); self.lib.settings.config_file.write_text(json.dumps(cfg))
+        self.assertEqual(self.lib.settings.config()['artwork']['priority'],'directory')
         self.scan()
         # Invalidate the current index stamp without changing the canonical schema.
-        with self.lib.db() as db:
+        with self.lib.database.connect() as db:
             db.execute("UPDATE tracks SET source='mora',index_stamp=''")
-        self.lib=Library(self.lib.data,self.lib.config_file)
-        self.assertEqual(self.scan()['source'],'OTOTOY'); self.assertEqual(self.lib.scan_status()['indexed'],1)
+        self.lib=Library(self.lib.data,self.lib.settings.config_file)
+        self.assertEqual(self.scan()['source'],'OTOTOY'); self.assertEqual(self.lib.scanner.scan_status()['indexed'],1)
 
 if __name__=='__main__': unittest.main()

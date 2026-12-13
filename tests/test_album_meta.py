@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
-from backend.library import Library
-from backend.album_meta import save_meta, get_meta, relocate_meta, release_date
+from backend.library.service import Library
+from backend.metadata.album import save_meta, get_meta, relocate_meta, release_date
 from backend.extensions.catalog import mora
 from backend.extensions.catalog.apple import AppleMetadata
 from backend.extensions.catalog.meta_fields import release_type_from_title
@@ -21,43 +21,43 @@ class AlbumMetaTests(unittest.TestCase):
         self.base = Path(tmp.name)
         self.lib = Library(self.base/'data', self.base/'config.json')
         for tid, aid in [('one','album'),('two','album'),('three','other')]:
-            with self.lib.db() as c:
-                self.lib.index_track(c, dict(id=tid, root='root', rel=tid+'.flac', album_id=aid,
+            with self.lib.database.connect() as c:
+                self.lib.indexer.index_track(c, dict(id=tid, root='root', rel=tid+'.flac', album_id=aid,
                     artist='Artist', albumartist='Artist', album='Album', title=tid, available=1,
                     date='1990', tags=json.dumps([['DATE','1990'],['ALBUMRELEASEDATE','1995']]), duration=100, search=tid))
 
     def test_saved_meta_only_and_filtered_summary(self):
-        self.assertEqual(self.lib.tracks(album='album')['album_meta'],{'meta':{},'sources':{}})
+        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'],{'meta':{},'sources':{}})
         meta = save_meta(self.lib,'album',{'description':'Intro','release_date':'2025/11/21 00:00:00'},{'description':'mora','release_date':'apple'})
         self.assertEqual(meta['meta'],{'description':'Intro','release_date':'2025-11-21'})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
             self.assertEqual(get_meta(c,'other')['meta'],{})
         self.lib = Library(self.base/'data',self.base/'config.json')
-        result = self.lib.tracks(album='album',q='one',limit=1)
+        result = self.lib.queries.tracks(album='album',q='one',limit=1)
         self.assertEqual(result['album_meta'],meta)
         self.assertEqual(result['album_summary'],{'count':2,'duration':200.0})
         self.assertEqual(result['total'],1)
         self.assertEqual(save_meta(self.lib,'album',{'description':'','release_date':' '},{}),{'meta':{},'sources':{}})
-        with self.lib.db() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
+        with self.lib.database.connect() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
 
     def test_clear_all_overlays_on_save_keeps_associations_and_other_album(self):
-        from backend.track_meta import saved
+        from backend.metadata.track import saved
         save_meta(self.lib,'album',{'description':'Intro'},{'description':'apple'},[
             {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}},
             {'id':'two','meta':{'composer':[]},'sources':{'composer':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         save_meta(self.lib,'other',{'description':'Other'},{},[
             {'id':'three','meta':{'composer':['Other']},'sources':{'composer':'custom'}}])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET available=0 WHERE id='two'")
         with self.assertRaises(ValueError):
             save_meta(self.lib,'album',{}, {}, [{'id':'three','meta':{},'sources':{}}],clear_tracks=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'one')['meta']['isrc'],['JPABC2512345'])
             self.assertEqual(saved(c,'two')['meta'],{'composer':[]})
             self.assertEqual(get_meta(c,'album')['meta'],{'description':'Intro'})
         save_meta(self.lib,'album',{}, {},clear_tracks=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':{},'sources':{}})
             self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
             for tid in ('one','two'): self.assertEqual(saved(c,tid),{'meta':{},'sources':{}})
@@ -65,21 +65,21 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertEqual(get_meta(c,'other')['meta'],{'description':'Other'})
             self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
         save_meta(self.lib,'album',{'description':'New'},{},[{'id':'one','meta':{'composer':['New']},'sources':{'composer':'custom'}}],clear_tracks=True)
-        with self.lib.db() as c: self.assertEqual(saved(c,'one')['meta'],{'composer':['New']})
+        with self.lib.database.connect() as c: self.assertEqual(saved(c,'one')['meta'],{'composer':['New']})
 
     def test_clear_scopes_independently(self):
-        from backend.track_meta import saved
+        from backend.metadata.track import saved
         track = {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}}
         album = {'description':'Intro'}
         sources = {'description':'apple'}
         save_meta(self.lib,'album',album,sources,[track],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         save_meta(self.lib,'album',{}, {})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{})
             self.assertEqual(saved(c,'one')['meta'],track['meta'])
             self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
         save_meta(self.lib,'album',album,sources,clear_tracks=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':album,'sources':sources})
             self.assertEqual(saved(c,'one')['meta'],{})
             self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
@@ -93,9 +93,9 @@ class AlbumMetaTests(unittest.TestCase):
         value='© 2025 Label ℗ 2025 Recording'
         saved=save_meta(self.lib,'album',{'description':'Intro','copyright':value},{'description':'mora','copyright':'qobuz'})
         self.assertEqual(saved['meta'],{'description':'Intro','copyright':value})
-        self.assertEqual(self.lib.tracks(album='album')['album_meta']['sources']['copyright'],'qobuz')
+        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta']['sources']['copyright'],'qobuz')
         with self.assertRaises(ValueError):save_meta(self.lib,'album',{'copyright':123},{})
-        self.assertEqual(self.lib.tracks(album='album')['album_meta'],saved)
+        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'],saved)
         self.assertEqual(save_meta(self.lib,'album',{'description':'Intro','copyright':' '},{'copyright':'qobuz'})['meta'],{'description':'Intro'})
 
     def test_validation_and_atomicity(self):
@@ -104,25 +104,25 @@ class AlbumMetaTests(unittest.TestCase):
             with self.assertRaises(ValueError): save_meta(self.lib,'album',{'description':'bad','release_date':invalid},{})
         with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':'Pop'}, {})
         with self.assertRaises(KeyError): save_meta(self.lib,'missing',{'description':'no'}, {})
-        self.assertEqual(self.lib.tracks(album='album')['album_meta']['meta'],{'release_date':'2025-11-21'})
+        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta']['meta'],{'release_date':'2025-11-21'})
         self.assertEqual(release_date('2024.02.29'),'2024-02-29')
 
     def test_move_only_complete_album_and_conflict(self):
         original=save_meta(self.lib,'album',{'description':'Intro'}, {})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='other' WHERE id='one'")
             relocate_meta(c,{'album':{'other'}})
             self.assertEqual(get_meta(c,'album'),original)
             self.assertEqual(get_meta(c,'other')['meta'],{})
         save_meta(self.lib,'other',{'description':'Other'}, {})
         with self.assertRaises(ValueError):
-            with self.lib.db() as c:
+            with self.lib.database.connect() as c:
                 c.execute("UPDATE tracks SET album_id='other' WHERE id='two'")
                 relocate_meta(c,{'album':{'other'}})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(c.execute("SELECT album_id FROM tracks WHERE id='two'").fetchone()[0],'album')
         save_meta(self.lib,'other',{}, {})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='other' WHERE id='two'")
             relocate_meta(c,{'album':{'other'}})
             self.assertEqual(get_meta(c,'other'),original)
@@ -190,10 +190,10 @@ class AlbumMetaTests(unittest.TestCase):
     def test_genre_storage_normalization_and_clear(self):
         saved = save_meta(self.lib, 'album', {'genre':[' J-Pop ', 'j-pop','J-POP','ロック','Rock','EDM','Cafe\u0301','Café',''], 'copyright':'℗ Label'}, {'genre':'apple'})
         self.assertEqual(saved['meta']['genre'], ['J-Pop','ロック','Rock','EDM','Cafe\u0301'])
-        self.assertEqual(self.lib.tracks(album='album')['album_meta'], saved)
+        self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'], saved)
         for invalid in (None, 'Rock', [1], ['x'*257], ['x']*129):
             with self.assertRaises(ValueError): save_meta(self.lib,'album',{'genre':invalid},{})
-            self.assertEqual(self.lib.tracks(album='album')['album_meta'], saved)
+            self.assertEqual(self.lib.queries.tracks(album='album')['album_meta'], saved)
         self.assertEqual(save_meta(self.lib,'album',{'genre':[], 'copyright':'℗ Label'},{'genre':'manual'}), {'meta':{'copyright':'℗ Label'},'sources':{'copyright':'custom'}})
 
     def test_apple_genre_localization_is_separate_and_cached(self):

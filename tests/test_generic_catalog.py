@@ -5,7 +5,8 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from backend.library import Library, atomic_json
+from backend.library.service import Library
+from backend.core.json_store import atomic_json
 from backend.extensions.online_metadata_manager.service import MetadataManager
 
 
@@ -19,8 +20,8 @@ class GenericCatalogTests(unittest.TestCase):
                        album='Album', title='Song', disc=1, track=1, duration=100, source='fixture', codec='FLAC',
                        bits=24, rate=96000, channels=2, available=1, search='Song',
                        tags=json.dumps([('albumid','r1'), ('trackid','t1'), ('ISRC','JPABC2512345')]))
-            with lib.db() as conn:
-                lib.index_track(conn, row)
+            with lib.database.connect() as conn:
+                lib.indexer.index_track(conn, row)
             album = dict(id='r1', title='Album', artist='Artist', count=1, bits=24, rate=96000, channels=2)
             track = dict(id='t1', title='Song', disc=1, number=1, duration=100, isrc='JPABC2512345', composer='Remote C',
                          bits=24, rate=96000, channels=2)

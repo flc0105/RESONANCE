@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from ...flac.reader import read, streaminfo, stat_key, Conflict
+from backend.media.flac.reader import read, streaminfo, stat_key, Conflict
 from ..scan import Scanner
 
 BATCH_SIZE = 64
@@ -144,7 +144,7 @@ def scan_batch(library, tracks, executable, stop, on_row=None):
         if t['codec'] != 'FLAC':
             row['detail'].append('Non-FLAC'); emit(row); continue
         try:
-            path = library.path(t)
+            path = library.settings.path(t)
             snapshot = read(path)
             if sum(b.code==4 for b in snapshot.blocks)>1:
                 raise ValueError('Multiple VORBIS COMMENT blocks')

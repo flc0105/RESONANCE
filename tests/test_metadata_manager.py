@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import normalize_links
-from backend.library import Library
-from backend.album_meta import save_meta, get_meta, identifiers_for, relocate_meta
+from backend.library.service import Library
+from backend.metadata.album import save_meta, get_meta, identifiers_for, relocate_meta
 from backend.extensions.online_metadata_manager.service import MetadataManager, POLICY_PRESET
 from backend.extensions.metadata_cache import MetadataCache
 
@@ -16,14 +16,14 @@ class MetadataManagerTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)/'data'
         self.lib = Library(self.data, self.data/'config.json')
-        with self.lib.db() as c:
-            self.lib.index_track(c, dict(id='t', root='r', rel='t.flac', album_id='a', artist='A', albumartist='A', album='Album', title='T', disc=1, track=1, available=1, duration=1, tags='[]', search='T'))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c, dict(id='t', root='r', rel='t.flac', album_id='a', artist='A', albumartist='A', album='Album', title='T', disc=1, track=1, available=1, duration=1, tags='[]', search='T'))
         self.svc = MetadataManager(self.lib)
 
     def test_association_search_context_preserves_album_identity(self):
-        with self.lib.db() as c:
-            self.lib.index_track(c, dict(id='earlier', root='r', rel='earlier.flac', album_id='a', artist='Guest', albumartist='A', album='Album', title='Opening', disc=1, track=0, available=1, duration=1, tags='[]', search='Opening'))
-            self.lib.index_track(c, dict(id='offline', root='r', rel='offline.flac', album_id='a', artist='Other', albumartist='A', album='Album', title='Offline', disc=0, track=0, available=0, duration=1, tags='[]', search='Offline'))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c, dict(id='earlier', root='r', rel='earlier.flac', album_id='a', artist='Guest', albumartist='A', album='Album', title='Opening', disc=1, track=0, available=1, duration=1, tags='[]', search='Opening'))
+            self.lib.indexer.index_track(c, dict(id='offline', root='r', rel='offline.flac', album_id='a', artist='Other', albumartist='A', album='Album', title='Offline', disc=0, track=0, available=0, duration=1, tags='[]', search='Offline'))
         result = self.svc.metadata_context({'albumId':'a','field':'identifiers'})
         self.assertEqual((result['album'], result['artist']), ('Album', 'A'))
         self.assertNotIn('trackTitle', result)
@@ -86,8 +86,8 @@ class MetadataManagerTests(unittest.TestCase):
         apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','recordLabel':'Apple label','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','releaseDate':'2022-01-12','isrc':'JPABC2512345','genreNames':['Rock']}}]}}}]}
         mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','arranger':'mora Arranger','producer':'mora Producer','master':'mora track rights','startDate':'2022-01-12'}]}
         qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'copyright':'Qobuz track rights','isrc':'USABC2512345','release_date_original':'2022-01-12'}]}}
-        from backend.sources import MORA_ISRC
-        with self.lib.db() as c:
+        from backend.library.sources import MORA_ISRC
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'JP-ABC-25-12345'),('ISRC','USABC2512345')]),'t'))
         refs = {'apple':'123','mora':'https://mora.jp/package/123/CAT/','qobuz':'qid'}
         fields = ('description','release_date','copyright','genre','record_label','release_type',*TRACK_FIELDS,'identifiers')
@@ -139,12 +139,12 @@ class MetadataManagerTests(unittest.TestCase):
                     self.assertEqual(batch['results'][field]['source'],order[0])
                     expected = [dict(id='t',title='T',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345',provider='qobuz')] if order[0]=='qobuz' else []
                     self.assertEqual(batch['isrcConflicts'],expected)
-            with self.lib.db() as c:
+            with self.lib.database.connect() as c:
                 c.execute("UPDATE tracks SET tags='[]' WHERE id='t'")
             policy['track']['isrc']=['qobuz']
             batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':refs},profile=policy,only_fields=['isrc'])
             self.assertEqual(batch['isrcConflicts'],[])
-            with self.lib.db() as c:
+            with self.lib.database.connect() as c:
                 c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([('ISRC','USABC2512345')]),'t'))
             policy['track']['isrc']=['apple']
             batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':refs},profile=policy,only_fields=['isrc'])
@@ -153,13 +153,13 @@ class MetadataManagerTests(unittest.TestCase):
             with self.assertRaises(ValueError): self.svc.search_metadata(dict(params,albumId='a',keyword='A'))
             with self.assertRaises(ValueError): self.svc.fetch_metadata(dict(params,albumId='a',url='123'))
         self.assertEqual(self.svc.get_settings({})['profile'],profile)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'a'),{'meta':{},'sources':{}})
             self.assertEqual(identifiers_for(c,'a'),{})
 
     def test_identifiers_only_and_cache_independence(self):
         save_meta(self.lib, 'a', {}, {}, identifier_changes=normalize_links({'apple':'123','mora':'https://mora.jp/package/123/CAT/'}, registry_for(self.lib.data)))
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'a'), {'apple':{'id':'123','storefront':'jp'},'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a'), {'meta':{},'sources':{}})
             self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='album_metadata_links'").fetchone())
@@ -169,18 +169,18 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'cache')
             network.assert_called_once()
-            with self.lib.db() as c:c.execute('DELETE FROM metadata_cache')
+            with self.lib.database.connect() as c:c.execute('DELETE FROM metadata_cache')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(network.call_count,2)
         save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':None}, registry_for(self.lib.data)))
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'a'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a')['sources'],{'copyright':'apple'})
         save_meta(self.lib,'a',{}, {})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='b' WHERE id='t'")
             relocate_meta(c,{'a':{'b'}})
             self.assertEqual(identifiers_for(c,'a'),{})
             self.assertEqual(identifiers_for(c,'b'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
         save_meta(self.lib,'b',{}, {},identifier_changes=normalize_links({'mora':None}, registry_for(self.lib.data)))
-        with self.lib.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
+        with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)

@@ -10,16 +10,16 @@ class DemoService:
         track_id = params.get('trackId')
         if not isinstance(track_id, str) or not track_id:
             raise ValueError('trackId required')
-        return self.library.track(track_id)
+        return self.library.queries.track(track_id)
 
     def roots(self, params):
-        return self.library.roots()
+        return self.library.settings.roots()
 
     def folders(self, params):
         root_id = params.get('rootId')
         if not isinstance(root_id, str) or not root_id:
             raise ValueError('rootId required')
-        return [entry for entry in self.library.folder(root_id, '') if entry['directory']]
+        return [entry for entry in self.library.folders.folder(root_id, '') if entry['directory']]
 
     def close(self):
         pass

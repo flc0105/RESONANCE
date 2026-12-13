@@ -4,8 +4,8 @@ import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from backend.events import EventBus
-from backend.library import Library
+from backend.core.events import EventBus
+from backend.library.service import Library
 
 
 def decode(frame):
@@ -44,12 +44,12 @@ class EventTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lib=Library(Path(tmp)/'data',Path(tmp)/'config.json')
             entered, release=threading.Event(),threading.Event()
-            original=lib.roots
+            original=lib.settings.roots
             def roots():
                 entered.set(); release.wait(5); return original()
-            with patch.object(lib,'roots',side_effect=roots):
-                self.assertTrue(lib.start_scan()); self.assertTrue(entered.wait(1))
-                self.assertFalse(lib.start_scan())
+            with patch.object(lib.settings,'roots',side_effect=roots):
+                self.assertTrue(lib.scanner.start_scan()); self.assertTrue(entered.wait(1))
+                self.assertFalse(lib.scanner.start_scan())
                 a=lib.events.subscribe(); self.assertTrue(decode(a.snapshot)[1]['scan.state']['running'])
                 a.close(); b=lib.events.subscribe()
                 self.assertTrue(decode(b.snapshot)[1]['scan.state']['running'])
@@ -61,7 +61,7 @@ class EventTests(unittest.TestCase):
                 self.assertFalse(pending['scan.state']['running']);self.assertEqual(pending['library.changed']['message'],'Scan complete')
                 self.assertFalse(lib.lock.locked());b.close()
             c=lib.events.subscribe();self.assertFalse(decode(c.snapshot)[1]['scan.state']['running']);c.close()
-            with patch.object(lib,'roots',side_effect=RuntimeError('fixture')):
-                lib.scan()
+            with patch.object(lib.settings,'roots',side_effect=RuntimeError('fixture')):
+                lib.scanner.scan()
             d=lib.events.subscribe();state=decode(d.snapshot)[1]['scan.state'];d.close()
             self.assertEqual(state['message'],'Scan failed');self.assertEqual(state['error_count'],1);self.assertFalse(lib.lock.locked())

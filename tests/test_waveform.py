@@ -5,12 +5,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from backend.waveform import Waveforms, WaveformBusy, extract_levels, POINTS
+from backend.media.waveform import Waveforms, WaveformBusy, extract_levels, POINTS
 
 
 class FixtureLibrary:
     def __init__(self, root, path):
         self.data, self.file, self.available = root, path, True
+        self.queries = self.settings = self
 
     def track(self, id):
         if id != 'track': raise KeyError(id)
@@ -27,7 +28,7 @@ class WaveformCacheTests(unittest.TestCase):
         self.lib = FixtureLibrary(self.root, self.file); self.service = Waveforms(self.lib)
 
     def test_cache_persists_and_source_replacement_invalidates(self):
-        with patch('backend.waveform.extract_levels', side_effect=[[0, 50, 255], [7, 8]]) as analyze:
+        with patch('backend.media.waveform.extract_levels', side_effect=[[0, 50, 255], [7, 8]]) as analyze:
             self.assertEqual(self.service.get('track'), [0, 50, 255])
             self.assertEqual(Waveforms(self.lib).get('track'), [0, 50, 255]); self.assertEqual(analyze.call_count, 1)
             self.file.write_bytes(b'replacement')
@@ -37,16 +38,16 @@ class WaveformCacheTests(unittest.TestCase):
     def test_legacy_peak_cache_recomputed(self):
         self.service.root.mkdir(parents=True)
         import json
-        from backend.streaming import fingerprint
+        from backend.media.streaming import fingerprint
         cache = self.service.root / (hashlib.sha256(b'track').hexdigest() + '.json')
         cache.write_text(json.dumps({'source': [str(self.file), fingerprint(self.file)], 'peaks': [255]}))
-        with patch('backend.waveform.extract_levels', return_value=[10, 100]) as analyze:
+        with patch('backend.media.waveform.extract_levels', return_value=[10, 100]) as analyze:
             self.assertEqual(self.service.get('track'), [10, 100]); analyze.assert_called_once()
         self.assertEqual(json.loads(cache.read_text())['levels'], [10, 100])
         self.assertNotIn('peaks', json.loads(cache.read_text()))
 
     def test_cache_corruption_and_busy(self):
-        with patch('backend.waveform.extract_levels', return_value=[0, 255]) as analyze:
+        with patch('backend.media.waveform.extract_levels', return_value=[0, 255]) as analyze:
             self.service.get('track'); cache = next(self.service.root.iterdir()); cache.write_text('{bad')
             with self.service.lock:
                 with self.assertRaises(WaveformBusy): self.service.get('track')
@@ -58,17 +59,17 @@ class WaveformCacheTests(unittest.TestCase):
         self.lib.available = False
         with self.assertRaises(FileNotFoundError): self.service.get('track')
         self.lib.available = True
-        with patch('backend.waveform.extract_levels', side_effect=ValueError('failed')):
+        with patch('backend.media.waveform.extract_levels', side_effect=ValueError('failed')):
             with self.assertRaises(ValueError): self.service.get('track')
         self.assertFalse(self.service.root.exists())
-        with patch('backend.waveform.shutil.which', return_value=None):
+        with patch('backend.media.waveform.shutil.which', return_value=None):
             with self.assertRaises(ValueError): self.service.get('track')
         self.assertFalse(self.service.root.exists())
 
     def test_changed_during_analysis_not_cached(self):
         def analyze(path):
             path.write_bytes(b'changed during analysis'); return [99]
-        with patch('backend.waveform.extract_levels', side_effect=analyze):
+        with patch('backend.media.waveform.extract_levels', side_effect=analyze):
             with self.assertRaises(ValueError): self.service.get('track')
         self.assertFalse(self.service.root.exists())
 

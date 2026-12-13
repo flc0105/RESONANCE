@@ -1,5 +1,5 @@
 """Shared Qobuz product references and response interpretation."""
-from ...sources import qobuz_link_target, qobuz_native_id
+from backend.library.sources import qobuz_link_target, qobuz_native_id
 
 
 def qobuz_album_id(value) -> str:

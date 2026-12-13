@@ -2,41 +2,41 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from backend.library import Library
+from backend.library.service import Library
 
 class ArtistCreditsTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         base=Path(tmp.name);music=base/'music';music.mkdir()
         self.lib=Library(base/'data',base/'config.json')
-        self.lib.set_config({'roots':[{'path':str(music)}], 'artist_rules':{'separators':['、',' & '], 'protected_names':['MYTH & ROID'], 'aliases':{'Jay Chou':'周杰伦'}}})
-        self.root=self.lib.roots()[0]['id']
+        self.lib.settings.set_config({'roots':[{'path':str(music)}], 'artist_rules':{'separators':['、',' & '], 'protected_names':['MYTH & ROID'], 'aliases':{'Jay Chou':'周杰伦'}}})
+        self.root=self.lib.settings.roots()[0]['id']
 
     def add(self,tid,artists,primary=None,available=1):
         tags=[['ARTIST',v] for v in artists]+[['ALBUMARTIST',v] for v in (primary or [])]
-        with self.lib.db() as c:
-            self.lib.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(artists),albumartist=primary[0] if primary else ' / '.join(artists),tags=json.dumps(tags),album_id=tid,album=tid,title=tid,available=available))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(artists),albumartist=primary[0] if primary else ' / '.join(artists),tags=json.dumps(tags),album_id=tid,album=tid,title=tid,available=available))
 
     def test_visible_credits_and_existing_routes(self):
         self.add('one',['Jay Chou、 Aimer','MYTH & ROID','A / B'],['Aimer & MYTH & ROID','Hidden'])
-        track=self.lib.track('one')
-        identities={a['name']:a['id'] for a in self.lib.facets('artist','all')}
+        track=self.lib.queries.track('one')
+        identities={a['name']:a['id'] for a in self.lib.queries.facets('artist','all')}
         for field,names in [('artist',['周杰伦','Aimer','MYTH & ROID','A / B']),('albumartist',['Aimer','MYTH & ROID'])]:
             links=track[field+'_links']
             self.assertEqual(''.join(p['text'] for p in links),track[field])
             self.assertEqual([p['id'] for p in links if 'id' in p],[identities[name] for name in names])
             for p in links:
-                if 'id' in p:self.assertEqual(self.lib.artist_detail(p['id'])['artist']['id'],p['id'])
+                if 'id' in p:self.assertEqual(self.lib.queries.artist_detail(p['id'])['artist']['id'],p['id'])
         self.lib.collections.favorite('one',True)
-        playlist=self.lib.create_playlist('Test');self.lib.add_items(playlist['id'],['one'])
-        for item in [self.lib.tracks()['items'][0],self.lib.tracks(favorite=True)['items'][0],self.lib.playlist(playlist['id'])['items'][0],self.lib.artist_detail(identities['Aimer'])['favorites'][0]]:
+        playlist=self.lib.playlists.create_playlist('Test');self.lib.playlists.add_items(playlist['id'],['one'])
+        for item in [self.lib.queries.tracks()['items'][0],self.lib.queries.tracks(favorite=True)['items'][0],self.lib.playlists.get(playlist['id'])['items'][0],self.lib.queries.artist_detail(identities['Aimer'])['favorites'][0]]:
             self.assertEqual(item['artist_links'],track['artist_links'])
-        self.assertEqual(self.lib.albums()['items'][0]['albumartist_links'],track['albumartist_links'])
-        self.assertEqual(self.lib.artist_credits(['one','missing','one']),[{'id':'one','artist_links':track['artist_links'],'albumartist_links':track['albumartist_links']}])
+        self.assertEqual(self.lib.queries.albums()['items'][0]['albumartist_links'],track['albumartist_links'])
+        self.assertEqual(self.lib.queries.artist_credits(['one','missing','one']),[{'id':'one','artist_links':track['artist_links'],'albumartist_links':track['albumartist_links']}])
 
     def test_literal_and_multivalue_same_display(self):
         self.add('one',['A / B']);self.add('two',['A','B'])
-        a,b=(self.lib.track(id) for id in ['one','two'])
+        a,b=(self.lib.queries.track(id) for id in ['one','two'])
         self.assertEqual(a['artist'],b['artist'])
         self.assertEqual(len(a['artist_links']),1)
         self.assertEqual(len(b['artist_links']),3)
@@ -44,11 +44,11 @@ class ArtistCreditsTests(unittest.TestCase):
 
     def test_unavailable_and_rule_rebuild(self):
         self.add('one',['Jay Chou']);self.add('two',['Other']);self.add('missing',['Gone'],available=0)
-        old=self.lib.artist_credits(['one'])[0]['artist_links'][0]['id']
-        other=self.lib.track('two')['artist_links'][0]['id']
-        self.lib.set_config(dict(self.lib.config(),artist_rules={'aliases':{'Jay Chou':'Other'}}))
+        old=self.lib.queries.artist_credits(['one'])[0]['artist_links'][0]['id']
+        other=self.lib.queries.track('two')['artist_links'][0]['id']
+        self.lib.settings.set_config(dict(self.lib.settings.config(),artist_rules={'aliases':{'Jay Chou':'Other'}}))
         self.assertNotEqual(old,other)
-        self.assertEqual(self.lib.artist_credits(['one'])[0]['artist_links'],[{'text':'Jay Chou','id':other}])
-        self.assertEqual(self.lib.artist_credits(['missing'])[0]['artist_links'],[])
+        self.assertEqual(self.lib.queries.artist_credits(['one'])[0]['artist_links'],[{'text':'Jay Chou','id':other}])
+        self.assertEqual(self.lib.queries.artist_credits(['missing'])[0]['artist_links'],[])
         for ids in [[],[1],['']*501,['x'*129],None]:
-            with self.assertRaises(ValueError):self.lib.artist_credits(ids)
+            with self.assertRaises(ValueError):self.lib.queries.artist_credits(ids)

@@ -6,10 +6,10 @@ import os
 import secrets
 import shutil
 import subprocess
-from ...flac.reader import read,tags,streaminfo,block_summary,picture,Conflict,stat_key,digest,track_snapshot
+from backend.media.flac.reader import read, tags, streaminfo, block_summary, picture, Conflict, stat_key, digest, track_snapshot
 from .writer import plan,stage,frame_hash,validate_editable
-from ...artwork import folder_candidates
-from ...media_paths import hidden_media_path
+from backend.media.artwork import folder_candidates
+from backend.library.paths import hidden_media_path
 from PIL import Image
 from io import BytesIO
 
@@ -20,13 +20,13 @@ class Manager:
         validate_editable(snapshot)
         return t, snapshot
     def files(self,scope,id=None,album=None,root=None,folder=None):
-        if scope=='track': rows=[self.lib.track(id)]
+        if scope=='track': rows=[self.lib.queries.track(id)]
         elif scope in ('album','folder'):
             if scope=='album' and not album or scope=='folder' and (not root or folder is None): raise ValueError('Missing selection')
             args={'album':album} if scope=='album' else {'root':root,'folder':folder}
             rows=[]; offset=0
             while True:
-                p=self.lib.tracks(**args,limit=1000,offset=offset); rows+=p['items']; offset+=len(p['items'])
+                p=self.lib.queries.tracks(**args,limit=1000,offset=offset); rows+=p['items']; offset+=len(p['items'])
                 if offset>=p['total'] or not p['items']: break
         else: raise ValueError('Invalid scope')
         return [dict(id=t['id'],rel=t['rel'],title=t['title'],source=t['source'],bits=t['bits'],rate=t['rate']) for t in rows if t['codec']=='FLAC' and t['available'] and not hidden_media_path(t['rel'])]
@@ -124,8 +124,8 @@ class Manager:
                 except (OSError,ValueError) as e:
                     failure=f'{t["rel"]}: {e}'; break
                 try:
-                    row=self.lib.read_track(s.path,self.lib.get_root(t['root']),t['rel'],s.path.stat())
-                    with self.lib.db() as c: self.lib.index_track(c,row)
+                    row=self.lib.indexer.read_track(s.path,self.lib.settings.get_root(t['root']),t['rel'],s.path.stat())
+                    with self.lib.database.connect() as c: self.lib.indexer.index_track(c,row)
                 except Exception as e:
                     warnings.append(f'{t["rel"]}: saved, index refresh failed; rescan ({e})')
             return {'saved':saved,'failure':failure,'warnings':warnings,'not_saved':[t['id'] for t,_,_,_ in staged if t['id'] not in {r['id'] for r in saved}]}

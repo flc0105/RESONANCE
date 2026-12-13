@@ -12,8 +12,8 @@ from backend.extensions.catalog.qobuz import audio_spec
 from backend.extensions.catalog.metadata import OnlineMetadata
 from backend.extensions.catalog.registry import preset_registry
 from backend.extensions.catalog.release_match import product_match
-from backend.library import Library
-from backend.sources import MORA_ISRC, qobuz_tag_id
+from backend.library.service import Library
+from backend.library.sources import MORA_ISRC, qobuz_tag_id
 from test_qobuz_metadata import CFG, AID, URL
 
 ISRC1 = 'JPABC2300001'
@@ -333,7 +333,7 @@ class ProductDetailsTests(unittest.TestCase):
     def test_installed_provider_previews_and_cache_do_not_need_shipped_presets(self):
         from backend.extensions.catalog import registry
         from backend.extensions.catalog.identifiers import cache_key
-        from backend.library import Library
+        from backend.library.service import Library
         with tempfile.TemporaryDirectory() as directory:
             base=Path(directory)
             library=Library(base/'data',base/'config.json')

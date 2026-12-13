@@ -1,8 +1,8 @@
 """Preview and fill only missing metadata using confirmed, cached catalog products."""
 import hashlib
 import json
-from ... import album_meta, track_meta, effective_metadata
-from ...metadata_contract import TAG_SOURCE, TAG_RECOMMENDATIONS
+from backend.metadata import album as album_meta, track as track_meta, effective as effective_metadata
+from backend.metadata.contract import TAG_SOURCE, TAG_RECOMMENDATIONS
 from ..catalog.track_credits import TRACK_FIELDS, cached_isrc_comparison
 from ..catalog.product_facts import ProductFacts
 from ..catalog.handlers import metadata_capability
@@ -249,7 +249,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
 def list_albums(service, params):
     fields = selection({})
     profile = service.policy()
-    with service.library.db() as c:
+    with service.library.database.connect() as c:
         c.execute('BEGIN')
         ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
         albums = []
@@ -264,7 +264,7 @@ def list_albums(service, params):
     for album in albums:
         for p in stored_providers:
             album['status'].setdefault(p, 'unbound')
-    return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.roots()],
+    return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.settings.roots()],
             'profile': profile, 'providerDetails':details}
 
 
@@ -274,7 +274,7 @@ def preview(service, params):
         raise ValueError('请选择专辑')
     fields = selection(params)
     profile = service.policy()
-    with service.library.db() as c:
+    with service.library.database.connect() as c:
         c.execute('BEGIN')
         plan = plan_album(service, c, aid, fields, profile)
     return dict(plan, signature=signature({k:v for k,v in plan.items() if k not in ('originalProductDifferences', 'originalProductErrors')}))
@@ -290,7 +290,7 @@ def apply(service, params):
         raise ValueError('写入范围超出预览')
     # BEGIN IMMEDIATE prevents another writer from changing metadata, bindings or
     # cache snapshots between the verification and commit. Catalog reads never write.
-    with service.library.lock, service.lock, service.library.db() as c:
+    with service.library.lock, service.lock, service.library.database.connect() as c:
         c.execute('BEGIN IMMEDIATE')
         profile = service.policy()
         plan = plan_album(service, c, aid, fields, profile, compare_original=False)

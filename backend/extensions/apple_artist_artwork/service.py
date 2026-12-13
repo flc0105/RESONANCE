@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from PIL import Image
-from ...artist_artwork import MAX_BYTES, MAX_PIXELS
+from backend.media.artist_artwork import MAX_BYTES, MAX_PIXELS
 
 from ..apple_catalog import AppleCatalog, BASE, Page, country_code, fetch
 SUFFIX = re.compile(r'/(?:\{w\}|\d+)x(?:\{h\}|\d+)[a-zA-Z0-9_-]*\.(?:jpg|jpeg|png|webp|avif)$', re.I)
@@ -188,7 +188,7 @@ class AppleArtistArtwork(AppleCatalog):
                 raise ValueError('Apple Music artwork unavailable') from e
 
     def local_artist(self, artist):
-        with self.library.db() as c:
+        with self.library.database.connect() as c:
             return int(self.library.artists.require(c, artist)['id'])
 
     def preview(self, params):

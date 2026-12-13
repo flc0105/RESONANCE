@@ -5,8 +5,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from backend.library import Library
-from backend.streaming import Streaming, PROFILES, probe, plan
+from backend.library.service import Library
+from backend.media.streaming import Streaming, PROFILES, probe, plan
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg and FFprobe required')
 class StreamingTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class StreamingTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         base=Path(self.tmp.name);music=base/'music';music.mkdir();self.file=music/'test.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=3:sample_rate=96000','-ac','2','-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(self.file)],check=True)
-        self.lib=Library(base/'data',base/'data/config.json');self.lib.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scan();self.track=self.lib.tracks()['items'][0]
+        self.lib=Library(base/'data',base/'data/config.json');self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan();self.track=self.lib.queries.tracks()['items'][0]
         self.service=Streaming(self.lib);self.addCleanup(self.service.close)
     def wait(self,r):
         deadline=time.monotonic()+30
@@ -47,13 +47,13 @@ class StreamingTests(unittest.TestCase):
         a=self.service.prepare(self.track['id'],'aac128',False);b=self.service.prepare(self.track['id'],'aac128');self.assertEqual(a['key'],b['key']);self.wait(b);self.assertEqual(self.service.stats()['files'],1)
     def test_original_without_ffmpeg(self):
         from unittest.mock import patch
-        with patch('backend.streaming.shutil.which',return_value=None):
+        with patch('backend.media.streaming.shutil.which',return_value=None):
             self.assertEqual(self.service.prepare(self.track['id'],'original')['mode'],'direct')
             with self.assertRaises(ValueError):self.service.prepare(self.track['id'],'aac256')
     def test_settings_defaults(self):
-        cfg=self.lib.config();self.assertEqual(cfg['streaming']['default_quality'],'original');cfg['streaming']['default_quality']='aac256';self.lib.set_config(cfg);self.assertEqual(self.lib.config()['streaming']['default_quality'],'aac256')
+        cfg=self.lib.settings.config();self.assertEqual(cfg['streaming']['default_quality'],'original');cfg['streaming']['default_quality']='aac256';self.lib.settings.set_config(cfg);self.assertEqual(self.lib.settings.config()['streaming']['default_quality'],'aac256')
         cfg['streaming']['max_cache_mib']=1
-        with self.assertRaises(ValueError):self.lib.set_config(cfg)
+        with self.assertRaises(ValueError):self.lib.settings.set_config(cfg)
     def test_high_rate_cap_and_source_replacement(self):
         # Above 96 kHz actually invokes a conversion, not just a renamed profile.
         subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=duration=2:sample_rate=192000','-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(self.file)],check=True)

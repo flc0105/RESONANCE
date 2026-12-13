@@ -4,12 +4,12 @@ from collections import defaultdict
 from threading import RLock
 from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
-from ...library import atomic_json
-from ...local_music import LocalRelease
-from ...metadata_contract import TAG_SOURCE, TAG_FIELDS
-from ...effective_metadata import album_tags, track_tags
-from ...album_meta import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
-from ...track_meta import album_rows, FIELDS as TRACK_META_FIELDS
+from backend.core.json_store import atomic_json
+from backend.library.local_music import LocalRelease
+from backend.metadata.contract import TAG_SOURCE, TAG_FIELDS
+from backend.metadata.effective import album_tags, track_tags
+from backend.metadata.album import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
+from backend.metadata.track import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.product_facts import ProductFacts
 from ..catalog.contracts import MetadataAction
@@ -103,7 +103,7 @@ class MetadataManager:
         album_id=params.get('albumId')
         if not isinstance(album_id,str) or not album_id:
             raise ValueError('请选择专辑')
-        with self.library.db() as c:
+        with self.library.database.connect() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
             rows=c.execute("SELECT id,source,albumartist,album,title,artist,date,disc,track,duration,codec,bits,rate,channels,bitrate,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
@@ -140,7 +140,7 @@ class MetadataManager:
         if not isinstance(changes, dict) or not changes:
             raise ValueError('无效平台商品关联')
         registry = self.metadata.registry
-        with self.library.db() as c:
+        with self.library.database.connect() as c:
             current = identifiers_for(c, album_id)
         additions = {p: ref for p, ref in changes.items() if ref is not None}
         removals = {p: None for p, ref in changes.items() if ref is None}
@@ -180,7 +180,7 @@ class MetadataManager:
             return wire_results(self.tag_candidate(field, self.tag_values(scope, local['trackRows']), local['trackRows']))
         product = ProductFacts(self.metadata.registry.get(params['provider']))
         result = self._fetch(params, self.metadata_context(params, include_tracks=True), product=product)
-        with self.library.db() as c:
+        with self.library.database.connect() as c:
             result.update(isrc_preview(self.metadata, params['provider'], result,
                                        album_rows(c, params['albumId']), product=product))
         return wire_results(result)
@@ -199,7 +199,7 @@ class MetadataManager:
                     if origin=='online': result['cacheOrigin']='online'
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError) as exc:
                     resource_error=failure(exc)
-            with self.library.db() as c:
+            with self.library.database.connect() as c:
                 rows=album_rows(c,params.get('albumId'))
                 credits=match_track_metadata(provider,result,rows,self.library.artists.rules.protected,field=field,registry=registry,resource=resource,product=product)
                 if resource_error:
@@ -402,7 +402,7 @@ class MetadataManager:
                 used.add(result['source'])
         conflicts = []
         if used:
-            with self.library.db() as c:
+            with self.library.database.connect() as c:
                 rows = album_rows(c, params['albumId'])
             for provider, candidate in resolved.items():
                 if provider in used:

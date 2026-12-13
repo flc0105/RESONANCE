@@ -8,8 +8,8 @@ from unittest.mock import patch
 from backend.extensions.catalog import mora
 from backend.extensions.catalog.contracts import ProductMatch
 from backend.extensions.online_metadata_manager.service import MetadataManager
-from backend.library import Library
-from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+from backend.library.service import Library
+from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
 
 
 TITLE = 'おもかげ (produced by Vaundy)'
@@ -182,8 +182,8 @@ class MoraCatalogTests(unittest.TestCase):
             lib = Library(data_dir, data_dir/'config.json')
             row = dict(local_row(), id='local', root='root', rel='local.flac', album_id='album',
                        album=TITLE, artist=ARTIST, albumartist=ARTIST, disc=1, track=1, available=1, search=TITLE)
-            with lib.db() as c:
-                lib.index_track(c, row)
+            with lib.database.connect() as c:
+                lib.indexer.index_track(c, row)
             service = MetadataManager(lib)
             request = dict(albumId='album', field='identifiers', provider='mora', keyword=TITLE)
             self.assertNotIn('trackRows', service.metadata_context(request))

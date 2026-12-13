@@ -5,8 +5,8 @@ import re
 from enum import Enum
 from pathlib import Path
 from .handlers import resolve_handler, metadata_capability
-from ...album_meta import FIELDS as ALBUM_FIELDS
-from ...track_meta import FIELDS as TRACK_FIELDS
+from backend.metadata.album import FIELDS as ALBUM_FIELDS
+from backend.metadata.track import FIELDS as TRACK_FIELDS
 
 PRESETS = Path(__file__).with_name('presets')
 ID = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')

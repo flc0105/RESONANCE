@@ -3,7 +3,7 @@ import json
 import logging
 from collections import Counter
 from threading import Condition, Lock
-from ..library import atomic_json
+from backend.core.json_store import atomic_json
 
 
 class ExtensionState:
