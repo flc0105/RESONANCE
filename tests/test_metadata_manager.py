@@ -6,7 +6,8 @@ from unittest.mock import patch
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import normalize_links
 from backend.library.service import Library
-from backend.metadata.album import save_meta, get_meta, identifiers_for, relocate_meta
+from backend.metadata.album import save_meta, relocate_meta
+from backend.metadata.repository import get_meta, identifiers_for
 from backend.extensions.online_metadata_manager.service import MetadataManager, POLICY_PRESET
 from backend.extensions.metadata_cache import MetadataCache
 

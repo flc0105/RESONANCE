@@ -1,31 +1,37 @@
 """Cross-domain library discovery, source facets and statistics."""
+from backend.library.artists import repository as artist_repo
 from backend.core.text import norm
-from backend.library.indexes import genres as genre_index
-from backend.library.tracks.repository import RELATED_COUNT, track_order
+from backend.library.indexes.genres import service as genre_index
+from backend.library.indexes.genres import repository as genre_repo
+from backend.library.discovery import repository as repo
 
 
 class LibraryDiscovery:
-    def __init__(self,library):
-        self.library=library
+    def __init__(self, database, settings, artists, albums, tracks, artist_artwork):
+        self.database = database
+        self.settings = settings
+        self.artists = artists
+        self.albums = albums
+        self.tracks = tracks
+        self.artist_artwork = artist_artwork
 
     def genres(self, key=None, scope='albums', limit=100, offset=0, sort=''):
         if scope not in ('albums','tracks'):
             raise ValueError('Invalid genre scope')
-        with self.library.database.connect() as c:
+        with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            genre_index.refresh(c, self.library.artists.rules.protected)
-            listing = genre_index.list_genres(c)
+            genre_index.refresh(c, self.artists.rules.protected)
+            listing = genre_repo.list_genres(c)
             if key is None:
                 return listing
             genre = next((g for g in listing if g['id']==key), None)
             if genre is None:
                 raise KeyError('Genre not found')
             if scope == 'albums':
-                result = self.library.albums.album_page(c, 'available=1 AND album_id IN (SELECT album_id FROM album_genres WHERE genre_key=?)', [key], limit, offset, sort)
+                result = self.albums.album_page(c, 'available=1 AND album_id IN (SELECT album_id FROM album_genres WHERE genre_key=?)', [key], limit, offset, sort)
             else:
-                where = 'available=1 AND id IN (SELECT track_id FROM track_genres WHERE genre_key=?)'
-                rows = c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+track_order(sort)+' LIMIT ? OFFSET ?', (key,limit,offset)).fetchall()
-                result = {'items':self.library.tracks.public_tracks(c,rows), 'total':genre['tracks']}
+                rows = repo.genre_tracks(c, key, sort, limit, offset)
+                result = {'items':self.tracks.public_tracks(c,rows), 'total':genre['tracks']}
             return dict(result, genre=genre)
 
 
@@ -41,24 +47,24 @@ class LibraryDiscovery:
         if not keyword:
             result={kind:{'items':[],'total':0} for kind in wanted}
         else:
-            from backend.library.search import GlobalSearch
-            with self.library.database.connect() as c:
+            from backend.library.discovery.search import GlobalSearch
+            with self.database.connect() as c:
                 c.execute('BEGIN')
-                search=GlobalSearch(self.library,c,keyword,norm)
+                search=GlobalSearch(self.artists,self.albums,self.tracks,self.artist_artwork,c,keyword,norm)
                 result={kind:search.page(kind,{'artists':6,'albums':6,'tracks':10}[kind] if category=='all' else limit,
                                          0 if category=='all' else offset) for kind in wanted}
         return result if category=='all' else result[category]
 
 
     def stats(self):
-        with self.library.database.connect() as c:
+        with self.database.connect() as c:
             c.execute('BEGIN')
-            d=dict(c.execute('SELECT count(*) AS tracks,(SELECT count(*) FROM albums WHERE added_at IS NOT NULL) AS albums,sum(duration) AS duration FROM tracks WHERE available=1').fetchone())
-            d['artists']=self.library.artists.count(c)
-            d['created_at']=c.execute('SELECT created_at FROM library WHERE id=1').fetchone()[0]
-        return dict(d,roots=self.library.settings.roots())
+            d=dict(repo.stats(c))
+            d['artists']=artist_repo.count(c)
+            d['created_at']=repo.created_at(c)
+        return dict(d,roots=self.settings.roots())
 
 
     def sources(self):
-        with self.library.database.connect() as c:
-            return [dict(x) for x in c.execute('SELECT source AS name,count(*) AS count,max(cover) AS cover FROM tracks WHERE available=1 GROUP BY source ORDER BY source COLLATE NOCASE')]
+        with self.database.connect() as c:
+            return [dict(x) for x in repo.sources(c)]

@@ -1,4 +1,6 @@
 """Library settings, root resolution and atomic configuration changes."""
+from backend.library.tracks import repository as tracks_repo
+from backend.library.artists import repository as artist_repo
 import json
 from pathlib import Path
 from backend.core.identity import ident
@@ -6,7 +8,7 @@ from backend.core.json_store import atomic_json
 from backend.library.paths import safe_path
 from backend.media.streaming import settings as streaming_settings
 from backend.library.artists.rules import ArtistRules, name_key
-from backend.library.indexes import composers as composer_index
+from backend.library.indexes.composers import service as composer_index
 
 
 class LibrarySettings:
@@ -56,8 +58,7 @@ class LibrarySettings:
                         c.rollback()
                         return pending
                     self.library.artists.apply_rules(c,rules,plan)
-                if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
-                else: c.execute('UPDATE tracks SET available=0')
+                tracks_repo.apply_configured_roots(c, ids)
                 self._commit_config(c,out)
             self.library.artists.rules=rules
         return out
@@ -87,7 +88,7 @@ class LibrarySettings:
                 name=artist['name']
                 current=self.library.artists.rules
                 composer_index.refresh(c,self.library.artists)
-                if current.canonical(name)!=name or not (self.library.artists.facets(c,'all',identity) or self.library.artists.facets(c,'composer',identity)):
+                if current.canonical(name)!=name or not (artist_repo.facets(c,'all',identity) or artist_repo.facets(c,'composer',identity)):
                     raise KeyError('Artist not found')
                 other={alias:target for alias,target in current.aliases.items() if target!=name}
                 conflicts={name_key(alias):target for alias,target in other.items()}
@@ -96,7 +97,7 @@ class LibrarySettings:
                     if alias==name: raise ValueError('别名不能与艺术家名称相同')
                     if key in conflicts:
                         raise ValueError(f'别名 {alias} 已归属于 {conflicts[key]}')
-                    if key in {name_key(target) for target in other.values()} and not any(name_key(r[0])==key for r in c.execute('SELECT name FROM artists')):
+                    if key in {name_key(target) for target in other.values()} and not any(name_key(r[0])==key for r in artist_repo.names(c)):
                         raise ValueError(f'名称 {alias} 仍是其他别名的归并目标')
                 rules=ArtistRules(dict(config['artist_rules'],aliases={**other,**dict.fromkeys(aliases,name)}))
                 if rules.config!=current.config:
@@ -108,7 +109,7 @@ class LibrarySettings:
                     composer_index.refresh(c,self.library.artists,rules)
                     config['artist_rules']=rules.config
                     self._commit_config(c,config)
-                active=bool(self.library.artists.facets(c,'all',identity) or self.library.artists.facets(c,'composer',identity))
+                active=bool(artist_repo.facets(c,'all',identity) or artist_repo.facets(c,'composer',identity))
             self.library.artists.rules=rules
             return {'aliases':rules.aliases_for(name),'active':active}
         finally:

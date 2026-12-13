@@ -1,6 +1,6 @@
 """Playlist persistence and transaction boundaries."""
 
-from backend.collections.references import PersonalReferences
+from backend.collections.references import transfer_track_data
 import ast
 import sqlite3
 import tempfile
@@ -69,7 +69,7 @@ class PlaylistLayerTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in self.playlists.get(pid)['items']], ['b', 'a', 'c'])
         with self.lib.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            PersonalReferences.transfer_track_data(c, 'a', 'b', None)
+            transfer_track_data(c, 'a', 'b', None)
         self.assertEqual([(r['id'], r['item_id']) for r in self.playlists.get(pid)['items']], [('b', ids['b']), ('c', ids['c'])])
         self.playlists.remove_item(pid, ids['c'])
         self.playlists.rename_playlist(pid, 'Renamed')

@@ -1,4 +1,6 @@
 """Preview and fill only missing metadata using confirmed, cached catalog products."""
+from backend.library.albums import repository as album_repo
+from backend.metadata import repository as metadata_repo
 import hashlib
 import json
 from backend.metadata import album as album_meta, track as track_meta, effective as effective_metadata
@@ -56,9 +58,9 @@ def isrc_diagnostics(rows, overlays, provider_values):
 
 def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_original=True, include_saved_result=False):
     rows = track_meta.album_rows(c, aid)
-    album = album_meta.get_meta(c, aid)
+    album = metadata_repo.get_meta(c, aid)
     registry = service.metadata.registry
-    identifiers = album_meta.identifiers_for(c, aid)
+    identifiers = metadata_repo.identifiers_for(c, aid)
     links = {p:ref for p,ref in links_from_identifiers(identifiers, registry).items()
              if not registry.is_supplemental(p)}
     stored_only = {p:record for p,record in identifiers.items() if p not in registry.configs}
@@ -68,7 +70,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
     unavailable_sources = stored_only.keys() & policy_sources
     effective_album = effective_metadata.album(c, aid, rows, album)['meta']
     protected = service.library.artists.rules.protected
-    overlays = track_meta.overlays_for(c, rows)
+    overlays = metadata_repo.overlays_for(c, rows)
     effective_tracks = {}
     for row in rows:
         overlay = overlays.get(row['id'], {'meta': {}, 'sources': {}})
@@ -251,7 +253,7 @@ def list_albums(service, params):
     profile = service.policy()
     with service.library.database.connect() as c:
         c.execute('BEGIN')
-        ids = [r[0] for r in c.execute('SELECT album_id FROM tracks WHERE available=1 AND album_id IS NOT NULL GROUP BY album_id ORDER BY min(albumartist) COLLATE NOCASE,min(album) COLLATE NOCASE,album_id')]
+        ids = album_repo.indexed_album_ids(c)
         albums = []
         for aid in ids:
             data = plan_album(service, c, aid, fields, profile, compare_isrc=False, include_saved_result=True)
@@ -299,7 +301,7 @@ def apply(service, params):
         used = {w['source'] for w in plan['writes'] if w['field'] in selected[w['scope']]}
         if any(row['provider'] in used for row in plan['isrcConflicts']) and params.get('confirmIsrc') is not True:
             raise ValueError('ISRC 不一致，请确认后写入')
-        album = album_meta.get_meta(c, aid)
+        album = metadata_repo.get_meta(c, aid)
         changes = {}
         counts = {s: 0 for s in fields}
         for w in plan['writes']:
@@ -311,12 +313,12 @@ def apply(service, params):
             else:
                 tid = w['trackId']
                 if tid not in changes:
-                    changes[tid] = track_meta.saved(c, tid)
+                    changes[tid] = metadata_repo.saved(c, tid)
                 overlay = changes[tid]
             overlay['meta'][w['field']] = w['value']
             overlay['sources'][w['field']] = w['source']
         if counts['album']:
-            album_meta.put(c, aid, album['meta'], album['sources'], album_meta.identifiers_for(c, aid))
+            album_meta.put(c, aid, album['meta'], album['sources'], metadata_repo.identifiers_for(c, aid))
         if changes:
             track_meta.save_changes(c, aid, [dict(id=tid, **overlay) for tid, overlay in changes.items()], service.library.artists.rules.protected)
     return {'albumId': aid, 'counts': counts}

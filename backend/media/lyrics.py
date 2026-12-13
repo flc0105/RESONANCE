@@ -1,4 +1,6 @@
 """Local same-file bilingual LRC resolver. Never writes sidecars."""
+from backend.media import lyric_repository as repo
+from backend.library.tracks import repository as tracks_repo
 import re, unicodedata
 from pathlib import Path
 from backend.core.text import norm
@@ -38,7 +40,7 @@ def lyric_filename(artist,title):
 def local_identity(library,id):
     t=library.tracks.track(id)
     with library.database.connect() as c:
-        artist=c.execute('SELECT lyrics_artist FROM tracks WHERE id=?',(id,)).fetchone()[0]
+        artist=tracks_repo.lyrics_artist(c, id)
     return artist or t['artist'],t['title']
 
 def matched_file(library,id):
@@ -63,7 +65,7 @@ def read_lrc(f):
 
 def lyric_offset(library, id):
     with library.database.connect() as c:
-        row = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (id,)).fetchone()
+        row = repo.offset_row(c, id)
     return row[0] if row else 0
 
 
@@ -73,12 +75,11 @@ def save_lyric_offset(library, id, offset_ms):
         raise ValueError('offset_ms must be a safe integer')
     with library.database.connect() as c:
         c.execute('BEGIN IMMEDIATE')
-        if not c.execute('SELECT 1 FROM tracks WHERE id=?',(id,)).fetchone(): raise KeyError('Track not found')
+        if not tracks_repo.get(c, id): raise KeyError('Track not found')
         if offset_ms:
-            c.execute('INSERT INTO lyric_offsets(track_id,offset_ms) VALUES(?,?) '
-                      'ON CONFLICT(track_id) DO UPDATE SET offset_ms=excluded.offset_ms', (id, offset_ms))
+            repo.upsert_offset(c, id, offset_ms)
         else:
-            c.execute('DELETE FROM lyric_offsets WHERE track_id=?', (id,))
+            repo.delete_offset(c, id)
     return {'offset_ms': offset_ms}
 
 

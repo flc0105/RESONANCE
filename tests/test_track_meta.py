@@ -8,7 +8,8 @@ from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.metadata.album import save_meta
 from backend.library.service import Library
-from backend.metadata.track import album_tracks, credit_values, split_credit_names, saved, transfer
+from backend.metadata.track import album_tracks, credit_values, split_credit_names, transfer
+from backend.metadata.repository import saved
 from backend.metadata.effective import track_tags
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.catalog.track_credits import match as _match
@@ -448,7 +449,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual([r['lyricist'] for r in result['results']['lyricist']['trackCredits']],[['Writer'],[]])
             self.assertEqual(result['results']['track_genre']['trackCredits'][1]['genre'],['Rock','Music'])
             mora_fetch.assert_called_once();qobuz_fetch.assert_called_once();self.assertEqual(apple_fetch.call_count,2)
-        from backend.metadata.album import get_meta
+        from backend.metadata.repository import get_meta
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Old'})
             self.assertEqual(saved(c,'a')['meta']['composer'],['Old'])
@@ -520,7 +521,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual({c.args[0]['provider'] for c in candidate.call_args_list},{'apple','mora'})
             self.assertEqual(set(result['missing']),{'description','release_date','copyright','genre','record_label','release_type'})
             with self.assertRaises(ValueError):svc.batch_metadata({'albumId':'album','scope':'invalid'})
-        from backend.metadata.album import get_meta
+        from backend.metadata.repository import get_meta
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep'})
             self.assertEqual(set(links_for(c,'album', registry_for(self.lib.data))),{'apple','mora'})
@@ -808,7 +809,7 @@ class TrackMetaTests(unittest.TestCase):
         from backend.library.sources import MORA_ISRC
         from backend.metadata.track import isrc_tags
         from backend.extensions.catalog.identifiers import cache_key
-        from backend.metadata.album import get_meta
+        from backend.metadata.repository import get_meta
         svc = MetadataManager(self.lib)
         mora_url = 'https://mora.jp/package/123/CAT/'
         with self.lib.database.connect() as c:

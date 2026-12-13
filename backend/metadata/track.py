@@ -1,5 +1,6 @@
 """Shared per-track metadata overlay; the original tags remain read-only."""
-import json
+from backend.metadata import repository as repo
+from backend.library.tracks import repository as tracks_repo
 import re
 from backend.library.artists.rules import ArtistRules, name_key
 from backend.media.audio_info import row_tag_fields
@@ -77,34 +78,19 @@ def split_credit_names(value, protected=()):
     return credit_values(rules.split(value))
 
 
-def saved(c, track_id):
-    row = c.execute('SELECT meta,sources FROM track_meta WHERE track_id=?', (track_id,)).fetchone()
-    return {k: json.loads(row[k]) for k in ('meta', 'sources')} if row else {'meta': {}, 'sources': {}}
-
-
 def effective(row, overlay, protected=()):
     from backend.metadata.effective import track
     return track(row, overlay, protected)
 
 
-def overlays_for(c, rows):
-    ids = [r['id'] for r in rows]
-    overlays = {}
-    for start in range(0, len(ids), 500):
-        batch = ids[start:start+500]
-        for row in c.execute('SELECT * FROM track_meta WHERE track_id IN ('+','.join('?' for _ in batch)+')', batch):
-            overlays[row['track_id']] = {k: json.loads(row[k]) for k in ('meta', 'sources')}
-    return overlays
-
-
 def for_rows(c, rows, protected=()):
     rows = list(rows)
-    overlays = overlays_for(c, rows)
+    overlays = repo.overlays_for(c, rows)
     return {r['id']: effective(r, overlays.get(r['id'], {'meta': {}, 'sources': {}}), protected) for r in rows}
 
 
 def album_rows(c, album_id):
-    rows = c.execute('SELECT * FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel,id', (album_id,)).fetchall()
+    rows = tracks_repo.available_album_rows(c, album_id)
     if not rows:
         raise KeyError('专辑不存在')
     return rows
@@ -114,7 +100,7 @@ def album_tracks(library, album_id):
     with library.database.connect() as c:
         c.execute('BEGIN')
         rows = album_rows(c, album_id)
-        overlays = overlays_for(c, rows)
+        overlays = repo.overlays_for(c, rows)
         from backend.metadata.effective import track_tags, resolve
         result = []
         for r in rows:
@@ -127,10 +113,9 @@ def album_tracks(library, album_id):
 
 def put(c, track_id, overlay):
     if not overlay['meta']:
-        c.execute('DELETE FROM track_meta WHERE track_id=?', (track_id,))
+        repo.delete_track(c, track_id)
     else:
-        c.execute('INSERT INTO track_meta(track_id,meta,sources) VALUES(?,?,?) ON CONFLICT(track_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources',
-                  (track_id, json.dumps(overlay['meta'], ensure_ascii=False), json.dumps(overlay['sources'], ensure_ascii=False)))
+        repo.upsert_track(c, track_id, overlay)
 
 
 def save_changes(c, album_id, changes, protected=()):
@@ -159,7 +144,7 @@ def save_changes(c, album_id, changes, protected=()):
                 raise ValueError('无效曲目元数据来源')
             if field not in TAG_RECOMMENDATIONS:
                 if previous is None:
-                    previous = saved(c, tid)
+                    previous = repo.saved(c, tid)
                 if previous['sources'].get(field) == TAG_SOURCE and previous['meta'].get(field) == meta[field]:
                     continue
                 from backend.metadata.effective import track_tags
@@ -195,5 +180,5 @@ def transfer_values(a,b,choice=None):
 def transfer(c, old, target, choice=None, discard=()):
     if old == target:
         return
-    put(c,target,transfer_values(saved(c,old),saved(c,target),choice))
-    c.execute('DELETE FROM track_meta WHERE track_id=?', (old,))
+    put(c,target,transfer_values(repo.saved(c,old),repo.saved(c,target),choice))
+    repo.delete_track(c, old)

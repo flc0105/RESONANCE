@@ -1,4 +1,5 @@
-from backend.collections.references import PersonalReferences
+from backend.collections import reference_repository as references
+from backend.collections.references import transfer_track_data
 from listening_fixture import segment
 import tempfile, unittest, uuid
 from pathlib import Path
@@ -94,9 +95,9 @@ class CollectionsTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],1)
             self.assertEqual(c.execute('SELECT listened FROM play_events').fetchone()[0],12)
-            PersonalReferences.transfer_track_data(c,'a','c',None)
+            transfer_track_data(c,'a','c',None)
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],1)
-            PersonalReferences.remove_track_data(c,['c'])
+            references.remove_track_data(c,['c'])
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],0)
         for invalid in ({**first,'start':first['end']},{**first,'seconds':float('nan')},{**first,'end':time.time()+1000}):
             with self.assertRaises(ValueError):self.lib.listening.record('a',key,[invalid])

@@ -1,4 +1,5 @@
 """Artist identity and derived track membership."""
+from backend.library.tracks import repository as tracks_repo
 import json
 from backend.core.identity import ident
 from backend.library.artists.rules import ArtistRules, name_key, parse_artist_id
@@ -6,10 +7,10 @@ from backend.library.artists.schema import ARTIST_SCHEMA
 from backend.library.artists import repository as repo
 
 class ArtistIndex:
-    def __init__(self, library, rules):
-        self.library = library
+    def __init__(self, database, rules):
+        self.database = database
         self.rules = rules
-        with library.database.connect() as c:
+        with database.connect() as c:
             c.executescript(ARTIST_SCHEMA)
             # Rebuild from the authoritative settings at startup, including interrupted saves.
             self.rebuild(c, rules)
@@ -74,15 +75,7 @@ class ArtistIndex:
             for table, primary, field in (('track_artists', False, 'artist_links'),
                                           ('primary_track_artists', True, 'albumartist_links')):
                 members = {}
-                placeholders = ','.join('?' for _ in batch)
-                for row in c.execute(f"""SELECT m.track_id,a.name,a.id FROM {table} m
-                    JOIN artists a ON a.id=m.artist_id JOIN tracks t ON t.id=m.track_id
-                    WHERE m.track_id IN ({placeholders}) AND (t.available=1 OR EXISTS (
-                      SELECT 1 FROM track_artists x JOIN tracks live ON live.id=x.track_id
-                      WHERE x.artist_id=a.id AND live.available=1
-                      UNION ALL
-                      SELECT 1 FROM primary_track_artists x JOIN tracks live ON live.id=x.track_id
-                      WHERE x.artist_id=a.id AND live.available=1))""", list(batch)):
+                for row in repo.credit_members(c, table, batch):
                     members.setdefault(row['track_id'], {})[row['name']] = row['id']
                 for tid, track in batch.items():
                     result.setdefault(tid, {})[field] = self.credit_parts(track, primary, members.get(tid, {}))
@@ -93,43 +86,22 @@ class ArtistIndex:
         c.create_function('search_rank', 1, rank, deterministic=True)
         c.create_function('artist_search_rank', 1, artist_rank, deterministic=True)
 
-    @staticmethod
-    def member_match(table):
-        # Membership table names are internal constants at the call sites.
-        return f'''EXISTS (SELECT 1 FROM {table} m JOIN artists a ON a.id=m.artist_id
-            WHERE m.track_id=tracks.id AND artist_search_rank(a.name)<5)'''
-
     def replace_track(self, c, track):
         identities = {}
         for table, primary in (('track_artists', False), ('primary_track_artists', True)):
-            c.execute(f'DELETE FROM {table} WHERE track_id=?', (track['id'],))
-            c.executemany(f'INSERT INTO {table}(artist_id,track_id) VALUES(?,?)',
-                          self.memberships(c, track, self.rules, identities, primary))
+            repo.delete_track_memberships(c, table, track['id'])
+            repo.insert_memberships(c, table, self.memberships(c, track, self.rules, identities, primary))
 
     def rebuild(self, c, rules):
         identities = dict(repo.identity_map(c))
         for table, primary in (('track_artists', False), ('primary_track_artists', True)):
-            c.execute(f'DELETE FROM {table}')
-            c.executemany(f'INSERT INTO {table}(artist_id,track_id) VALUES(?,?)',
-                          (membership for track in c.execute('SELECT id,artist,albumartist,tags FROM tracks')
-                           for membership in self.memberships(c, track, rules, identities, primary)))
-
-    @staticmethod
-    def merge_identity(c, row):
-        result = dict(row)
-        aid = row['id']
-        result['tracks'] = c.execute('''SELECT count(DISTINCT m.track_id) FROM (
-            SELECT track_id FROM track_artists WHERE artist_id=? UNION
-            SELECT track_id FROM primary_track_artists WHERE artist_id=? UNION
-            SELECT track_id FROM track_composers WHERE artist_id=?) m JOIN tracks t ON t.id=m.track_id
-            WHERE t.available=1''', (aid, aid, aid)).fetchone()[0]
-        result['composer_pinned'] = bool(c.execute('SELECT 1 FROM composer_pins WHERE artist_id=?', (aid,)).fetchone())
-        presentation = c.execute('SELECT * FROM artist_presentation WHERE artist_id=?', (aid,)).fetchone()
-        result['presentation'] = dict(presentation) if presentation else None
-        return result
+            repo.clear_memberships(c, table)
+            repo.insert_memberships(c, table,
+                                    (membership for track in tracks_repo.all_credit_rows(c)
+                                     for membership in self.memberships(c, track, rules, identities, primary)))
 
     def merge_plan(self, c, rules):
-        from backend.library.indexes.composers import refresh
+        from backend.library.indexes.composers.service import refresh
         refresh(c, self)
         rows = list(repo.all_identities(c))
         by_name = {r['name']: r for r in rows}
@@ -138,10 +110,10 @@ class ArtistIndex:
             name = row['name']
             target = rules.canonical(name)
             if target != name and self.rules.canonical(name) != target:
-                groups.setdefault(target, []).append(dict(self.merge_identity(c, row), previous_target=self.rules.canonical(name)))
+                groups.setdefault(target, []).append(dict(repo.merge_identity(c, row), previous_target=self.rules.canonical(name)))
         result = []
         for target, sources in groups.items():
-            dst = self.merge_identity(c, by_name[target]) if target in by_name else None
+            dst = repo.merge_identity(c, by_name[target]) if target in by_name else None
             source_names = {r['name'] for r in sources}
             active_sources = [r for r in sources if r['previous_target']==r['name'] or r['previous_target'] not in source_names]
             candidates = ([dst] if dst else []) + active_sources
@@ -192,65 +164,28 @@ class ArtistIndex:
             candidates = ([group['destination']] if group['destination'] else []) + group['sources']
             image = next((r for r in candidates if r['id']==group['artwork']), None)
             presentation = next((r['presentation'] for r in candidates if r['id']==group['presentation']), None)
-            c.execute('UPDATE artists SET pinned=?,artwork_key=?,extension=?,filename=? WHERE id=?',
-                      (any(r['pinned'] for r in candidates if r['id'] in group['contributors']), *(image[k] if image else None for k in ('artwork_key','extension','filename')), target))
+            repo.update_merged_identity(c, target, any(r['pinned'] for r in candidates if r['id'] in group['contributors']),
+                                        *(image[k] if image else None for k in ('artwork_key','extension','filename')))
             if any(r['composer_pinned'] for r in candidates if r['id'] in group['contributors']):
-                c.execute('INSERT INTO composer_pins(artist_id) VALUES(?) ON CONFLICT DO NOTHING',(target,))
+                repo.pin_composer(c, target)
             ArtistArtwork.inherit_presentation(c, target, presentation, image['artwork_key'] if image else None)
         self.rebuild(c, rules)
-        from backend.library.indexes.composers import invalidate
+        from backend.library.indexes.composers.repository import invalidate
         invalidate(c)
-
-    @staticmethod
-    def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identities=None):
-        if scope not in ('primary', 'all', 'composer'):
-            raise ValueError('Invalid artist scope')
-        # Discovery and card counts share the same membership scope.
-        membership_filter = ' WHERE artist_id=:identity' if identity is not None else ''
-        args = {'identity':parse_artist_id(identity)} if identity is not None else {}
-        if identities is not None:
-            if not identities: return []
-            if identity is not None: raise ValueError('Conflicting artist filters')
-            names = [f'artist{i}' for i in range(len(identities))]
-            args.update(zip(names, map(parse_artist_id, identities)))
-            membership_filter = ' WHERE artist_id IN ('+','.join(':'+name for name in names)+')'
-        table = 'track_composers' if scope == 'composer' else 'primary_track_artists'
-        members = f'SELECT artist_id,track_id FROM {table}'+membership_filter
-        if scope == 'all':
-            members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
-        if sort not in ('','plays','count'): raise ValueError('Invalid artist sort')
-        pin_value = 'EXISTS (SELECT 1 FROM composer_pins cp WHERE cp.artist_id=a.id)' if scope == 'composer' else 'a.pinned'
-        pinned_filter = f' AND {pin_value}=1' if pinned else ''
-        sort_order = {'': '', 'plays': 'total_plays DESC,',
-                      'count': 'count DESC,' if scope == 'composer' else 'album_count DESC,'}[sort]
-        return [dict(row) for row in c.execute(f'''
-            WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id)
-            SELECT a.id,a.name,{pin_value} AS pinned,a.artwork_key,count(*) AS count,
-                count(DISTINCT t.album_id) AS album_count,max(t.cover) AS cover,
-                sum(coalesce(plays.n,0)) AS total_plays
-            FROM artists a JOIN members m ON m.artist_id=a.id
-            JOIN tracks t ON t.id=m.track_id LEFT JOIN plays ON plays.track_id=t.id
-            WHERE t.available=1{pinned_filter}
-            GROUP BY a.id ORDER BY pinned DESC,{sort_order}a.name COLLATE NOCASE,a.name,a.id''',args)]
-
-    @staticmethod
-    def count(c):
-        return c.execute('''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
-            JOIN tracks t ON t.id=m.track_id WHERE t.available=1''').fetchone()[0]
 
     def set_pin(self, identity, pinned, role='artist'):
         if role not in ('artist', 'composer'):
             raise ValueError('Invalid artist role')
         if not isinstance(pinned, bool):
             raise ValueError('Boolean pinned required')
-        with self.library.database.connect() as c:
+        with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             self.require(c, identity)
             if role == 'composer':
                 if pinned:
-                    c.execute('INSERT INTO composer_pins(artist_id) VALUES(?) ON CONFLICT DO NOTHING', (identity,))
+                    repo.pin_composer(c, identity)
                 else:
-                    c.execute('DELETE FROM composer_pins WHERE artist_id=?', (identity,))
+                    repo.unpin_composer(c, identity)
             else:
-                c.execute('UPDATE artists SET pinned=? WHERE id=?', (pinned, identity))
+                repo.set_artist_pin(c, identity, pinned)
         return {'pinned': pinned}

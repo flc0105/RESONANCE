@@ -2,9 +2,9 @@
 import json
 from mutagen import MutagenError
 from mutagen.flac import FLAC
-from backend.metadata.album import get_meta
+from backend.metadata.repository import get_meta
 from backend.metadata import track as track_meta, effective as effective_metadata
-from backend.library.indexes import composers as composer_index
+from backend.library.indexes.composers import service as composer_index
 from backend.library.search_filter import metadata_search_filter
 from backend.library.tracks import repository as repo
 

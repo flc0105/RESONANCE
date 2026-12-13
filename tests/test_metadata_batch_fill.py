@@ -8,8 +8,9 @@ from contextlib import ExitStack
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library.service import Library
-from backend.metadata.album import save_meta, get_meta, save_identifiers
-from backend.metadata.track import saved
+from backend.metadata.album import save_meta, save_identifiers
+from backend.metadata.repository import get_meta
+from backend.metadata.repository import saved
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from test_track_meta import local, apple_response, apple_song
@@ -993,7 +994,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertNotIn('preferredProvider',self.svc.metadata_context({'albumId':'album','field':'identifiers'}))
 
     def test_explicit_tag_source_without_online_providers(self):
-        from backend.metadata.album import identifiers_for
+        from backend.metadata.repository import identifiers_for
         from backend.metadata.contract import TAG_FIELDS
         factory=self.svc.get_settings({})['factoryProfile']
         profile={scope:{field: ['tag'] if field in TAG_FIELDS[scope] else [] for field in fields} for scope,fields in factory.items()}

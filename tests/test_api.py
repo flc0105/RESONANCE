@@ -30,8 +30,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.file.read_bytes()).digest(),before)
 
     def test_online_metadata_commit_is_plugin_owned_and_atomic(self):
-        from backend.metadata.album import identifiers_for, get_meta
-        from backend.metadata.track import saved
+        from backend.metadata.repository import identifiers_for, get_meta
+        from backend.metadata.repository import saved
         h={'Authorization':'Bearer '+self.token}
         aid=self.track['album_id'];tid=self.track['id'];url='/api/albums/'+aid+'/meta'
         payload={'albumId':aid,'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'links':{'apple':'https://music.apple.com/jp/album/test/123','mora':'https://mora.jp/package/123/CAT/'},'track_changes':[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'tag'}}]}

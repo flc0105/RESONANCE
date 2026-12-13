@@ -1,4 +1,5 @@
 """Portable playlist/favorites files and explicit, read-only match previews."""
+from backend.library.tracks import repository as track_repo
 
 from backend.library.tracks.repository import track_order
 from backend.collections.favorites import repository as favorites_repo
@@ -66,7 +67,7 @@ def import_collection(library,target,ids,*,name=None,playlist_id=None):
         with library.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             for t in dict.fromkeys(ids):
-                row=c.execute('SELECT root,rel FROM tracks WHERE id=? AND available=1',(t,)).fetchone()
+                row=track_repo.import_location(c,t)
                 try:
                     valid=row is not None and row['root'] in roots and safe_path(roots[row['root']],row['rel']).is_file()
                 except (OSError,ValueError): valid=False
@@ -133,8 +134,7 @@ def preview_import(library, text, file_format, mode):
     matches = defaultdict(list)
     candidates = {}
     with library.database.connect() as c:
-        for row in c.execute('''SELECT id,root,rel,title,artist,album,source,codec,bits,rate
-                                FROM tracks WHERE available=1 ORDER BY root,rel,id'''):
+        for row in track_repo.import_candidates(c):
             root = roots.get(row['root'])
             if root is None:
                 continue

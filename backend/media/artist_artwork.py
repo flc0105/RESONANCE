@@ -1,4 +1,6 @@
 """Artist identity artwork: original images and rebuildable previews."""
+from backend.library.artists import repository as repo
+from backend.library.artists.schema import initialize_presentation
 import hashlib
 import io
 import math
@@ -20,20 +22,18 @@ DEFAULT_PRESENTATION = dict(mode='avatar', x=50, y=20, blur=36)
 
 
 class ArtistArtwork:
-    def __init__(self, library):
-        self.library = library
-        self.directory = library.data / 'artist-artwork'
+    def __init__(self, database, artists, data):
+        self.database = database
+        self.artists = artists
+        self.directory = data / 'artist-artwork'
         self.directory.mkdir(exist_ok=True)
-        with library.database.connect() as c:
-            c.execute("""CREATE TABLE IF NOT EXISTS artist_presentation (
-                artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
-                mode TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
-                blur REAL NOT NULL, artwork_key TEXT)""")
+        with self.database.connect() as c:
+            initialize_presentation(c)
         self.prune()
 
     @staticmethod
     def presentation(c, artist, key):
-        row = c.execute('SELECT * FROM artist_presentation WHERE artist_id=?', (artist,)).fetchone()
+        row = repo.presentation_row(c, artist)
         if not row:
             return DEFAULT_PRESENTATION.copy()
         result = {name: row[name] for name in DEFAULT_PRESENTATION}
@@ -47,12 +47,9 @@ class ArtistArtwork:
     def inherit_presentation(c, artist, presentation, key):
         if presentation is None:
             # A changed image must not retain another image's crop.
-            c.execute('DELETE FROM artist_presentation WHERE artist_id=? AND artwork_key IS NOT ?', (artist,key))
+            repo.clear_stale_presentation(c, artist, key)
             return
-        c.execute('''INSERT INTO artist_presentation(artist_id,mode,x,y,blur,artwork_key)
-            VALUES(?,?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET mode=excluded.mode,
-            x=excluded.x,y=excluded.y,blur=excluded.blur,artwork_key=excluded.artwork_key''',
-            (artist, *(presentation[k] for k in ('mode','x','y','blur')), key))
+        repo.upsert_presentation(c, artist, presentation, key)
 
     def set_presentation(self, artist, values):
         mode = values.get('mode')
@@ -62,9 +59,9 @@ class ArtistArtwork:
             value = values.get(name)
             if type(value) not in (int, float) or not 0 <= value <= maximum or not math.isfinite(value):
                 raise ValueError('Invalid artist presentation ' + name)
-        with self.library.database.connect() as c:
+        with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row = self.library.artists.require(c, artist)
+            row = self.artists.require(c, artist)
             key = row['artwork_key']
             if mode == 'banner' and not key:
                 raise ValueError('Banner requires custom artist artwork')
@@ -72,17 +69,14 @@ class ArtistArtwork:
             if values.get('photo') != expected:
                 raise ValueError('Artist artwork changed; reopen presentation settings')
             result = {name: values[name] for name in DEFAULT_PRESENTATION}
-            c.execute("""INSERT INTO artist_presentation(artist_id,mode,x,y,blur,artwork_key)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET
-                mode=excluded.mode,x=excluded.x,y=excluded.y,blur=excluded.blur,artwork_key=excluded.artwork_key""",
-                (artist, result['mode'], result['x'], result['y'], result['blur'], key))
+            repo.upsert_presentation(c, artist, result, key)
         return result
 
     def prune(self):
         # The same SQLite write lock guards publication and pruning, including other workers.
-        with self.library.database.connect() as c:
+        with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            referenced = {r[0] for r in c.execute('SELECT DISTINCT artwork_key FROM artists WHERE artwork_key IS NOT NULL')}
+            referenced = repo.artwork_keys(c)
             for path in self.directory.iterdir():
                 if path.is_dir() and not path.is_symlink() and (
                     (KEY.fullmatch(path.name) and path.name not in referenced)
@@ -103,11 +97,8 @@ class ArtistArtwork:
 
     def track_cover(self, track_id):
         """Return the first available custom identity preview, never album fallback."""
-        with self.library.database.connect() as c:
-            rows = c.execute("""SELECT a.artwork_key FROM track_artists m
-                JOIN artists a ON a.id=m.artist_id
-                WHERE m.track_id=? AND a.artwork_key IS NOT NULL
-                ORDER BY a.id""", (track_id,)).fetchall()
+        with self.database.connect() as c:
+            rows = repo.track_artwork(c, track_id)
         for row in rows:
             cover = PREFIX + row['artwork_key']
             if self.preview_path(cover).is_file():
@@ -130,9 +121,9 @@ class ArtistArtwork:
         stem = ''.join(ch for ch in Path(filename).stem if ch.isprintable()).strip()[:180] or 'avatar'
         filename = stem + '.' + extension
         try:
-            with self.library.database.connect() as c:
+            with self.database.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
-                self.library.artists.require(c, artist)
+                self.artists.require(c, artist)
                 target = self.directory / key
                 if not target.exists():
                     with tempfile.TemporaryDirectory(prefix='.upload-', dir=self.directory) as staging:
@@ -146,20 +137,18 @@ class ArtistArtwork:
                     if cache_image(raw, target, max_bytes=MAX_BYTES) != key:
                         raise ValueError('Unable to decode image')
                     (target / ('original.' + extension)).write_bytes(raw)
-                c.execute('UPDATE artist_presentation SET x=?,y=?,artwork_key=? WHERE artist_id=? AND artwork_key IS NOT ?',
-                          (DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'], key, artist, key))
-                c.execute('UPDATE artists SET artwork_key=?,extension=?,filename=? WHERE id=?', (key,extension,filename,artist))
+                repo.reset_changed_crop(c, artist, key, DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'])
+                repo.set_artwork(c, artist, key, extension, filename)
         finally:
             self.prune()
         return {'ok': True}
 
     def delete(self, artist):
-        with self.library.database.connect() as c:
+        with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            self.library.artists.require(c, artist)
-            c.execute('UPDATE artist_presentation SET mode=?,x=?,y=?,artwork_key=NULL WHERE artist_id=?',
-                      (DEFAULT_PRESENTATION['mode'], DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'], artist))
-            c.execute('UPDATE artists SET artwork_key=NULL,extension=NULL,filename=NULL WHERE id=?', (artist,))
+            self.artists.require(c, artist)
+            repo.reset_presentation(c, artist, DEFAULT_PRESENTATION['mode'], DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'])
+            repo.clear_artwork(c, artist)
         self.prune()
         return {'ok': True}
 
@@ -174,9 +163,9 @@ class ArtistArtwork:
             return folder / (key + '.jpg')
         target = folder / 'hero' / (key + '.jpg')
         if not target.is_file():
-            with self.library.database.connect() as c:
+            with self.database.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
-                row = c.execute('SELECT extension FROM artists WHERE artwork_key=? LIMIT 1',(key,)).fetchone()
+                row = repo.artwork_extension(c, key)
                 if row and not target.is_file():
                     original = folder / ('original.' + row['extension'])
                     if original.is_file():
@@ -186,8 +175,8 @@ class ArtistArtwork:
         return target
 
     def original(self, artist):
-        with self.library.database.connect() as c:
-            row = self.library.artists.require(c, artist)
+        with self.database.connect() as c:
+            row = self.artists.require(c, artist)
         if not row['artwork_key']:
             raise KeyError('Artist artwork not found')
         return self.directory / row['artwork_key'] / ('original.' + row['extension']), row['filename']

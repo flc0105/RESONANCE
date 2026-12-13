@@ -1,4 +1,5 @@
 """Online metadata editing and source profile, independent of directory organization."""
+from backend.library.tracks import repository as track_repo
 import json
 from collections import defaultdict
 from threading import RLock
@@ -8,7 +9,8 @@ from backend.core.json_store import atomic_json
 from backend.library.local_music import LocalRelease
 from backend.metadata.contract import TAG_SOURCE, TAG_FIELDS
 from backend.metadata.effective import album_tags, track_tags
-from backend.metadata.album import save_identifiers, save_meta, identifiers_for, FIELDS as ALBUM_FIELDS
+from backend.metadata.album import save_identifiers, save_meta, FIELDS as ALBUM_FIELDS
+from backend.metadata.repository import identifiers_for
 from backend.metadata.track import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.product_facts import ProductFacts
@@ -106,9 +108,9 @@ class MetadataManager:
         with self.library.database.connect() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
-            rows=c.execute("SELECT id,source,albumartist,album,title,artist,date,disc,track,duration,codec,bits,rate,channels,bitrate,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
+            rows=track_repo.metadata_context_rows(c,album_id)
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
-                old=c.execute('SELECT albumartist,album FROM tracks WHERE album_id=? LIMIT 1',(album_id,)).fetchone()
+                old=track_repo.stored_release(c,album_id)
             else: old=None
         if not rows and (params.get('field') != 'identifiers' or include_tracks or not identifiers): raise KeyError('专辑不存在')
         release=LocalRelease(rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),

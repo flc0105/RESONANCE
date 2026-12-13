@@ -6,7 +6,8 @@ from unittest.mock import patch
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library.service import Library
-from backend.metadata.album import save_meta, get_meta, relocate_meta, release_date
+from backend.metadata.album import save_meta, relocate_meta, release_date
+from backend.metadata.repository import get_meta
 from backend.extensions.catalog import mora
 from backend.extensions.catalog.apple import AppleMetadata
 from backend.extensions.catalog.meta_fields import release_type_from_title
@@ -42,7 +43,7 @@ class AlbumMetaTests(unittest.TestCase):
         with self.lib.database.connect() as c: self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)
 
     def test_clear_all_overlays_on_save_keeps_associations_and_other_album(self):
-        from backend.metadata.track import saved
+        from backend.metadata.repository import saved
         save_meta(self.lib,'album',{'description':'Intro'},{'description':'apple'},[
             {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}},
             {'id':'two','meta':{'composer':[]},'sources':{'composer':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
@@ -68,7 +69,7 @@ class AlbumMetaTests(unittest.TestCase):
         with self.lib.database.connect() as c: self.assertEqual(saved(c,'one')['meta'],{'composer':['New']})
 
     def test_clear_scopes_independently(self):
-        from backend.metadata.track import saved
+        from backend.metadata.repository import saved
         track = {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}}
         album = {'description':'Intro'}
         sources = {'description':'apple'}

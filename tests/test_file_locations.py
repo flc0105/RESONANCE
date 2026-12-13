@@ -186,8 +186,8 @@ class FileLocationTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg required')
     def test_cross_library_move_preserves_fields_and_target_product(self):
-        from backend.metadata.album import identifiers_for, get_meta
-        from backend.metadata.track import saved
+        from backend.metadata.repository import identifiers_for, get_meta
+        from backend.metadata.repository import saved
         for root,name in ((self.a,'Old'),(self.b,'Target')):
             path=root/(name+'.flac')
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1','-c:a','flac',str(path)],check=True)

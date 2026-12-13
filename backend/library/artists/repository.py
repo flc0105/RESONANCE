@@ -1,4 +1,5 @@
-"""Artist-detail read queries; identity index writes remain in index.py."""
+"""Artist identity, membership and detail persistence on caller-owned connections."""
+from backend.library.artists.rules import parse_artist_id
 from backend.library.tracks.repository import RELATED_COUNT
 
 def release_types(c,main,identity):
@@ -33,3 +34,146 @@ def all_identities(c):
 
 def identity_map(c):
     return c.execute('SELECT name,id FROM artists')
+
+def count(c):
+    return c.execute('''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
+        JOIN tracks t ON t.id=m.track_id WHERE t.available=1''').fetchone()[0]
+
+def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identities=None):
+    if scope not in ('primary', 'all', 'composer'):
+        raise ValueError('Invalid artist scope')
+    # Discovery and card counts share the same membership scope.
+    membership_filter = ' WHERE artist_id=:identity' if identity is not None else ''
+    args = {'identity':parse_artist_id(identity)} if identity is not None else {}
+    if identities is not None:
+        if not identities: return []
+        if identity is not None: raise ValueError('Conflicting artist filters')
+        names = [f'artist{i}' for i in range(len(identities))]
+        args.update(zip(names, map(parse_artist_id, identities)))
+        membership_filter = ' WHERE artist_id IN ('+','.join(':'+name for name in names)+')'
+    table = 'track_composers' if scope == 'composer' else 'primary_track_artists'
+    members = f'SELECT artist_id,track_id FROM {table}'+membership_filter
+    if scope == 'all':
+        members += ' UNION SELECT artist_id,track_id FROM track_artists'+membership_filter
+    if sort not in ('','plays','count'): raise ValueError('Invalid artist sort')
+    pin_value = 'EXISTS (SELECT 1 FROM composer_pins cp WHERE cp.artist_id=a.id)' if scope == 'composer' else 'a.pinned'
+    pinned_filter = f' AND {pin_value}=1' if pinned else ''
+    sort_order = {'': '', 'plays': 'total_plays DESC,',
+                  'count': 'count DESC,' if scope == 'composer' else 'album_count DESC,'}[sort]
+    return [dict(row) for row in c.execute(f'''
+        WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id)
+        SELECT a.id,a.name,{pin_value} AS pinned,a.artwork_key,count(*) AS count,
+            count(DISTINCT t.album_id) AS album_count,max(t.cover) AS cover,
+            sum(coalesce(plays.n,0)) AS total_plays
+        FROM artists a JOIN members m ON m.artist_id=a.id
+        JOIN tracks t ON t.id=m.track_id LEFT JOIN plays ON plays.track_id=t.id
+        WHERE t.available=1{pinned_filter}
+        GROUP BY a.id ORDER BY pinned DESC,{sort_order}a.name COLLATE NOCASE,a.name,a.id''',args)]
+
+def merge_identity(c, row):
+    result = dict(row)
+    aid = row['id']
+    result['tracks'] = c.execute('''SELECT count(DISTINCT m.track_id) FROM (
+        SELECT track_id FROM track_artists WHERE artist_id=? UNION
+        SELECT track_id FROM primary_track_artists WHERE artist_id=? UNION
+        SELECT track_id FROM track_composers WHERE artist_id=?) m JOIN tracks t ON t.id=m.track_id
+        WHERE t.available=1''', (aid, aid, aid)).fetchone()[0]
+    result['composer_pinned'] = bool(c.execute('SELECT 1 FROM composer_pins WHERE artist_id=?', (aid,)).fetchone())
+    presentation = presentation_row(c, aid)
+    result['presentation'] = dict(presentation) if presentation else None
+    return result
+
+def member_match(table):
+    # Membership table names are internal constants at the call sites.
+    return f'''EXISTS (SELECT 1 FROM {table} m JOIN artists a ON a.id=m.artist_id
+        WHERE m.track_id=tracks.id AND artist_search_rank(a.name)<5)'''
+
+def credit_members(c, table, batch):
+    placeholders = ','.join('?' for _ in batch)
+    return c.execute(f"""SELECT m.track_id,a.name,a.id FROM {table} m
+        JOIN artists a ON a.id=m.artist_id JOIN tracks t ON t.id=m.track_id
+        WHERE m.track_id IN ({placeholders}) AND (t.available=1 OR EXISTS (
+          SELECT 1 FROM track_artists x JOIN tracks live ON live.id=x.track_id
+          WHERE x.artist_id=a.id AND live.available=1
+          UNION ALL
+          SELECT 1 FROM primary_track_artists x JOIN tracks live ON live.id=x.track_id
+          WHERE x.artist_id=a.id AND live.available=1))""", list(batch))
+
+
+def delete_track_memberships(c, table, track_id):
+    c.execute(f'DELETE FROM {table} WHERE track_id=?', (track_id,))
+
+
+def clear_memberships(c, table):
+    c.execute(f'DELETE FROM {table}')
+
+
+def insert_memberships(c, table, memberships):
+    c.executemany(f'INSERT INTO {table}(artist_id,track_id) VALUES(?,?)', memberships)
+
+
+def update_merged_identity(c, target, pinned, artwork_key, extension, filename):
+    c.execute('UPDATE artists SET pinned=?,artwork_key=?,extension=?,filename=? WHERE id=?',
+              (pinned, artwork_key, extension, filename, target))
+
+
+def pin_composer(c, identity):
+    c.execute('INSERT INTO composer_pins(artist_id) VALUES(?) ON CONFLICT DO NOTHING', (identity,))
+
+
+def unpin_composer(c, identity):
+    c.execute('DELETE FROM composer_pins WHERE artist_id=?', (identity,))
+
+
+def set_artist_pin(c, identity, pinned):
+    c.execute('UPDATE artists SET pinned=? WHERE id=?', (pinned, identity))
+
+def presentation_row(c, artist):
+    return c.execute('SELECT * FROM artist_presentation WHERE artist_id=?', (artist,)).fetchone()
+
+
+def clear_stale_presentation(c, artist, key):
+    c.execute('DELETE FROM artist_presentation WHERE artist_id=? AND artwork_key IS NOT ?', (artist,key))
+
+
+def upsert_presentation(c, artist, values, key):
+    c.execute("""INSERT INTO artist_presentation(artist_id,mode,x,y,blur,artwork_key)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET
+        mode=excluded.mode,x=excluded.x,y=excluded.y,blur=excluded.blur,artwork_key=excluded.artwork_key""",
+        (artist, *(values[k] for k in ('mode','x','y','blur')), key))
+
+
+def artwork_keys(c):
+    return {r[0] for r in c.execute('SELECT DISTINCT artwork_key FROM artists WHERE artwork_key IS NOT NULL')}
+
+
+def track_artwork(c, track_id):
+    return c.execute("""SELECT a.artwork_key FROM track_artists m
+        JOIN artists a ON a.id=m.artist_id
+        WHERE m.track_id=? AND a.artwork_key IS NOT NULL
+        ORDER BY a.id""", (track_id,)).fetchall()
+
+
+def reset_changed_crop(c, artist, key, x, y):
+    c.execute('UPDATE artist_presentation SET x=?,y=?,artwork_key=? WHERE artist_id=? AND artwork_key IS NOT ?',
+              (x,y,key,artist,key))
+
+
+def set_artwork(c, artist, key, extension, filename):
+    c.execute('UPDATE artists SET artwork_key=?,extension=?,filename=? WHERE id=?', (key,extension,filename,artist))
+
+
+def reset_presentation(c, artist, mode, x, y):
+    c.execute('UPDATE artist_presentation SET mode=?,x=?,y=?,artwork_key=NULL WHERE artist_id=?', (mode,x,y,artist))
+
+
+def clear_artwork(c, artist):
+    c.execute('UPDATE artists SET artwork_key=NULL,extension=NULL,filename=NULL WHERE id=?', (artist,))
+
+
+def artwork_extension(c, key):
+    return c.execute('SELECT extension FROM artists WHERE artwork_key=? LIMIT 1',(key,)).fetchone()
+
+
+def names(c):
+    return c.execute('SELECT name FROM artists')
