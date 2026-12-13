@@ -1,6 +1,6 @@
 """Extract per-song metadata and match tracks within the selected release."""
 from collections import Counter
-from ...track_meta import isrc_tags
+from backend.metadata.track import isrc_tags
 
 from .registry import preset_registry
 from .mapping import track_roots, track_attrs
@@ -8,7 +8,7 @@ from .product_facts import (ProductFacts, TrackMapping, local_row, disc_position
                             field_isrc, same_name, duration_compatible)
 from .results import field_result, FieldStatus
 
-from ...metadata_contract import TRACK_ACTIONS
+from backend.metadata.contract import TRACK_ACTIONS
 
 TRACK_FIELDS = {action: key for key, action in TRACK_ACTIONS.items()}
 

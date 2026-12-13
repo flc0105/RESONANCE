@@ -1,3 +1,17 @@
+## v0.1.287 — Library services and database boundary
+
+- v286 baseline Python: 447 passed, 40 skipped, 165 subtests passed. Final v287 Python: 449 passed, 40 skipped, 165 subtests passed. New tests cover SQLite PRAGMAs, commit/rollback/connection close, shared transactions and shared operation lock. First migration run found wrong GlobalSearch receiver, outdated embedded subprocess fixture calls and an unrelated homonymous variable replacement; fixed before final run. Final root Node: 366/366 passed.
+- Actual v286-to-v287 fixture database comparison (two WAV tracks, playlist, favorite, lyric offset): 74 sqlite_master objects, 22 non-system tables, stored rows, PRAGMAs, configuration, track/album/playlist/collection/folder results equal. v287 writes to playlist and favorites were read back by v286 with equal results. SQLite integrity_check=ok, foreign_key_check empty.
+- All 65 moved methods match the original AST after normalizing only receiver paths/method names; scan_stamp and album_year_key match exactly. Python 3.10 grammar passed; all 74 route declarations unchanged, app.py and all frontend files byte-identical. No dependencies added and no schema migration.
+- Flask/Waitress unavailable; real HTTP integration and browser UI not executed. Root Node suite run; supplementary frontend suite not rerun (v286 recorded a pre-existing FLAC format import failure).
+
+## v0.1.286 — Backend domains and Blueprints
+
+- v285 baseline Python: 447 passed, 38 skipped, 165 subtests passed. Final v286 Python: 447 passed, 40 skipped, 165 subtests passed. Two new Flask-specific tests cover route ownership, application-wide guard, extension error envelope and bearer/session separation; skipped because Flask is unavailable. Four stale mock targets introduced during relocation were corrected; focused file-location/organizer regression: 39 passed, 1 skipped, 9 subtests passed.
+- Root Node: 366/366 passed. Combined root and supplementary frontend tests: 394 passed, 1 failed (pre-existing missing `features/flac-manager/format.js` import in `frontend/tests/flac-format.test.js`), identical on v285 and v286. Frontend source and the v284/v285 waveform source/test members are byte-identical.
+- Python 3.10 grammar and HTTP module global-symbol checks passed. AST comparison: all 74 declared route registrations and handler bodies preserved, allowing only `app` to `current_app` reference changes; 73 are registered by the application, one optional audio diagnostic remains unregistered. Global auth, CSRF, header/error, SSE and offline shell handler bodies preserved.
+- Real Flask/Waitress HTTP integration and browser UI not executed; required packages unavailable and pip installation failed. No new dependencies, database schema changes or frontend changes.
+
 ## v0.1.285 — Restore compact player layout
 
 - Root Node suite: 367/367 passed after updating the layout assertion to reject waveform-specific grid widening. Compact geometry, native seek input and large waveform checks remain intact.

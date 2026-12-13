@@ -1,6 +1,6 @@
 """Manual online lyrics actions; local lyric resolution remains in Core."""
 from . import provider
-from ...lyrics import lyric_offset
+from backend.media.lyrics import lyric_offset
 
 
 class OnlineLyrics:
@@ -33,11 +33,11 @@ class OnlineLyrics:
         return provider.context(self.library, track_id)
 
     def search(self, track_id, params):
-        self.library.track(track_id)
+        self.library.queries.track(track_id)
         return dict(items=provider.search(params.get('keyword')))
 
     def preview(self, track_id, params):
-        self.library.track(track_id)
+        self.library.queries.track(track_id)
         return dict(provider.fetch_preview(params.get('result')),
                     offset_ms=lyric_offset(self.library, track_id))
 

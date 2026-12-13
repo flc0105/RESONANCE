@@ -19,14 +19,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 from mutagen.flac import FLAC, Padding
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.qobuz_provider.client import Client, Cancelled, ProviderError, bundle_url, parse_app_id, parse_secrets, proxy_url
 from backend.extensions.qobuz_provider.product import qobuz_album_id
 from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.settings import DEFAULTS, settings
 from backend.extensions.qobuz_downloader.tagging import TAG_ORDER, inspect_audio
-from backend.flac.reader import read
+from backend.media.flac.reader import read
 
 
 def fixture_album():
@@ -56,7 +56,7 @@ class BlockNetworkDependencies(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError(fullname, name=fullname)
 blocker = BlockNetworkDependencies()
 sys.meta_path.insert(0, blocker)
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.client import ProviderError
@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert dispatch('task.list') == []
     dispatch('settings.save', {'app_id':'798273057', 'token':'fixture-token', 'app_secret':'fixture-secret'})
     assert dispatch('settings.get')['has_token']
-    assert lib.roots() == []
+    assert lib.settings.roots() == []
     state.set_enabled('qobuz', False)
     state.set_enabled('qobuz', True)
     assert dispatch('settings.get')['has_secret']
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
             raise AssertionError(action)
     assert blocker.attempts == ['requests'] * 3, blocker.attempts
     assert dispatch('task.list') == []
-    assert state.dispatch('demo','library.list',{}) == lib.roots()
+    assert state.dispatch('demo','library.list',{}) == lib.settings.roots()
     state.set_enabled('qobuz',False)
     state.set_enabled('demo',False)
 """
@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 class DiscoveryTests(unittest.TestCase):
     def test_online_product_reference_is_not_a_standard_source_entry(self):
-        from backend import sources
+        from backend.library import sources
         from backend.extensions.qobuz_provider import product
         self.assertFalse(hasattr(sources,'qobuz_album_id'))
         self.assertEqual(product.qobuz_album_id(' album123 '),'album123')
@@ -221,8 +221,8 @@ class WorkflowTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);base=Path(self.temp.name)
         self.music=base/'music';self.music.mkdir();(self.music/'Japanese').mkdir()
         self.lib=Library(base/'data',base/'data/config.json')
-        self.lib.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{}})
-        self.root_id=self.lib.roots()[0]['id'];self.source=base/'source.flac'
+        self.lib.settings.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{}})
+        self.root_id=self.lib.settings.roots()[0]['id'];self.source=base/'source.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=0.15:sample_rate=44100','-c:a','flac',str(self.source)],check=True)
         f=FLAC(self.source);f.tags.vendor='reference libFLAC 1.3.1 20141125';f['TITLE']='Original';f.save()
         self.original=self.source.read_bytes();self.album=fixture_album();self.raw=json.dumps(self.album,ensure_ascii=False).encode()
@@ -278,7 +278,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(tagged['COMMENT'],['https://play.qobuz.com/album/album123']);self.assertEqual(tagged.tags.vendor,'reference libFLAC 1.3.1 20141125')
         self.assertEqual([k for k,v in tagged.tags], [k for k in TAG_ORDER if k in tagged]);self.assertEqual([b.length for b in tagged.metadata_blocks if isinstance(b,Padding)],[8192])
         self.assertEqual(len(tagged.pictures),1);self.assertEqual(meta['artwork']['width'],tagged.pictures[0].width);self.assertEqual(final.read_bytes()[read(final).audio_offset:],self.original[read(self.source).audio_offset:])
-        self.lib.scan();self.assertEqual(len(self.lib.tracks()['items']),2)
+        self.lib.scanner.scan();self.assertEqual(len(self.lib.queries.tracks()['items']),2)
         for path in (root/'task.json',root/'.evidence/qd.log',root/'.evidence/album123.meta.json'):
             raw=path.read_text();self.assertNotIn('test-token',raw);self.assertNotIn('test-secret',raw)
 

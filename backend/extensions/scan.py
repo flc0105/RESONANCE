@@ -4,8 +4,8 @@ import time
 import uuid
 from collections import Counter
 from pathlib import PurePosixPath
-from ..library import norm
-from ..media_paths import hidden_media_path
+from backend.core.text import norm
+from backend.library.paths import hidden_media_path
 
 PAGE_SIZE = 1000
 IDLE_TIMEOUT = 120
@@ -91,7 +91,7 @@ class Scanner:
         if isinstance(selection.get('albumId'), str) and selection['albumId']:
             args = {'album': selection['albumId']}
         elif isinstance(selection.get('rootId'), str) and selection['rootId'] and isinstance(selection.get('path'), str):
-            self.library.get_root(selection['rootId'])
+            self.library.settings.get_root(selection['rootId'])
             args = {'root': selection['rootId'], 'folder': selection['path']}
         else: raise ValueError('Select an album or folder')
         with self.lock:
@@ -113,7 +113,7 @@ class Scanner:
         try:
             tracks, seen, offset = [], set(), 0
             while not scan.cancelled():
-                page = self.library.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
+                page = self.library.queries.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
                 for t in page['items']:
                     if t['id'] not in seen and not hidden_media_path(t['rel']):
                         tracks.append({key:t[key] for key in ('id','root','rel','title','source','codec')}); seen.add(t['id'])

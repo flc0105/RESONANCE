@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from PIL import Image
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.apple_artist_artwork.service import AppleArtistArtwork, catalog_art, cdn_url, image_url, target_url, public_art
 from backend.extensions.apple_catalog import BASE, API, token_expiry
 from backend.extensions.state import ExtensionState
-from backend.artist_artwork import MAX_BYTES, MAX_PIXELS
+from backend.media.artist_artwork import MAX_BYTES, MAX_PIXELS
 
 URL = 'https://is1-ssl.mzstatic.com/image/thumb/Music123/asset/{w}x{h}bb.jpg'
 ARTIST = BASE+'/jp/artist/test/123'
@@ -31,7 +31,7 @@ class AppleArtworkTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.path=Path(tmp.name)
         self.lib=Library(self.path/'data',self.path/'config.json')
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.artist=self.lib.artists.ensure(c,'Local artist')
             self.other=self.lib.artists.ensure(c,'Other')
         self.service=AppleArtistArtwork(self.lib)
@@ -117,7 +117,7 @@ class AppleArtworkTests(unittest.TestCase):
         self.assertEqual(self.lib.artist_artwork.original(self.artist)[0].read_bytes(),old)
 
     def test_artist_limits_independent_and_large_png_original(self):
-        from backend.artwork import MAX_BYTES as album_limit, cache_image
+        from backend.media.artwork import MAX_BYTES as album_limit, cache_image
         self.assertEqual(MAX_BYTES,150*1024**2);self.assertEqual(MAX_PIXELS,100_000_000)
         self.assertEqual(album_limit,32*1024**2)
         # Uncompressed valid PNG above the old limit, not padding/trailing data.

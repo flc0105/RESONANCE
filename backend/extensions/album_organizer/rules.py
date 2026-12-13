@@ -1,7 +1,7 @@
 """Organizer source labels and user-defined tag rules (not global index policy)."""
 import re
 from urllib.parse import urlsplit
-from ...sources import first
+from backend.library.sources import first
 
 def source_label(value):
     if not isinstance(value, str):

@@ -7,9 +7,9 @@ from contextlib import ExitStack
 
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
-from backend.library import Library
-from backend.album_meta import save_meta, get_meta, save_identifiers
-from backend.track_meta import saved
+from backend.library.service import Library
+from backend.metadata.album import save_meta, get_meta, save_identifiers
+from backend.metadata.track import saved
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from test_track_meta import local, apple_response, apple_song
@@ -28,8 +28,8 @@ class MetadataBatchFillTests(unittest.TestCase):
                        'track':['composer','lyricist','arranger','producer','copyright','genre','isrc','release_date']}
         rows = [local('a','A',1,[('COMPOSER','Tag C'),('ISRC','JPABC2512345')]),
                 local('b','B',2,[('ARRANGER','Tag arranger')]), local('c','C',1,album='unlinked')]
-        with self.lib.db() as c:
-            for row in rows: self.lib.index_track(c,row)
+        with self.lib.database.connect() as c:
+            for row in rows: self.lib.indexer.index_track(c,row)
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
                   [{'id':'a','meta':{'lyricist':[]},'sources':{'lyricist':'custom'}},
                    {'id':'b','meta':{'composer':['Keep C']},'sources':{'composer':'custom'}}],
@@ -57,13 +57,13 @@ class MetadataBatchFillTests(unittest.TestCase):
         return self.svc.fill_apply(dict(albumId='album',fields=plan['fields'],signature=plan['signature'],**kw))
 
     def db_state(self):
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             return tuple([tuple(r) for r in c.execute('SELECT * FROM '+table+' ORDER BY 1,2')] for table in ('album_meta','track_meta','metadata_cache','tracks'))
 
     def test_original_mora_product_and_audio_differences_are_read_only(self):
-        from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+        from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
         tags = [(MORA_MARKER,'10006001'),(MORA_TRACK,'101'),(MORA_PRODUCT,'ORIGINAL')]
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET tags=?,bits=24,rate=96000,channels=2 WHERE id='a'",(json.dumps(tags),))
         self.mora_data.update(mediaFormatNo=15,bitPerSample='16',samplingFreq=44100,channelConf='2')
         self.mora_data['trackList'][0].update(materialNo=101,distPartNo='LINKED')
@@ -89,21 +89,21 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.db_state(),before)
         # AAC has no comparable effective bit depth; unpaired tracks are not evidence.
         self.mora_data.update(mediaFormatNo=10,samplingFreq=96000)
-        with self.lib.db() as c:c.execute("UPDATE tracks SET codec='AAC' WHERE id='a'")
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET codec='AAC' WHERE id='a'")
         self.cache_mora()
         self.assertNotIn('originalProductDifferences',self.preview())
-        with self.lib.db() as c:c.execute("UPDATE tracks SET source='local' WHERE id='b'")
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET source='local' WHERE id='b'")
         self.mora_data['trackList'][0].update(materialNo=999,distPartNo='DIFFERENT')
         self.mora_data['trackList'][1]['materialNo']=102;self.cache_mora()
         self.assertNotIn('originalProductDifferences',self.preview())
         for network in self.network:network.assert_not_called()
 
     def test_original_mora_material_identity_matches_exact_and_reports_missing(self):
-        from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+        from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
         from backend.extensions.catalog import mora
         from backend.extensions.online_metadata_manager import batch_fill
         tags = [(MORA_MARKER,'10006001'),(MORA_TRACK,'101'),(MORA_PRODUCT,'DFXX00001B02A')]
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET tags=?,codec='FLAC',bits=24,rate=96000,channels=2 WHERE id='a'",(json.dumps(tags),))
             c.execute("UPDATE tracks SET tags=?,codec='FLAC',bits=24,rate=96000,channels=2 WHERE id='b'",(json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,'102')]),))
         self.mora_data.update(packageTrack=2,mediaFormatNo=12,bitPerSample=24,samplingFreq=96000,channelConf=2)
@@ -139,10 +139,10 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.mora_data['trackList']=[second,first];self.cache_mora()
         self.assertEqual(self.preview()['originalProductDifferences'],expected)
         # Invalid or conflicting original UUID evidence is not a definite identity.
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET tags=? WHERE id='a'",(json.dumps(tags+[(MORA_TRACK,'103')]),))
         self.assertNotIn('originalProductDifferences',self.preview())
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET tags=? WHERE id='a'",(json.dumps(tags),))
         # A purchased subset needs no full local album or matching track order.
         self.mora_data['trackList'].append(dict(second,materialNo=103))
@@ -152,7 +152,7 @@ class MetadataBatchFillTests(unittest.TestCase):
 
     def test_original_mora_diagnostic_pairs_other_editions_without_changing_match(self):
         from backend.extensions.catalog import mora
-        from backend.sources import MORA_MARKER, MORA_TRACK
+        from backend.library.sources import MORA_MARKER, MORA_TRACK
         def row(tid, title, identity):
             return dict(id=tid, title=title, source='mora', codec='FLAC', bits=24, rate=96000, channels=2,
                         duration=100.5, tags=json.dumps([(MORA_MARKER,'10006001'),(MORA_TRACK,str(identity))]))
@@ -181,9 +181,9 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual({d['trackId']:d['field'] for d in diagnostics()},{'a':'product','b':'unmatched','c':'unmatched'})
 
     def test_original_mora_audio_uses_only_compatible_known_edition_facts(self):
-        from backend.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
+        from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
         tags = [(MORA_MARKER,'10006001'),(MORA_TRACK,'101'),(MORA_PRODUCT,'SAME')]
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET tags=?,codec='FLAC',bits=24,rate=96000,channels=2 WHERE id='a'",(json.dumps(tags),))
         self.mora_data.update(mediaFormatNo=15,bitPerSample='16',samplingFreq='44100',channelConf='2')
         track = self.mora_data['trackList'][0]
@@ -196,7 +196,7 @@ class MetadataBatchFillTests(unittest.TestCase):
                          {'bits':(24,16),'rate':(96000,44100)})
         self.assertEqual(self.db_state(),before)
         # An explicitly different delivery format cannot borrow package audio values.
-        with self.lib.db() as c:c.execute("UPDATE tracks SET codec='AAC',bits=0,rate=48000 WHERE id='a'")
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET codec='AAC',bits=0,rate=48000 WHERE id='a'")
         track.update(mediaFormatNo='10',bitPerSample='0')
         track.pop('samplingFreq')
         self.cache_mora()
@@ -210,7 +210,7 @@ class MetadataBatchFillTests(unittest.TestCase):
     def test_original_qobuz_product_and_track_maximum(self):
         import hashlib
         original='original123'
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             for tid,track in [('a','12'),('b','99')]:
                 tags=[('COMMENT','https://play.qobuz.com/album/'+original),('ALBUMID',original),('TRACKID',track)]
                 c.execute("UPDATE tracks SET source='qobuz',tags=?,bits=24,rate=96000,channels=2 WHERE id=?",(json.dumps(tags),tid))
@@ -253,7 +253,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             self.assertNotIn('hasSavedResult',preview)
             return result
         self.assertFalse(verify(False)['hasSavedResult'])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Local C'],['GENRE','Rock']]),'c'))
         verify(False)  # raw tags are not persisted results
         save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'lyricist':[]},sources={'lyricist':'custom'})])
@@ -291,7 +291,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         for tid,key in [('a','lyricist'),('b','arranger'),('b','composer'),('a','genre'),('b','genre')]:
             self.assertNotIn(('track',tid,key),values)
         self.assertEqual(self.apply(plan,applyFields={'album':['record_label'],'track':['arranger']})['counts'],{'album':1,'track':1})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep','record_label':'Mora Label'})
             self.assertEqual(saved(c,'a')['meta'],{'lyricist':[],'arranger':['A','B']})
             self.assertEqual(saved(c,'b')['meta'],{'composer':['Keep C']})
@@ -300,11 +300,11 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.apply(plan)
         new = self.preview(); self.apply(new, confirmIsrc=True)
         self.assertEqual(self.preview()['writes'],[])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['meta']['composer'],['Remote C'])
             self.assertEqual(saved(c,'a')['meta']['isrc'],['USABC2512345'])
             self.assertEqual(saved(c,'a')['sources']['isrc'],'apple')
-        self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
     def test_batch_plan_reuses_facts_across_diagnostics_and_scopes(self):
@@ -608,7 +608,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             plan = self.preview()
             committed = self.apply(plan,applyFields={'album':['record_label'],'track':[]})
             self.assertEqual(committed['counts'], {'album':1,'track':0})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             overlay = get_meta(c,'album')
             self.assertEqual(overlay['meta']['record_label'],'Mora Label')
             self.assertEqual(overlay['sources']['record_label'],'mora')
@@ -646,7 +646,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         code = r"""
 import json, sys
 from pathlib import Path
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from unittest.mock import patch
 lib = Library(Path(sys.argv[1]), Path(sys.argv[2]))
@@ -661,7 +661,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             module = target/'backend/extensions/catalog/release_match.py'
             original = module.read_bytes()
             def run():
-                result = subprocess.run([sys.executable, '-B', '-c', code, str(self.lib.data), str(self.lib.config_file)],
+                result = subprocess.run([sys.executable, '-B', '-c', code, str(self.lib.data), str(self.lib.settings.config_file)],
                                         cwd=target, env={**os.environ, 'PYTHONPATH':str(target)},
                                         capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
@@ -692,7 +692,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         before=self.preview(fields)
         self.assertEqual({w['field']:w['value'] for w in before['writes'] if w['trackId']=='a'},
                          {'composer':['Remote C'],'isrc':['USABC2512345']})
-        from backend.track_meta import album_tracks
+        from backend.metadata.track import album_tracks
         row=album_tracks(self.lib,'album')[0]
         meta={**row['saved_track_meta']['meta'],**{k:row['tag_meta'][k] for k in fields['track']}}
         sources={**row['saved_track_meta']['sources'],**{k:'tag' for k in fields['track']}}
@@ -700,13 +700,13 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         after=self.preview(fields)
         self.assertFalse(any(w['trackId']=='a' for w in after['writes']))
         self.assertFalse(any(w.get('trackId')=='a' for w in after['skipped']))
-        with self.lib.db() as c:self.assertEqual(saved(c,'a')['sources'],sources)
+        with self.lib.database.connect() as c:self.assertEqual(saved(c,'a')['sources'],sources)
         self.assertEqual(self.svc.policy()['track']['isrc'][0],'apple')
         self.assertEqual(self.svc.policy()['track']['composer'][0],'mora')
 
     def test_isrc_mismatch_uses_original_tags_and_saved_values_only(self):
-        from backend.sources import MORA_ISRC
-        from backend.track_meta import save_changes, put
+        from backend.library.sources import MORA_ISRC
+        from backend.metadata.track import save_changes, put
         cases = [
             ('different', [('ISRC','JPABC2512345')], ['USABC2512345'], True),
             ('mora', [(MORA_ISRC.upper(),'JP-ABC-25-12345')], ['USABC2512345'], True),
@@ -720,13 +720,13 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             ('empty-saved', [('ISRC','JPABC2512345')], [], False),
             ('invalid-saved', [('ISRC','JPABC2512345')], ['invalid'], False),
         ]
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             for tid,tags,values,_ in cases:
-                self.lib.index_track(c,local(tid,tid,1,tags,album=tid))
+                self.lib.indexer.index_track(c,local(tid,tid,1,tags,album=tid))
                 if values is not None:
                     # Include a malformed stored value to verify the read-only filter.
                     put(c,tid,{'meta':{'isrc':values},'sources':{'isrc':'custom'}})
-            self.lib.index_track(c,local('second','Second',2,[(MORA_ISRC,'JPABC2512345')],album='different'))
+            self.lib.indexer.index_track(c,local('second','Second',2,[(MORA_ISRC,'JPABC2512345')],album='different'))
             save_changes(c,'different',[{'id':'second','meta':{'isrc':['USABC2512345']},'sources':{'isrc':'apple'}}])
         before=self.db_state()
         def listed():
@@ -738,14 +738,14 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         # The differing remote candidate in the fixture is not yet saved.
         self.assertEqual(results['album']['isrcMismatchCount'],0)
         self.assertEqual(self.db_state(),before)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             save_changes(c,'different',[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'custom'}} for tid in ('different','second')])
         self.assertEqual(listed()['different']['isrcMismatchCount'],0)
         for network in self.network: network.assert_not_called()
 
     def test_provider_isrc_diagnostics_independent_of_tags_saved_and_policy(self):
         import hashlib
-        from backend.track_meta import save_changes
+        from backend.metadata.track import save_changes
         self.svc.metadata.adapter('qobuz').connection.save_settings(CFG)
         data, _, ctx = response()
         data['tracks']['items'] = [dict(id=12,title='A',track_number=1,media_number=1,duration=100,isrc='GBABC2512345'),
@@ -759,7 +759,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         cache()
         profile=self.svc.policy();profile['track']['isrc']=['apple']
         self.svc.save_settings({'profile':profile})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',('[]','a'))
         before=self.db_state()
         a=listed()
@@ -769,7 +769,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
              providers={'apple':'USABC2512345','qobuz':'GBABC2512345'},tagMismatch=False,providerMismatch=True)])
         self.assertEqual(self.db_state(),before)
         # One track, two conflict types: union count remains one.
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ISRC','GBABC2512345')]),'a'))
             save_changes(c,'album',[{'id':'a','meta':{'isrc':['USABC2512345']},'sources':{'isrc':'apple'}}])
         a=listed();self.assertEqual((a['isrcMismatchCount'],a['tagIsrcMismatchCount'],a['providerIsrcMismatchCount']),(1,1,1))
@@ -785,7 +785,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
 
     def test_registered_provider_participates_by_role_and_mapping(self):
         from copy import deepcopy
-        from backend.library import atomic_json
+        from backend.core.json_store import atomic_json
         registry=self.svc.metadata.registry
         cfg=deepcopy(registry.get('apple'));cfg.update(id='another-catalog',label='Another catalog')
         cfg['matching']['remoteTrack'].pop('isrc')
@@ -804,8 +804,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         # Role limits the batch workflow, not the explicitly requested product preview.
         from backend.extensions.catalog.track_credits import isrc_preview
         result={'raw':json.dumps(data),'catalogs':['123'],'url':'123'}
-        with self.lib.db() as c:
-            from backend.track_meta import album_rows
+        with self.lib.database.connect() as c:
+            from backend.metadata.track import album_rows
             self.assertEqual(isrc_preview(self.svc.metadata,'another-catalog',result,album_rows(c,'album'))['productTracks'][0]['isrc'],'GBABC2512345')
         for network in self.network: network.assert_not_called()
 
@@ -828,11 +828,11 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(result['status'], {'apple':'unbound','mora':'cached','qobuz':'bound'})
         self.assertEqual(self.db_state(), before)
         # The same cached evidence is re-evaluated after a local rescan.
-        with self.lib.db() as c:
-            self.lib.index_track(c,local('d','D',3))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c,local('d','D',3))
         self.assertEqual((row()['partial'],row()['remoteTrackCount']), (False,3))
-        with self.lib.db() as c:
-            self.lib.index_track(c,local('e','E',4))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c,local('e','E',4))
         self.assertFalse(row()['partial'])
         save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
         self.assertEqual((row()['partial'],row()['remoteTrackCount']), (False,None))
@@ -865,8 +865,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         for network in self.network: network.assert_not_called()
 
     def test_preview_conflicts_require_confirmation_only_for_selected_sources(self):
-        from backend.sources import MORA_ISRC
-        with self.lib.db() as c:
+        from backend.library.sources import MORA_ISRC
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'jp-abc-25-12345'),('ISRC','USABC2512345')]), 'a'))
         before = self.db_state()
         plan = self.preview({'album':['description','record_label'],'track':['isrc']})
@@ -880,7 +880,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(self.apply(plan,applyFields={'album':['record_label'],'track':[]})['counts'],{'album':1,'track':0})
         plan=self.preview({'album':[],'track':['isrc']})
         self.apply(plan,confirmIsrc=True)
-        with self.lib.db() as c: self.assertEqual(saved(c,'a')['meta']['isrc'],['USABC2512345'])
+        with self.lib.database.connect() as c: self.assertEqual(saved(c,'a')['meta']['isrc'],['USABC2512345'])
         for network in self.network: network.assert_not_called()
 
     def test_qobuz_album_only_preview_checks_isrc_and_signature(self):
@@ -896,7 +896,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         before=self.db_state()
         with self.assertRaisesRegex(ValueError,'ISRC 不一致'): self.apply(plan)
         self.assertEqual(self.db_state(),before)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ISRC','GBABC2512345')]),'a'))
         with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan,confirmIsrc=True)
         plan=self.preview({'album':['description'],'track':[]})
@@ -905,7 +905,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         for network in self.network: network.assert_not_called()
 
     def test_preview_no_conflict_for_equal_or_missing_original_isrc(self):
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([('ISRC','us-abc-25-12345')]),'a'))
         plan=self.preview({'album':[],'track':['isrc']})
         self.assertEqual(plan['isrcConflicts'],[])
@@ -913,20 +913,20 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
 
     def test_tag_suggestions_do_not_skip_composer_and_isrc_and_are_persisted(self):
         fields={'album':[],'track':['composer','isrc']}
-        self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
+        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
         plan=self.preview(fields)
         self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
             ('a','composer'):(['Remote C'],'mora'),('a','isrc'):(['USABC2512345'],'apple'),
             ('b','isrc'):(['JPXYZ2512345'],'apple')})
         self.apply(plan, confirmIsrc=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             a=saved(c,'a'); b=saved(c,'b')
             self.assertEqual(a['meta']['isrc'],['USABC2512345'])
             self.assertEqual(a['sources']['isrc'],'apple')
             self.assertEqual(a['meta']['composer'],['Remote C'])
             self.assertEqual(a['sources']['composer'],'mora')
             self.assertEqual(b['meta']['composer'],['Keep C'])
-        self.assertEqual(self.lib.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
+        self.assertEqual(self.lib.queries.track('a')['track_meta']['meta']['isrc'],['USABC2512345'])
         self.assertEqual(self.preview(fields)['writes'],[])
         for network in self.network: network.assert_not_called()
 
@@ -956,7 +956,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         next_plan=self.preview()
         self.assertFalse(any(w['field']=='record_label' for w in next_plan['writes']))
         self.apply(next_plan, confirmIsrc=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta']['record_label'],'Manual label')
 
     def test_qobuz_cache_and_no_performers_extraction(self):
@@ -993,8 +993,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertNotIn('preferredProvider',self.svc.metadata_context({'albumId':'album','field':'identifiers'}))
 
     def test_explicit_tag_source_without_online_providers(self):
-        from backend.album_meta import identifiers_for
-        from backend.metadata_contract import TAG_FIELDS
+        from backend.metadata.album import identifiers_for
+        from backend.metadata.contract import TAG_FIELDS
         factory=self.svc.get_settings({})['factoryProfile']
         profile={scope:{field: ['tag'] if field in TAG_FIELDS[scope] else [] for field in fields} for scope,fields in factory.items()}
         self.svc.save_settings({'profile':profile})
@@ -1002,7 +1002,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             cfg=json.loads(path.read_text());cfg['enabled']=False;path.write_text(json.dumps(cfg))
         self.svc.reload_providers({})
         tags=[('COMPOSER','Local C'),('ISRC','JPABC2512345'),('LYRICIST','Local L'),('ARRANGER','Local A'),('PRODUCER','Local P'),('GENRE','Rock')]
-        with self.lib.db() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps(tags),'c'))
+        with self.lib.database.connect() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps(tags),'c'))
         before=self.db_state()
         context=self.svc.metadata_context({'albumId':'unlinked','field':'composer'})
         self.assertEqual(context['providers'],['tag']);self.assertEqual(context['preferredProvider'],'tag')
@@ -1036,15 +1036,15 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
         self.assertEqual(row['counts'],{'album':0,'track':0})
         self.svc.save_settings({'profile':profile})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'c')['sources'],{'composer':'tag','isrc':'tag'});self.assertEqual(identifiers_for(c,'unlinked'),{})
         self.assertEqual(self.db_state()[2:],before[2:])
         overlay={'composer':['Local C'],'isrc':['JPABC2512345'],'lyricist':['Local L'],'arranger':['Local A'],'producer':['Local P'],'genre':['Rock']}
         sources={k:'tag' for k in overlay}
         save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'},[dict(id='c',meta=overlay,sources=sources)])
-        with self.lib.db() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',('[]','c'))
+        with self.lib.database.connect() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',('[]','c'))
         save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'},[dict(id='c',meta=overlay,sources=sources)])
-        with self.lib.db() as c:self.assertEqual(saved(c,'c')['meta'],overlay)
+        with self.lib.database.connect() as c:self.assertEqual(saved(c,'c')['meta'],overlay)
         with self.assertRaises(ValueError):self.svc.fetch_metadata({'albumId':'unlinked','field':'copyright','provider':'tag'})
         with self.assertRaises(ValueError):self.svc.search_metadata({'albumId':'unlinked','field':'composer','provider':'tag'})
         with self.assertRaises(ValueError):self.svc.save_settings({'profile':{**profile,'album':{**profile['album'],'copyright':['tag']}}})
@@ -1068,7 +1068,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         before=self.db_state()
         self.assertEqual(row()['counts'],{'album':0,'track':0});self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         self.assertEqual(self.db_state(),before)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Local C'],['ISRC','JPXYZ2512345'],['GENRE','Rock'],['GENRE','Pop']]),'c'))
         self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         # A valid selected subset of actual album tags is evidence as well.
@@ -1076,12 +1076,12 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         store({}, {'composer':['Local C'],'isrc':['JPXYZ2512345']})
         self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Changed'],['ISRC','USABC2512345']]),'c'))
         # A changed tag must not invalidate or erase the previously saved value.
         before=self.db_state();self.assertGreater(row()['missing']['album']+row()['missing']['track'],0)
         self.assertEqual(row()['counts'],{'album':0,'track':0});self.assertEqual(self.db_state(),before)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'c'),{'meta':{'composer':['Local C'],'isrc':['JPXYZ2512345']},'sources':{'composer':'tag','isrc':'tag'}})
         for network in self.network:network.assert_not_called()
 
@@ -1106,7 +1106,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         candidate=self.svc.metadata.candidate({'provider':'mora','field':'identifiers','url':self.mora},local_context,cache_only=True)
         rows=credits();self.assertEqual((rows['a']['source'],rows['a']['composer'],rows['a']['productRef']),('tag',['Tag C'],None))
         self.assertEqual((rows['b']['source'],rows['b']['matched'],rows['b']['fieldResult']['status']),('mora',True,'missing'))
-        with self.lib.db() as c:self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
+        with self.lib.database.connect() as c:self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
         for network in self.network:network.assert_not_called()
 
     def test_track_source_order_uses_cached_fallback_per_track(self):
@@ -1118,7 +1118,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         plan=self.preview({'album':[],'track':['composer']})
         self.assertEqual([(w['trackId'],w['value'],w['source']) for w in plan['writes']], [('a',['Apple C'],'apple')])
         self.apply(plan, confirmIsrc=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['meta']['composer'],['Apple C'])
             self.assertEqual(saved(c,'a')['sources']['composer'],'apple')
             self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
@@ -1134,14 +1134,14 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         plan=self.preview(fields)
         self.assertEqual([(w['trackId'],w['value'],w['source']) for w in plan['writes']], [('a',['Apple C'],'apple')])
         self.apply(plan, confirmIsrc=True)
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['sources']['composer'],'apple')
             self.assertEqual(saved(c,'b')['meta']['composer'],['Keep C'])
         for network in self.network: network.assert_not_called()
 
     def test_producer_and_track_date_cache_fill_preserves_tags_and_saved_values(self):
-        from backend.track_meta import field_values
-        from backend.effective_metadata import track_tags
+        from backend.metadata.track import field_values
+        from backend.metadata.effective import track_tags
         self.assertEqual(field_values('release_date',['2024/02/29']),['2024-02-29'])
         self.assertEqual(field_values('release_date',[]),[])
         for invalid in (['2024'],['2023-02-29'],['2024-01'],['2024','2025'],['0000']):
@@ -1152,7 +1152,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
             ('a','producer'):(['P','Q'],'mora'),('b','producer'):(['Remote P2'],'mora'),
             ('a','release_date'):(['2018-09-12'],'apple')})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([('ARRANGER','Tag arranger'),('PRODUCER','Local producer')]),'b'))
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
                   [{'id':'a','meta':{'lyricist':[],'release_date':['2017-01-02']},'sources':{'lyricist':'custom','release_date':'custom'}}])
@@ -1160,11 +1160,11 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual([(w['trackId'],w['field'],w['value']) for w in plan['writes']],[('a','producer',['P','Q'])])
         self.assertEqual(self.apply(plan)['counts'],{'album':0,'track':1})
         self.assertEqual(self.preview(fields)['writes'],[])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['meta']['release_date'],['2017-01-02'])
             self.assertNotIn('producer',saved(c,'b')['meta'])
-        self.assertEqual(self.lib.track('a',True)['credits']['producer'],['P','Q'])
-        self.assertEqual(self.lib.track('b',True)['credits']['producer'],['Local producer'])
+        self.assertEqual(self.lib.queries.track('a',True)['credits']['producer'],['P','Q'])
+        self.assertEqual(self.lib.queries.track('b',True)['credits']['producer'],['Local producer'])
         for network in self.network: network.assert_not_called()
 
     def test_missing_field_details_identify_scope_track_and_actual_providers(self):

@@ -15,15 +15,16 @@ from mutagen.flac import FLAC
 from PIL import Image
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import normalize_links
-from backend.library import Library, ident
-from backend.file_locations import relocate_files, same_location
-from backend.lyrics import save_lyric_offset, resolve
+from backend.library.service import Library
+from backend.core.identity import ident
+from backend.library.locations import relocate_files, same_location
+from backend.media.lyrics import save_lyric_offset, resolve
 from backend.extensions.album_organizer.service import AlbumOrganizer, spec_label
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.state import ExtensionState
 from backend.extensions.catalog import mora
 from backend.extensions.album_organizer.rules import source_for, validate_rules, year_for
-from backend.sources import MORA_MARKER as MARKER, MORA_PRODUCT as PRODUCT, MORA_TRACK as TRACK
+from backend.library.sources import MORA_MARKER as MARKER, MORA_PRODUCT as PRODUCT, MORA_TRACK as TRACK
 
 
 def initial_rules():
@@ -89,8 +90,8 @@ class OrganizerTests(unittest.TestCase):
         self.source=self.music/'incoming';self.source.mkdir();self.file=self.source/'01.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1:sample_rate=44100','-c:a','flac',str(self.file)],check=True)
         audio=FLAC(self.file);audio.tags[:]=[('ARTIST','Artist'),('ALBUMARTIST','Artist'),('ALBUM','Album'),('TITLE','Song'),('DATE','1998'),('ALBUMRELEASEDATE','2020-01-01'),('COMMENT','https://play.qobuz.com/album/abc')];audio.save()
-        self.lib=Library(base/'data',base/'config.json');self.lib.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]});self.lib.scan()
-        self.r,self.t=[r['id'] for r in self.lib.roots()];self.old=ident(self.r,'incoming/01.flac');self.svc=AlbumOrganizer(self.lib);self.addCleanup(self.svc.close)
+        self.lib=Library(base/'data',base/'config.json');self.lib.settings.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]});self.lib.scanner.scan()
+        self.r,self.t=[r['id'] for r in self.lib.settings.roots()];self.old=ident(self.r,'incoming/01.flac');self.svc=AlbumOrganizer(self.lib);self.addCleanup(self.svc.close)
 
     def scan(self):return self.svc.scan({'rootId':self.r,'path':'incoming'})
     def preview(self,scan,edits=None):return self.svc.preview({'scanId':scan['id'],'destination':{'rootId':self.t,'rel':''},'edits':edits or {}})
@@ -101,8 +102,8 @@ class OrganizerTests(unittest.TestCase):
         # A separate data directory prevents reuse of an already loaded registry.
         data=self.lib.data.parent/'invalid-provider-data'
         library=Library(data,data/'config.json')
-        library.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]})
-        r,t=[root['id'] for root in library.roots()]
+        library.settings.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]})
+        r,t=[root['id'] for root in library.settings.roots()]
         manifest=data/'extensions/catalog/providers/mora.json'
         manifest.parent.mkdir(parents=True)
         manifest.write_text('{')
@@ -130,8 +131,8 @@ class OrganizerTests(unittest.TestCase):
         self.assertIn('mora',result['providers'])
 
     def test_release_context_collects_new_source_identity_without_consumer_changes(self):
-        from backend import sources
-        from backend.local_music import LocalRelease, LocalTrack
+        from backend.library import sources
+        from backend.library.local_music import LocalRelease, LocalTrack
         from unittest.mock import patch
         extra=sources.SourceAdapter('Fixture',lambda f: False,
             release_tags=(('fixtureCodes','fixture-code'),),
@@ -152,9 +153,9 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(first.context()['native']['fixtureCodes'],['X'])
             audio=FLAC(self.file)
             audio['fixture-code']=['X','Y'];audio['fixture-link']=['same'];audio.save()
-            self.lib.scan(True)
+            self.lib.scanner.scan(True)
             manager=MetadataManager(self.lib)
-            indexed=manager.metadata_context({'albumId':self.lib.track(self.old)['album_id'],'field':'identifiers'})
+            indexed=manager.metadata_context({'albumId':self.lib.queries.track(self.old)['album_id'],'field':'identifiers'})
             scan=self.scan();group=scan['groups'][0]
             scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
             self.assertEqual(indexed['native']['fixtureCodes'],['X','Y'])
@@ -164,9 +165,9 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(indexed['native']['qobuzId'],scanned['native']['qobuzId'])
 
     def test_shared_local_track_facts(self):
-        from backend.track_meta import isrc_tags
-        from backend.local_music import LocalTrack
-        from backend.sources import MORA_ISRC
+        from backend.metadata.track import isrc_tags
+        from backend.library.local_music import LocalTrack
+        from backend.library.sources import MORA_ISRC
         # The same source and grouping rules are satisfied in both consumers.
         second=self.source/'02.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',
@@ -182,9 +183,9 @@ class OrganizerTests(unittest.TestCase):
                            ('X-Custom','A'),('X-Custom','B')]
             audio.save()
         digests={path:hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.file,second)}
-        self.lib.scan(True)
+        self.lib.scanner.scan(True)
         manager=MetadataManager(self.lib)
-        aid=self.lib.track(self.old)['album_id']
+        aid=self.lib.queries.track(self.old)['album_id']
         indexed=manager.metadata_context({'albumId':aid,'field':'identifiers'},include_tracks=True)
         scan=self.scan();self.assertEqual(scan['errors'],[]);self.assertEqual(len(scan['groups']),1)
         group=scan['groups'][0];self.assertEqual((group['count'],group['spec'],group['year']),(2,'16-44+24-96','2020'))
@@ -203,9 +204,9 @@ class OrganizerTests(unittest.TestCase):
     def test_multivalue_native_tag_selection_preserved(self):
         audio=FLAC(self.file)
         audio[PRODUCT]=['CAT1','CAT2'];audio[TRACK]=['T1','T2'];audio.save()
-        self.lib.scan(True)
+        self.lib.scanner.scan(True)
         manager=MetadataManager(self.lib)
-        indexed=manager.metadata_context({'albumId':self.lib.track(self.old)['album_id'],'field':'identifiers'})
+        indexed=manager.metadata_context({'albumId':self.lib.queries.track(self.old)['album_id'],'field':'identifiers'})
         scan=self.scan();group=scan['groups'][0]
         local=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
         self.assertEqual((indexed['native']['catalogs'],indexed['native']['trackIds']),(['CAT1','CAT2'],['T1','T2']))
@@ -217,9 +218,9 @@ class OrganizerTests(unittest.TestCase):
         (self.source/'._01.flac').write_bytes(b'AppleDouble')
         (self.source/'.DS_Store').write_bytes(b'Finder')
         hidden=self.source/'.hidden';hidden.mkdir();shutil.copy2(self.file,hidden/'02.flac')
-        self.lib.scan()
-        self.assertEqual(self.lib.scan_status()['error_count'],0)
-        self.assertEqual(self.lib.scan_status()['processed'],1)
+        self.lib.scanner.scan()
+        self.assertEqual(self.lib.scanner.scan_status()['error_count'],0)
+        self.assertEqual(self.lib.scanner.scan_status()['processed'],1)
         scan=self.scan();self.assertEqual(scan['errors'],[]);self.assertEqual(len(scan['groups']),1)
         self.assertEqual(scan['groups'][0]['count'],1)
         plan=self.preview(scan);self.assertTrue(plan['ready'],plan)
@@ -227,13 +228,13 @@ class OrganizerTests(unittest.TestCase):
         job=self.execute(plan);self.assertEqual(job['state'],'completed',job)
         self.assertFalse(self.file.exists());self.assertEqual((self.source/'._01.flac').read_bytes(),b'AppleDouble')
         self.assertEqual((self.source/'.DS_Store').read_bytes(),b'Finder');self.assertTrue((hidden/'02.flac').is_file())
-        self.assertEqual(self.lib.scan_status()['error_count'],0)
+        self.assertEqual(self.lib.scanner.scan_status()['error_count'],0)
 
     def test_product_isrc_preview_uses_unindexed_scan_tags(self):
-        from backend.sources import MORA_ISRC
+        from backend.library.sources import MORA_ISRC
         from test_track_meta import apple_response, apple_song
         audio=FLAC(self.file);audio['tracknumber']='1';audio[MORA_ISRC]='JPABC2512345';audio.save()
-        with self.lib.db() as c:c.execute('DELETE FROM tracks WHERE id=?',(self.old,))
+        with self.lib.database.connect() as c:c.execute('DELETE FROM tracks WHERE id=?',(self.old,))
         scan=self.scan();group=scan['groups'][0]
         self.assertNotIn('trackRows',group)
         song=apple_song('1','Song',1,isrc='USABC2512345');song['attributes']['durationInMillis']=1000
@@ -244,16 +245,16 @@ class OrganizerTests(unittest.TestCase):
 
     def test_move_personal_data_and_companions(self):
         (self.source/'01.LRC').write_text('[00:00.00]hello');Image.new('RGB',(8,8),'red').save(self.source/'cover.jpg');(self.source/'notes.txt').write_text('retain')
-        with self.lib.db() as c: c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(self.old,))
+        with self.lib.database.connect() as c: c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(self.old,))
         digest=hashlib.sha256(self.file.read_bytes()).hexdigest();self.lib.collections.favorite(self.old,True);self.lib.collections.record(self.old,str(uuid.uuid4()),[segment(1)])
-        playlist=self.lib.create_playlist('test')['id'];self.lib.add_items(playlist,[self.old]);item=self.lib.playlist(playlist)['items'][0]['item_id'];save_lyric_offset(self.lib,self.old,123)
+        playlist=self.lib.playlists.create_playlist('test')['id'];self.lib.playlists.add_items(playlist,[self.old]);item=self.lib.playlists.get(playlist)['items'][0]['item_id'];save_lyric_offset(self.lib,self.old,123)
         scan=self.scan();self.assertEqual(scan['groups'][0]['year'],'2020');plan=self.preview(scan);self.assertTrue(plan['ready'],plan)
         self.assertEqual(len(plan['groups'][0]['files']),3);self.assertTrue(self.file.exists());self.assertEqual(list(self.target.iterdir()),[])
         job=self.execute(plan);self.assertEqual(job['state'],'completed',job);folder='Artist - Album (2020) [Qobuz] [FLAC 16-44]';dest=self.target/folder/'01.flac';new=ident(self.t,folder+'/01.flac')
         self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertFalse(self.file.exists());self.assertTrue((self.source/'cover.jpg').exists());self.assertFalse((self.source/'01.LRC').exists());self.assertTrue((self.source/'notes.txt').exists());self.assertNotEqual((self.source/'cover.jpg').stat().st_ino,(dest.parent/'cover.jpg').stat().st_ino)
-        self.assertEqual(self.lib.collections.state(),{'album_favorites':[],'favorites':[new],'counts':{new:1}});self.assertEqual(self.lib.playlist(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlist(playlist)['items'][0]['id'],new);self.assertEqual(resolve(self.lib,new)['offset_ms'],123);self.assertEqual(resolve(self.lib,new)['lines'][0]['text'],'hello')
-        with self.assertRaises(KeyError):self.lib.track(self.old)
-        self.lib.scan();self.assertEqual(self.lib.unavailable_tracks()['total'],0);self.assertEqual(self.lib.track(new)['source'],'Qobuz');self.assertEqual(self.lib.track(new)['added_at'],123456);self.assertEqual(self.lib.albums()['items'][0]['added_at'],123456)
+        self.assertEqual(self.lib.collections.state(),{'album_favorites':[],'favorites':[new],'counts':{new:1}});self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['id'],new);self.assertEqual(resolve(self.lib,new)['offset_ms'],123);self.assertEqual(resolve(self.lib,new)['lines'][0]['text'],'hello')
+        with self.assertRaises(KeyError):self.lib.queries.track(self.old)
+        self.lib.scanner.scan();self.assertEqual(self.lib.maintenance.unavailable_tracks()['total'],0);self.assertEqual(self.lib.queries.track(new)['source'],'Qobuz');self.assertEqual(self.lib.queries.track(new)['added_at'],123456);self.assertEqual(self.lib.queries.albums()['items'][0]['added_at'],123456)
         with self.assertRaises(ValueError):self.svc.execute({'planId':plan['id']})
 
     def test_directory_labels_do_not_supply_source(self):
@@ -278,9 +279,9 @@ class OrganizerTests(unittest.TestCase):
         scan=self.scan();plan=self.preview(scan);os.utime(self.file,ns=(self.file.stat().st_atime_ns,self.file.stat().st_mtime_ns+1000000))
         with self.assertRaises(ValueError):self.svc.execute({'planId':plan['id']})
         scan=self.scan();plan=self.preview(scan);self.lib.collections.favorite(self.old,True)
-        with self.lib.db() as c:c.execute("CREATE TRIGGER block_move BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'rollback fixture'); END")
-        job=self.execute(plan);self.assertEqual(job['state'],'failed');self.assertTrue(self.file.exists());self.assertFalse(dest.exists());self.assertEqual(self.lib.collections.state()['favorites'],[self.old]);self.assertEqual(self.lib.track(self.old)['available'],1)
-        with self.lib.db() as c:c.execute('DROP TRIGGER block_move')
+        with self.lib.database.connect() as c:c.execute("CREATE TRIGGER block_move BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'rollback fixture'); END")
+        job=self.execute(plan);self.assertEqual(job['state'],'failed');self.assertTrue(self.file.exists());self.assertFalse(dest.exists());self.assertEqual(self.lib.collections.state()['favorites'],[self.old]);self.assertEqual(self.lib.queries.track(self.old)['available'],1)
+        with self.lib.database.connect() as c:c.execute('DROP TRIGGER block_move')
 
     def test_json_rules_edit_delete_and_persist(self):
         settings=self.svc.get_settings({})
@@ -299,8 +300,8 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(json.loads(self.svc.settings_path.read_text()),{'rules':[]})
 
     def test_online_metadata_shared_context(self):
-        audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scan()
-        album_id=self.lib.track(self.old)['album_id']
+        audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scanner.scan()
+        album_id=self.lib.queries.track(self.old)['album_id']
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id,'field':'description'}
         manager=MetadataManager(self.lib)
         local=self.svc.metadata_context(scope)
@@ -311,7 +312,7 @@ class OrganizerTests(unittest.TestCase):
         for action, params in ((self.svc.search_metadata,dict(scope,provider='ototoy',keyword='Album')),
                                (self.svc.fetch_metadata,dict(scope,provider='ototoy',url='1266083'))):
             with self.assertRaises(ValueError): action(params)
-        from backend.album_meta import save_meta
+        from backend.metadata.album import save_meta
         save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':'1266083'}, registry_for(self.lib.data)))
         self.assertNotIn('ototoy',self.svc.metadata_context(scope).get('links',{}))
         self.assertEqual(manager.metadata_context(album)['links']['ototoy'],'1266083')
@@ -353,8 +354,8 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(self.svc.metadata_context(scope).get('links',{}),{})
 
     def test_organizer_reuses_confirmed_mora_product_and_cache(self):
-        from backend.album_meta import save_meta
-        album_id=self.lib.track(self.old)['album_id']
+        from backend.metadata.album import save_meta
+        album_id=self.lib.queries.track(self.old)['album_id']
         url='https://mora.jp/package/43000188/AICL04124B00Z/'
         save_meta(self.lib,album_id,{}, {},identifier_changes=normalize_links({'mora':url}, registry_for(self.lib.data)))
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
@@ -367,12 +368,12 @@ class OrganizerTests(unittest.TestCase):
             self.assertEqual(first['cacheOrigin'],'online');self.assertEqual(second['cacheOrigin'],'cache');network.assert_called_once()
             self.svc.fetch_metadata(dict(params,refresh=True));self.assertEqual(network.call_count,2)
         # A different or unindexed group cannot inherit this album's link.
-        with self.lib.db() as c:c.execute("UPDATE tracks SET available=0 WHERE id=?",(self.old,))
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET available=0 WHERE id=?",(self.old,))
         self.assertNotIn('links',self.svc.metadata_context(scope))
 
     def test_metadata_and_organizer_disable_independently(self):
         state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'online_metadata_manager':MetadataManager},self.lib)
-        album={'albumId':self.lib.track(self.old)['album_id'],'field':'description'}
+        album={'albumId':self.lib.queries.track(self.old)['album_id'],'field':'description'}
         state.set_enabled('organizer',False)
         self.assertEqual(state.dispatch('online_metadata_manager','metadata.context',album)['album'],'Album')
         with self.assertRaises(KeyError):state.dispatch('organizer','scan',{})
@@ -386,7 +387,7 @@ class OrganizerTests(unittest.TestCase):
         reopened=AlbumOrganizer(self.lib);self.addCleanup(reopened.close);self.assertEqual(reopened.get_settings({})['rules'][0]['source'],'Custom')
         scan=self.scan();self.assertEqual(scan['groups'][0]['source'],'Custom');plan=self.preview(scan)
         # Simulate EXDEV even on a single-volume test machine; the real exclusive copy runs.
-        with patch('backend.file_locations.os.link',side_effect=OSError(errno.EXDEV,'cross-device')):
+        with patch('backend.library.locations.os.link',side_effect=OSError(errno.EXDEV,'cross-device')):
             job=self.execute(plan)
         self.assertEqual(job['state'],'completed',job);self.assertFalse(self.file.exists())
         self.assertTrue((self.target/plan['groups'][0]['folder']/'01.flac').is_file())
@@ -452,7 +453,7 @@ class OrganizerTests(unittest.TestCase):
             return actual/path.relative_to(alias) if path.is_relative_to(alias) else path
         with patch.object(Path,'exists',lambda p: original_exists(resolve_alias(p))), \
              patch.object(Path,'samefile',lambda p,q: original_samefile(resolve_alias(p),resolve_alias(q))), \
-             patch('backend.file_locations.os.path.lexists',lambda p: original_lexists(resolve_alias(p))):
+             patch('backend.library.locations.os.path.lexists',lambda p: original_lexists(resolve_alias(p))):
             plan=self.svc.preview({'scanId':scan['id'],'destination':scan['destination'],'edits':{}})
             self.assertTrue(plan['ready'],plan)
             self.assertTrue(plan['groups'][0]['files'][0]['unchanged'])

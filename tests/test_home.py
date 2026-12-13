@@ -4,8 +4,8 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from backend.library import Library
-from backend.home import Home
+from backend.library.service import Library
+from backend.library.home import Home
 
 
 class HomeTests(unittest.TestCase):
@@ -16,8 +16,8 @@ class HomeTests(unittest.TestCase):
         self.home=Home(self.lib)
 
     def add(self, id, artist, album, added_at, available=1):
-        with self.lib.db() as c:
-            self.lib.index_track(c,dict(id=id,root='root',rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c,dict(id=id,root='root',rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
 
     def play(self,id,seconds,days=0,session=None):
         import time
@@ -93,19 +93,19 @@ class HomeTests(unittest.TestCase):
         self.lib.collections.record('a',key,[later])
         self.lib.collections.record('a',key,[first,later])
         self.lib.collections.record('b',str(uuid.uuid4()),[segment(8,now-1)])
-        with patch('backend.home.time.time',return_value=now):
+        with patch('backend.library.home.time.time',return_value=now):
             self.assertEqual(self.home.read('7')['summary'],{'seconds':38,'plays':0})
             self.assertEqual(self.home.read('all')['summary'],{'seconds':88,'plays':1})
             self.assertEqual([x['id'] for x in self.home.read('7')['played']['items']],['two','one'])
             self.assertEqual([(x['id'],x['seconds']) for x in self.home.read('7')['tracks']['items']],[('a',30),('b',8)])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             row=c.execute('SELECT listened,counted_at FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertEqual(row['listened'],80);self.assertAlmostEqual(row['counted_at'],cutoff-20,places=5)
 
     def test_legacy_history_preserved_without_inventing_intervals(self):
         self.add('a','A','one',100);key=str(uuid.uuid4())
         # Construct exactly the pre-upgrade statistics schema in a disposable DB.
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             c.execute('DROP TABLE listening_segments');c.execute('DROP TABLE play_events')
             c.execute('CREATE TABLE play_events(session_id TEXT PRIMARY KEY,track_id TEXT NOT NULL,listened REAL NOT NULL,played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
             c.execute("INSERT INTO play_events VALUES(?,?,?,datetime('now','-8 days'))",(key,'a',30))
@@ -113,7 +113,7 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(home.read('all')['summary'],{'seconds':30,'plays':1});self.assertEqual(home.read('7')['summary'],{'seconds':0,'plays':0})
         self.assertEqual(lib.collections.state()['counts'],{'a':1})
         lib=Library(base/'data',base/'config.json');self.assertEqual(Home(lib).read('all')['summary'],{'seconds':30,'plays':1})
-        with lib.db() as c:
+        with lib.database.connect() as c:
             r=c.execute('SELECT * FROM listening_segments').fetchone();self.assertEqual(r['started_at'],r['ended_at']);self.assertEqual(r['seconds'],30)
             self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
 
@@ -126,9 +126,9 @@ class HomeTests(unittest.TestCase):
         # crossing to 5 seconds after the cutoff, not to the final segment end.
         before=segment(20,cutoff-5);after=segment(35,cutoff+30)
         self.lib.collections.record('a',key,[after]);self.lib.collections.record('a',key,[before])
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             row=c.execute('SELECT counted_at,listened FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertAlmostEqual(row['counted_at'],cutoff+5);self.assertEqual(row['listened'],55)
-        with patch('backend.home.time.time',return_value=now):
+        with patch('backend.library.home.time.time',return_value=now):
             self.assertEqual(self.home.read('30')['summary'],{'seconds':30,'plays':1})
             self.assertEqual(self.home.read('7')['summary'],{'seconds':0,'plays':0})

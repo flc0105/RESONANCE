@@ -8,15 +8,18 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 from mutagen.flac import FLAC
-from ...artwork import NAMES as COVER_NAMES
-from ...audio_info import read_audio
-from ...local_music import LocalRelease
-from ...file_locations import file_stamp, validate_locations, relocate_files
-from ...library import EXT, atomic_json, norm, ident
+from backend.media.artwork import NAMES as COVER_NAMES
+from backend.media.audio_info import read_audio
+from backend.library.local_music import LocalRelease
+from backend.library.locations import file_stamp, validate_locations, relocate_files
+from backend.media.formats import EXT
+from backend.core.json_store import atomic_json
+from backend.core.text import norm
+from backend.core.identity import ident
 from ..catalog.identifiers import product_ref, links_for
-from ...media_paths import hidden_media_path
-from ...lyrics import find_exact
-from ...sources import first
+from backend.library.paths import hidden_media_path
+from backend.media.lyrics import find_exact
+from backend.library.sources import first
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
@@ -112,7 +115,7 @@ class AlbumOrganizer:
             self._idle()
             self.snapshot=self.plan=None
             self.job=None
-            root,_,directory=self.library.scan_targets(root_id,relative)[0]
+            root,_,directory=self.library.scanner.scan_targets(root_id,relative)[0]
             if not root['online'] or not directory.is_dir(): raise ValueError('音乐库离线')
             base=Path(root['path']); rules=self.get_settings({})['rules']
             grouped={}; errors=[]; owners=defaultdict(set)
@@ -195,7 +198,7 @@ class AlbumOrganizer:
             self.snapshot={'id':sid,'root':root_id,'path':relative,'groups':groups,'errors':errors}
             return {'id':sid,'groups':[{**{k:v for k,v in g.items() if k not in ('files','localContext')},
                                         **{k:v for k,v in g['localContext'].items() if k != 'trackRows'}} for g in groups], 'errors':errors,
-                    'roots':self.library.roots(),'destination':destination}
+                    'roots':self.library.settings.roots(),'destination':destination}
 
     def _snapshot(self,params):
         if not self.snapshot or params.get('scanId')!=self.snapshot['id']:
@@ -216,7 +219,7 @@ class AlbumOrganizer:
         local={k:v for k,v in g['localContext'].items() if include_tracks or k != 'trackRows'}
         # Only reuse a confirmed link when every scanned audio file belongs
         # to the same indexed album. Unindexed/ambiguous groups stay manual.
-        with self.library.db() as c:
+        with self.library.database.connect() as c:
             rows=[c.execute('SELECT album_id,album,albumartist FROM tracks WHERE id=? AND available=1',
                             (ident(root,f['rel']),)).fetchone() for f in g['files'] if f['audio']]
             if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
@@ -256,11 +259,11 @@ class AlbumOrganizer:
             dest=params.get('destination'); edits=params.get('edits',{})
             if not isinstance(dest,dict) or not isinstance(dest.get('rootId'),str) or not isinstance(dest.get('rel'),str) or not isinstance(edits,dict):
                 raise ValueError('无效整理参数')
-            target,_,target_dir=self.library.scan_targets(dest['rootId'],dest['rel'])[0]
+            target,_,target_dir=self.library.scanner.scan_targets(dest['rootId'],dest['rel'])[0]
             if not target['online'] or not target_dir.is_dir(): raise ValueError('目标音乐库离线')
             target_stat=target_dir.stat(); target_stamp=[target_stat.st_dev,target_stat.st_ino]
             groups=[]; errors=list(snap['errors']); dirs=defaultdict(list)
-            root=self.library.get_root(snap['root'])
+            root=self.library.settings.get_root(snap['root'])
             for group in snap['groups']:
                 e=edits.get(group['id'],{})
                 if not isinstance(e,dict):raise ValueError('无效专辑设置')
@@ -278,7 +281,7 @@ class AlbumOrganizer:
                     for f in group['files']:
                         entry=dict(root=snap['root'],rel=f['rel'],target_root=target['id'],target=(rel/f['subpath']).as_posix(),stamp=f['stamp'],copy=f['copy'],target_base=dest['rel'],target_stamp=target_stamp)
                         row['files'].append(entry)
-                    with self.library.db() as c:
+                    with self.library.database.connect() as c:
                         moves=validate_locations(self.library,row['files'],c)
                     moving={id(entry) for entry, *_ in moves}
                     for entry in row['files']: entry['unchanged']=id(entry) not in moving
@@ -290,7 +293,7 @@ class AlbumOrganizer:
             # A plan may not overwrite a source or move it to two destinations.
             try:
                 if not errors and not any(g['error'] for g in groups):
-                    with self.library.db() as c:validate_locations(self.library,[f for g in groups for f in g['files']],c)
+                    with self.library.database.connect() as c:validate_locations(self.library,[f for g in groups for f in g['files']],c)
             except (OSError,ValueError,KeyError) as exc:errors.append(str(exc))
             ready=bool(groups) and not errors and not any(g['error'] for g in groups)
             result={'id':uuid.uuid4().hex,'ready':ready,'groups':groups,'errors':errors,'destination':dest,
@@ -304,7 +307,7 @@ class AlbumOrganizer:
             if not self.plan or self.plan['id']!=params.get('planId'):
                 raise ValueError('请先生成有效整理预览')
             plan=self.plan; self.plan=None
-            with self.library.db() as c:validate_locations(self.library,[f for g in plan['groups'] for f in g['files']],c)
+            with self.library.database.connect() as c:validate_locations(self.library,[f for g in plan['groups'] for f in g['files']],c)
             self.job=dict(id=uuid.uuid4().hex,scope={'rootId':self.snapshot['root'],'path':self.snapshot['path']},state='running',total=len(plan['groups']),completed=0,results=[],current='',error='')
             # Record confirmed paths before the first mutation; a restarted process
             # reports interruption rather than guessing which filesystem operations committed.

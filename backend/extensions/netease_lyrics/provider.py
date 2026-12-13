@@ -14,9 +14,9 @@ from pathlib import Path
 from urllib.parse import urlencode, quote
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
-from ...media_paths import hidden_media_path
-from ...lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc, lyric_offset
-from ...library import norm
+from backend.library.paths import hidden_media_path
+from backend.media.lyrics import parse_lrc, local_identity, lyric_filename, find_exact, matched_file, read_lrc, lyric_offset
+from backend.core.text import norm
 
 BASE = 'https://music.163.com'
 MAX_LRC = 512 * 1024
@@ -185,7 +185,7 @@ def fetch_preview(result):
 
 def destination(library, id):
     artist,title = local_identity(library,id)
-    directory = library.config().get('lyrics',{}).get('directory','')
+    directory = library.settings.config().get('lyrics',{}).get('directory','')
     name = lyric_filename(artist,title)
     if not directory or hidden_media_path(name):
         return None,name

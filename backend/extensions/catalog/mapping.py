@@ -3,8 +3,8 @@ import re
 from .handlers import resolve_handler, metadata_capability
 from .results import CatalogError, field_result, failure, FieldStatus
 from .meta_fields import PlainText, external_release_date
-from ...album_meta import validate_meta
-from ...track_meta import field_values, split_credit_names
+from backend.metadata.album import validate_meta
+from backend.metadata.track import field_values, split_credit_names
 
 _PATH = re.compile(r'(?:[A-Za-z_][\w-]*|\[\d+\])(?:\.[A-Za-z_][\w-]*|\[\d+\])*\Z')
 

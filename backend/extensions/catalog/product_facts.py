@@ -1,8 +1,8 @@
 """Shared catalog product previews, track facts and evidence comparisons."""
 from dataclasses import dataclass, field
 from typing import TypedDict
-from ...track_meta import name_key, isrc_value, original_isrc
-from ...audio_info import row_tag_fields
+from backend.metadata.track import name_key, isrc_value, original_isrc
+from backend.media.audio_info import row_tag_fields
 from .mapping import decode, album_root, track_roots, track_attrs, resolve, extract
 from .results import FieldStatus
 from .handlers import resolve_handler

@@ -1,7 +1,7 @@
 """mora metadata profile, shared by single-file and batch validation."""
 from collections import Counter
-from ...flac.reader import comments, streaminfo
-from ...sources import MORA_MARKER as MARKER, MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
+from backend.media.flac.reader import comments, streaminfo
+from backend.library.sources import MORA_MARKER as MARKER, MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 
 LAST=('50dbf5a2-f864-5c17-be00-c36dfd3df7b4','ff8ca75f-2d68-52eb-85d6-1580486025a4')
 BASES=(8244,8258,8288,8302)

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from .results import CatalogError
 from .identifiers import apple_album_id, mora_product_ref
 from .meta_fields import release_type_from_title
-from ...sources import qobuz_tag_id, mora_local_track_id, mora_track_identity
+from backend.library.sources import qobuz_tag_id, mora_local_track_id, mora_track_identity
 
 _HANDLERS = {}
 _ADAPTERS = {}
@@ -60,7 +60,7 @@ def metadata_capability(cfg, name):
 
 
 def _mora_cache(ref):
-    from ...library import ident
+    from backend.core.identity import ident
     return ident(urlsplit(ref).path.rstrip('/'))
 
 

@@ -3,7 +3,7 @@ import json
 import re
 import time
 from threading import RLock
-from ...library import atomic_json
+from backend.core.json_store import atomic_json
 from .client import Client, parse_app_id, parse_secrets, proxy_url
 from .product import display_title, qobuz_album_id
 

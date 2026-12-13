@@ -23,7 +23,7 @@ class ExtensionDiscoveryTests(unittest.TestCase):
             (plugins/'demo/service.py').unlink()
             self.assertNotIn('demo',discover_extensions(plugins))
             for path in plugins.iterdir():
-                if path.name in ('registry.py','state.py','contracts.py'): continue
+                if path.name in ('registry.py','state.py','contracts.py','api.py'): continue
                 if path.is_dir(): shutil.rmtree(path)
                 else: path.unlink()
             self.assertEqual(discover_extensions(plugins),{})
@@ -32,16 +32,16 @@ import json
 from pathlib import Path
 from backend.extensions.registry import discover_extensions
 from backend.extensions.state import ExtensionState
-from backend.library import Library
-from backend.album_meta import save_meta, get_meta
-from backend.track_meta import saved
+from backend.library.service import Library
+from backend.metadata.album import save_meta, get_meta
+from backend.metadata.track import saved
 lib=Library(Path('data'),Path('config.json'))
 state=ExtensionState(lib.data/'extensions.json',discover_extensions(),lib)
 assert state.available()==[] and state.items()==[] and not state.errors
 row=dict(id='t1',root='r',rel='t1.flac',album_id='album',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,duration=100,source='mora',codec='FLAC',available=1,search='Song',tags=json.dumps([('COMPOSER','Tag C'),('ISRC','JPABC2512345')]))
-with lib.db() as c:lib.index_track(c,row)
+with lib.database.connect() as c:lib.indexer.index_track(c,row)
 save_meta(lib,'album',{'record_label':'Manual label'},{'record_label':'custom'},[{'id':'t1','meta':{'composer':['Tag C']},'sources':{'composer':'tag'}}])
-with lib.db() as c:
+with lib.database.connect() as c:
  assert saved(c,'t1')['meta']['composer']==['Tag C']
  assert 'metadata_cache' not in {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
 '''
@@ -64,7 +64,7 @@ import json
 from pathlib import Path
 from backend.extensions.registry import discover_extensions
 from backend.extensions.state import ExtensionState
-from backend.library import Library
+from backend.library.service import Library
 lib=Library(Path('data'),Path('config.json'))
 path=lib.data/'extensions.json'
 plugins=Path('backend/extensions')

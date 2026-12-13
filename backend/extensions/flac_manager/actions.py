@@ -1,6 +1,6 @@
 """FLAC editing through the common extension dispatch; no independent routes."""
 import base64
-from ...flac.reader import Conflict
+from backend.media.flac.reader import Conflict
 from .service import Manager
 
 

@@ -9,8 +9,8 @@ from .release_match import native_pairs, product_match, search_product_match, un
 from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive, audio_differences
 from .results import CatalogError
 from ..contracts import SettingsAction
-from ...sources import qobuz_tag_id
-from ...audio_info import row_tag_fields
+from backend.library.sources import qobuz_tag_id
+from backend.media.audio_info import row_tag_fields
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':{'handler':'qobuz.title'}, 'positionHandler':'qobuz.position', 'isrc':'isrc'})

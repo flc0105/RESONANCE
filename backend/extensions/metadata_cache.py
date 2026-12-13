@@ -32,7 +32,7 @@ class MetadataCache:
 
     @contextmanager
     def db(self):
-        # Keep the same database/timeout policy as Library.db. No legacy reads.
+        # Keep the same database/timeout policy as SQLiteDatabase.connect. No legacy reads.
         try:
             c = sqlite3.connect(self.path.as_uri()+'?mode=rw', uri=True, timeout=30)
             try:

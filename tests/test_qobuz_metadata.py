@@ -4,14 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.client import Client, ProviderError, validate_catalog
 from backend.extensions.qobuz_provider.catalog_cache import CatalogCache, scope
 from backend.extensions.catalog.qobuz import QobuzMetadata
-from backend.album_meta import save_meta
+from backend.metadata.album import save_meta
 
 AID='n41jgqoxa3swa'
 DESC='ソロ10周年の節目に初のベスト・アルバム。<br /><br />©Copyright CD Journal'
@@ -38,9 +38,9 @@ class MetadataTests(unittest.TestCase):
         profile=self.call('settings.get')['profile']
         profile['album']['release_date']=['qobuz']
         self.call('settings.save',{'profile':profile})
-        with self.lib.db() as c:
+        with self.lib.database.connect() as c:
             for i in range(2):
-                self.lib.index_track(c,dict(id=str(i),root='root',rel=str(i)+'.flac',album_id='local',artist='TK',albumartist='TK',album='egomaniac feedback',title=str(i),available=1,date='1990',tags=json.dumps([['ALBUMID',AID],['COMMENT',URL]]),duration=100,search='TK'))
+                self.lib.indexer.index_track(c,dict(id=str(i),root='root',rel=str(i)+'.flac',album_id='local',artist='TK',albumartist='TK',album='egomaniac feedback',title=str(i),available=1,date='1990',tags=json.dumps([['ALBUMID',AID],['COMMENT',URL]]),duration=100,search='TK'))
         self.params=dict(albumId='local',provider='qobuz',url=AID,field='description')
 
     def test_shared_settings_independent_plugin_and_raw_cache(self):
@@ -60,7 +60,7 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(self.call('metadata.fetch',dict(self.params,field='release_date'))['cacheOrigin'],'cache')
             self.assertEqual(result['meta']['copyright'],'(P) 2021 Sony Music Labels Inc.')
             client.catalog.assert_called_once_with(AID)
-            self.assertEqual(self.lib.tracks(album='local')['album_meta']['meta'],{})
+            self.assertEqual(self.lib.queries.tracks(album='local')['album_meta']['meta'],{})
             save_meta(self.lib,'local',result['meta'],{'description':'qobuz','release_date':'qobuz','copyright':'qobuz'})
             client.catalog.return_value=response('')
             refreshed=self.call('metadata.fetch',dict(self.params,refresh=True))
@@ -71,7 +71,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(self.state.dispatch('qobuz_downloader','settings.get',{})['has_token'],True)
         self.assertEqual(self.state.services['qobuz_downloader'].connection.snapshot()['token'],'new-token')
         self.state.set_enabled('online_metadata_manager',False)
-        self.assertEqual(self.lib.tracks(album='local')['album_meta']['sources']['description'],'qobuz')
+        self.assertEqual(self.lib.queries.tracks(album='local')['album_meta']['sources']['description'],'qobuz')
         self.assertEqual(self.state.dispatch('qobuz_downloader','task.list',{}),[])
 
     def test_missing_credentials_point_to_plugin_management_without_network(self):
@@ -92,7 +92,7 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache');factory.assert_not_called()
         # Corruption is not a hit and another token cannot silently reuse this scope.
         cache=CatalogCache(self.lib.data);key=scope(CFG);self.assertEqual(cache.cached(AID,key)[1],response()[1])
-        with self.lib.db() as c:c.execute("UPDATE metadata_cache SET raw=? WHERE provider='qobuz' AND scope=?",(b'{}',key))
+        with self.lib.database.connect() as c:c.execute("UPDATE metadata_cache SET raw=? WHERE provider='qobuz' AND scope=?",(b'{}',key))
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=response()
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'online');factory.assert_called_once()
@@ -121,7 +121,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache')
 
     def test_conflicting_local_tags_do_not_identify_remote_album(self):
-        with self.lib.db() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['ALBUMID','other'],['COMMENT',URL]]),'1'))
+        with self.lib.database.connect() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['ALBUMID','other'],['COMMENT',URL]]),'1'))
         self.assertNotIn('qobuzId',self.call('metadata.context',{'albumId':'local','field':'description'})['native'])
         self.assertNotIn('qobuzId',self.call('metadata.context',{'albumId':'local','field':'identifiers'})['native'])
         with self.assertRaises(ValueError):self.call('metadata.fetch',dict(self.params,url='https://evil.example/album/'+AID))
@@ -172,7 +172,7 @@ import importlib.util
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from backend.library import Library
+from backend.library.service import Library
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.album_organizer.service import AlbumOrganizer
 from backend.extensions.catalog.identifiers import product_ref

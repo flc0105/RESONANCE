@@ -66,7 +66,7 @@ class OnlineMetadataTests(unittest.TestCase):
             return dict(id=str(i),title=f'Song {i}',disc=1,track=i,duration=100,source='mora',tags='[]')
         with tempfile.TemporaryDirectory() as d:
             from pathlib import Path
-            from backend.library import Library
+            from backend.library.service import Library
             Library(Path(d),Path(d)/'config.json')
             service=OnlineMetadata(Path(d))
             with patch.object(service.adapter('apple').client,'catalog',return_value={'data':[a]}) as request:

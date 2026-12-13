@@ -7,8 +7,8 @@ from collections import Counter, defaultdict
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
-from ...audio_info import tag_fields
-from ...sources import mora_track_identity, mora_local_track_id
+from backend.media.audio_info import tag_fields
+from backend.library.sources import mora_track_identity, mora_local_track_id
 from .identifiers import MORA_PAGE_HOSTS, validate_https_url, mora_product_url, mora_product_ref
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
 from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, audio_differences, DURATION_TOLERANCE_SECONDS

@@ -2,7 +2,7 @@
 import json
 from collections import Counter, defaultdict
 
-from ...track_meta import isrc_tags
+from backend.metadata.track import isrc_tags
 from .contracts import ProductMatch
 from .product_facts import (ProductFacts, TrackMapping, local_row, disc_positions, field_isrc,
                             positive, text, same_name, product_upc, audio_compatible, duration_compatible)

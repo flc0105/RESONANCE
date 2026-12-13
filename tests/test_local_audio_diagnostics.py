@@ -1,7 +1,7 @@
 import ctypes as C
 import unittest
 from unittest.mock import patch
-from backend import audio_diagnostics as audio
+from backend.media import audio_diagnostics as audio
 
 
 class FakeHAL:
@@ -86,7 +86,7 @@ class LocalAudioDiagnosticsTests(unittest.TestCase):
             from flask import Flask
         except ImportError:
             self.skipTest('Flask unavailable')
-        app=Flask(__name__);audio.install_audio_diagnostics(app)
+        app=Flask(__name__);app.register_blueprint(audio.create_diagnostics_blueprint())
         with app.test_client() as client, patch.object(audio,'local_output',return_value={'name':'Speaker'}) as native:
             for kwargs in ({'base_url':'http://192.168.0.2'}, {'environ_overrides':{'REMOTE_ADDR':'192.168.0.3'}},
                            {'headers':{'X-Resonance-Proxy-Remote':'1','X-Forwarded-For':'127.0.0.1'}}):
