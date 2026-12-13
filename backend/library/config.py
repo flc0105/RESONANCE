@@ -11,17 +11,23 @@ from backend.library.artists.rules import ArtistRules, name_key
 from backend.library.indexes.composers import service as composer_index
 
 
+def read_config(config_file):
+    cfg=json.loads(config_file.read_text(encoding='utf-8')) if config_file.exists() else {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
+    cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
+    cfg['streaming']=streaming_settings(cfg.get('streaming'))
+    cfg['artist_rules']=ArtistRules(cfg.get('artist_rules')).config
+    return cfg
+
 class LibrarySettings:
-    def __init__(self, library, config):
-        self.library = library
+    def __init__(self, data, config, database, artists, lock):
+        self.data = data
+        self.database = database
+        self.artists = artists
+        self.lock = lock
         self.config_file = Path(config).resolve()
 
     def config(self):
-        cfg=json.loads(self.config_file.read_text(encoding='utf-8')) if self.config_file.exists() else {'roots':[], 'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
-        cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
-        cfg['streaming']=streaming_settings(cfg.get('streaming'))
-        cfg['artist_rules']=ArtistRules(cfg.get('artist_rules')).config
-        return cfg
+        return read_config(self.config_file)
 
     def roots(self):
         return [dict(r, id=ident(r['path']), online=Path(r['path']).is_dir()) for r in self.config().get('roots',[])]
@@ -35,7 +41,7 @@ class LibrarySettings:
             if not p.is_absolute(): raise ValueError('Use absolute paths')
             p=str(p.resolve()); name=str(r.get('name') or Path(p).name or p).strip()
             if p in seen: continue
-            if Path(p)==self.library.data or self.library.data.is_relative_to(Path(p)) or Path(p).is_relative_to(self.library.data) or self.config_file.is_relative_to(Path(p)): raise ValueError('Library and application data must be separate')
+            if Path(p)==self.data or self.data.is_relative_to(Path(p)) or Path(p).is_relative_to(self.data) or self.config_file.is_relative_to(Path(p)): raise ValueError('Library and application data must be separate')
             if any(Path(p).is_relative_to(Path(q)) or Path(q).is_relative_to(Path(p)) for q in seen): raise ValueError('Music roots must not overlap')
             roots.append({'name':name,'path':p}); seen.add(p)
         l=v.get('lyrics',{}); directory=str(l.get('directory','')).strip()
@@ -48,19 +54,19 @@ class LibrarySettings:
         out={'streaming':streaming_settings(v.get('streaming',self.config()['streaming'])),'artwork':{'priority':artwork['priority']},'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
         rules=ArtistRules(v.get('artist_rules',self.config()['artist_rules']))
         out['artist_rules']=rules.config
-        with self.library.lock:
+        with self.lock:
             ids=[ident(r['path']) for r in roots]
-            with self.library.database.connect() as c:
+            with self.database.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
-                if rules.config != self.library.artists.rules.config:
-                    plan, pending = self.library.artists.confirm_plan(c,rules,v.get('artist_merge'))
+                if rules.config != self.artists.rules.config:
+                    plan, pending = self.artists.confirm_plan(c,rules,v.get('artist_merge'))
                     if pending:
                         c.rollback()
                         return pending
-                    self.library.artists.apply_rules(c,rules,plan)
+                    self.artists.apply_rules(c,rules,plan)
                 tracks_repo.apply_configured_roots(c, ids)
                 self._commit_config(c,out)
-            self.library.artists.rules=rules
+            self.artists.rules=rules
         return out
 
     def _commit_config(self, c, config):
@@ -79,15 +85,15 @@ class LibrarySettings:
         if not isinstance(aliases,list) or any(not isinstance(v,str) or not v.strip() for v in aliases):
             raise ValueError('Invalid artist aliases')
         aliases=list(dict.fromkeys(v.strip() for v in aliases))
-        if not self.library.lock.acquire(blocking=False): raise ValueError('Wait for current library operation')
+        if not self.lock.acquire(blocking=False): raise ValueError('Wait for current library operation')
         try:
             config=self.config()
-            with self.library.database.connect() as c:
+            with self.database.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
-                artist=self.library.artists.require(c,identity)
+                artist=self.artists.require(c,identity)
                 name=artist['name']
-                current=self.library.artists.rules
-                composer_index.refresh(c,self.library.artists)
+                current=self.artists.rules
+                composer_index.refresh(c,self.artists)
                 if current.canonical(name)!=name or not (artist_repo.facets(c,'all',identity) or artist_repo.facets(c,'composer',identity)):
                     raise KeyError('Artist not found')
                 other={alias:target for alias,target in current.aliases.items() if target!=name}
@@ -101,19 +107,19 @@ class LibrarySettings:
                         raise ValueError(f'名称 {alias} 仍是其他别名的归并目标')
                 rules=ArtistRules(dict(config['artist_rules'],aliases={**other,**dict.fromkeys(aliases,name)}))
                 if rules.config!=current.config:
-                    plan,pending=self.library.artists.confirm_plan(c,rules,confirmed_merges)
+                    plan,pending=self.artists.confirm_plan(c,rules,confirmed_merges)
                     if pending:
                         c.rollback()
                         return pending
-                    self.library.artists.apply_rules(c,rules,plan)
-                    composer_index.refresh(c,self.library.artists,rules)
+                    self.artists.apply_rules(c,rules,plan)
+                    composer_index.refresh(c,self.artists,rules)
                     config['artist_rules']=rules.config
                     self._commit_config(c,config)
                 active=bool(artist_repo.facets(c,'all',identity) or artist_repo.facets(c,'composer',identity))
-            self.library.artists.rules=rules
+            self.artists.rules=rules
             return {'aliases':rules.aliases_for(name),'active':active}
         finally:
-            self.library.lock.release()
+            self.lock.release()
 
     def get_root(self, root):
         r=next((r for r in self.roots() if r['id']==root),None)

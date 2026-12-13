@@ -23,7 +23,7 @@ class GlobalSearch:
     def albums(self, limit, offset):
         total, ids = repo.albums(self.c, limit, offset)
         if not ids: return {'total':total,'items':[]}
-        rows = self.albums_service.album_page(self.c, 'available=1 AND album_id IN ('+','.join('?' for _ in ids)+')', ids)['items']
+        rows = self.albums_service.album_page(self.c, album_ids=ids)['items']
         by_id = {row['id']:row for row in rows}
         return {'total':total,'items':[by_id[i] for i in ids]}
 

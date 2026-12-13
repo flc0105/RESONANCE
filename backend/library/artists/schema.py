@@ -19,6 +19,10 @@ ARTIST_SCHEMA = '''
                 CREATE INDEX IF NOT EXISTS ix_artists_artwork ON artists(artwork_key);
             '''
 
+def initialize(c):
+    c.executescript(ARTIST_SCHEMA)
+
+
 def initialize_presentation(c):
     c.execute("""CREATE TABLE IF NOT EXISTS artist_presentation (
                 artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,

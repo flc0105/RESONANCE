@@ -1,5 +1,8 @@
 """Track queries, filters and stable ordering on caller-owned connections."""
 from backend.library.artists.rules import parse_artist_id
+from backend.library.search_filter import metadata_search_filter
+from backend.collections import reference_repository as references
+from backend.core.text import norm
 
 # Exact stored artist/title equality; no album, source or checksum constraint.
 # The covering index keeps this lookup independent of the displayed page.
@@ -23,7 +26,7 @@ def track_filters(q='',album='',artist_id='',source='',root='',folder=None,favor
     clauses=[] if favorite else ['available=1']; args=[]
     if favorite: clauses.append('EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)')
     if q:
-        clause,pattern=q
+        clause,pattern=metadata_search_filter(q)
         clauses.append(clause); args.append(pattern)
     if artist_id:
         clauses.append('id IN (SELECT track_id FROM track_artists WHERE artist_id=?)'); args.append(parse_artist_id(artist_id))
@@ -48,11 +51,15 @@ def composer_identities(c,id):
 def related_identity(c,id):
     return c.execute('SELECT artist,title FROM tracks WHERE id=?',(id,)).fetchone()
 
-def count(c,where,args):
-    return c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
+def listing(c, q='', album='', artist_id='', source='', root='', folder=None,
+            favorite=False, composer_id='', sort='', limit=100, offset=0):
+    clauses,args=track_filters(q,album,artist_id,source,root,folder,favorite,composer_id)
+    where=' AND '.join(clauses)
+    total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
+    order=track_order(sort,folder=folder is not None)
+    rows=c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+    return total,rows
 
-def page(c,where,order,args,limit,offset):
-    return c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
 
 def playlist_exists(c,playlist):
     return c.execute('SELECT 1 FROM playlists WHERE id=?',(playlist,)).fetchone()
@@ -63,8 +70,26 @@ def related(c,row,id):
                 ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,album_id,disc,track,rel,id""",
                 (row['artist'],row['title'],id)).fetchall()
 
-def random_page(c,sql,history,order,args,limit):
-    return c.execute(sql+(' AND id NOT IN ('+','.join('?' for _ in history)+')' if history else '')+order,args+history+[limit]).fetchall()
+def random_candidates(c, selection, exclude, recent, limit):
+    clauses,args=track_filters(q=selection.get('q',''),artist_id=selection.get('artist_id',''),
+        source=selection.get('source',''),favorite=selection.get('favorite',False),composer_id=selection.get('composer_id',''))
+    if selection.get('favorite'): clauses.append('available=1')
+    playlist=selection.get('playlist')
+    if playlist:
+        clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)')
+        args.append(playlist)
+    where=' AND '.join(clauses)
+    if playlist and not playlist_exists(c,playlist):
+        raise KeyError('Playlist not found')
+    total=c.execute('SELECT count(*) FROM tracks WHERE '+where,args).fetchone()[0]
+    if exclude:
+        where+=' AND id NOT IN ('+','.join('?' for _ in exclude)+')'; args+=exclude
+    sql='SELECT tracks.* FROM tracks WHERE '+where
+    # Prefer tracks outside recent history; relax only if there are no fresh candidates.
+    for history in (recent,recent[-20:],[]) if recent else ([],):
+        rows=c.execute(sql+(' AND id NOT IN ('+','.join('?' for _ in history)+')' if history else '')+' ORDER BY RANDOM() LIMIT ?',args+history+[limit]).fetchall()
+        if rows: break
+    return total,rows
 
 
 def upsert(c,track):
@@ -145,16 +170,34 @@ def folder_tracks(c, root, prefix, *, direct=False):
     return c.execute(sql,args)
 
 
-def unavailable_counts(c, where, args, present):
+def _unavailable_filter(q):
+    where='available=0'; args=[]
+    if q:
+        where+=' AND instr(search,?)>0'; args.append(norm(q))
+    return where,args
+
+
+def _personal_filter():
+    return 'tracks.id IN ('+references.unavailable_personal_ids_sql()+')'
+
+
+def unavailable_counts(c, q):
+    where,args=_unavailable_filter(q)
+    present=_personal_filter()
     return c.execute('SELECT count(*) AS total, coalesce(sum('+present+'),0) AS personal FROM tracks WHERE '+where,args).fetchone()
 
 
-def unavailable_page(c, where, args, present, limit, offset):
+def unavailable_page(c, q, personal, limit, offset):
+    where,args=_unavailable_filter(q)
+    present=_personal_filter()
+    if personal!='all': where+=' AND '+('NOT ' if personal=='empty' else '')+'('+present+')'
     return c.execute('SELECT tracks.*, '+RELATED_COUNT+', ('+present+') AS has_personal_data FROM tracks WHERE '+where+
                      ' ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
 
 
-def unavailable_candidates(c, present, track_present):
+def unavailable_candidates(c):
+    present=_personal_filter()
+    track_present='tracks.id IN ('+references.personal_track_ids_sql()+')'
     return c.execute('SELECT id,root,rel,album_id,album,albumartist,size,mtime,('+present+') AS personal,('+track_present+') AS track_personal FROM tracks WHERE available=0 ORDER BY id')
 
 

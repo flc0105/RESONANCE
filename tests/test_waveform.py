@@ -25,12 +25,12 @@ class WaveformCacheTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.root = Path(temp.name); self.file = self.root / 'source.flac'; self.file.write_bytes(b'first')
-        self.lib = FixtureLibrary(self.root, self.file); self.service = Waveforms(self.lib)
+        self.lib = FixtureLibrary(self.root, self.file); self.service = Waveforms(self.lib.data, self.lib.tracks, self.lib.settings)
 
     def test_cache_persists_and_source_replacement_invalidates(self):
         with patch('backend.media.waveform.extract_levels', side_effect=[[0, 50, 255], [7, 8]]) as analyze:
             self.assertEqual(self.service.get('track'), [0, 50, 255])
-            self.assertEqual(Waveforms(self.lib).get('track'), [0, 50, 255]); self.assertEqual(analyze.call_count, 1)
+            self.assertEqual(Waveforms(self.lib.data, self.lib.tracks, self.lib.settings).get('track'), [0, 50, 255]); self.assertEqual(analyze.call_count, 1)
             self.file.write_bytes(b'replacement')
             self.assertEqual(self.service.get('track'), [7, 8]); self.assertEqual(analyze.call_count, 2)
             self.assertEqual(len(list(self.service.root.iterdir())), 1)

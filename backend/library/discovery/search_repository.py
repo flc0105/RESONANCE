@@ -1,5 +1,5 @@
 """Rank and paginate matching IDs before the service projects public results."""
-from backend.library.artists import repository as artist_repo
+from backend.library.search_filter import member_match
 from backend.library.tracks.repository import RELATED_COUNT
 
 def artists(c, limit, offset):
@@ -17,7 +17,7 @@ def artists(c, limit, offset):
 
 
 def albums(c, limit, offset):
-    primary = artist_repo.member_match('primary_track_artists')
+    primary = member_match('primary_track_artists')
     # Establish matching release IDs first. The existing album aggregator then
     # receives ALL available tracks of each selected release, including nonmatches.
     ranked = f'''WITH ranked AS (
@@ -33,8 +33,8 @@ def albums(c, limit, offset):
 
 
 def tracks(c, limit, offset):
-    primary = artist_repo.member_match('primary_track_artists')
-    performer = artist_repo.member_match('track_artists')
+    primary = member_match('primary_track_artists')
+    performer = member_match('track_artists')
     ranked = f'''WITH ranked AS (SELECT id,min(search_rank(title),
         CASE WHEN min(search_rank(artist),search_rank(album),search_rank(albumartist))<5
             OR {primary} OR {performer} THEN 3 ELSE 5 END,

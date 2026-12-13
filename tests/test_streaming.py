@@ -15,7 +15,7 @@ class StreamingTests(unittest.TestCase):
         base=Path(self.tmp.name);music=base/'music';music.mkdir();self.file=music/'test.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=3:sample_rate=96000','-ac','2','-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(self.file)],check=True)
         self.lib=Library(base/'data',base/'data/config.json');self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0]
-        self.service=Streaming(self.lib);self.addCleanup(self.service.close)
+        self.service=Streaming(self.lib.data, self.lib.tracks, self.lib.settings);self.addCleanup(self.service.close)
     def wait(self,r):
         deadline=time.monotonic()+30
         while r['state'] in ('queued','running') and time.monotonic()<deadline:
@@ -36,7 +36,7 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(self.service.stats()['files'],5)
     def test_cache_protection_and_persistence(self):
         r=self.wait(self.service.prepare(self.track['id'],'aac256'));key=r['key'];self.assertEqual(self.service.stats(clear=True)['files'],1)
-        self.service.close();self.service=Streaming(self.lib);self.addCleanup(self.service.close)
+        self.service.close();self.service=Streaming(self.lib.data, self.lib.tracks, self.lib.settings);self.addCleanup(self.service.close)
         self.assertTrue(self.service.prepare(self.track['id'],'aac256')['cache_hit']);self.service.leases.clear();self.assertEqual(self.service.stats(clear=True)['files'],0)
     def test_no_upsampling_and_lossy_flac_passthrough(self):
         spec=dict(codec='FLAC',bits=16,rate=44100,channels=2,bitrate=700000)

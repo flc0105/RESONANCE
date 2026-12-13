@@ -4,7 +4,7 @@ from backend.api.http import body
 import mimetypes
 
 
-def create_blueprint(lib, streams):
+def create_blueprint(tracks_service, settings_service, streams):
     bp = Blueprint('streaming', __name__)
 
     @bp.get('/api/quality-profiles')
@@ -31,9 +31,9 @@ def create_blueprint(lib, streams):
     @bp.get('/api/stream/<id>')
     @bp.get('/api/download/<id>')
     def stream(id):
-        t=lib.tracks.track(id)
+        t=tracks_service.track(id)
         if not t['available']: abort(404,description='Track offline; scan library')
-        p=lib.settings.path(t)
+        p=settings_service.path(t)
         mime={'FLAC':'audio/flac','AAC':'audio/mp4' if p.suffix.lower() in ('.m4a','.mp4') else 'audio/aac','ALAC':'audio/mp4','MP3':'audio/mpeg','WAV':'audio/wav','OGG':'audio/ogg','OPUS':'audio/ogg'}.get(t['codec'],mimetypes.guess_type(p.name)[0] or 'application/octet-stream')
         return send_file(p,mimetype=mime,conditional=True,etag=True,max_age=0,
                          as_attachment=request.path.startswith('/api/download/'),download_name=p.name)

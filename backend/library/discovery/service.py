@@ -28,7 +28,7 @@ class LibraryDiscovery:
             if genre is None:
                 raise KeyError('Genre not found')
             if scope == 'albums':
-                result = self.albums.album_page(c, 'available=1 AND album_id IN (SELECT album_id FROM album_genres WHERE genre_key=?)', [key], limit, offset, sort)
+                result = self.albums.album_page(c, genre=key, limit=limit, offset=offset, sort=sort)
             else:
                 rows = repo.genre_tracks(c, key, sort, limit, offset)
                 result = {'items':self.tracks.public_tracks(c,rows), 'total':genre['tracks']}

@@ -1,3 +1,10 @@
+## v0.1.293 — Core dependency and query-contract boundaries
+
+- Final Python: 470 passed, 40 skipped, 165 subtests passed. Four new tests verify explicit shared service resources and operation lock, literal wildcard search and album selection/artist membership, SQL execution ownership and absence of SQL predicate construction in the targeted services. Focused regression: 14 passed (including v291/v292 boundary tests and random tracks). Root Node: 366/366 passed.
+- Actual v292 SQLite fixture including provider cache and separate administrator database opened by v293: 76 library Schema objects, 23 non-system tables, stored rows, authentication Schema and read projections match; v293 writes read identically in v292. Integrity check OK, foreign key check empty.
+- All 147 backend Python files parse with Python 3.10 grammar. All 74 route declarations and handler ASTs equivalent after restoring renamed dependency bindings, including disabled diagnostics. Nine Controller factories now inject only necessary services. Core service predicates and sorting belong to persistence modules; direct database execution elsewhere is limited to transaction and connection controls. Shared SQLite connection policy, requirements, frontend, cross-language contracts and existing DDL unchanged.
+- Flask/Waitress unavailable; dependency installation returned no matching Flask distribution in this environment. Actual HTTP and browser integration not run; 40 skipped tests are not counted as passed. Supplementary frontend suite not rerun. apply_rch_patch.py unavailable; independent ZIP overlay verification performed.
+
 ## v0.1.292 — Cross-domain read models, derived indexes and remaining persistence boundaries
 
 - Final Python: 466 passed, 40 skipped, 165 subtests passed. Four new tests cover genre and composer refresh failure rollback (including dirty markers and new identities), provider cache rollback and no-replace semantics, and static SQL/transaction ownership constraints. Focused after extension/reference changes: 124 passed, 1 skipped, 73 subtests passed. Initial focused failure was a stale Home test reference and was corrected. Root Node: 366/366 passed.

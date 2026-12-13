@@ -89,8 +89,8 @@ def plan(spec,profile,path):
     return args+['-f','flac'],'FLAC Resampling / Format Conversion'
 
 class Streaming:
-    def __init__(self,lib):
-        self.lib=lib; self.root=lib.data/'cache'/'audio'
+    def __init__(self,data,tracks,settings):
+        self.tracks=tracks; self.settings=settings; self.root=data/'cache'/'audio'
         if self.root.parent.is_symlink() or self.root.is_symlink():raise ValueError('Audio cache directory cannot be a symlink')
         self.root.mkdir(parents=True,exist_ok=True)
         self.cv=threading.Condition(threading.RLock());self.jobs={};self.leases={};self.closed=False;self.worker=None
@@ -99,7 +99,7 @@ class Streaming:
         for p in self.root.iterdir():
             if p.suffix in ('.flac','.m4a') and KEY.fullmatch(p.stem) and not self._read(p.stem):p.unlink(missing_ok=True)
         self.worker=threading.Thread(target=self._work,daemon=True,name='audio-transcoder');self.worker.start()
-    def config(self):return self.lib.settings.config()['streaming']
+    def config(self):return self.settings.config()['streaming']
     def capabilities(self):return dict(ffmpeg=bool(shutil.which('ffmpeg')),ffprobe=bool(shutil.which('ffprobe')),profiles=[dict(value=k,label=v[0]) for k,v in PROFILES.items()])
     def direct(self,t,p,profile,spec,reason):
         return dict(state='ready',track_id=t['id'],quality=profile,source=spec,stream=spec,mode='direct',reason=reason,url='/api/stream/'+t['id'],cache_hit=False)
@@ -137,9 +137,9 @@ class Streaming:
     def prepare(self,track_id,profile,foreground=True):
         if not isinstance(profile,str) or profile not in PROFILES:raise ValueError('Unknown quality profile')
         if not isinstance(track_id,str):raise ValueError('Invalid track ID')
-        t=self.lib.tracks.track(track_id)
+        t=self.tracks.track(track_id)
         if not t['available']:raise FileNotFoundError('Track offline')
-        p=self.lib.settings.path(t); fp=fingerprint(p)
+        p=self.settings.path(t); fp=fingerprint(p)
         if profile=='original':
             spec=indexed_spec(t,p)
             if shutil.which('ffprobe'):

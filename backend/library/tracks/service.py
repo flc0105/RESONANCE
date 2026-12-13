@@ -5,7 +5,7 @@ from mutagen.flac import FLAC
 from backend.metadata.repository import get_meta
 from backend.metadata import track as track_meta, effective as effective_metadata
 from backend.library.indexes.composers import service as composer_index
-from backend.library.search_filter import metadata_search_filter
+from backend.core.text import norm
 from backend.library.tracks import repository as repo
 
 
@@ -75,21 +75,13 @@ class TrackService:
         return [dict(x) for x in rows]
 
 
-    def track_filters(self,c,q='',album='',artist_id='',source='',root='',folder=None,favorite=False,composer_id=''):
-        predicate = metadata_search_filter(self.artists,c,q) if q else None
-        return repo.track_filters(predicate,album,artist_id,source,root,folder,favorite,composer_id)
-
-
     def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort='',composer_id=''):
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE' if composer_id else 'BEGIN')
             if composer_id: composer_index.refresh(c,self.artists)
-            clauses,args=self.track_filters(c,q,album,artist_id,source,root,folder,favorite,composer_id)
-            where=' AND '.join(clauses)
-            total=repo.count(c,where,args)
-            order=repo.track_order(sort,folder=folder is not None)
-            rows=repo.page(c,where,order,args,limit,offset)
-            summary=self.albums.album_page(c,'available=1 AND album_id=?',[album])['items'] if album else []
+            if q: self.artists.register_search(c,norm(q.strip() or q),norm)
+            total,rows=repo.listing(c,q,album,artist_id,source,root,folder,favorite,composer_id,sort,limit,offset)
+            summary=self.albums.album_page(c,album_id=album)['items'] if album else []
             album_metadata=get_meta(c,album) if album else None
             album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
             artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
@@ -117,24 +109,11 @@ class TrackService:
         for ids in (exclude,recent):
             if not isinstance(ids,list) or len(ids)>201 or any(not isinstance(i,str) or not i for i in ids):
                 raise ValueError('Invalid random exclusions')
-        playlist=selection.get('playlist')
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE' if selection.get('composer_id') else 'BEGIN')
             if selection.get('composer_id'): composer_index.refresh(c,self.artists)
-            clauses,args=self.track_filters(c,composer_id=selection.get('composer_id',''),q=selection.get('q',''),artist_id=selection.get('artist_id',''),source=selection.get('source',''),favorite=selection.get('favorite',False))
-            if selection.get('favorite'): clauses.append('available=1')
-            if playlist: clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)'); args.append(playlist)
-            where=' AND '.join(clauses)
-            if playlist and not repo.playlist_exists(c,playlist):
-                raise KeyError('Playlist not found')
-            total=repo.count(c,where,args)
-            if exclude:
-                where+=' AND id NOT IN ('+','.join('?' for _ in exclude)+')'; args+=exclude
-            # Prefer tracks outside recent history; relax only if there are no fresh candidates.
-            sql='SELECT tracks.* FROM tracks WHERE '+where
-            order=' ORDER BY RANDOM() LIMIT ?'
-            for history in (recent,recent[-20:],[]) if recent else ([],):
-                rows=repo.random_page(c,sql,history,order,args,limit)
-                if rows: break
+            q=selection.get('q','')
+            if q: self.artists.register_search(c,norm(q.strip() or q),norm)
+            total,rows=repo.random_candidates(c,selection,exclude,recent,limit)
             items=self.public_tracks(c,rows)
         return {'items':items,'total':total}

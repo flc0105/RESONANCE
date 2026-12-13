@@ -3,7 +3,7 @@ import threading
 from pathlib import Path
 from backend.core.database import SQLiteDatabase
 from backend.core.events import EventBus
-from backend.library.config import LibrarySettings
+from backend.library.config import LibrarySettings, read_config
 from backend.library.tracks.indexing import TrackIndexer
 from backend.library.scanner import LibraryScanner
 from backend.library.tracks.service import TrackService
@@ -33,8 +33,6 @@ class Library:
         self.lock = threading.Lock()
         self.events = EventBus()
         self.database = SQLiteDatabase(self.data / 'library.sqlite3')
-        self.settings = LibrarySettings(self, config)
-        self.scanner = LibraryScanner(self)
         initialize(self.database)
         with self.database.connect() as c:
             genre_schema.initialize(c)
@@ -42,11 +40,13 @@ class Library:
         self.collections = Collections(self.database)
         self.favorites = FavoritesService(self.database)
         self.listening = ListeningService(self.database)
-        self.artists = ArtistIndex(self.database, ArtistRules(self.settings.config()['artist_rules']))
+        self.artists = ArtistIndex(self.database, ArtistRules(read_config(Path(config).resolve())['artist_rules']))
         with self.database.connect() as c:
             composer_schema.initialize(c)
+        self.settings = LibrarySettings(self.data, config, self.database, self.artists, self.lock)
         self.artist_artwork = ArtistArtwork(self.database, self.artists, self.data)
         self.indexer = TrackIndexer(self.art, self.artists, self.settings)
+        self.scanner = LibraryScanner(self.database, self.settings, self.indexer, self.lock, self.events)
         self.albums = AlbumService(self.database,self.artists)
         self.tracks = TrackService(self.database,self.artists,self.settings,self.albums)
         self.artist_queries = ArtistService(self.database,self.artists,self.artist_artwork,self.albums,self.tracks)

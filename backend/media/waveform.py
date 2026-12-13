@@ -57,16 +57,17 @@ def extract_levels(path):
 
 
 class Waveforms:
-    def __init__(self, library):
-        self.lib = library
-        self.root = library.data / 'cache' / 'waveforms'
+    def __init__(self, data, tracks, settings):
+        self.tracks = tracks
+        self.settings = settings
+        self.root = data / 'cache' / 'waveforms'
         self.lock = threading.Lock()
 
     def get(self, track_id):
-        track = self.lib.tracks.track(track_id)
+        track = self.tracks.track(track_id)
         if not track['available']:
             raise FileNotFoundError('Track offline')
-        path = self.lib.settings.path(track)
+        path = self.settings.path(track)
         identity = [str(path), fingerprint(path)]
         # One cache record per track; replacing the source invalidates the record.
         cache = self.root / (hashlib.sha256(track_id.encode()).hexdigest() + '.json')

@@ -54,6 +54,6 @@ class Home:
         ids = [r['id'] for r in rows]
         if not ids:
             return []
-        albums = self.albums.album_page(c, 'available=1 AND album_id IN ('+','.join('?' for _ in ids)+')', ids)['items']
+        albums = self.albums.album_page(c, album_ids=ids)['items']
         by_id = {a['id']: a for a in albums}
         return [dict(by_id[r['id']], **{metric: r[metric]}) for r in rows]
