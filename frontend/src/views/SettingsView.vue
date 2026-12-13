@@ -1,5 +1,6 @@
 <script setup>
 import {getWorkspace} from '../workspace'
+import {seekBarStyle} from '../waveform'
 import TrackMergeDialog from '../components/TrackMergeDialog.vue'
 import ArtistRulesSettings from '../components/ArtistRulesSettings.vue'
 import ArtistMergePreview from '../components/ArtistMergePreview.vue'
@@ -49,7 +50,7 @@ const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'
       </template>
       <ExtensionSettings v-if="getWorkspace().online"/>
       <CacheSettings v-if="CacheSettings"/>
-      <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField></SettingsPanel>
+      <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField><SettingField label="播放进度条"><template #default="{id}"><UiSelect :id="id" aria-label="播放进度条" v-model="seekBarStyle" :options="[{value:'default',label:'普通'},{value:'waveform',label:'波形'}]"/></template></SettingField></SettingsPanel>
       <SettingsPanel title="管理员 · admin" description="外部 API Token 由服务端管理。">
         <form v-if="changing" @submit.prevent="updatePassword" class="settings-password">
           <SettingField label="当前密码"><template #default="{id}"><input :id="id" type="password" class="field" v-model="currentPassword" autocomplete="current-password" required></template></SettingField>
