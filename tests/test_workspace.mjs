@@ -70,7 +70,7 @@ test('workspace supplies one common set of views with independent resource sourc
 test('physical removal of the feature leaves no dangling frontend imports and default mounting has no download route',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'resonance-detach-'))
  try{
-  await cp(src,join(dir,'frontend/src'),{recursive:true});await cp(resolve(src,'../../contracts'),join(dir,'contracts'),{recursive:true});await cp(resolve(src,'../../backend/extensions'),join(dir,'backend/extensions'),{recursive:true});const root=join(dir,'frontend/src'),main=join(root,'main.js')
+  await cp(src,join(dir,'frontend/src'),{recursive:true});await cp(resolve(src,'../package.json'),join(dir,'frontend/package.json'));await cp(resolve(src,'../../contracts'),join(dir,'contracts'),{recursive:true});await cp(resolve(src,'../../backend/extensions'),join(dir,'backend/extensions'),{recursive:true});const root=join(dir,'frontend/src'),main=join(root,'main.js')
   await rm(join(root,'features/offline'),{recursive:true,force:true})
   const raw=await readFile(main,'utf8'),detached=raw.replace(/^import \{startOfflineSupport\}.*\n/m,'').replace('startOfflineSupport(mountApplication)','mountApplication()')
   assert.notEqual(raw,detached);await writeFile(main,detached)
