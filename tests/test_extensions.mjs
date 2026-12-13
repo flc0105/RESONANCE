@@ -96,7 +96,7 @@ test('integrity contributes only album and folder actions, without altering Demo
   for(const mount of ['album.actions','folder.actions']){
     assert.deepEqual(registeredActions(['demo'],mount),[])
     const [action]=registeredActions(['demo','audio_integrity'],mount)
-    assert.equal(action.label,'Audio Integrity Checker');assert.equal(action.dialogClass,'scan-report-dialog')
+    assert.equal(action.label,'音频完整性检查');assert.equal(action.dialogClass,'scan-report-dialog')
   }
   assert.equal(registeredActions(['demo','audio_integrity'],'track.actions')[0].key,'demo:track-info')
   assert.deepEqual(registeredActions(['audio_integrity'],'track.actions'),[])
@@ -163,7 +163,7 @@ test('closing while scan creation is pending cancels the returned job',async()=>
 test('mora registers album, folder and FLAC validation actions',async()=>{
   for(const mount of ['album.actions','folder.actions']){
     const actions=registeredActions(['audio_integrity','mora_tag_validator'],mount)
-    assert.deepEqual(actions.map(a=>a.label),['Audio Integrity Checker','mora Tag Validator'])
+    assert.deepEqual(actions.map(a=>a.label),['音频完整性检查','mora 标签检查'])
     assert.equal(registeredActions(['mora_tag_validator'],mount)[0].key,`mora_tag_validator:${mount}`)
   }
   assert.deepEqual(registeredActions([], 'flac-manager.validation'),[])
@@ -487,7 +487,7 @@ test('FLAC Manager contributes only declared scopes, preserves route and disappe
   const id='flac_manager',track={id:'T',codec:'FLAC',available:1}
   const context={trackId:'T',track}
   const [a]=registeredActions([id],Mount.TRACK_ACTIONS,context)
-  assert.equal(a.label,'管理 FLAC');assert.equal(a.icon,'file-audio')
+  assert.equal(a.label,'编辑 FLAC 元数据');assert.equal(a.icon,'file-audio')
   for(const t of [{...track,available:0},{...track,codec:'AAC'}])assert.deepEqual(registeredActions([id],Mount.TRACK_ACTIONS,{trackId:'T',track:t}),[])
   const [page]=registeredPages([id]);assert.equal(page.path,'/flac-manager');assert.equal(page.layout,'full');assert.equal(pageContext(page,{scope:'track'}),null)
   assert.deepEqual(pageContext(page,a.pageContext(context)),{scope:'track',id:'T'})

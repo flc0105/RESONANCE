@@ -60,7 +60,7 @@ test('App alone initializes session and shared providers; shell components bind 
  assert.match(app,/p\.init\(\)/);assert.match(app,/workspace\.useSession\(\{p,l,storage,onKey:searchControls.key\}\)/)
  assert.match(app,/provide\(lyricSessionKey,lyricSession\)/);assert.match(app,/provide\(artistCreditLookupKey,artistCreditLookup\)/)
  assert.match(app,/<LoginShell v-if="!ready\|\|!auth\|\|mustChange" :session="session"\/>/)
- assert.match(app,/<ShellHeader[^>]*:search-controls="searchControls" @toggle-right="toggleRight"\/>/)
+ assert.match(app,/<ShellHeader[^>]*:search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"\/>/)
  assert.match(app,/<PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"\/>/)
  assert.match(login,/\}=props.session/);assert.match(login,/v-model="username"/);assert.match(login,/v-model="newPassword"/)
  assert.match(header,/\}=props.searchControls/);assert.match(header,/ref="searchInput" v-model="search"/)

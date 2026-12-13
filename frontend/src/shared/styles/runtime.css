@@ -184,7 +184,6 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .playback-placeholder h2{font-size:20px;color:var(--text)}.playback-placeholder p{font-size:13px;color:var(--muted)}
 .live-app .playback-panel .info-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}
 .live-app .playback-panel .info-actions .btn{margin:0;width:auto;min-height:34px}
-.live-app .playback-panel .info-actions .pill{display:inline-flex;margin:0;align-items:center;min-height:26px}
 .live-app .playback-panel .lyric-translation.ui-checkbox{padding:0;gap:7px}
 .live-app .playback-panel .lyric-translation.ui-checkbox input{position:absolute;opacity:0;margin:0;width:17px;height:17px}
 .node-expand[aria-busy="true"] .ic{opacity:.45}
