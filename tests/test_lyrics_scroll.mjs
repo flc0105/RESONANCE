@@ -6,7 +6,9 @@ const css=readFileSync(new URL('../frontend/src/shared/styles/runtime.css',impor
 const shared=readFileSync(new URL('../frontend/src/features/playback/synced-lyrics.js',import.meta.url),'utf8')
 const linesComponent=readFileSync(new URL('../frontend/src/features/playback/components/SyncedLyricLines.vue',import.meta.url),'utf8')
 const sidebar=readFileSync(new URL('../frontend/src/features/playback/components/SidebarLyrics.vue',import.meta.url),'utf8')
-const app=readFileSync(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8')
+const root=readFileSync(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8')
+const app=readFileSync(new URL('../frontend/src/app/shell/PlaybackSidebar.vue',import.meta.url),'utf8')
+const sidebarState=readFileSync(new URL('../frontend/src/app/shell/sidebar-state.js',import.meta.url),'utf8')
 const functions=shared.slice(shared.indexOf('export function scrollActiveLyric(')).replace('export function','function')
 function fixture(){
  const calls=[]
@@ -100,8 +102,8 @@ function sidebarFixture({workspace,p}){
  const watch=(sources,fn)=>{run=()=>fn(sources.map(get=>typeof get==='function'?get():get.value))}
  const lyricSession={override:ref(null)}
  const useSyncedLyrics=args=>{state=sharedFixture(args);return state}
- const setup=app.slice(app.indexOf('const sidebarTarget='),app.indexOf('const groups=computed'))
- const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','ready','auth','mustChange','wide','rightVisible','rightbarDesktop','sidebarView','lyricSession',setup+'\nreturn {sidebarTarget,sidebarHasLines,sidebarBothEmpty,sidebarActive,sidebarFollow,sidebarSeekLine}')(computed,watch,p,workspace,()=>{},useSyncedLyrics,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView,lyricSession)
+ const setup=sidebarState.replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+ const result=new Function('computed','watch','p','workspace','api','useSyncedLyrics','ready','auth','mustChange','wide','rightVisible','rightbarDesktop','sidebarView','lyricSession',setup+'\nreturn useSidebarLyrics({p,workspace,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView,lyricSession})')(computed,watch,p,workspace,()=>{},useSyncedLyrics,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView,lyricSession)
  return {...result,sidebarView,rightVisible,rightbarDesktop,wide,auth,run:()=>run(),state}
 }
 test('sidebar loads only visible lyrics or an empty queue, with no playback clock in queue mode',async()=>{
@@ -121,7 +123,7 @@ test('sidebar loads only visible lyrics or an empty queue, with no playback cloc
  f.wide.value=false;p.current=null;await f.run();assert.equal(f.sidebarBothEmpty.value,true)
  f.state.dispose()
  assert.match(sidebar,/<SyncedLyricLines v-if="lines.length" compact/);assert.match(sidebar,/@update:follow="emit\('update:follow',\$event\)"/)
- assert.match(app,/<aside class="rightbar" v-if="!wide&&rightVisible&&rightbarDesktop"[^>]*>[\s\S]*<SidebarLyrics v-if="sidebarView==='lyrics'"/)
+ assert.match(root,/<PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop"/);assert.match(app,/<aside class="rightbar"[^>]*>[\s\S]*<SidebarLyrics v-if="sidebarView==='lyrics'"/)
  assert.match(app,/<div v-else class="right-queue-scroll"/)
 })
 test('signal card waits for confirmed lyric absence, rejects late/error results and reacts to an override',async()=>{
@@ -146,7 +148,7 @@ test('sidebar shares active time, offset seek, rendering and scroll behavior wit
  const f=offsetFixture({lyrics:async()=>({lines:[{time_ms:1000,text:'a'},{time_ms:2000,text:'b'}],offset_ms:-250})})
  await f.load();f.p.position=1.24;assert.equal(f.active.value,-1);f.p.position=1.25;assert.equal(f.active.value,0);f.p.position=2.25;assert.equal(f.active.value,1)
  const seeks=[];f.p.seek=v=>seeks.push(v);f.follow.value=false;f.seekLine({time_ms:1000});assert.deepEqual(seeks,[1.25]);assert.equal(f.follow.value,true)
- assert.equal((source.match(/<SyncedLyricLines /g)||[]).length,2);assert.match(app,/useSyncedLyrics\(/);assert.match(source,/useSyncedLyrics\(/)
+ assert.equal((source.match(/<SyncedLyricLines /g)||[]).length,2);assert.match(sidebarState,/useSyncedLyrics\(/);assert.match(source,/useSyncedLyrics\(/)
  assert.match(linesComponent,/scrollActiveLyric\(scroller.value,props.follow,props.active,props.compact\)/);assert.match(linesComponent,/font-size:14px/);assert.match(linesComponent,/font-size:13px/)
 })
 
@@ -176,7 +178,7 @@ test('sidebar uses the same fixed identity for both views and preserves bilingua
 
 
 test('sidebar defaults to Up Next and places the queue icon first',()=>{
- const init=app.match(/const sidebarView=ref\('([^']+)'\)/)
+ const init=sidebarState.match(/const sidebarView=ref\('([^']+)'\)/)
  assert.equal(init?.[1],'queue')
  const group=app.match(/<div class="right-view-switch"[^>]*>([\s\S]*?)<\/div>/)?.[1]
  assert.ok(group)
@@ -202,7 +204,7 @@ test('double-empty signal card is the first lower-pane child and never changes c
 })
 
 test('right pane drag preserves divider height across compact layout and reverses continuously',()=>{
- const ref=value=>({value}),code=app.slice(app.indexOf('const rightPane=ref(null)'),app.indexOf("const sidebarView=ref('queue')"))
+ const ref=value=>({value}),code=sidebarState.slice(sidebarState.indexOf('const rightPane=ref(null)'),sidebarState.indexOf("const sidebarView=ref('queue')"))
  const s=new Function('ref','getComputedStyle',code+'\nreturn {rightPane,paneHeight,compactAt,startPaneResize,movePaneResize,stopPaneResize,keyPaneResize}')(ref,()=>({paddingTop:'20px',paddingBottom:'0px'}))
  const height=()=>s.paneHeight.value??350,cover={getBoundingClientRect:()=>({height:s.paneHeight.value!==null&&height()<=s.compactAt.value?64:height()-60})}
  const identity={clientWidth:290,getBoundingClientRect:()=>({height:height()}),querySelector:()=>cover}
