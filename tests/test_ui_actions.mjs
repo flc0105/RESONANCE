@@ -120,8 +120,10 @@ test('lyrics extension preserves mobile menu and desktop trigger, and scopes res
   available=false;assert.deepEqual(t.lyricExtensions.value,[])
  }
  assert.match(dialog,/onMounted\(start\)/);assert.match(dialog,/onBeforeUnmount\(\(\)=>\{serial\+\+;controller.abort\(\)\}\)/)
- assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:color-mix\(/)
+ assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active,\.lyric-favorite\.active,\.lyric-toolbar\.floating \.lyric-favorite\.active\{color:var\(--accent\);background:color-mix\(in srgb,var\(--surface2\) 80%,transparent\)\}/)
+ assert.match(text,/class="lyric-favorite" :active="favorite.checked"/);assert.match(text,/\.lyric-favorite\.active :deep\(\.ic\)\{fill:currentColor\}/)
  const view=await src('features/playback/PlaybackView.vue'),menu=await src('shared/ui/UiActionMenu.vue')
+ assert.match(view,/:is\(\.lyric-follow,\.lyric-favorite\):not\(\.active\)\)\{background:color-mix\(in srgb,var\(--surface2\) 38%,transparent\)\}/);assert.match(view,/:is\(\.lyric-follow,\.lyric-favorite\):not\(\.active\):hover/);assert.doesNotMatch(text,/border-color:color-mix\(in srgb,var\(--accent\)/)
  assert.match(await src('features/playback/components/TrackInfoPanel.vue'),/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
  assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('features/playback/components/PlaybackBackdrop.vue'),/width:max\(112%,calc\(100% \+ 128px\)\)/)
 })
@@ -290,14 +292,14 @@ test('folder failure controls retry both panes through one shared request and pr
  const provided=new Map(),requests=[],route={path:'/folders',query:{root:'r'}},root={id:'r',name:'Streaming',online:false},l={revision:1,stats:{roots:[root]}}
  let fail=true
  const rows=[{name:'Album',rel:'Album',directory:true}]
- const loader=createFolderLoader(async(id,path)=>{requests.push([id,path]);if(fail)throw new Error('File or directory unavailable');return rows})
+ const loader=createFolderLoader(async(id,path)=>{requests.push([id,path]);if(fail)throw new Error('文件或目录不可访问');return rows})
  const trackedRef=initial=>{let value=initial;const listeners=[];return {listeners,get value(){return value},set value(next){value=next;listeners.forEach(f=>f(next))}}}
  const watch=(source,fn,options)=>{if(source?.listeners)source.listeners.push(fn);if(options?.immediate)fn(Array.isArray(source)?source.map(s=>typeof s==='function'?s():s.value):typeof source==='function'?source():source.value)}
  const shared={ref:trackedRef,computed,watch,createFolderLoader:()=>loader,createFolderSearch,folderSearchScope,useLibrary:()=>l}
  const view=instantiate(viewText,{...shared,useRoute:()=>route,useRouter:()=>({}),usePlayer:()=>({}),provide:(k,v)=>provided.set(k,v),onMounted:()=>{},onUnmounted:()=>{},getWorkspace:()=>({}),useExtensions:()=>null},'{items,err,busy,load,retry,retrySignal}')
  const node=instantiate(nodeText,{...shared,defineProps:()=>({root,path:'',selectedRoot:'r',selectedPath:''}),defineEmits:()=>()=>{},inject:(k,fallback)=>provided.get(k)??fallback,onBeforeUnmount:()=>{}},'{children,error,busy,load,retry}')
  const settle=()=>new Promise(resolve=>setImmediate(resolve))
- await settle();assert.equal(requests.length,1);assert.equal(view.err.value,'File or directory unavailable');assert.equal(node.error.value,view.err.value)
+ await settle();assert.equal(requests.length,1);assert.equal(view.err.value,'文件或目录不可访问');assert.equal(node.error.value,view.err.value)
  view.retry();assert.equal(view.busy.value,true);await settle();assert.equal(requests.length,2);assert.ok(node.error.value&&view.err.value)
  fail=false;node.retry();await settle();assert.equal(requests.length,3);assert.deepEqual(view.items.value,rows);assert.deepEqual(node.children.value,rows);assert.equal(view.err.value,'');assert.equal(node.error.value,'')
  // A failed refresh with existing rows keeps both rendered lists intact.

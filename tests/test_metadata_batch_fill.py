@@ -1175,7 +1175,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         fields={'album':['genre'],'track':['producer','genre','isrc','release_date']}
         plan=self.preview(fields)
         skipped={(w['scope'],w.get('trackId'),w['field']):w for w in plan['skipped']}
-        self.assertEqual(skipped[('track','a','producer')]['attempts'],[{'provider':'mora','reason':'该商品暂无此字段','status':'missing','code':'field_empty'}])
+        self.assertEqual(skipped[('track','a','producer')]['attempts'],[{'provider':'mora','reason':'该商品暂无此信息','status':'missing','code':'field_empty'}])
         self.assertEqual(skipped[('track','a','producer')]['title'],'A')
         self.assertEqual(skipped[('track','a','producer')]['track'],1)
         for key in [('album',None,'genre'),('track','a','genre'),('track','b','genre')]:

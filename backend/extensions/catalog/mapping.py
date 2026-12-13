@@ -74,17 +74,17 @@ def normalize(scope, field, raw, protected=()):
 
 def extract(cfg,scope,field,obj,protected=(),*,resource_obj=None):
     rule=cfg['mapping'][scope][field]
-    if rule is None: return field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段')
+    if rule is None: return field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='该来源不支持此字段')
     try:
         if isinstance(rule,dict) and 'resource' in rule:
             if resource_obj is None: return field_result(FieldStatus.UNAVAILABLE,reason='resource_missing',message='缺少所需元数据资源')
             obj=resource_obj
         raw=resolve(rule,obj)
         if raw is None or raw==[] or isinstance(raw,str) and not raw.strip():
-            return field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此字段')
+            return field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此信息')
         try: value=normalize(scope,field,raw,protected)
         except (ValueError,TypeError): return field_result(FieldStatus.UNAVAILABLE,reason='value_invalid',message='字段值无效')
-        return field_result(FieldStatus.AVAILABLE,value) if value else field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此字段')
+        return field_result(FieldStatus.AVAILABLE,value) if value else field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此信息')
     except (ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
         return failure(exc)
 

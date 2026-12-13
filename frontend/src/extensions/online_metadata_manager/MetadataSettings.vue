@@ -64,7 +64,7 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
           </div>
         </div>
       </section>
-      <p class="muted small">单项获取默认选中首选平台，获取本页和批量补全按此顺序获取。</p>
+      <p class="muted small">单项获取优先选择首选来源，整页获取和批量补全按设定顺序查找。</p>
     </template><p v-else-if="busy" class="muted">正在加载…</p>
     </section>
     <p v-if="error&&!tab.startsWith('provider:')" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run(SettingsAction.GET)">重试</button></p><p v-if="status&&!tab.startsWith('provider:')" class="muted" role="status">{{status}}</p>

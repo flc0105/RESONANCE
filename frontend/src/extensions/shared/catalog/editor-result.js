@@ -45,7 +45,7 @@ export function batchEditorResult(scope,data,session){
   const edits=[],links={},issues={}
   const state=catalogSession(session),results=data.results||{},failures=data.missing||{}
   for(const f of scope==='album'?albumFields:trackFields){
-    const result=results[f.action],fallback=failures[f.action]||'未提供此字段'
+    const result=results[f.action],fallback=failures[f.action]||'暂无此信息'
     if(scope==='album'){
       const raw=result?.meta?.[f.key],value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
       if(f.key==='genre'?value.length:typeof value==='string'&&value.trim()){
@@ -61,7 +61,7 @@ export function batchEditorResult(scope,data,session){
         edits.push(set(scope,f.key,value,source,row.id));remember(links,source,source===result.source?(row.productRef??result.productRef):row.productRef);delete state.candidates[source]
       }else{
         if(missingTrack(row)&&clearableTrackField(f.key))edits.push(clear(f.key,row.id))
-        rows[row.id]=row.fieldResult?.message||(row.matched?'未提供此字段':'未匹配')
+        rows[row.id]=row.fieldResult?.message||(row.matched?'暂无此信息':'未匹配')
       }
     }
   }

@@ -51,11 +51,11 @@ function batchFeedback(scope,issues,{applied,tracks,trackLoaded,trackError}){
   for(const f of scope==='album'?albumFields:trackFields){
     const issue=issues?.[f.key]
     if(scope==='album'){
-      if(!applied.some(c=>c.field===f.key))missing.push(`${f.label}：${issue?.message||'未提供此字段'}`)
+      if(!applied.some(c=>c.field===f.key))missing.push(`${f.label}：${issue?.message||'暂无此信息'}`)
     }else{
       if(!trackLoaded){missing.push(`${f.label}：${trackError||'曲目加载失败'}`);continue}
       const filled=new Set(applied.filter(c=>c.field===f.key).map(c=>c.trackId))
-      for(const t of tracks)if(!filled.has(t.id))missing.push(`${f.label} · ${t.title}：${issue?.tracks?.[t.id]||issue?.message||'未提供此字段'}`)
+      for(const t of tracks)if(!filled.has(t.id))missing.push(`${f.label} · ${t.title}：${issue?.tracks?.[t.id]||issue?.message||'暂无此信息'}`)
     }
   }
   const notice=scope==='album'?`已填充 ${applied.length}/${albumFields.length} 项专辑信息，未保存`:`已填充 ${applied.length}/${tracks.length*trackFields.length} 项曲目信息，未保存`

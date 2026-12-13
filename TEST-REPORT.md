@@ -1,3 +1,13 @@
+## 0.1.0 — Development patch 306: lyric controls, copy and README
+
+- Root Node before/after: 418/419, same pre-existing stale root-layout assertion; focused UI, album metadata, audio diagnostics, fade and batch-fill suite: 143/143. Supplemental frontend before/after: 28/29, same pre-existing obsolete FLAC import.
+- Focused Python: 2 passed, 3 skipped (Flask unavailable); broader Python run did not finish. Changed Python, JS and Vue script syntax: 27/27 passed. Production build blocked by missing Vite; browser visual checks and actual Flask HTTP checks not performed.
+- Both lyric controls share the 80% active background, ordinary border and cover-blur hover rules; favorite retains the filled icon. Authorized copy changes preserve distinct field states and resource-unavailable error consumers; no HTTP status or error code changes. README retains public contracts and actual operation boundaries. Original apply_rch_patch.py is missing; independent ZIP overlay comparison is used, not represented as formal script validation.
+
+## 0.1.0 — Development patch 305: lyric follow contrast
+
+- Focused UI/navigation/shell tests: 46/46 passed before and after. Root test_*.mjs: 418/419 passed; the existing root-layout assertion remains the sole failure. The LyricTools script and template are byte-identical to v304; only the active style and its regression assertion change. Source overlay comparison before documentation changes: 603 files, only the two intended files differ. No browser visual test or production build performed. Original apply_rch_patch.py is unavailable; formal patch delivery validation is blocked.
+
 ## 0.1.0 — Development patch 304: navigation and UI refinements
 
 - Root Node: 418/419 passed (baseline from the actual supplied v303 archive: 413/414). The same pre-existing frontend root-layout assertion fails in both trees because obsolete pre-migration source paths are present in the supplied archive. No architecture assertion was removed and no obsolete path was deleted. Focused suite: 104/104 passed, including physical-history navigation, independent-pane scroll restoration and cancellation, collection actions and extension labels. Updated existing source-location/template assertions for the requested changes.

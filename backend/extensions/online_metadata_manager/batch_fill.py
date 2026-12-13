@@ -149,15 +149,15 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
         for p in profile[scope][field]:
             registry=service.metadata.registry
             if registry.is_supplemental(p): continue
-            if p == TAG_SOURCE: state=(FieldStatus.MISSING.value,'field_empty','未提供此字段')
+            if p == TAG_SOURCE: state=(FieldStatus.MISSING.value,'field_empty','原始标签暂无此信息')
             elif p in stored_only: state=(FieldStatus.UNAVAILABLE.value,'config_invalid',cache_failures[p].message)
             elif p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
-            elif not registry.supports(p,scope,field): state=(FieldStatus.UNSUPPORTED.value,'field_unsupported','平台不提供此字段')
+            elif not registry.supports(p,scope,field): state=(FieldStatus.UNSUPPORTED.value,'field_unsupported','该来源不支持此字段')
             elif not links.get(p): state=(FieldStatus.UNAVAILABLE.value,'not_linked','未关联商品')
             elif p not in usable:
                 err=fill_failures.get(p) or field_result(FieldStatus.UNAVAILABLE,reason='cache_missing',message='缺少可用缓存')
                 state=(err.status.value,err.reason,err.message)
-            else: state=(FieldStatus.MISSING.value,'field_empty','未提供此字段')
+            else: state=(FieldStatus.MISSING.value,'field_empty','该商品暂无此信息')
             attempts.append(dict(provider=p,status=state[0],code=state[1],reason=state[2]))
         return attempts
 
@@ -214,7 +214,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
                 skip('track', field, reason(source, '无效字段值'), row)
                 continue
             if not value:
-                skip('track', field, reason(source, '未提供此字段'), row)
+                skip('track', field, reason(source, '原始标签暂无此信息' if source == TAG_SOURCE else '该商品暂无此信息'), row)
                 continue
             writes.append(dict(scope='track', field=field, trackId=row['id'], title=row['title'], disc=row['disc'],
                                track=row['track'], value=value, source=source))

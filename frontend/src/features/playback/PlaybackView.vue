@@ -105,8 +105,11 @@ const creditRows=computed(()=>{const c=details.value?.id===target.value?details.
 @media(max-width:480px){.playback-resource-notice{gap:8px;padding:8px 10px}.notice-copy strong{font-size:13px}.playback-resource-notice .btn{font-size:12px;padding-inline:8px}}
 
 .with-cover-blur{position:relative;isolation:isolate}
-.with-cover-blur :deep(.quality-line .pill:not(.accent-pill)),.with-cover-blur :deep(.lyric-extension-trigger),.with-cover-blur :deep(.lyric-toolbar:not(.floating) .lyric-favorite){background:color-mix(in srgb,var(--surface2) 38%,transparent);border-color:color-mix(in srgb,var(--line2) 65%,transparent)}
-.with-cover-blur :deep(.lyric-extension-trigger:hover),.with-cover-blur :deep(.lyric-toolbar:not(.floating) .lyric-favorite:hover){background:color-mix(in srgb,var(--surface2) 60%,transparent)}
+.with-cover-blur :deep(.quality-line .pill:not(.accent-pill)),.with-cover-blur :deep(.lyric-extension-trigger){background:color-mix(in srgb,var(--surface2) 38%,transparent);border-color:color-mix(in srgb,var(--line2) 65%,transparent)}
+.with-cover-blur :deep(.lyric-extension-trigger:hover){background:color-mix(in srgb,var(--surface2) 60%,transparent)}
+.with-cover-blur :deep(.lyric-toolbar:not(.floating) :is(.lyric-follow,.lyric-favorite)){border-color:color-mix(in srgb,var(--line2) 65%,transparent)}
+.with-cover-blur :deep(.lyric-toolbar:not(.floating) :is(.lyric-follow,.lyric-favorite):not(.active)){background:color-mix(in srgb,var(--surface2) 38%,transparent)}
+.with-cover-blur :deep(.lyric-toolbar:not(.floating) :is(.lyric-follow,.lyric-favorite):not(.active):hover){background:color-mix(in srgb,var(--surface2) 60%,transparent)}
 .lyric-header>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:540px){:global(.live-app .playback-panel .lyric-header){grid-template-columns:1fr;gap:6px}}
 </style>

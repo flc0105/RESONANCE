@@ -43,8 +43,8 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
       </template>
       <ExtensionSettings v-if="getWorkspace().online"/>
       <CacheSettings v-if="CacheSettings"/>
-      <SettingsPanel title="播放" description="仅影响当前浏览器的音量过渡，不重叠混音。">
-        <SettingField label="淡入淡出" description="播放、暂停及手动切歌时使用短暂音量渐变；默认关闭。"><template #default="{id}"><UiCheckbox :id="id" :model-value="player.fadeEnabled" @update:model-value="player.setFadeEnabled">启用</UiCheckbox></template></SettingField>
+      <SettingsPanel title="播放">
+        <SettingField label="淡入淡出" description="播放、暂停及手动切歌时平滑调整音量，仅对当前浏览器生效。"><template #default="{id}"><UiCheckbox :id="id" :model-value="player.fadeEnabled" @update:model-value="player.setFadeEnabled">启用</UiCheckbox></template></SettingField>
       </SettingsPanel>
       <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField><SettingField label="播放进度条"><template #default="{id}"><UiSelect :id="id" aria-label="播放进度条" v-model="seekBarStyle" :options="[{value:'default',label:'普通'},{value:'waveform',label:'波形'}]"/></template></SettingField></SettingsPanel>
       <SettingsPanel title="管理员 · admin" description="外部 API Token 由服务端管理。">

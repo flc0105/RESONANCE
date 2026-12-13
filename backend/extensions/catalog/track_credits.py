@@ -117,7 +117,7 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
     remote = list(mapped_rows(product, protected, field, resource))
     out = []
     for l, r in matched_rows(cfg, result, rows, remote):
-        status=(field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='平台不提供此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result(FieldStatus.UNAVAILABLE,reason='track_unmatched',message='曲目未匹配'))
+        status=(field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='该来源不支持此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result(FieldStatus.UNAVAILABLE,reason='track_unmatched',message='曲目未匹配'))
         out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, fieldResult=status, **{field: r['values'] if r else []}))
     return out
 

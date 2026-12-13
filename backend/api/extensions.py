@@ -19,7 +19,7 @@ def create_blueprint(library):
     def extension_update(extension_id):
         payload = request.get_json()
         if not isinstance(payload, dict):
-            raise ValueError('JSON object required')
+            raise ValueError('请求格式错误，请重试。')
         return jsonify(state.set_enabled(extension_id, payload.get('enabled')))
 
     @bp.post('/api/extensions/dispatch')
@@ -31,9 +31,9 @@ def create_blueprint(library):
             request.max_content_length = state.request_limit(extension_id, action, current_app.config['MAX_CONTENT_LENGTH'])
         payload = request.get_json()
         if not isinstance(payload, dict):
-            raise ValueError('JSON object required')
+            raise ValueError('请求格式错误，请重试。')
         if (extension_id is not None or action is not None) and (extension_id != payload.get('extension') or action != payload.get('action')):
-            raise ValueError('Dispatch target mismatch')
+            raise ValueError('操作目标不一致，请重新打开页面后重试。')
         return jsonify(ok=True, data=state.dispatch(payload.get('extension'), payload.get('action'), payload.get('params')))
 
     @bp.after_request
