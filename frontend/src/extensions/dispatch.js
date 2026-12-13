@@ -1,4 +1,4 @@
-import {api} from '../api.js'
+import {api} from '../core/http/api.js'
 
 // Only the envelope is shared; action results retain their own schema.
 export async function dispatch(extension,action,params={},signal){

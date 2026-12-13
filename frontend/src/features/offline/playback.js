@@ -1,4 +1,4 @@
-import {createNetworkPlayback} from '../../playback-source'
+import {createNetworkPlayback} from '../playback/playback-source'
 import {localResource,releaseLocal} from './provider'
 import {temporaryCache} from './temporary'
 import {clearTemporary} from './storage'

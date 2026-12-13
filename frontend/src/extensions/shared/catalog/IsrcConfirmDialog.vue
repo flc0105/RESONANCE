@@ -1,5 +1,5 @@
 <script setup>
-import UiDialog from '../../../components/ui/UiDialog.vue'
+import UiDialog from '../../../shared/ui/UiDialog.vue'
 defineProps({conflicts:{type:Array,required:true}})
 const emit=defineEmits(['decision'])
 </script>

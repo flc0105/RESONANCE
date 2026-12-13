@@ -1,5 +1,5 @@
-import {api} from '../../api.js'
-import {prepareStream} from '../../stream-resource.js'
+import {api} from '../../core/http/api.js'
+import {prepareStream} from '../playback/stream-resource.js'
 import {save} from './storage.js'
 export async function fetchBlob(url,signal,expected,progress,kind='audio'){
   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal})

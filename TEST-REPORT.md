@@ -1,3 +1,9 @@
+## v0.1.297 — Frontend source layout
+
+- Root Node: 379/379 passed (376 existing, 3 new architecture tests). The first migration run had seven failures from obsolete test paths and route simulation; after updating those references without removing assertions, all existing tests passed. Supplemental frontend suite: 28 passed, 1 failed (the pre-existing FLAC format test imports the removed features/flac-manager path; left unchanged). Python: 475 passed, 41 skipped, 165 subtests passed before the source-export root marker correction; the corrected zip_project.py was then executed and its ZIP CRC and new App path verified.
+- All 171 original non-entry frontend source files match v296 after resolving relocated relative references; extracted route declaration, bootstrap body and CSS import order also match. Module-mode syntax checks passed for 166 JS/MJS and Vue script files. Architecture tests check the root layout, literal relative imports, shared/core dependencies and generic host-only extension access. Existing offline remount and physical feature removal tests passed. No schema, backend runtime, package dependency, route path, storage key, shared contract, CSS rule or playback logic change.
+- Offline npm install failed (ENOTCACHED for vue-router). Normal and offline Vite builds, real HTTP and browser verification remain unperformed. The literal-import guard is not a full JavaScript or Vue parser. Independent ZIP overlay verification replaces unavailable apply_rch_patch.py.
+
 ## v0.1.296 — Playback fade timing refinement
 
 - Root Node: 376/376 passed; focused playback-fade, player-streaming and listening tests: 44/44 passed. JavaScript syntax checks passed for the timing module and both changed test files. Added a deterministic-clock check of all four full envelope durations, midpoint gain, exact endpoint and completion timing. Player integration waits now follow the configured constants.

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {webcrypto} from 'node:crypto'
-import {ListeningSession} from '../frontend/src/listening.js'
+import {ListeningSession} from '../frontend/src/features/playback/listening.js'
 if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
 const total=e=>e.segments.reduce((sum,s)=>sum+s.seconds,0)
 test('listening buffers below threshold and keeps the same session across pause, seek and resume',()=>{

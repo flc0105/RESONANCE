@@ -4,14 +4,14 @@ import {readFile,readdir,mkdtemp,cp,rm,writeFile,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/lyrics-resource.js'
+import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/features/playback/lyrics-resource.js'
 const src=fileURLToPath(new URL('../frontend/src/',import.meta.url))
 const code=async name=>(await readFile(join(src,name),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const instantiate=(text,args,result)=>new Function(...Object.keys(args),text+'\nreturn '+result)(...Object.values(args))
 const tick=()=>new Promise(r=>setTimeout(r,0))
 
 test('online session works on its own; local session restores downloads without API, timers or online observers',async()=>{
- const onlineText=await code('app-session.js'),localText=await code('features/offline/app-session.js')
+ const onlineText=await code('app/session/app-session.js'),localText=await code('features/offline/app-session.js')
  function setup(mode,enabled=true){
   const calls=[],mounted=[],unmounted=[],listeners=new Map(),timers=[],sources=[];let eligible=true,busy=false
   class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(name,fn){this.handlers.set(name,fn)}emit(name,data){this.handlers.get(name)?.({data:JSON.stringify(data)})}close(){this.closed=true}}
@@ -31,7 +31,7 @@ test('online session works on its own; local session restores downloads without 
 })
 
 test('SSE snapshots restore active scans, completion refreshes, and reconnect does not poll',async()=>{
- const text=await code('app-session.js'),sources=[],timers=[],calls=[]
+ const text=await code('app/session/app-session.js'),sources=[],timers=[],calls=[]
  class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(n,fn){this.handlers.set(n,fn)}emit(n,v){this.handlers.get(n)?.({data:JSON.stringify(v)})}close(){this.closed=true}}
  const create=instantiate(text,{EventSource,api:async(path)=>{calls.push(path);return {authenticated:true}},setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},window:{addEventListener(){},removeEventListener(){}}},'createOnlineSession')
  const lifecycle=new AbortController(),l={scan:{running:false},refresh:async()=>calls.push('refresh'),notify:s=>calls.push(s),fail:e=>assert.fail(e.message)},ctx={p:{loadStreamingSettings:async()=>{},restoreSession(){}},l,auth:{value:false},mustChange:{value:false},signal:lifecycle.signal,expire(){session.expire()},onKey(){},clearLibrarySession(){}}
@@ -46,18 +46,18 @@ test('SSE snapshots restore active scans, completion refreshes, and reconnect do
 })
 
 test('scan command response cannot overwrite newer SSE state',async()=>{
- let resolve;const api=()=>new Promise(r=>resolve=r),store=instantiate(await code('stores/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary')
+ let resolve;const api=()=>new Promise(r=>resolve=r),store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary')
  const state=store.state(),start=store.actions.start.call(state);state.scan={running:false,processed:9};resolve({running:true,processed:0});await start;assert.deepEqual(state.scan,{running:false,processed:9})
 })
 
 test('scan sends optional scope through one existing command without GET polling',async()=>{
- const calls=[],api=async(...args)=>{calls.push(args);return {running:true}},store=instantiate(await code('stores/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state()
+ const calls=[],api=async(...args)=>{calls.push(args);return {running:true}},store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state()
  await store.actions.start.call(state);await store.actions.start.call(state,false,{root:'r'});await store.actions.start.call(state,false,{root:'r',folder:'A/B'});await store.actions.start.call(state,true)
  assert.deepEqual(calls,[['/scan','POST',{force:false}],['/scan','POST',{force:false,root:'r'}],['/scan','POST',{force:false,root:'r',folder:'A/B'}],['/scan','POST',{force:true}]])
 })
 
 test('workspace supplies one common set of views with independent resource sources and optional download UI',async()=>{
- const core=instantiate(await code('workspace.js'),{useAppSession:()=>{},readOnlineLyrics,saveOnlineLyricOffset},'{onlineWorkspace,configureWorkspace,getWorkspace}')
+ const core=instantiate(await code('app/workspace.js'),{useAppSession:()=>{},readOnlineLyrics,saveOnlineLyricOffset},'{onlineWorkspace,configureWorkspace,getWorkspace}')
  const names=['Download','PlayCircle','MicVocal','Ellipsis','DownloadDialog','DownloadMenuItem','CacheSettings'];const icons=Object.fromEntries(names.map(n=>[n,n]))
  const localDetails=async id=>({id,local:true}),localLyrics=async id=>({id,lines:[]}),localCover=async id=>new Blob([id]);const useDownloads=()=>({});const useOfflineAppSession=()=>{}
  const feature=instantiate(await code('features/offline/workspace.js'),{...icons,...core,localDetails,localLyrics,localCover,useDownloads,useOfflineAppSession,offlinePaths:['/downloads','/now-playing','/lyrics','/queue','/info','/signal','/menu']},'createOfflineWorkspace')
@@ -83,7 +83,8 @@ test('physical removal of the feature leaves no dangling frontend imports and de
   let options,mounted=0,guard,remember,folderRedirects=0,remembered=0
   const makeRouter=o=>{options=o;return {options:o,beforeEach:fn=>guard=fn,afterEach:fn=>remember=fn,isReady:async()=>{}}}
   const args={loadExtensions:async()=>{},explicitPageRoutes:()=>[],installContextHold:()=>{},createApp:()=>({use(){return this},mount(){mounted++}}),createPinia:()=>({}),disposePinia:()=>{},createRouter:makeRouter,createWebHistory:()=>({kind:'history'}),App:{},LibraryView:{},FoldersView:{},PlaybackView:{},SettingsView:{},PlaylistsView:{},MenuView:{},browserStorage:()=>({}),folderRedirect:()=>{folderRedirects++;return null},rememberFolder:()=>remembered++,withoutListSort:()=>null}
-  await new Function(...Object.keys(args),detached.replace(/^import .*\n/gm,'').replace(/\nmountApplication\(\)\s*$/,'\nreturn mountApplication()'))(...Object.values(args))
+  const routes=(await readFile(join(root,'app/router.js'),'utf8')).replace(/^import .*\n/gm,'').replace('export const routes=','const routes=')
+  await new Function(...Object.keys(args),routes+'\n'+detached.replace(/^import .*\n/gm,'').replace(/\nmountApplication\(\)\s*$/,'\nreturn mountApplication()'))(...Object.values(args))
   assert.equal(options.history.kind,'history');assert.equal(mounted,1);assert.ok(options.routes.some(x=>x.path==='/albums'));assert.ok(!options.routes.some(x=>x.path==='/downloads'));assert.equal(options.routes[0].redirect,'/home');assert.equal(guard({path:'/folders'}),true);remember({},null,null);assert.equal(folderRedirects,1);assert.equal(remembered,1)
  }finally{await rm(dir,{recursive:true,force:true})}
 })
@@ -92,7 +93,7 @@ test('physical removal of the feature leaves no dangling frontend imports and de
 test('album favorite state is independent, guarded and refreshed from collection API',async()=>{
  const calls=[],errors=[],notices=[];let release,reject=false
  const api=async(path,method,data)=>{calls.push([path,method,data]);if(method==='PUT'){if(reject)throw new Error('write failed');await new Promise(r=>release=r);return {favorite:data.favorite}}if(path==='/collection')return {favorites:['track'],album_favorites:['album'],counts:{}};return []}
- const store=instantiate(await code('stores/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state();state.notify=s=>notices.push(s);state.fail=e=>errors.push(e.message)
+ const store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state();state.notify=s=>notices.push(s);state.fail=e=>errors.push(e.message)
  await store.actions.refresh.call(state);assert.deepEqual(state.albumFavorites,['album']);assert.deepEqual(state.favorites,['track'])
  const remove=store.actions.toggleAlbumFavorite.call(state,'album');assert.equal(state.albumFavoriteBusy.album,true);await store.actions.toggleAlbumFavorite.call(state,'album');assert.equal(calls.filter(c=>c[1]==='PUT').length,1);release();await remove
  assert.deepEqual(state.albumFavorites,[]);assert.deepEqual(state.favorites,['track']);assert.equal(state.albumFavoriteRevision,1);assert.equal(state.collectionRevision,0);assert.equal(state.albumFavoriteBusy.album,undefined)

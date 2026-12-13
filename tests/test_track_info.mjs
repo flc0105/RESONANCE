@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {displayTrackDate,trackInfoFields} from '../frontend/src/track-info.js'
+import {displayTrackDate,trackInfoFields} from '../frontend/src/features/playback/track-info.js'
 
 test('date fallback preserves full original values and case-insensitive aliases',()=>{
  const cases=[
@@ -32,7 +32,7 @@ test('basic track fields are Chinese, omit disc and track and retain stored FLAC
  assert.deepEqual(trackInfoFields(null),{})
 })
 test('info view preserves original tag rows and removes read-only decoration',()=>{
- const view=readFileSync(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8')
+ const view=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
  assert.match(view,/class="panel-title">基础元数据<\/div>/)
  assert.match(view,/class="panel-title">原始标签<\/div>/)
  assert.match(view,/v-for="\(row,i\) in details.tags" :key="i"><dt>\{\{row\[0\]\}\}<\/dt><dd>\{\{row\[1\]\}\}/)

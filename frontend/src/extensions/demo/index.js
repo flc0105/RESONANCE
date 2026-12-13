@@ -1,6 +1,6 @@
 import declaration from '../../../../backend/extensions/demo/extension.json' with {type:'json'}
 export const {id:ID,name:NAME}=declaration
-import {Mount} from '../../extension-contracts.js'
+import {Mount} from '../extension-contracts.js'
 const trackInfo=()=>import('./DemoDialog.vue')
 export default {
   actions:[{

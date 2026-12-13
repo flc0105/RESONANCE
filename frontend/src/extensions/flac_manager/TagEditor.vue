@@ -1,5 +1,5 @@
 <script setup>
-import UiCheckbox from '../../components/ui/UiCheckbox.vue'
+import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
 import {computed,ref,watch} from 'vue'
 import {Plus,Trash2,ArrowUp,ArrowDown,GripVertical,ArrowDownAZ} from 'lucide-vue-next'
 const props=defineProps({drafts:Array});const emit=defineEmits(['changed']);const selected=ref([]);let drag=-1;const dropTarget=ref(null);const history=ref([])

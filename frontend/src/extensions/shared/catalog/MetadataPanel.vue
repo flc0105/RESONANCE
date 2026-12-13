@@ -1,13 +1,13 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {Search,Download,X} from 'lucide-vue-next'
-import UiToast from '../../../components/ui/UiToast.vue'
-import UiCheckbox from '../../../components/ui/UiCheckbox.vue'
+import UiToast from '../../../shared/ui/UiToast.vue'
+import UiCheckbox from '../../../shared/ui/UiCheckbox.vue'
 import IsrcConfirmDialog from './IsrcConfirmDialog.vue'
 import ProductFacts from './ProductFacts.vue'
 import {useIsrcConfirmation} from './isrc-confirmation.js'
 import {defaultGenres} from './genre.js'
-import {albumFields,trackFields} from '../../../metadata-fields.js'
+import {albumFields,trackFields} from '../../../features/metadata/metadata-fields.js'
 import {FieldStatus,MetadataAction} from './contracts.js'
 import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
 const props=defineProps({context:{type:Object,required:true},request:{type:Function,required:true},selectYear:Boolean,headerActions:Object,footerActions:Object})

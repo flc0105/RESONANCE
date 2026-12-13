@@ -1,4 +1,4 @@
-import {Mount} from '../frontend/src/extension-contracts.js'
+import {Mount} from '../frontend/src/extensions/extension-contracts.js'
 import {ID as demoID} from '../frontend/src/extensions/demo/index.js'
 import {ID as moraID} from '../frontend/src/extensions/mora_tag_validator/index.js'
 import {ID as artworkID} from '../frontend/src/extensions/apple_artist_artwork/index.js'
@@ -76,7 +76,7 @@ test('Demo requests selected ID, renders returned data and cancels stale request
 })
 
 test('TrackTable mount forwards the clicked row without changing the playing track',async()=>{
-  const text=await readFile(new URL('../frontend/src/components/TrackTable.vue',import.meta.url),'utf8')
+  const text=await readFile(new URL('../frontend/src/features/library/components/TrackTable.vue',import.meta.url),'utf8')
   const source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const opened=[],calls=[],action=registeredActions(['demo'],'track.actions')[0]
   const deps={Mount,ref,computed:fn=>({get value(){return fn()}}),watch:()=>{},onMounted:()=>{},onUnmounted:()=>{},nextTick:async()=>{},
@@ -102,14 +102,14 @@ test('integrity contributes only album and folder actions, without altering Demo
 })
 
 test('album and folder menus forward the selected scope to the common host',async()=>{
-  const albumText=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
+  const albumText=await readFile(new URL('../frontend/src/features/library/LibraryView.vue',import.meta.url),'utf8')
   const section=albumText.slice(albumText.indexOf('const albumActions='),albumText.indexOf('async function action(kind)'))
   const action=registeredActions(['audio_integrity'],'album.actions')[0],opened=[]
   const deps={Mount,computed:fn=>({get value(){return fn()}}),downloads:null,FileAudio:'FileAudio',ListStart:'ListStart',ListPlus:'ListPlus',Plus:'Plus',Puzzle:'Puzzle',Pencil:'Pencil',editingAlbum:ref(''),albumExtensionActions:ref([action]),extensions:{open:(...args)=>opened.push(args)},route:{params:{id:'album-B'}},album:ref({album:'Selected Album'})}
   const albumState=new Function(...Object.keys(deps),section+'return {albumActions,albumAction}')(...Object.values(deps))
   assert.equal(albumState.albumActions.value.at(-1).key,action.key);albumState.albumAction(action.key)
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])
-  const folderText=await readFile(new URL('../frontend/src/views/FoldersView.vue',import.meta.url),'utf8')
+  const folderText=await readFile(new URL('../frontend/src/features/folders/FoldersView.vue',import.meta.url),'utf8')
   const folderFn=folderText.slice(folderText.indexOf('function closeMenu()'),folderText.indexOf('async function openMenu('))
   const folderAction=registeredActions(['audio_integrity'],'folder.actions')[0],menu=ref({root:'R',path:'sub/disc',name:'disc'})
   const {extensionAction}=new Function('menu','extensions',folderFn+'return {extensionAction}')(menu,deps.extensions)
@@ -287,13 +287,13 @@ test('context-free demo reads configured roots and only their first-level direct
 })
 
 test('desktop and mobile navigation use the same declared context-free page contribution',async()=>{
-  const source=(await readFile(new URL('../frontend/src/nav.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/export /g,'')
+  const source=(await readFile(new URL('../frontend/src/app/nav.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/export /g,'')
   const names='House Disc3 Users Music FolderTree Database AudioLines MicVocal ListMusic Info Settings Ellipsis PlayCircle Library Heart Puzzle Shapes ContactRound PenLine'.split(' ')
   const navigationGroups=new Function('getWorkspace',...names,source+'\nreturn navigationGroups')(()=>({}),...names)
   const items=navigationGroups(registeredPages(['demo'])).at(-1)
   assert.equal(items.label,'EXTENSIONS');assert.deepEqual(items.items,[['/extensions/demo/library','Demo · 目录库','Puzzle']])
   assert.equal(navigationGroups([]).some(g=>g.label==='EXTENSIONS'),false)
-  for(const file of ['App.vue','views/MenuView.vue'])assert.match(await readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8'),/computed\(\(\)=>navigationGroups\(extensions.pages\(\)\)\)/)
+  for(const file of ['app/App.vue','app/MenuView.vue'])assert.match(await readFile(new URL('../frontend/src/'+file,import.meta.url),'utf8'),/computed\(\(\)=>navigationGroups\(extensions.pages\(\)\)\)/)
 })
 
 const extensionItems=(demoEnabled=true,integrityEnabled=true)=>[
@@ -337,7 +337,7 @@ test('management labels describe the actual lifecycle states, and management rem
   const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
   assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
   assert.equal(extensionName('mora_tag_validator'),'mora Tag Validator');assert.equal(extensionName('other'),'other')
-  assert.match(await readFile(new URL('../frontend/src/views/SettingsView.vue',import.meta.url),'utf8'),/<ExtensionSettings v-if="getWorkspace\(\).online"\/>/)
+  assert.match(await readFile(new URL('../frontend/src/features/settings/SettingsView.vue',import.meta.url),'utf8'),/<ExtensionSettings v-if="getWorkspace\(\).online"\/>/)
   assert.match(await src('ExtensionSettings.vue'),/role="switch" :aria-checked="item.enabled"/)
   assert.match(await src('ExtensionPage.vue'),/watch\(\[\(\)=>host.status.value,\(\)=>route.fullPath,\(\)=>!!page.value,retry\]/)
 })
@@ -371,7 +371,7 @@ test('Apple artwork is independent, artist-only and hidden when disabled',async(
   assert.deepEqual(registeredActions(['demo','audio_integrity','mora_tag_validator'],'artist.actions'),[])
   assert.deepEqual(registeredActions([id],'album.actions'),[])
   assert.deepEqual(registeredPages([id]),[])
-  const text=await readFile(new URL('../frontend/src/components/ArtistActions.vue',import.meta.url),'utf8')
+  const text=await readFile(new URL('../frontend/src/features/library/components/ArtistActions.vue',import.meta.url),'utf8')
   const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const opened=[],props={artist:{id:123,name:'Local artist',custom_avatar:true}}
   const deps={Mount,ref,computed:f=>({get value(){return f()}}),defineProps:()=>props,defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>({actions:mount=>registeredActions([id],mount),open:(...args)=>opened.push(args)}),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'staroff',Puzzle:'puzzle'}

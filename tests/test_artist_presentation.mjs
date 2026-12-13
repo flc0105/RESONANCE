@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {defaultPresentation,cropOverflow,moveCrop,cropPosition} from '../frontend/src/artist-presentation.js'
+import {defaultPresentation,cropOverflow,moveCrop,cropPosition} from '../frontend/src/features/library/artist-presentation.js'
 
 test('cover crop uses actual overflow, supports both orientations and bounds',()=>{
  assert.deepEqual(defaultPresentation,{mode:'avatar',x:50,y:20,blur:36})
@@ -16,7 +16,7 @@ test('cover crop uses actual overflow, supports both orientations and bounds',()
  assert.equal(cropPosition({x:25,y:20}),'25% 20%')
 })
 test('header settings save only on confirmation, reset and ignore stale image response',async()=>{
- const source=await readFile(new URL('../frontend/src/components/ArtistHero.vue',import.meta.url),'utf8')
+ const source=await readFile(new URL('../frontend/src/features/library/components/ArtistHero.vue',import.meta.url),'utf8')
  const script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
  const props={artist:{id:4,name:'A',photo:'artist-a-hero',custom_avatar:true,presentation:{...defaultPresentation,mode:'banner'}},photo:'image',actions:[{key:'upload',label:'修改头像'},{key:'pin'}]},calls=[],events=[],watchers=[],errors=[]
  let release,unmount
@@ -33,7 +33,7 @@ test('header settings save only on confirmation, reset and ignore stale image re
 })
 
 test('shared image overlay owns focus while open and restores the trigger on close or unmount',async()=>{
- const source=await readFile(new URL('../frontend/src/components/ui/UiImageOverlay.vue',import.meta.url),'utf8')
+ const source=await readFile(new URL('../frontend/src/shared/ui/UiImageOverlay.vue',import.meta.url),'utf8')
  const script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
  const props={modelValue:false},events=[],listeners=new Map(),calls=[]
  const opener={isConnected:true,focus:()=>calls.push('restore')},button={focus:()=>calls.push('focus')}
@@ -54,8 +54,8 @@ test('shared image overlay owns focus while open and restores the trigger on clo
 
 
 test('photo controls share frosted theme tokens, including the Avatar primary action',async()=>{
- const hero=await readFile(new URL('../frontend/src/components/ArtistHero.vue',import.meta.url),'utf8')
- const ui=await readFile(new URL('../frontend/src/ui.css',import.meta.url),'utf8')
+ const hero=await readFile(new URL('../frontend/src/features/library/components/ArtistHero.vue',import.meta.url),'utf8')
+ const ui=await readFile(new URL('../frontend/src/shared/styles/ui.css',import.meta.url),'utf8')
  assert.match(ui,/--media-glass-bg:rgba\(25,31,38,\.32\)/)
  assert.match(ui,/html\[data-theme="light"\]\{--media-glass-bg:rgba\(255,255,255,\.42\)/)
  assert.match(hero,/\.photo-tools :deep\(\.action-menu-anchor>\.icon-btn\),\.mode-switch,\.mode-avatar :deep\(\.identity-actions \.btn\)\{[^}]*background:var\(--artist-glass-bg\)[^}]*-webkit-backdrop-filter:var\(--media-glass-filter\);backdrop-filter:var\(--media-glass-filter\)/)

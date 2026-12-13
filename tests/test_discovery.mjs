@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {playlistTracks,trackSortOptions,favoriteSortOption} from '../frontend/src/track-sort.js'
-import {readListFilters,saveListFilters} from '../frontend/src/session-state.js'
+import {playlistTracks,trackSortOptions,favoriteSortOption} from '../frontend/src/features/library/track-sort.js'
+import {readListFilters,saveListFilters} from '../frontend/src/app/session/session-state.js'
 const rows=[{id:'a',artist:'Zeta',title:'Alpha',mtime:999,added_at:100,favorite_added:'2026-02-01'},{id:'b',artist:'Alpha',title:'Zulu',mtime:1,added_at:300,favorite_added:'2026-01-01'},{id:'c',artist:'Alpha',title:'Beta',mtime:500,added_at:200}]
 const ids=items=>items.map(x=>x.id)
 test('playlist sort and filter do not mutate the stored manual order',()=>{
@@ -14,7 +14,7 @@ test('playlist sort and filter do not mutate the stored manual order',()=>{
 })
 test('playlist and folder entry points preserve original actions and cache scope',async()=>{
  const src=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
- const playlist=await src('views/PlaylistsView.vue'),folder=await src('views/FoldersView.vue'),node=await src('components/FolderNode.vue')
+ const playlist=await src('features/collections/PlaylistsView.vue'),folder=await src('features/folders/FoldersView.vue'),node=await src('features/folders/components/FolderNode.vue')
  assert.match(playlist,/label:'自定义顺序'/)
  assert.match(playlist,/p.playList\(visible,0,false\)/)
  assert.match(playlist,/if\(!reorderable.value\)return/)
@@ -26,7 +26,7 @@ test('playlist and folder entry points preserve original actions and cache scope
 })
 
 test('playlist restores per-identity local filters without navigation or rewriting manual order',async()=>{
- const source=await readFile(new URL('../frontend/src/views/PlaylistsView.vue',import.meta.url),'utf8'),script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+ const source=await readFile(new URL('../frontend/src/features/collections/PlaylistsView.vue',import.meta.url),'utf8'),script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
  const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},route={params:{id:'1'}},calls=[],watches=[]
  const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
  const init=()=>{const args={ref,computed,watch:(source,cb,opts)=>{watches.push([source,cb]);if(opts?.immediate&&source?.value!==undefined)cb(source.value)},useRoute:()=>route,useRouter:()=>({push:()=>calls.push('navigation')}),useLibrary:()=>({favorites:['a','c'],counts:{}}),usePlayer:()=>({}),getWorkspace:()=>({}),browserStorage:()=>storage,readListFilters,saveListFilters,playlistTracks,trackSortOptions,favoriteSortOption};return new Function(...Object.keys(args),script+'\nreturn {id,pl,sort,favoriteOnly,visible,reorderable,setFilter}')(...Object.values(args))}
@@ -38,7 +38,7 @@ test('playlist restores per-identity local filters without navigation or rewriti
 
 
 test('playlist batch selection is visible-scope and ordered; removal uses one scoped request',async()=>{
- const text=await readFile(new URL('../frontend/src/views/PlaylistsView.vue',import.meta.url),'utf8'),script=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+ const text=await readFile(new URL('../frontend/src/features/collections/PlaylistsView.vue',import.meta.url),'utf8'),script=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
  const route={params:{id:'7'}},calls=[],watches=[],library={favorites:['a','c'],counts:{},choose:t=>calls.push(['choose',t.map(x=>x.id)]),refreshPlaylists:async()=>{},notify:()=>{}}
  const items=rows.map((t,i)=>({...t,item_id:100+i})),ref=value=>({value}),computed=fn=>({get value(){return fn()}})
  const deps={ref,computed,watch:(source,cb,opts)=>{watches.push([source,cb]);if(opts?.immediate&&source?.value!==undefined)cb(source.value)},useRoute:()=>route,useRouter:()=>({}),useLibrary:()=>library,usePlayer:()=>({}),getWorkspace:()=>({}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},playlistTracks,trackSortOptions,favoriteSortOption,api:async(...args)=>{calls.push(args);return {items:[items[1]]}}}

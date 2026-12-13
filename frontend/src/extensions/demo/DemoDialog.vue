@@ -1,9 +1,9 @@
 <script setup>
 import {ID} from './index.js'
 import {ref,onMounted,onBeforeUnmount} from 'vue'
-import {quality,time} from '../../api.js'
+import {quality,time} from '../../core/http/api.js'
 import {dispatch} from '../dispatch.js'
-import Cover from '../../components/Cover.vue'
+import Cover from '../../features/library/components/Cover.vue'
 const props=defineProps({context:{type:Object,required:true}})
 const track=ref(null),loading=ref(true),error=ref('')
 let controller

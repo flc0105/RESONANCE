@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {fetchLibraryPages} from '../frontend/src/library-position.js'
-const file=await readFile(new URL('../frontend/src/views/HomeView.vue',import.meta.url),'utf8')
+import {fetchLibraryPages} from '../frontend/src/features/library/library-position.js'
+const file=await readFile(new URL('../frontend/src/features/home/HomeView.vue',import.meta.url),'utf8')
 const setup=file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 function fixture(){
   const requests=[],played=[],watches=[],route={query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
@@ -28,9 +28,9 @@ test('home links use existing routes and playback uses the shared player',()=>{
 })
 
 test('pending listening intervals survive in-flight responses and reload',async()=>{
-  const {ListeningSession}=await import('../frontend/src/listening.js')
+  const {ListeningSession}=await import('../frontend/src/features/playback/listening.js')
   const {webcrypto}=await import('node:crypto');if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
-  const source=(await readFile(new URL('../frontend/src/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+  const source=(await readFile(new URL('../frontend/src/features/playback/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
   let now=0;const audio={currentTime:0,playbackRate:1},calls=[],requests=[],data=new Map()
   const storage={get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
   const useLibrary=()=>({recordPlay:e=>new Promise(resolve=>calls.push({e,resolve}))})
@@ -79,7 +79,7 @@ test('recent activity preserves relative labels and formats older dates as yyyy/
 })
 
 test('album-list duplicate statistics are commented out while the existing toolbar stays active',async()=>{
-  const library=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
+  const library=await readFile(new URL('../frontend/src/features/library/LibraryView.vue',import.meta.url),'utf8')
   const commented=library.match(/<!--\s*(<div v-if="mode==='albums'" class="library-stats">[\s\S]*?)\s*-->/)
   assert.ok(commented)
   for(const field of ['l.stats.albums','l.stats.tracks','l.stats.artists','l.stats.roots.length'])assert.ok(commented[1].includes(field))
@@ -119,8 +119,8 @@ test('expanded activity results are not horizontally reset when paginated or ref
 })
 
 test('Home reuses the desktop Now Playing panel but has its own persistent toggle',async()=>{
- const {readPanel,savePanel,readHomePanel,saveHomePanel}=await import('../frontend/src/session-state.js')
- const app=await readFile(new URL('../frontend/src/App.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/runtime.css',import.meta.url),'utf8')
+ const {readPanel,savePanel,readHomePanel,saveHomePanel}=await import('../frontend/src/app/session/session-state.js')
+ const app=await readFile(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/shared/styles/runtime.css',import.meta.url),'utf8')
  const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const rightPane=')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf(';const mode=computed'))
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)},r={path:'/home',query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
  const init=()=>new Function('browserStorage','readPanel','savePanel','readHomePanel','saveHomePanel','ref','computed','r','extensions',prefs+wide+'\nreturn {wide,rightVisible,toggleRight,isHome}')(()=>storage,readPanel,savePanel,readHomePanel,saveHomePanel,ref,computed,r,{pages:()=>[]})
@@ -130,8 +130,8 @@ test('Home reuses the desktop Now Playing panel but has its own persistent toggl
  assert.match(app,/v-if="!wide\|\|isHome" class="rightbar-toggle"/);assert.match(css,/@media\(min-width:981px\)\{[\s\S]*?\.live-app\.rightbar-hidden/);assert.match(css,/@media\(max-width:980px\)\{\.live-app \.main\{grid-column:2\/4\}\}/);assert.doesNotMatch(css,/@media\(max-width:1100px\)\{\.live-app \.main/)
 })
 test('persisted qualifying batch precedes its tail even if storage enumerates them backwards',async()=>{
- const {ListeningSession}=await import('../frontend/src/listening.js')
- const source=(await readFile(new URL('../frontend/src/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+ const {ListeningSession}=await import('../frontend/src/features/playback/listening.js')
+ const source=(await readFile(new URL('../frontend/src/features/playback/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
  const initial={track_id:'a',session_id:'one',initial:true,segments:[{id:'first',start:1,end:16,seconds:15}]},tail={track_id:'a',session_id:'one',segments:[{id:'last',start:16,end:20,seconds:4}]}
  const values=new Map([['resonance.listening.pending.last',JSON.stringify(tail)],['resonance.listening.pending.first',JSON.stringify(initial)]])
  const storage={get length(){return values.size},key:i=>[...values.keys()][i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}

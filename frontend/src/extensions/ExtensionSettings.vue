@@ -1,8 +1,8 @@
 <script setup>
-import {Mount} from '../extension-contracts.js'
+import {Mount} from './extension-contracts.js'
 import {computed,onMounted} from 'vue'
 import {Puzzle,Settings} from 'lucide-vue-next'
-import SettingsPanel from '../components/ui/SettingsPanel.vue'
+import SettingsPanel from '../shared/ui/SettingsPanel.vue'
 import {useExtensions} from './host.js'
 import {extensionName,extensionLoadError} from './registry.js'
 const {management,managing,managementError,manage,actions,open}=useExtensions()

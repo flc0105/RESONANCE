@@ -1,13 +1,13 @@
 <script setup>
 import {ID} from './index.js'
-import {SettingsAction} from '../../extension-contracts.js'
+import {SettingsAction} from '../extension-contracts.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
-import UiSelect from '../../components/ui/UiSelect.vue'
+import UiSelect from '../../shared/ui/UiSelect.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Settings2,Search,Plus,Trash2,ArrowUp,ArrowDown} from 'lucide-vue-next'
-import UiDialog from '../../components/ui/UiDialog.vue'
+import UiDialog from '../../shared/ui/UiDialog.vue'
 import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
-import MusicLibraryPicker from '../../components/MusicLibraryPicker.vue'
+import MusicLibraryPicker from '../../features/settings/components/MusicLibraryPicker.vue'
 import {dispatch} from '../dispatch.js'
 const props=defineProps({context:{type:Object,required:true}})
 const emit=defineEmits(['close'])

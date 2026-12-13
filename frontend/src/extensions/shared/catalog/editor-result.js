@@ -1,5 +1,5 @@
-import {albumFields,trackFields} from '../../../metadata-fields.js'
-import {EditOperation} from '../../../metadata-editor.js'
+import {albumFields,trackFields} from '../../../features/metadata/metadata-fields.js'
+import {EditOperation} from '../../../features/metadata/metadata-editor.js'
 import {FieldStatus} from './contracts.js'
 import {defaultGenres} from './genre.js'
 

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput,describeSpec,describeStream,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../frontend/src/audio-diagnostics.js'
+import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput,describeSpec,describeStream,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../frontend/src/features/playback/audio-diagnostics.js'
 
 function fixture(rates=[96000,44100,48000]){
  const env=new EventTarget(),devices=new EventTarget(),created=[]
@@ -140,7 +140,7 @@ test('five real nodes use selected resource only, color conversion and actual pl
  player.browser.playError=true;assert.equal(describeSignalPath(ctx)[3].tone,'error')
 })
 test('Signal Path retains refresh button and engine, removes debug text without probing on open',()=>{
- const view=readFileSync(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8')
+ const view=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
  assert.match(view,/@click="p.refreshOutput\(\)"/)
  assert.doesNotMatch(view,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
  assert.match(view,/describeSignalPath\(\{track:t.value,resource:resource.value,player:p,isCurrent:isCurrent.value,offline\}/)
@@ -155,7 +155,7 @@ test('Signal Path toast hides implementation details only for actual playback an
  player.error='暂无可补充的曲目，请重试下一首。';assert.equal(describeSignalToast(player,false),player.error)
  player.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。';player.browser.playError=true;assert.equal(describeSignalToast(player,false),'无法播放此音频')
  player.error='';assert.equal(describeSignalToast(player,false),'')
- const app=readFileSync(new URL('../frontend/src/App.vue',import.meta.url),'utf8')
+ const app=readFileSync(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8')
  assert.match(app,/r.path==='\/signal'\?describeSignalToast\(p,offline\):p.error/)
  assert.match(app,/:message="l.error\|\|playbackToast\|\|l.notice"/)
 })

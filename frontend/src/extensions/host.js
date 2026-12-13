@@ -1,5 +1,5 @@
 import {inject,provide,shallowRef,watch} from 'vue'
-import {api} from '../api.js'
+import {api} from '../core/http/api.js'
 import {dispatch} from './dispatch.js'
 import {registeredActions,registeredPages,pageContext,extensionLoadError} from './registry.js'
 

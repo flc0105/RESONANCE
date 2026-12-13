@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
-const source=readFileSync(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8')
-const css=readFileSync(new URL('../frontend/src/runtime.css',import.meta.url),'utf8')
-const shared=readFileSync(new URL('../frontend/src/synced-lyrics.js',import.meta.url),'utf8')
-const linesComponent=readFileSync(new URL('../frontend/src/components/SyncedLyricLines.vue',import.meta.url),'utf8')
-const sidebar=readFileSync(new URL('../frontend/src/components/SidebarLyrics.vue',import.meta.url),'utf8')
-const app=readFileSync(new URL('../frontend/src/App.vue',import.meta.url),'utf8')
+const source=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
+const css=readFileSync(new URL('../frontend/src/shared/styles/runtime.css',import.meta.url),'utf8')
+const shared=readFileSync(new URL('../frontend/src/features/playback/synced-lyrics.js',import.meta.url),'utf8')
+const linesComponent=readFileSync(new URL('../frontend/src/features/playback/components/SyncedLyricLines.vue',import.meta.url),'utf8')
+const sidebar=readFileSync(new URL('../frontend/src/features/playback/components/SidebarLyrics.vue',import.meta.url),'utf8')
+const app=readFileSync(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8')
 const functions=shared.slice(shared.indexOf('export function scrollActiveLyric(')).replace('export function','function')
 function fixture(){
  const calls=[]
@@ -39,20 +39,20 @@ test('mobile and desktop retain separate scroll layouts and share the tools comp
 })
 test('floating mobile tool leaves the scroll viewport intact and clears the last lyric',()=>{
  const extra=css.split('/* The mobile header stays outside the lyric scroller, including when following. */')[1]
- const tools=readFileSync(new URL('../frontend/src/components/LyricTools.vue',import.meta.url),'utf8')
+ const tools=readFileSync(new URL('../frontend/src/features/playback/components/LyricTools.vue',import.meta.url),'utf8')
  assert.match(extra,/@media\(max-width:740px\)\{/)
  assert.match(extra,/padding:5px 0 66px!important/)
  assert.match(extra,/\.lyrics-stage\{[^}]*overflow:hidden/)
  assert.match(extra,/\.lyric-left\{[^}]*flex:none/)
  assert.match(extra,/\.live-lyrics\{[^}]*overflow:auto/)
  assert.match(tools,/@media\(max-width:740px\)\{[\s\S]*\.lyric-toolbar\.floating\{position:absolute;/)
- assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(readFileSync(new URL('../frontend/src/ui.css',import.meta.url),'utf8'),/--media-glass-filter:blur\(10px\)/)
+ assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(readFileSync(new URL('../frontend/src/shared/styles/ui.css',import.meta.url),'utf8'),/--media-glass-filter:blur\(10px\)/)
  assert.doesNotMatch(source,/toolsExpanded|lyric-tools-collapse|lyric-tools-expand/)
  assert.match(linesComponent,/watch\(\(\)=>props.translation,\(\)=>\{if\(props.mobile\|\|props.compact\)nextTick\(scroll\)\}\)/)
 })
 
 // Exercise the actual shared view handlers and ordered online resource writes.
-import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/lyrics-resource.js'
+import {readOnlineLyrics,saveOnlineLyricOffset} from '../frontend/src/features/playback/lyrics-resource.js'
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 function sharedFixture({workspace,target,player,isCurrent,onError,api,session={override:ref(null)}}){
  let dispose
@@ -243,5 +243,5 @@ test('lyrics session follows playback actions and provider availability without 
  state.override.value=value;action({name:'reset',args:[]});assert.equal(state.override.value,null)
  state.override.value=value;available=false;watcher();assert.equal(state.override.value,null)
  dispose();assert.ok(unsubscribed)
- const store=readFileSync(new URL('../frontend/src/stores/player.js',import.meta.url),'utf8');assert.doesNotMatch(store,/lyricOverride|lyricSession/)
+ const store=readFileSync(new URL('../frontend/src/features/playback/player.js',import.meta.url),'utf8');assert.doesNotMatch(store,/lyricOverride|lyricSession/)
 })

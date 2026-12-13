@@ -3,7 +3,7 @@ import {ref,computed} from 'vue'
 import {Plus,Trash2,ArrowUp,ArrowDown,GripVertical} from 'lucide-vue-next'
 import TagEditor from './TagEditor.vue'
 import ArtworkEditor from './ArtworkEditor.vue'
-import UiDialog from '../../components/ui/UiDialog.vue'
+import UiDialog from '../../shared/ui/UiDialog.vue'
 import {humanSize,exactSize} from './format.js'
 const props=defineProps({snapshot:Object,drafts:Array,split:Boolean,separate:Boolean});const emit=defineEmits(['changed'])
 const names={0:'STREAMINFO',1:'PADDING',2:'APPLICATION',3:'SEEKTABLE',4:'VORBIS COMMENT',5:'CUESHEET',6:'PICTURE'}

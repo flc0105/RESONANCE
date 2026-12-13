@@ -2,12 +2,12 @@
 import {computed} from 'vue'
 import {Download} from 'lucide-vue-next'
 import {useDownloads} from './downloads-store.js'
-import {usePlayer} from '../../stores/player'
-import {useLibrary} from '../../stores/library'
-import {selectableQualityOptions} from '../../stream-quality.js'
-import UiDialog from '../../components/ui/UiDialog.vue'
-import UiSelect from '../../components/ui/UiSelect.vue'
-import Cover from '../../components/Cover.vue'
+import {usePlayer} from '../playback/player'
+import {useLibrary} from '../library/library'
+import {selectableQualityOptions} from '../playback/stream-quality.js'
+import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSelect from '../../shared/ui/UiSelect.vue'
+import Cover from '../library/components/Cover.vue'
 const downloads=useDownloads(),p=usePlayer(),l=useLibrary()
 const dialog=computed(()=>downloads.state.dialog)
 const open=computed({get:()=>!!dialog.value,set:v=>{if(!v)downloads.close()}})

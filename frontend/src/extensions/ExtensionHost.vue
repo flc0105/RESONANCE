@@ -1,5 +1,5 @@
 <script setup>
-import UiDialog from '../components/ui/UiDialog.vue'
+import UiDialog from '../shared/ui/UiDialog.vue'
 import {useExtensions} from './host.js'
 const {active,retry,close}=useExtensions()
 </script>

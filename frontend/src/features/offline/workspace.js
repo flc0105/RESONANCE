@@ -1,5 +1,5 @@
 import {Download,PlayCircle,MicVocal,Ellipsis} from 'lucide-vue-next'
-import {onlineWorkspace} from '../../workspace'
+import {onlineWorkspace} from '../../app/workspace'
 import {useOfflineAppSession} from './app-session'
 import {useDownloads} from './downloads-store.js'
 import DownloadDialog from './DownloadDialog.vue'

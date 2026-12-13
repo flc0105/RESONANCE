@@ -1,7 +1,7 @@
 import declaration from '../../../../backend/extensions/online_metadata_manager/extension.json' with {type:'json'}
 export const {id:ID,name:NAME}=declaration
-import {Mount} from '../../extension-contracts.js'
-import {albumFields,trackFields} from '../../metadata-fields.js'
+import {Mount} from '../extension-contracts.js'
+import {albumFields,trackFields} from '../../features/metadata/metadata-fields.js'
 import {loadSources,acquireBatch,BATCH_CONFIRM_MOUNT} from './editor-actions.js'
 
 export default {

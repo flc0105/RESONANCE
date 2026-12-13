@@ -1,9 +1,9 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Search,RefreshCw,ArrowLeft,Check,Download} from 'lucide-vue-next'
-import UiDialog from '../../components/ui/UiDialog.vue'
-import UiCheckbox from '../../components/ui/UiCheckbox.vue'
-import {time} from '../../api'
+import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
+import {time} from '../../core/http/api'
 import {dispatch} from '../dispatch.js'
 import {ID} from './index.js'
 const props=defineProps({context:{type:Object,required:true}})

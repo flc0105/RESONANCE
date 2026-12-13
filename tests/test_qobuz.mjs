@@ -1,6 +1,6 @@
 import {ID as qobuzID} from '../frontend/src/extensions/qobuz_downloader/index.js'
 import {ID as metadataID} from '../frontend/src/extensions/online_metadata_manager/index.js'
-import {SettingsAction} from '../frontend/src/extension-contracts.js'
+import {SettingsAction} from '../frontend/src/extensions/extension-contracts.js'
 import {MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'

@@ -1,18 +1,18 @@
-import * as queueOrder from '../frontend/src/queue-order.js'
+import * as queueOrder from '../frontend/src/features/playback/queue-order.js'
 // Exercise the actual store action code with a controlled media element/API.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import * as quality from '../frontend/src/stream-quality.js'
-import {createOutputDiagnostics,describeSignalPath} from '../frontend/src/audio-diagnostics.js'
-import {createPlaybackFade,FADE_MS} from '../frontend/src/playback-fade.js'
-import {ListeningSession} from '../frontend/src/listening.js'
-import {playbackPersistence} from '../frontend/src/session-state.js'
+import * as quality from '../frontend/src/features/playback/stream-quality.js'
+import {createOutputDiagnostics,describeSignalPath} from '../frontend/src/features/playback/audio-diagnostics.js'
+import {createPlaybackFade,FADE_MS} from '../frontend/src/features/playback/playback-fade.js'
+import {ListeningSession} from '../frontend/src/features/playback/listening.js'
+import {playbackPersistence} from '../frontend/src/app/session/session-state.js'
 import {webcrypto} from 'node:crypto'
-const text=(await readFile(new URL('../frontend/src/stores/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn {usePlayer,audio}'
-const prepareText=(await readFile(new URL('../frontend/src/stream-resource.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export async function','async function')+'\nreturn prepareStream'
+const text=(await readFile(new URL('../frontend/src/features/playback/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn {usePlayer,audio}'
+const prepareText=(await readFile(new URL('../frontend/src/features/playback/stream-resource.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export async function','async function')+'\nreturn prepareStream'
 const loadSource=async path=>(await readFile(new URL('../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
-const networkText=await loadSource('playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
+const networkText=await loadSource('features/playback/playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
 const localText=await loadSource('features/offline/playback.js')+'\nreturn {createLocalPlayback,createCachedNetworkPlayback,clearPlaybackCache}'
 function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure,outputContext}={}){
  let state,now=0;const outputEvents=[];const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored

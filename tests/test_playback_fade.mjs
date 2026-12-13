@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createPlaybackFade,FADE_MS} from '../frontend/src/playback-fade.js'
-import {playbackNotice} from '../frontend/src/playback-notice.js'
+import {createPlaybackFade,FADE_MS} from '../frontend/src/features/playback/playback-fade.js'
+import {playbackNotice} from '../frontend/src/features/playback/playback-notice.js'
 import {readFile} from 'node:fs/promises'
 function fixture(audio={volume:1}){
  let now=0,id=0;const jobs=new Map()
@@ -20,7 +20,7 @@ test('ignored volume writes degrade safely without hanging',async()=>{
 })
 test('offline notice distinguishes missing resource, generic error, and normal offline-download mode',async()=>{
  assert.equal(playbackNotice(),null);assert.equal(playbackNotice({error:'File or directory unavailable'}).unavailable,true);assert.equal(playbackNotice({code:'resource_unavailable'}).unavailable,true);assert.equal(playbackNotice({unavailable:true,local:true}),null);assert.equal(playbackNotice({error:'Permission denied'}).unavailable,false)
- const view=await readFile(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/runtime.css',import.meta.url),'utf8');assert.match(view,/class="playback-resource-notice"[\s\S]*?<div ref="panel"/);assert.doesNotMatch(view,/class="notice error-text playback-error"/);assert.equal((view.match(/:empty-text="lyricEmptyText"/g)||[]).length,2);assert.match(css,/has-resource-notice\{grid-template-rows:auto auto minmax\(0,1fr\)/)
+ const view=await readFile(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/shared/styles/runtime.css',import.meta.url),'utf8');assert.match(view,/class="playback-resource-notice"[\s\S]*?<div ref="panel"/);assert.doesNotMatch(view,/class="notice error-text playback-error"/);assert.equal((view.match(/:empty-text="lyricEmptyText"/g)||[]).length,2);assert.match(css,/has-resource-notice\{grid-template-rows:auto auto minmax\(0,1fr\)/)
 })
 
 test('configured transition durations preserve the full envelope for each action',async()=>{

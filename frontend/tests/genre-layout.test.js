@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {genreSpans,genreColumns} from '../src/genre-layout.js'
+import {genreSpans,genreColumns} from '../src/features/library/genre-layout.js'
 test('genre tiles follow the ordered four-column templates and exact tails',()=>{
  const layouts=[[],[2],[2,2],[2,1,1],[1,1,1,1],[2,1,1,2,2],[2,1,1,1,2,1],[2,1,1,1,1,1,1],[2,1,1,1,2,1,2,2],[2,1,1,1,2,1,1,1,2]]
  for(const [n,expected] of layouts.entries())assert.deepEqual(genreSpans(n,4),expected)

@@ -100,7 +100,7 @@ def iter_project_files():
 
 def zip_project():
     if not all((BASE_DIR / p).is_file() and not should_ignore(BASE_DIR / p)
-               for p in ("backend/app.py", "frontend/src/App.vue", "frontend/package.json")):
+               for p in ("backend/app.py", "frontend/src/app/App.vue", "frontend/package.json")):
         raise ValueError(f"Not a RESONANCE project root: {BASE_DIR}")
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     zip_path = BASE_DIR / f"resonance_project_{timestamp}.zip"

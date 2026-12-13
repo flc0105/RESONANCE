@@ -1,8 +1,8 @@
 import {isSupplemental} from '../shared/catalog/providers.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
 import {batchEditorResult,catalogSession,stagedEditorResult} from '../shared/catalog/editor-result.js'
-import {Mount,SettingsAction} from '../../extension-contracts.js'
-import {albumFields,trackFields} from '../../metadata-fields.js'
+import {Mount,SettingsAction} from '../extension-contracts.js'
+import {albumFields,trackFields} from '../../features/metadata/metadata-fields.js'
 
 export const BATCH_CONFIRM_MOUNT='metadata-manager.batch.confirm'
 // Translate catalog-specific source roles into the editor's generic option contract.
