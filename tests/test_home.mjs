@@ -121,13 +121,14 @@ test('expanded activity results are not horizontally reset when paginated or ref
 test('Home reuses the desktop Now Playing panel but has its own persistent toggle',async()=>{
  const {readPanel,savePanel,readHomePanel,saveHomePanel}=await import('../frontend/src/app/session/session-state.js')
  const app=await readFile(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8'),css=await readFile(new URL('../frontend/src/shared/styles/runtime.css',import.meta.url),'utf8')
- const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const rightPane=')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf(';const mode=computed'))
+ const header=await readFile(new URL('../frontend/src/app/shell/ShellHeader.vue',import.meta.url),'utf8')
+ const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const pane=useSidebarPane()')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf('const searchControls=useShellSearch'))
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)},r={path:'/home',query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
  const init=()=>new Function('browserStorage','readPanel','savePanel','readHomePanel','saveHomePanel','ref','computed','r','extensions',prefs+wide+'\nreturn {wide,rightVisible,toggleRight,isHome}')(()=>storage,readPanel,savePanel,readHomePanel,saveHomePanel,ref,computed,r,{pages:()=>[]})
  const view=init();assert.equal(view.wide.value,true);assert.equal(view.rightVisible.value,false);view.toggleRight();assert.equal(view.wide.value,false);assert.equal(view.rightVisible.value,true)
  r.path='/tracks';view.toggleRight();assert.equal(view.rightVisible.value,false);r.path='/home';assert.equal(init().rightVisible.value,true);assert.equal(view.wide.value,false)
  r.query.section='artists';assert.equal(view.wide.value,true);r.query={};r.path='/lyrics';assert.equal(view.wide.value,true);r.path='/home';view.toggleRight();assert.equal(init().rightVisible.value,false)
- assert.match(app,/v-if="!wide\|\|isHome" class="rightbar-toggle"/);assert.match(css,/@media\(min-width:981px\)\{[\s\S]*?\.live-app\.rightbar-hidden/);assert.match(css,/@media\(max-width:980px\)\{\.live-app \.main\{grid-column:2\/4\}\}/);assert.doesNotMatch(css,/@media\(max-width:1100px\)\{\.live-app \.main/)
+ assert.match(header,/v-if="!wide\|\|isHome" class="rightbar-toggle"/);assert.match(css,/@media\(min-width:981px\)\{[\s\S]*?\.live-app\.rightbar-hidden/);assert.match(css,/@media\(max-width:980px\)\{\.live-app \.main\{grid-column:2\/4\}\}/);assert.doesNotMatch(css,/@media\(max-width:1100px\)\{\.live-app \.main/)
 })
 test('persisted qualifying batch precedes its tail even if storage enumerates them backwards',async()=>{
  const {ListeningSession}=await import('../frontend/src/features/playback/listening.js')

@@ -30,5 +30,5 @@ test('shared artist link uses identity route and isolates normal click',()=>{
   const component=read('features/library/components/ArtistCredit.vue')
   assert.match(component,/:to="'\/artists\/'\+part.id" @click.stop/)
   assert.match(component,/@media\(hover:hover\)/);assert.match(component,/:focus-visible/)
-  for(const file of ['features/library/components/TrackTable.vue','features/library/components/AlbumCard.vue','features/playback/components/PlayerBar.vue','features/library/LibraryView.vue','features/playback/PlaybackView.vue','features/library/ArtistDetailView.vue','features/home/HomeView.vue','app/App.vue','features/offline/DownloadsView.vue'])assert.match(read(file),/<ArtistCredit\b/,file)
+  for(const file of ['features/library/components/TrackTable.vue','features/library/components/AlbumCard.vue','features/playback/components/PlayerBar.vue','features/library/LibraryView.vue','features/playback/PlaybackView.vue','features/library/ArtistDetailView.vue','features/home/HomeView.vue','app/shell/PlaybackSidebar.vue','features/offline/DownloadsView.vue'])assert.match(read(file),/<ArtistCredit\b/,file)
 })

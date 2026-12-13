@@ -168,7 +168,7 @@ test('top bar follows routes and collection headings retain counts and capacity'
  const code=app.slice(app.indexOf('const pageTitle='),app.indexOf('const storage='))
  const title=new Function('computed','r','l','groups','extensions',code+'return pageTitle')(computed,r,l,ref(groups),{pages:()=>registeredPages(['demo','flac_manager'])})
  for(const [path,value] of [['/albums','专辑'],['/albums/a','专辑'],['/artists','艺术家'],['/artists/7','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists/p','My Playlist'],['/flac-manager','管理 FLAC'],['/menu','更多'],['/extensions/demo/track-info','Demo · 曲目信息页面']]){r.path=path;r.params.id='p';assert.equal(title.value,value)}
- assert.match(app,/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
+ assert.match(await src('app/shell/ShellHeader.vue'),/<b :title="pageTitle">{{pageTitle}}<\/b>/);assert.match(download,/管理已缓存到浏览器的音乐/);assert.match(download,/{{filtered.length}} 首 · {{fileSize\(filteredBytes\)}}/);assert.match(download,/总计 {{fileSize\(used\)}}/);assert.match(library,/聆听你收藏的音乐/)
 })
 
 
@@ -308,7 +308,7 @@ test('folder failure controls retry both panes through one shared request and pr
 
 
 test('global scan lives beside search, directory menu and saved settings row use exact scopes',async()=>{
- const app=await src('app/App.vue'),library=await src('features/library/LibraryView.vue'),playlist=await src('features/collections/PlaylistsView.vue'),folder=await src('features/folders/FoldersView.vue'),settings=await src('features/settings/SettingsView.vue')
+ const app=await src('app/shell/ShellHeader.vue'),library=await src('features/library/LibraryView.vue'),playlist=await src('features/collections/PlaylistsView.vue'),folder=await src('features/folders/FoldersView.vue'),settings=await src('features/settings/SettingsView.vue')
  assert.match(app,/<\/form><\/div><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
  assert.doesNotMatch(library,/l.start\(/);assert.doesNotMatch(playlist,/l.start\(/)
  assert.match(folder,/v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"[\s\S]*?扫描该目录[\s\S]*?扫描该音乐库/)
@@ -385,11 +385,11 @@ test('shared thin scrollbars use the original main-page theme colors, including 
 })
 
 test('desktop search expands inside the toolbar while mobile retains its popup',async()=>{
- const app=await src('app/App.vue')
+ const app=await src('app/shell/ShellHeader.vue')
  assert.match(app,/class="global-search" :class="\{'search-open':searchOpen\}"/)
  assert.match(app,/@media\(min-width:741px\)\{[\s\S]*?\.global-search\.search-open>\.icon-btn\{display:none\}[\s\S]*?\.live-app \.global-search \.live-search\{position:static;/)
  assert.match(app,/@media\(max-width:740px\)\{[^\n]*\.live-app \.global-search \.live-search\{position:absolute;/)
- assert.match(app,/function showSearch\(\)\{[^}]*searchInput\.value\?\.focus\(\)/)
+ assert.match(await src('app/shell/search-state.js'),/function showSearch\(\)\{[^}]*searchInput\.value\?\.focus\(\)/)
 })
 
 test('split play owns a real menu wrapper instead of passing styling classes to a fragment',async()=>{
