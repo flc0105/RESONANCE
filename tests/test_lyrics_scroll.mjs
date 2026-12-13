@@ -164,7 +164,7 @@ test('sidebar uses the same fixed identity for both views and preserves bilingua
  assert.doesNotMatch(panel,/right-tabs|miniLyricsExpanded|slice\(0,5\)/);assert.match(panel,/<RouterLink v-if="sidebarBothEmpty" class="right-quality" to="\/signal"/);assert.match(panel,/class="right-empty-state muted small"/)
  assert.match(panel,/:icon="MicVocal"[\s\S]*@click="sidebarView='lyrics'"/)
  assert.match(panel,/:icon="ListMusic"[\s\S]*@click="sidebarView='queue'"/)
- assert.match(panel,/v-for="\(t,i\) in p.upNext"[\s\S]*@click="p.select\(p.upNextIndices\[i\]\)"/)
+ assert.match(panel,/v-for="\(t,i\) in p.upNext"[\s\S]*@click="p.playQueueItem\(p.upNextIndices\[i\]\)"/)
  assert.match(css,/\.live-app \.rightbar\{display:flex;[^}]*overflow:hidden/)
  assert.match(css,/\.live-app \.right-queue-scroll\{[^}]*overflow:auto/)
  assert.match(linesComponent,/\.compact-lyrics\.live-lyrics\{[^}]*gap:9\.6px/)

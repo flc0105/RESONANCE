@@ -88,13 +88,13 @@ class CollectionsTests(unittest.TestCase):
 
     def test_segment_conflict_transaction_and_cleanup(self):
         import time
-        key=str(uuid.uuid4());first=segment(12,time.time()-20)
+        key=str(uuid.uuid4());first=segment(15,time.time()-20)
         self.lib.listening.record('a',key,[first]);self.assertEqual(self.c.state()['counts'],{})
         second=segment(5);conflict={**first,'seconds':11}
         with self.assertRaises(ValueError):self.lib.listening.record('a',key,[second,conflict])
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],1)
-            self.assertEqual(c.execute('SELECT listened FROM play_events').fetchone()[0],12)
+            self.assertEqual(c.execute('SELECT listened FROM play_events').fetchone()[0],15)
             transfer_track_data(c,'a','c',None)
             self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],1)
             references.remove_track_data(c,['c'])

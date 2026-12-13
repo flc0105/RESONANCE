@@ -1,4 +1,4 @@
-from listening_fixture import segment
+from listening_fixture import legacy_play, segment
 import tempfile, unittest, shutil, subprocess, hashlib, io, os, unicodedata
 from pathlib import Path
 from mutagen.flac import FLAC, Picture
@@ -40,7 +40,7 @@ class LibraryTests(unittest.TestCase):
         music,a,b,d=self.merge_fixture()
         for id in (a,b):
             self.lib.favorites.favorite(id,True)
-            self.lib.listening.record(id,str(uuid.uuid4()),[segment(2)])
+            legacy_play(self.lib,id,2)
         p=self.lib.playlists.create_playlist('both')['id'];q=self.lib.playlists.create_playlist('old only')['id']
         self.lib.playlists.add_items(p,[a,d,b]);self.lib.playlists.add_items(q,[a])
         with self.lib.database.connect() as c:
@@ -214,7 +214,7 @@ class LibraryTests(unittest.TestCase):
         ids={t['rel']:t['id'] for t in self.lib.tracks.tracks()['items']}
         a,b,p,u,t,o,r=[ids[n+'.flac'] for n in ('missing','empty','present','uncertain','target','offline','removed')]
         for id in (a,t,o,r):self.lib.favorites.favorite(id,True)
-        self.lib.listening.record(a,str(uuid.uuid4()),[segment(2)]);save_lyric_offset(self.lib,a,100)
+        legacy_play(self.lib,a,2);save_lyric_offset(self.lib,a,100)
         playlist=self.lib.playlists.create_playlist('cleanup')['id'];self.lib.playlists.add_items(playlist,[a,t,o])
         (live/'missing.flac').unlink();(live/'empty.flac').unlink()
         offline.rename(base/'unmounted');self.lib.settings.set_config({'roots':roots[:2]});self.lib.scanner.scan()
@@ -272,7 +272,7 @@ class LibraryTests(unittest.TestCase):
         from backend.media.lyrics import save_lyric_offset
         music,a,b,d=self.merge_fixture();old=self.track['id']
         self.lib.favorites.favorite(a,True)
-        self.lib.listening.record(b,str(uuid.uuid4()),[segment(2)])
+        legacy_play(self.lib,b,2)
         save_lyric_offset(self.lib,d,200)
         playlist=self.lib.playlists.create_playlist('old')['id'];self.lib.playlists.add_items(playlist,[old])
         with self.lib.database.connect() as c:

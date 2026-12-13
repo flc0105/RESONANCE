@@ -41,7 +41,7 @@ test('pending listening intervals survive in-flight responses and reload',async(
   at(15);at(30);assert.equal(calls.length,1);assert.equal(data.size,2)
   calls[0].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,2);assert.equal(data.size,1)
   const saved=tracker.snapshot();at(34);tracker.stop();assert.equal(data.size,2);tracker.dispose()
-  const restored=factory(audio,storage);restored.select(track,saved.id);assert.deepEqual(restored.snapshot(),saved)
+  const restored=factory(audio,storage);restored.select(track,saved.id,saved);assert.deepEqual(restored.snapshot(),saved)
   restored.activate();assert.equal(calls.length,3);assert.equal(calls[2].e.session_id,saved.id)
   calls[2].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,4);assert.equal(calls[3].e.segments[0].seconds,4);calls[3].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(data.size,0)
   calls[1].resolve();await new Promise(r=>setTimeout(r,0));assert.ok(requests.some(a=>a[4].keepalive===true))
@@ -128,4 +128,14 @@ test('Home reuses the desktop Now Playing panel but has its own persistent toggl
  r.path='/tracks';view.toggleRight();assert.equal(view.rightVisible.value,false);r.path='/home';assert.equal(init().rightVisible.value,true);assert.equal(view.wide.value,false)
  r.query.section='artists';assert.equal(view.wide.value,true);r.query={};r.path='/lyrics';assert.equal(view.wide.value,true);r.path='/home';view.toggleRight();assert.equal(init().rightVisible.value,false)
  assert.match(app,/v-if="!wide\|\|isHome" class="rightbar-toggle"/);assert.match(css,/@media\(min-width:981px\)\{[\s\S]*?\.live-app\.rightbar-hidden/);assert.match(css,/@media\(max-width:980px\)\{\.live-app \.main\{grid-column:2\/4\}\}/);assert.doesNotMatch(css,/@media\(max-width:1100px\)\{\.live-app \.main/)
+})
+test('persisted qualifying batch precedes its tail even if storage enumerates them backwards',async()=>{
+ const {ListeningSession}=await import('../frontend/src/listening.js')
+ const source=(await readFile(new URL('../frontend/src/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+ const initial={track_id:'a',session_id:'one',initial:true,segments:[{id:'first',start:1,end:16,seconds:15}]},tail={track_id:'a',session_id:'one',segments:[{id:'last',start:16,end:20,seconds:4}]}
+ const values=new Map([['resonance.listening.pending.last',JSON.stringify(tail)],['resonance.listening.pending.first',JSON.stringify(initial)]])
+ const storage={get length(){return values.size},key:i=>[...values.keys()][i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}
+ const calls=[],apiCalls=[],useLibrary=()=>({recordPlay:e=>new Promise(resolve=>calls.push({e,resolve}))}),api=(...args)=>{apiCalls.push(args);return new Promise(()=>{})}
+ const tracker=new Function('ListeningSession','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,useLibrary,api)({},storage)
+ tracker.activate();assert.equal(calls[0].e.segments[0].id,'first');tracker.pagehide();assert.deepEqual(apiCalls.map(x=>x[2].segments[0].id),['first']);calls[0].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1].e.segments[0].id,'last');calls[1].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(values.size,0)
 })

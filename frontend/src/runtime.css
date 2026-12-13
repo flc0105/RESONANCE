@@ -85,6 +85,7 @@
 /* The playback header never depends on child content or scroll height. */
 .live-app.playback-view-active .main{display:flex;flex-direction:column;padding:24px 26px;overflow:hidden;min-width:0;min-height:0}
 .live-app.playback-view-active .playback-view{display:grid!important;grid-template-rows:auto minmax(0,1fr);gap:10px;width:100%;max-width:1360px;margin:0 auto;flex:1;min-width:0;min-height:0}
+.live-app.playback-view-active .playback-view.has-resource-notice{grid-template-rows:auto auto minmax(0,1fr)}
 .live-app .playback-view>*{margin:0!important;min-width:0}
 .playback-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .playback-view .breadcrumb{min-width:0;line-height:18px;white-space:nowrap;overflow:hidden}
@@ -99,7 +100,6 @@
 .playback-panel.is-info>*+*,.playback-panel.is-signal>*+*{margin-top:18px}
 .playback-panel.is-signal .section-head{margin-bottom:18px}
 .playback-panel.is-info .info-hero h1{overflow-wrap:anywhere}
-.playback-panel .playback-error{margin:12px}
 .playback-panel.is-now-playing,.playback-panel.is-lyrics,.playback-panel.is-credits{scrollbar-gutter:auto;background:radial-gradient(ellipse at 50% 13%,#45524e 0%,#283331 35%,#1b2023 72%)}
 html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"] .playback-panel.is-lyrics,html[data-theme="light"] .playback-panel.is-credits{background:radial-gradient(ellipse at 50% 13%,#e1eae5 0%,#eef3ef 45%,#f6f7f7 100%)}
 .live-app .playback-panel .now-stage,.live-app .playback-panel .lyrics-stage{border:0;border-radius:0;background:none;margin:0!important;min-width:0}

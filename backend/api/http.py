@@ -23,7 +23,7 @@ def install_http_handlers(app):
     def errors(e):
         if isinstance(e,HTTPException): return jsonify(error=e.description),e.code
         if isinstance(e,KeyError): return jsonify(error=str(e.args[0])),404
-        if isinstance(e,(FileNotFoundError,NotADirectoryError)): return jsonify(error='File or directory unavailable'),404
+        if isinstance(e,(FileNotFoundError,NotADirectoryError)): return jsonify(error='File or directory unavailable',code='resource_unavailable'),404
         if isinstance(e,DuplicatePlaylistTrack): return jsonify(error=str(e),code='duplicate_playlist_track'),409
         if isinstance(e,(ValueError,TypeError)): return jsonify(error=str(e)),400
         if isinstance(e,PermissionError): return jsonify(error='Permission denied'),403

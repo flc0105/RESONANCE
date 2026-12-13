@@ -93,10 +93,10 @@ class HomeTests(unittest.TestCase):
         self.lib.listening.record('a',key,[first,later])
         self.lib.listening.record('b',str(uuid.uuid4()),[segment(8,now-1)])
         with patch('backend.library.home.service.time.time',return_value=now):
-            self.assertEqual(self.home.read('7')['summary'],{'seconds':38,'plays':0})
-            self.assertEqual(self.home.read('all')['summary'],{'seconds':88,'plays':1})
-            self.assertEqual([x['id'] for x in self.home.read('7')['played']['items']],['two','one'])
-            self.assertEqual([(x['id'],x['seconds']) for x in self.home.read('7')['tracks']['items']],[('a',30),('b',8)])
+            self.assertEqual(self.home.read('7')['summary'],{'seconds':30,'plays':0})
+            self.assertEqual(self.home.read('all')['summary'],{'seconds':80,'plays':1})
+            self.assertEqual([x['id'] for x in self.home.read('7')['played']['items']],['one'])
+            self.assertEqual([(x['id'],x['seconds']) for x in self.home.read('7')['tracks']['items']],[('a',30)])
         with self.lib.database.connect() as c:
             row=c.execute('SELECT listened,counted_at FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertEqual(row['listened'],80);self.assertAlmostEqual(row['counted_at'],cutoff-20,places=5)
@@ -131,3 +131,26 @@ class HomeTests(unittest.TestCase):
         with patch('backend.library.home.service.time.time',return_value=now):
             self.assertEqual(self.home.read('30')['summary'],{'seconds':30,'plays':1})
             self.assertEqual(self.home.read('7')['summary'],{'seconds':0,'plays':0})
+
+    def test_history_gate_and_legacy_preservation(self):
+        from listening_fixture import legacy_play
+        import time
+        self.add('a','A','one',100);self.add('b','B','two',200);self.add('c','C','three',300)
+        key=str(uuid.uuid4());first=segment(14.99);self.assertEqual(self.lib.listening.record('a',key,[first,first])['count'],0)
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM play_events').fetchone()[0],0)
+            self.assertEqual(c.execute('SELECT count(*) FROM listening_segments').fetchone()[0],0)
+        second=segment(.01);self.assertEqual(self.lib.listening.record('a',key,[first,second])['count'],0)
+        tail=segment(15);self.assertEqual(self.lib.listening.record('a',key,[tail])['count'],1)
+        self.assertEqual(self.lib.listening.record('a',key,[first,second,tail])['count'],1)
+        legacy_play(self.lib,'b',8,counted=False);legacy_play(self.lib,'c',2,counted=True)
+        self.assertAlmostEqual(self.home.read('all')['summary']['seconds'],32)
+        self.assertEqual({x['id'] for x in self.home.read('all')['played']['items']},{'one','three'})
+        with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM play_events').fetchone()[0],3)
+
+    def test_new_short_track_cannot_bypass_history_floor(self):
+        self.add('a','A','one',100)
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET duration=2 WHERE id='a'")
+        self.assertEqual(self.lib.listening.record('a',str(uuid.uuid4()),[segment(2)])['count'],0)
+        with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM play_events').fetchone()[0],0)
+        self.assertEqual(self.home.read('all')['summary'],{'seconds':0,'plays':0})

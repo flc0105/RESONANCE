@@ -1,0 +1,6 @@
+{
+  "minimumHistorySeconds": 15,
+  "playCountSeconds": 30,
+  "shortTrackCompletionRatio": 0.9,
+  "reportBatchSeconds": 15
+}

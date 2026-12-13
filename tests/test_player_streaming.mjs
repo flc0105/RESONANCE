@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import * as quality from '../frontend/src/stream-quality.js'
 import {createOutputDiagnostics,describeSignalPath} from '../frontend/src/audio-diagnostics.js'
+import {createPlaybackFade,FADE_MS} from '../frontend/src/playback-fade.js'
 import {ListeningSession} from '../frontend/src/listening.js'
 import {playbackPersistence} from '../frontend/src/session-state.js'
 import {webcrypto} from 'node:crypto'
@@ -25,7 +26,7 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
- const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueOrder),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createOutputDiagnostics',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueOrder),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,()=>createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)}))
+ const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueOrder),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createOutputDiagnostics','createPlaybackFade','FADE_MS',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueOrder),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,()=>createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)}),createPlaybackFade,FADE_MS)
  const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
@@ -230,4 +231,18 @@ test('Signal Path follows actual media events, output probing and resource failu
  let reject;gates.set('a:aac128',new Promise((_,r)=>reject=r));const change=p.setQuality('aac128');reject(new Error('请安装 FFmpeg 和 FFprobe 后再使用转码音质'));await change
  assert.equal(nodes()[1].title,'转码不可用，可使用 Original');assert.equal(nodes()[1].tone,'error');assert.equal(nodes()[3].title,'Idle')
  p.reset();assert.equal(p.resourceError,null);p.disposeMode()
+})
+test('fade is disabled by default, preference survives mount, and manual transitions cancel stale work',async()=>{
+ const storage=new Map(),{p,audio}=setup({stored:storage});p.setVolume(.6);assert.equal(p.fadeEnabled,false);p.playList([a,b]);await tick();assert.equal(audio.volume,.6);p.setFadeEnabled(true);assert.equal(storage.get('resonance.playbackFade'),'true')
+ const pause=p.pause();assert.equal(audio.paused,false);await p.resume();await pause;await new Promise(r=>setTimeout(r,FADE_MS.resume+80));assert.equal(audio.paused,false);assert.equal(audio.volume,.6)
+ const next=p.next();await next;await new Promise(r=>setTimeout(r,FADE_MS.switchIn+80));assert.equal(p.current.id,'b');assert.equal(audio.volume,.6)
+ const pending=p.pause();p.reset();await pending;await new Promise(r=>setTimeout(r,FADE_MS.pause+80));assert.equal(audio.paused,true);assert.equal(audio.volume,.6);assert.equal(p.current,null)
+ const restored=setup({stored:storage});assert.equal(restored.p.fadeEnabled,true);restored.p.setFadeEnabled(false);assert.equal(storage.get('resonance.playbackFade'),'false');restored.p.reset()
+})
+test('quick skips create no listening event; resumed subthreshold session qualifies at fifteen seconds',async()=>{
+ const {p,requests,advance}=setup();p.playList([a,b]);await tick();advance(8);p.pause();await tick();assert.equal(requests.filter(x=>x.path==='/play-events').length,0);await p.resume();advance(7);await tick();assert.equal(requests.filter(x=>x.path==='/play-events').length,1);assert.equal(requests.find(x=>x.path==='/play-events').body.segments.reduce((n,s)=>n+s.seconds,0),15);p.next();await tick();advance(4);p.reset();await tick();assert.equal(requests.filter(x=>x.path==='/play-events').length,1)
+})
+test('subthreshold session buffer restores across page reload without sending a premature record',async()=>{
+ const storage=new Map();const one=setup({stored:storage});one.p.restoreSession();one.p.playList([a]);await tick();one.advance(8);one.listeners.pagehide();assert.equal(one.requests.filter(r=>r.path==='/play-events').length,0);one.p.disposeMode()
+ const two=setup({stored:storage});two.p.restoreSession();await two.p.resume();await tick();two.advance(7);await tick();const event=two.requests.find(r=>r.path==='/play-events')?.body;assert.ok(event);assert.equal(event.segments.reduce((n,s)=>n+s.seconds,0),15);two.p.disposeMode()
 })
