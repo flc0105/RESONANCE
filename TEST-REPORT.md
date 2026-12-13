@@ -1,3 +1,17 @@
+## v0.1.283 — Waveform contrast and geometry correction
+
+- Python full suite: 447 passed, 38 skipped, 165 subtests passed. Focused waveform suite: 8 passed, including the original silence/opposite-phase and cache tests, regeneration of obsolete peak caches, and a real 96 kHz FLAC with identical short transients but different sustained signal energy. Source checksum unchanged. HTTP integration remains skipped because Flask is absent.
+- Node full suite: 365/365 passed. Waveform tests verify RMS display aggregation, rounded geometry, silence, contrast, shared request, stale response rejection, ordinary default and existing seek input. Python 3.10 grammar and changed JS/Vue script syntax checked.
+- Chromium isolated rendering fixture used actual v282/v283 waveform extraction, SVG path functions and component CSS on the same synthetic 36-second 24-bit/96 kHz FLAC. Old peak data: 250–250; new normalized RMS data: 26–255. Visually inspected rendered comparison; native range click and keyboard interaction passed. The fixture uses simplified surrounding layout and theme variables, not a running Vue application.
+- Vite build attempted; unavailable (vite not found). Full application layout, real-library waveform and mobile touch behavior not tested. No changes to playback output, settings preference, or other features. Existing v280/v281 changed source/test members match byte-for-byte.
+
+## v0.1.282 — Optional waveform seekbar
+
+- Python full suite: 445 passed, 38 skipped, 165 subtests passed. Focused waveform tests: 6 passed, including a real 24-bit/96 kHz stereo FLAC with silence and opposite-phase channels, bounded peak count, cache hit and source replacement, corrupt cache, missing dependency, busy analysis and source change during analysis. Focused tests rerun after enabling FFmpeg fail-on-decode-error. Source SHA-256 unchanged. HTTP waveform authentication/cache regression added; skipped here because Flask is absent.
+- Node full suite: 365/365 passed (6 new waveform tests). Controlled script tests cover ordinary default, persisted preference, shared request, stale response rejection, cancellation on disable/disposal, busy retry, malformed response and ordinary fallback, peak pooling and existing seek control. Python 3.10 grammar and changed JS/Vue script syntax checked. No changes to playback store, online/offline resource selection, transcode, Signal Path or v280/v281 source changes.
+- Synthetic 240-second stereo FLAC, 24-bit/96 kHz: 512 points, initial analysis 0.438 s, cached retrieval 0.0002 s, one 1,650-byte JSON cache file in this environment. Not a real-library or cross-device benchmark.
+- Vite build attempted; unavailable (vite not found). Real browser rendering, browser keyboard/touch interaction and HTTP integration are not verified in this environment. No new package dependency.
+
 ## v0.1.281 — Shared catalog lookup deadline
 
 - Node focused album metadata tests: 75/75 passed; root Node suite: 359/359 passed. Simulated timers cover Search and Fetch on Apple Music, mora and Qobuz, 120,000 ms deadline, cancellation, successful response cleanup, per-provider isolation, retry with original parameters and rejection of late responses. Changed Vue script and test JavaScript syntax checks passed.

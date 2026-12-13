@@ -18,6 +18,17 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_waveform_requires_auth_and_keeps_audio_unchanged(self):
+        from unittest.mock import patch
+        url='/api/waveform/'+self.track['id']; h={'Authorization':'Bearer '+self.token}
+        before=hashlib.sha256(self.file.read_bytes()).digest()
+        self.assertEqual(self.c.get(url).status_code,401)
+        r=self.c.get(url,headers=h);self.assertEqual(r.status_code,200);self.assertTrue(r.json['levels'])
+        with patch('backend.waveform.extract_levels',side_effect=AssertionError('cache miss')):
+            self.assertEqual(self.c.get(url,headers=h).json,r.json)
+        self.assertEqual(self.c.get('/api/waveform/unknown',headers=h).status_code,404)
+        self.assertEqual(hashlib.sha256(self.file.read_bytes()).digest(),before)
+
     def test_online_metadata_commit_is_plugin_owned_and_atomic(self):
         from backend.album_meta import identifiers_for, get_meta
         from backend.track_meta import saved

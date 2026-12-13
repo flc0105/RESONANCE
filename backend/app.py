@@ -11,6 +11,7 @@ from .home import Home
 from .artist_artwork import MAX_BYTES, PREFIX as ARTIST_ARTWORK_PREFIX
 from .lyrics import resolve, save_lyric_offset
 from .streaming import Streaming
+from .waveform import Waveforms, WaveformBusy
 from .auth import AuthStore, USERNAME, verify_password
 from .offline_shell import install_offline_shell
 
@@ -25,6 +26,7 @@ def create_app(test_config=None):
     if len(app.config['ADMIN_TOKEN'])<24 or len(app.config['SECRET_KEY'] or '')<32: raise RuntimeError('Set ADMIN_TOKEN (24+ characters) and SESSION_SECRET (32+ characters)')
     lib=Library(app.config['DATA_DIR'],app.config['CONFIG_FILE']); app.extensions['library']=lib
     streams=Streaming(lib); app.extensions['streaming']=streams
+    waveforms=Waveforms(lib)
     credentials=AuthStore(lib.data); app.extensions['auth_store']=credentials
     login_lock=threading.Lock(); failures={}
     session_routes={'/api/login','/api/session','/api/logout','/api/password'}
@@ -247,6 +249,10 @@ def create_app(test_config=None):
     def cache_audio(): return jsonify(streams.stats())
     @app.delete('/api/cache/audio')
     def clear_audio(): return jsonify(streams.stats(clear=True))
+    @app.get('/api/waveform/<id>')
+    def waveform(id):
+        try: return jsonify(levels=waveforms.get(id))
+        except WaveformBusy: return jsonify(error='波形分析繁忙'),503
     @app.get('/api/stream/<id>')
     @app.get('/api/download/<id>')
     def stream(id):
