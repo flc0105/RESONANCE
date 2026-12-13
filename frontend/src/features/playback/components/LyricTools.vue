@@ -64,6 +64,6 @@ function select(key){
  .lyric-toolbar.floating .lyric-favorite,.lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn){width:44px;height:44px;border:1px solid var(--media-glass-border);border-radius:14px;background:var(--media-glass-bg);color:var(--text);-webkit-backdrop-filter:var(--media-glass-filter);backdrop-filter:var(--media-glass-filter);box-shadow:none}
  .lyric-toolbar.floating :deep(.action-menu-anchor>.icon-btn.active){color:var(--accent);border-color:var(--accent)}
 }
-.lyric-follow.active,.lyric-favorite.active,.lyric-toolbar.floating .lyric-favorite.active{color:var(--accent);background:color-mix(in srgb,var(--surface2) 80%,transparent)}
+.lyric-follow.active,.lyric-favorite.active,.lyric-toolbar.floating .lyric-favorite.active{color:var(--accent);background:color-mix(in srgb,var(--surface2) 65%,transparent)}
 .lyric-favorite.active :deep(.ic){fill:currentColor}
 </style>
