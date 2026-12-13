@@ -1,6 +1,6 @@
 """Metadata HTTP endpoints."""
 from flask import Blueprint, jsonify
-from backend.web.http import body
+from backend.api.http import body
 from backend.metadata.album import save_meta
 from backend.metadata.track import album_tracks
 

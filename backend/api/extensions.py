@@ -1,7 +1,7 @@
 """Extension management and explicit JSON action dispatch."""
 from flask import Blueprint, current_app, jsonify, request
-from . import registry
-from .state import ExtensionState
+from backend.extensions import registry
+from backend.extensions.state import ExtensionState
 
 def create_blueprint(library):
     bp = Blueprint('extensions', __name__)

@@ -1,6 +1,6 @@
 """Artists HTTP endpoints."""
 from flask import Blueprint, request, jsonify, abort, send_file
-from backend.web.http import body
+from backend.api.http import body
 from backend.media.artist_artwork import MAX_BYTES
 
 

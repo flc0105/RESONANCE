@@ -2,7 +2,7 @@
 import time, threading, hmac
 from flask import Blueprint, request, jsonify, session, abort, current_app
 from backend.security.auth import USERNAME, verify_password
-from backend.web.http import body
+from backend.api.http import body
 
 
 def create_blueprint(credentials):

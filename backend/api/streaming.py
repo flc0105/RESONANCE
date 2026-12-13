@@ -1,14 +1,11 @@
-"""Media HTTP endpoints."""
-import mimetypes
+"""Streaming HTTP endpoints."""
 from flask import Blueprint, request, jsonify, abort, send_file
-from backend.web.http import body
-from backend.media.artist_artwork import PREFIX as ARTIST_ARTWORK_PREFIX
-from backend.media.lyrics import resolve, save_lyric_offset
-from backend.media.waveform import WaveformBusy
+from backend.api.http import body
+import mimetypes
 
 
-def create_blueprint(lib, streams, waveforms):
-    bp = Blueprint('media', __name__)
+def create_blueprint(lib, streams):
+    bp = Blueprint('streaming', __name__)
 
     @bp.get('/api/quality-profiles')
     def quality_profiles(): return jsonify(**streams.capabilities(),settings=streams.config())
@@ -31,11 +28,6 @@ def create_blueprint(lib, streams, waveforms):
     @bp.delete('/api/cache/audio')
     def clear_audio(): return jsonify(streams.stats(clear=True))
 
-    @bp.get('/api/waveform/<id>')
-    def waveform(id):
-        try: return jsonify(levels=waveforms.get(id))
-        except WaveformBusy: return jsonify(error='波形分析繁忙'),503
-
     @bp.get('/api/stream/<id>')
     @bp.get('/api/download/<id>')
     def stream(id):
@@ -45,21 +37,5 @@ def create_blueprint(lib, streams, waveforms):
         mime={'FLAC':'audio/flac','AAC':'audio/mp4' if p.suffix.lower() in ('.m4a','.mp4') else 'audio/aac','ALAC':'audio/mp4','MP3':'audio/mpeg','WAV':'audio/wav','OGG':'audio/ogg','OPUS':'audio/ogg'}.get(t['codec'],mimetypes.guess_type(p.name)[0] or 'application/octet-stream')
         return send_file(p,mimetype=mime,conditional=True,etag=True,max_age=0,
                          as_attachment=request.path.startswith('/api/download/'),download_name=p.name)
-
-    @bp.get('/api/artwork/<key>')
-    def artwork(key):
-        if key.startswith(ARTIST_ARTWORK_PREFIX):
-            p=lib.artist_artwork.preview_path(key)
-        else:
-            if len(key)!=64 or any(x not in '0123456789abcdef' for x in key): abort(404)
-            p=lib.art/(key+'.jpg')
-        if not p.is_file(): abort(404)
-        resp=send_file(p,mimetype='image/jpeg',conditional=True,max_age=86400); resp.headers['Cache-Control']='private, no-cache' if key.startswith(ARTIST_ARTWORK_PREFIX) else 'private, max-age=86400'; return resp
-
-    @bp.get('/api/lyrics/<id>')
-    def lyrics(id): return jsonify(resolve(lib,id))
-
-    @bp.put('/api/lyrics/<id>/offset')
-    def lyrics_offset(id): return jsonify(save_lyric_offset(lib,id,body().get('offset_ms')))
 
     return bp

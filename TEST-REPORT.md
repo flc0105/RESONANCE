@@ -1,3 +1,9 @@
+## v0.1.288 — Centralized HTTP controllers
+
+- Full Python: 450 passed, 40 skipped, 165 subtests passed (v287: 449 passed, 40 skipped, 165 subtests passed). Focused controller and local diagnostics: 6 passed, 3 skipped. Root Node: 366/366 passed.
+- All 74 route declarations and handler ASTs exactly match v287, including the unregistered audio diagnostic. Authentication guard, dispatch error hook and global response headers match; common HTTP handlers and offline shell unchanged. Python 3.10 grammar and controller global-symbol checks pass. The Flask route ownership regression now covers 115 explicit method/path pairs including automatic HEAD, excluding OPTIONS; runtime assertions skipped because Flask is unavailable.
+- Business service and database source files (except the diagnostic HTTP factory extraction), schema, dependencies and all frontend files are byte-identical. No new database framework. Real Flask/Waitress HTTP and browser tests not run; dependency installation failed. Supplementary frontend suite not rerun.
+
 ## v0.1.287 — Library services and database boundary
 
 - v286 baseline Python: 447 passed, 40 skipped, 165 subtests passed. Final v287 Python: 449 passed, 40 skipped, 165 subtests passed. New tests cover SQLite PRAGMAs, commit/rollback/connection close, shared transactions and shared operation lock. First migration run found wrong GlobalSearch receiver, outdated embedded subprocess fixture calls and an unrelated homonymous variable replacement; fixed before final run. Final root Node: 366/366 passed.

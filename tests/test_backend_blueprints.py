@@ -1,10 +1,24 @@
 """The composition root preserves HTTP contracts across domain Blueprints."""
+import ast
 import contextlib
 import importlib.util
 import io
 import tempfile
 import unittest
 from pathlib import Path
+
+
+class ControllerLayoutTests(unittest.TestCase):
+    def test_blueprints_are_defined_only_in_api_package(self):
+        backend = Path(__file__).resolve().parents[1] / 'backend'
+        for path in backend.rglob('*.py'):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            declares_blueprint = any(isinstance(node, ast.Call)
+                                     and isinstance(node.func, ast.Name)
+                                     and node.func.id == 'Blueprint'
+                                     for node in ast.walk(tree))
+            if declares_blueprint:
+                self.assertEqual(path.parent, backend / 'api', str(path))
 
 
 @unittest.skipUnless(importlib.util.find_spec('flask'), 'Flask required')
@@ -28,26 +42,126 @@ class BackendBlueprintTests(unittest.TestCase):
     def test_domain_ownership_and_public_paths(self):
         rules = {(rule.rule, method): rule.endpoint.split('.')[0]
                  for rule in self.app.url_map.iter_rules() for method in rule.methods}
-        for rule, method, owner in (
-            ('/api/session', 'GET', 'auth'),
-            ('/api/login', 'POST', 'auth'),
-            ('/api/settings', 'PUT', 'library'),
-            ('/api/events', 'HEAD', 'library'),
-            ('/api/tracks', 'GET', 'library'),
-            ('/api/folders/operate', 'POST', 'library'),
-            ('/api/artists/<int:artist>/avatar', 'DELETE', 'artists'),
-            ('/api/albums/<album_id>/meta', 'PUT', 'metadata'),
-            ('/api/stream/<id>', 'GET', 'media'),
-            ('/api/download/<id>', 'GET', 'media'),
-            ('/api/waveform/<id>', 'GET', 'media'),
-            ('/api/albums/<album_id>/favorite', 'PUT', 'collections'),
-            ('/api/playlists/<int:id>/order', 'PUT', 'collections'),
-            ('/api/extensions/dispatch', 'POST', 'extensions'),
-            ('/', 'GET', 'web'),
-            ('/<path:path>', 'GET', 'web'),
-        ):
-            with self.subTest(rule=rule, method=method):
-                self.assertEqual(rules[(rule, method)], owner)
+        expected = {
+            ('/', 'GET'): 'web',
+            ('/', 'HEAD'): 'web',
+            ('/<path:path>', 'GET'): 'web',
+            ('/<path:path>', 'HEAD'): 'web',
+            ('/api/albums', 'GET'): 'albums',
+            ('/api/albums', 'HEAD'): 'albums',
+            ('/api/albums/<album_id>/favorite', 'PUT'): 'favorites',
+            ('/api/albums/<album_id>/meta', 'PUT'): 'metadata',
+            ('/api/albums/<album_id>/track-meta', 'GET'): 'metadata',
+            ('/api/albums/<album_id>/track-meta', 'HEAD'): 'metadata',
+            ('/api/artists', 'GET'): 'artists',
+            ('/api/artists', 'HEAD'): 'artists',
+            ('/api/artists/<int:artist>/avatar', 'DELETE'): 'artists',
+            ('/api/artists/<int:artist>/avatar', 'GET'): 'artists',
+            ('/api/artists/<int:artist>/avatar', 'HEAD'): 'artists',
+            ('/api/artists/<int:artist>/avatar', 'POST'): 'artists',
+            ('/api/artists/<int:artist_id>', 'GET'): 'artists',
+            ('/api/artists/<int:artist_id>', 'HEAD'): 'artists',
+            ('/api/artists/<int:artist_id>/aliases', 'PUT'): 'artists',
+            ('/api/artists/<int:artist_id>/pin', 'PUT'): 'artists',
+            ('/api/artists/<int:artist_id>/presentation', 'PUT'): 'artists',
+            ('/api/artwork/<key>', 'GET'): 'artwork',
+            ('/api/artwork/<key>', 'HEAD'): 'artwork',
+            ('/api/cache/audio', 'DELETE'): 'streaming',
+            ('/api/cache/audio', 'GET'): 'streaming',
+            ('/api/cache/audio', 'HEAD'): 'streaming',
+            ('/api/collection', 'GET'): 'collections',
+            ('/api/collection', 'HEAD'): 'collections',
+            ('/api/collection/export', 'GET'): 'collections',
+            ('/api/collection/export', 'HEAD'): 'collections',
+            ('/api/collection/import', 'POST'): 'collections',
+            ('/api/collection/import/preview', 'POST'): 'collections',
+            ('/api/composers', 'GET'): 'artists',
+            ('/api/composers', 'HEAD'): 'artists',
+            ('/api/composers/<int:artist_id>', 'GET'): 'artists',
+            ('/api/composers/<int:artist_id>', 'HEAD'): 'artists',
+            ('/api/composers/<int:artist_id>/pin', 'PUT'): 'artists',
+            ('/api/download/<id>', 'GET'): 'streaming',
+            ('/api/download/<id>', 'HEAD'): 'streaming',
+            ('/api/events', 'GET'): 'events',
+            ('/api/events', 'HEAD'): 'events',
+            ('/api/extensions', 'GET'): 'extensions',
+            ('/api/extensions', 'HEAD'): 'extensions',
+            ('/api/extensions/dispatch', 'POST'): 'extensions',
+            ('/api/extensions/manage', 'GET'): 'extensions',
+            ('/api/extensions/manage', 'HEAD'): 'extensions',
+            ('/api/extensions/manage/<extension_id>', 'PUT'): 'extensions',
+            ('/api/favorites/<id>', 'PUT'): 'favorites',
+            ('/api/folders/<root>', 'GET'): 'folders',
+            ('/api/folders/<root>', 'HEAD'): 'folders',
+            ('/api/folders/operate', 'POST'): 'folders',
+            ('/api/genres', 'GET'): 'genres',
+            ('/api/genres', 'HEAD'): 'genres',
+            ('/api/home', 'GET'): 'home',
+            ('/api/home', 'HEAD'): 'home',
+            ('/api/login', 'POST'): 'auth',
+            ('/api/logout', 'POST'): 'auth',
+            ('/api/lyrics/<id>', 'GET'): 'lyrics',
+            ('/api/lyrics/<id>', 'HEAD'): 'lyrics',
+            ('/api/lyrics/<id>/offset', 'PUT'): 'lyrics',
+            ('/api/password', 'POST'): 'auth',
+            ('/api/play-events', 'POST'): 'listening',
+            ('/api/playlists', 'GET'): 'playlists',
+            ('/api/playlists', 'HEAD'): 'playlists',
+            ('/api/playlists', 'POST'): 'playlists',
+            ('/api/playlists/<int:id>', 'DELETE'): 'playlists',
+            ('/api/playlists/<int:id>', 'GET'): 'playlists',
+            ('/api/playlists/<int:id>', 'HEAD'): 'playlists',
+            ('/api/playlists/<int:id>', 'PATCH'): 'playlists',
+            ('/api/playlists/<int:id>/items', 'DELETE'): 'playlists',
+            ('/api/playlists/<int:id>/items', 'POST'): 'playlists',
+            ('/api/playlists/<int:id>/items/<int:item>', 'DELETE'): 'playlists',
+            ('/api/playlists/<int:id>/order', 'PUT'): 'playlists',
+            ('/api/quality-profiles', 'GET'): 'streaming',
+            ('/api/quality-profiles', 'HEAD'): 'streaming',
+            ('/api/scan', 'GET'): 'library',
+            ('/api/scan', 'HEAD'): 'library',
+            ('/api/scan', 'POST'): 'library',
+            ('/api/search', 'GET'): 'search',
+            ('/api/search', 'HEAD'): 'search',
+            ('/api/session', 'GET'): 'auth',
+            ('/api/session', 'HEAD'): 'auth',
+            ('/api/settings', 'GET'): 'settings',
+            ('/api/settings', 'HEAD'): 'settings',
+            ('/api/settings', 'PUT'): 'settings',
+            ('/api/sources', 'GET'): 'library',
+            ('/api/sources', 'HEAD'): 'library',
+            ('/api/stats', 'GET'): 'library',
+            ('/api/stats', 'HEAD'): 'library',
+            ('/api/stream/<id>', 'GET'): 'streaming',
+            ('/api/stream/<id>', 'HEAD'): 'streaming',
+            ('/api/stream/cached/<key>', 'GET'): 'streaming',
+            ('/api/stream/cached/<key>', 'HEAD'): 'streaming',
+            ('/api/stream/prepare', 'POST'): 'streaming',
+            ('/api/stream/status/<key>', 'GET'): 'streaming',
+            ('/api/stream/status/<key>', 'HEAD'): 'streaming',
+            ('/api/tracks', 'GET'): 'tracks',
+            ('/api/tracks', 'HEAD'): 'tracks',
+            ('/api/tracks/<id>', 'GET'): 'tracks',
+            ('/api/tracks/<id>', 'HEAD'): 'tracks',
+            ('/api/tracks/<id>/artist-cover', 'GET'): 'artists',
+            ('/api/tracks/<id>/artist-cover', 'HEAD'): 'artists',
+            ('/api/tracks/<id>/merge', 'GET'): 'tracks',
+            ('/api/tracks/<id>/merge', 'HEAD'): 'tracks',
+            ('/api/tracks/<id>/merge', 'POST'): 'tracks',
+            ('/api/tracks/<id>/related', 'GET'): 'tracks',
+            ('/api/tracks/<id>/related', 'HEAD'): 'tracks',
+            ('/api/tracks/artist-credits', 'POST'): 'artists',
+            ('/api/tracks/random', 'POST'): 'tracks',
+            ('/api/tracks/unavailable', 'GET'): 'tracks',
+            ('/api/tracks/unavailable', 'HEAD'): 'tracks',
+            ('/api/tracks/unavailable/remove', 'POST'): 'tracks',
+            ('/api/tracks/unavailable/remove/preview', 'POST'): 'tracks',
+            ('/api/waveform/<id>', 'GET'): 'waveform',
+            ('/api/waveform/<id>', 'HEAD'): 'waveform',
+        }
+        self.assertEqual({key: owner for key, owner in rules.items() if key[1] != 'OPTIONS'}, expected)
+        self.assertEqual(set(self.app.blueprints), set(expected.values()))
+        self.assertTrue(all(bp.import_name.startswith('backend.api.') for bp in self.app.blueprints.values()))
         # The optional diagnostic was not registered by the original application.
         self.assertNotIn(('/api/audio-output', 'GET'), rules)
         self.assertTrue(all('.' in rule.endpoint for rule in self.app.url_map.iter_rules()))
