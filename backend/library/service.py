@@ -9,7 +9,8 @@ from backend.library.scanner import LibraryScanner
 from backend.library.tracks.service import TrackService
 from backend.library.albums.service import AlbumService
 from backend.library.artists.service import ArtistService
-from backend.library.discovery import LibraryDiscovery
+from backend.library.discovery.service import LibraryDiscovery
+from backend.library.home.service import Home
 from backend.library.tracks.maintenance import TrackMaintenance
 from backend.library.folders import FolderBrowser
 from backend.collections.playlists.service import PlaylistService
@@ -20,7 +21,8 @@ from backend.collections.listening.service import ListeningService
 from backend.media.artist_artwork import ArtistArtwork
 from backend.library.artists.index import ArtistIndex
 from backend.library.artists.rules import ArtistRules
-from backend.library.indexes import genres as genre_index, composers as composer_index
+from backend.library.indexes.genres import schema as genre_schema
+from backend.library.indexes.composers import schema as composer_schema
 from backend.library.schema import initialize
 
 
@@ -35,20 +37,21 @@ class Library:
         self.scanner = LibraryScanner(self)
         initialize(self.database)
         with self.database.connect() as c:
-            genre_index.initialize(c)
+            genre_schema.initialize(c)
         initialize_collections(self.database)
         self.collections = Collections(self.database)
         self.favorites = FavoritesService(self.database)
         self.listening = ListeningService(self.database)
-        self.artists = ArtistIndex(self, ArtistRules(self.settings.config()['artist_rules']))
+        self.artists = ArtistIndex(self.database, ArtistRules(self.settings.config()['artist_rules']))
         with self.database.connect() as c:
-            composer_index.initialize(c)
-        self.artist_artwork = ArtistArtwork(self)
-        self.indexer = TrackIndexer(self)
+            composer_schema.initialize(c)
+        self.artist_artwork = ArtistArtwork(self.database, self.artists, self.data)
+        self.indexer = TrackIndexer(self.art, self.artists, self.settings)
         self.albums = AlbumService(self.database,self.artists)
         self.tracks = TrackService(self.database,self.artists,self.settings,self.albums)
         self.artist_queries = ArtistService(self.database,self.artists,self.artist_artwork,self.albums,self.tracks)
-        self.discovery = LibraryDiscovery(self)
-        self.maintenance = TrackMaintenance(self)
-        self.folders = FolderBrowser(self)
+        self.home = Home(self.database,self.albums,self.tracks,self.artist_artwork)
+        self.discovery = LibraryDiscovery(self.database,self.settings,self.artists,self.albums,self.tracks,self.artist_artwork)
+        self.maintenance = TrackMaintenance(self.database, self.settings, self.tracks, self.artists, self.lock, self.events)
+        self.folders = FolderBrowser(self.database, self.settings, self.tracks)
         self.playlists = PlaylistService(self.database, self.tracks)

@@ -18,3 +18,9 @@ ARTIST_SCHEMA = '''
                 CREATE INDEX IF NOT EXISTS ix_primary_track_artists_track ON primary_track_artists(track_id);
                 CREATE INDEX IF NOT EXISTS ix_artists_artwork ON artists(artwork_key);
             '''
+
+def initialize_presentation(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS artist_presentation (
+                artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
+                mode TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
+                blur REAL NOT NULL, artwork_key TEXT)""")

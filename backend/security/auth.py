@@ -6,6 +6,8 @@ import secrets
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from backend.security import repository as repo
+from backend.security.schema import initialize
 
 USERNAME = 'admin'
 ITERATIONS = 600_000
@@ -62,13 +64,10 @@ class AuthStore:
         initial = None
         with self.db() as conn:
             conn.execute('BEGIN IMMEDIATE')
-            conn.execute('''CREATE TABLE IF NOT EXISTS administrator(
-                id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL,
-                revision TEXT NOT NULL, must_change INTEGER NOT NULL CHECK(must_change IN(0,1)))''')
-            if conn.execute('SELECT 1 FROM administrator WHERE id=1').fetchone() is None:
+            initialize(conn)
+            if repo.exists(conn) is None:
                 initial = secrets.token_urlsafe(24)
-                conn.execute('INSERT INTO administrator VALUES(1,?,?,1)',
-                             (password_hash(initial), secrets.token_hex(32)))
+                repo.insert(conn, password_hash(initial), secrets.token_hex(32))
         if initial is not None:
             print('[RESONANCE] First-start administrator credentials (shown once):', flush=True)
             print(f'[RESONANCE] Username: {USERNAME}', flush=True)
@@ -87,7 +86,7 @@ class AuthStore:
 
     def state(self):
         with self.db() as conn:
-            row = conn.execute('SELECT password_hash, revision, must_change FROM administrator WHERE id=1').fetchone()
+            row = repo.state(conn)
         if row is None:
             raise RuntimeError('Administrator credentials missing; restart server')
         return dict(row)
@@ -103,8 +102,7 @@ class AuthStore:
         revision = secrets.token_hex(32)
         digest = password_hash(new)
         with self.db() as conn:
-            updated = conn.execute('UPDATE administrator SET password_hash=?, revision=?, must_change=0 WHERE id=1 AND revision=?',
-                                   (digest, revision, state['revision']))
-            if updated.rowcount != 1:
+            updated = repo.change(conn, digest, revision, state['revision'])
+            if updated != 1:
                 raise ValueError('Password changed in another session; sign in again')
         return revision

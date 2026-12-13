@@ -7,7 +7,8 @@ from unittest.mock import patch
 from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library.service import Library
-from backend.metadata.album import save_meta, relocate_meta, identifiers_for, save_identifiers
+from backend.metadata.album import save_meta, relocate_meta, save_identifiers
+from backend.metadata.repository import identifiers_for
 from backend.extensions.online_metadata_manager.service import MetadataManager
 
 MORA_URL = 'https://mora.jp/package/43000074/TCJPR0000393903/'
@@ -49,7 +50,7 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)
 
     def test_explicit_associations_persist_independently_and_preflight_recognizes_all_three(self):
-        from backend.metadata.album import get_meta
+        from backend.metadata.repository import get_meta
         svc=MetadataManager(self.lib)
         save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':MORA_URL,'qobuz':'https://play.qobuz.com/album/q1'}})
@@ -89,7 +90,7 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual(identifiers_for(c,'local'),{})
 
     def test_plugin_save_is_atomic_and_allows_product_replacement(self):
-        from backend.metadata.album import get_meta
+        from backend.metadata.repository import get_meta
         svc=MetadataManager(self.lib)
         params={'albumId':'local','links':{'apple':'123'},'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'expected_identifiers':{}}
         bad=dict(params,track_changes=[{'id':'missing','meta':{'composer':['A']},'sources':{'composer':'apple'}}])
@@ -107,8 +108,8 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual(get_meta(c,'local'),{'meta':{'copyright':'New'},'sources':{'copyright':'apple'}})
 
     def test_mora_downloaded_metadata_can_replace_product_and_keep_other_fields(self):
-        from backend.metadata.album import get_meta
-        from backend.metadata.track import saved
+        from backend.metadata.repository import get_meta
+        from backend.metadata.repository import saved
         svc=MetadataManager(self.lib); self.addCleanup(svc.close)
         old_url='https://mora.jp/package/43000074/OLD/'
         old=normalize_links({'mora':old_url},registry_for(self.lib.data))
@@ -128,7 +129,7 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual(saved(c,'song')['meta'],params['track_changes'][0]['meta'])
 
     def test_old_album_association_uses_same_action_without_network(self):
-        from backend.metadata.album import get_meta
+        from backend.metadata.repository import get_meta
         svc=MetadataManager(self.lib)
         records={'apple':{'id':'123','storefront':'jp'},'unknown':{'id':'old'}}
         save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=records)

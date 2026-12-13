@@ -71,3 +71,140 @@ def upsert(c,track):
     keys=list(track)
     updates=','.join(f"{k}=excluded.{k}" for k in keys if k not in ('id','added_at'))
     c.execute(f"INSERT INTO tracks({','.join(keys)}) VALUES({','.join('?'*len(keys))}) ON CONFLICT(id) DO UPDATE SET {updates}",[track[k] for k in keys])
+
+def available_album_exists(c, album_id):
+    return c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone()
+
+
+def album_exists(c, album_id):
+    return c.execute('SELECT 1 FROM tracks WHERE album_id=? LIMIT 1', (album_id,)).fetchone()
+
+
+def available_album_rows(c, album_id):
+    return c.execute('SELECT * FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel,id', (album_id,)).fetchall()
+
+
+def album_member_ids(c, album_id):
+    return {r[0] for r in c.execute('SELECT id FROM tracks WHERE album_id=?',(album_id,))}
+
+
+def remaining_album_members(c, album_id, excluded):
+    return c.execute('SELECT count(*) FROM tracks WHERE album_id=? AND id<>?',(album_id,excluded)).fetchone()[0]
+
+
+def delete(c, track_id):
+    c.execute('DELETE FROM tracks WHERE id=?',(track_id,))
+
+
+def delete_many(c, ids):
+    c.executemany('DELETE FROM tracks WHERE id=?',((id,) for id in ids))
+
+
+def preserve_added_at(c, track_id, added_at):
+    c.execute('UPDATE tracks SET added_at=min(added_at,?) WHERE id=?',(added_at,track_id))
+
+
+def available_alias_candidates(c, root, excluded):
+    return c.execute('SELECT id,root,rel,available FROM tracks WHERE root=? AND available=1 AND id<>?',(root,excluded))
+
+
+def mark_removed_roots(c, ids):
+    if ids: c.execute('UPDATE tracks SET available=0 WHERE available<>0 AND root NOT IN ('+','.join('?'*len(ids))+')',ids)
+    else: c.execute('UPDATE tracks SET available=0 WHERE available<>0')
+
+
+def mark_root_offline(c, root):
+    c.execute('UPDATE tracks SET available=0 WHERE root=? AND available<>0',(root,))
+
+
+def scan_snapshot(c, root, prefix):
+    # Binary path range uses ix_root, without LIKE case folding or wildcards.
+    where='root=?'; params=[root]
+    if prefix:
+        where+=' AND rel>=? AND rel<?'; params.extend((prefix,prefix[:-1]+'0'))
+    return {x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available FROM tracks WHERE '+where,params)}
+
+
+def set_available(c, root, rel, available):
+    c.execute('UPDATE tracks SET available=? WHERE root=? AND rel=?',(available,root,rel))
+
+
+def mark_missing(c, missing):
+    c.executemany('UPDATE tracks SET available=0 WHERE root=? AND rel=?',missing)
+
+
+def folder_sizes(c, root, prefix):
+    return c.execute('SELECT rel,size FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?',(root,len(prefix),prefix))
+
+
+def folder_tracks(c, root, prefix, *, direct=False):
+    sql='SELECT * FROM tracks WHERE root=? AND available=1 AND substr(rel,1,?)=?'
+    args=[root,len(prefix),prefix]
+    if direct:
+        sql+=" AND instr(substr(rel,?),'/')=0"; args.append(len(prefix)+1)
+    return c.execute(sql,args)
+
+
+def unavailable_counts(c, where, args, present):
+    return c.execute('SELECT count(*) AS total, coalesce(sum('+present+'),0) AS personal FROM tracks WHERE '+where,args).fetchone()
+
+
+def unavailable_page(c, where, args, present, limit, offset):
+    return c.execute('SELECT tracks.*, '+RELATED_COUNT+', ('+present+') AS has_personal_data FROM tracks WHERE '+where+
+                     ' ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT ? OFFSET ?',args+[limit,offset]).fetchall()
+
+
+def unavailable_candidates(c, present, track_present):
+    return c.execute('SELECT id,root,rel,album_id,album,albumartist,size,mtime,('+present+') AS personal,('+track_present+') AS track_personal FROM tracks WHERE available=0 ORDER BY id')
+
+
+def lyrics_artist(c, track_id):
+    return c.execute('SELECT lyrics_artist FROM tracks WHERE id=?',(track_id,)).fetchone()[0]
+
+def all_credit_rows(c):
+    return c.execute('SELECT id,artist,albumartist,tags FROM tracks')
+
+
+def location_exists(c, track_id, root, rel):
+    return c.execute('SELECT 1 FROM tracks WHERE id=? OR (root=? AND rel=?)', (track_id,root,rel)).fetchone()
+
+
+def relocation_source(c, track_id):
+    return c.execute('SELECT added_at,album_id FROM tracks WHERE id=?', (track_id,)).fetchone()
+
+
+def mark_tree_unavailable(c, root, prefix):
+    c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel>=? AND rel<?', (root,prefix,prefix[:-1]+'0'))
+
+
+def indexed_tree_paths(c, root, prefix):
+    return c.execute('SELECT rel FROM tracks WHERE root=? AND rel>=? AND rel<?', (root,prefix,prefix[:-1]+'0'))
+
+def apply_configured_roots(c, ids):
+    if ids: c.execute('UPDATE tracks SET available=0 WHERE root NOT IN ('+','.join('?'*len(ids))+')',ids)
+    else: c.execute('UPDATE tracks SET available=0')
+
+
+def album_tag_rows(c, album_id):
+    return c.execute('SELECT codec,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,id', (album_id,))
+
+
+def import_location(c, track_id):
+    return c.execute('SELECT root,rel FROM tracks WHERE id=? AND available=1',(track_id,)).fetchone()
+
+
+def import_candidates(c):
+    return c.execute('''SELECT id,root,rel,title,artist,album,source,codec,bits,rate
+                                FROM tracks WHERE available=1 ORDER BY root,rel,id''')
+
+
+def indexed_release(c, track_id):
+    return c.execute('SELECT album_id,album,albumartist FROM tracks WHERE id=? AND available=1', (track_id,)).fetchone()
+
+
+def metadata_context_rows(c, album_id):
+    return c.execute("SELECT id,source,albumartist,album,title,artist,date,disc,track,duration,codec,bits,rate,channels,bitrate,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,rel",(album_id,)).fetchall()
+
+
+def stored_release(c, album_id):
+    return c.execute('SELECT albumartist,album FROM tracks WHERE album_id=? LIMIT 1',(album_id,)).fetchone()

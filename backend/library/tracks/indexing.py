@@ -12,14 +12,16 @@ def scan_stamp(path, priority, memo=None): return f"{SOURCE_POLICY_VERSION}:{ind
 
 
 class TrackIndexer:
-    def __init__(self, library):
-        self.library = library
+    def __init__(self, art, artists, settings):
+        self.art = art
+        self.artists = artists
+        self.settings = settings
 
     def cover(self, audio, p, priority=None, memo=None):
-        return select_cover(audio,p,self.library.art,priority or self.library.settings.config()['artwork']['priority'],memo)
+        return select_cover(audio,p,self.art,priority or self.settings.config()['artwork']['priority'],memo)
 
     def read_track(self, p, r, rel, st, priority=None, stamp=None, memo=None):
-        priority=priority or self.library.settings.config()['artwork']['priority']
+        priority=priority or self.settings.config()['artwork']['priority']
         stamp=stamp if stamp is not None else scan_stamp(p,priority)
         a=File(p)
         if a is None or not getattr(a,'info',None): raise ValueError('Unsupported audio')
@@ -40,7 +42,7 @@ class TrackIndexer:
         c.execute('SAVEPOINT index_track')
         try:
             repo.upsert(c,track)
-            self.library.artists.replace_track(c, track)
+            self.artists.replace_track(c, track)
         except Exception:
             c.execute('ROLLBACK TO index_track')
             raise

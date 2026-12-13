@@ -1,4 +1,5 @@
 """Library traversal, scan lifecycle and progress events."""
+from backend.library.tracks import repository as repo
 import json, os, threading
 from pathlib import Path
 from backend.library.paths import hidden_media_path, safe_path
@@ -71,21 +72,16 @@ class LibraryScanner:
             if root is None:
                 ids=[r['id'] for r,_,_ in targets]
                 with self.library.database.connect() as c:
-                    if ids: c.execute('UPDATE tracks SET available=0 WHERE available<>0 AND root NOT IN ('+','.join('?'*len(ids))+')',ids)
-                    else: c.execute('UPDATE tracks SET available=0 WHERE available<>0')
+                    repo.mark_removed_roots(c, ids)
             processed=indexed=0
             priority=self.library.settings.config()['artwork']['priority']; artwork_memo={}
             for r,prefix,target in targets:
                 base=Path(r['path']); seen=set(); walk_errors=[]
                 if not r['online']:
                     if not prefix:
-                        with self.library.database.connect() as c: c.execute('UPDATE tracks SET available=0 WHERE root=? AND available<>0',(r['id'],))
+                        with self.library.database.connect() as c: repo.mark_root_offline(c, r['id'])
                     self._error(f"Offline: {r['name']}"); continue
-                # Binary path range uses ix_root, without LIKE case folding or wildcards.
-                where='root=?'; params=[r['id']]
-                if prefix:
-                    where+=' AND rel>=? AND rel<?'; params.extend((prefix,prefix[:-1]+'0'))
-                with self.library.database.connect() as c: old={x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available FROM tracks WHERE '+where,params)}
+                with self.library.database.connect() as c: old=repo.scan_snapshot(c, r['id'], prefix)
                 # If the mounted root or target is replaced during traversal, do not
                 # infer missing files from the incomplete directory snapshot.
                 def directory_identity(path):
@@ -101,13 +97,13 @@ class LibraryScanner:
                         try:
                             st=entry.stat(follow_symlinks=False); stamp=scan_stamp(p,priority,artwork_memo)
                             if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime'] and stamp==prev['index_stamp']:
-                                if not prev['available']: c.execute('UPDATE tracks SET available=1 WHERE root=? AND rel=?',(r['id'],rel))
+                                if not prev['available']: repo.set_available(c, r['id'], rel, 1)
                             else:
                                 t=self.library.indexer.read_track(p,r,rel,st,priority,stamp,artwork_memo)
                                 self.library.indexer.index_track(c,t); indexed+=1
                         except Exception as e:
                             self._error(f'{rel}: {e}')
-                            if prev and prev['available']: c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel=?',(r['id'],rel))
+                            if prev and prev['available']: repo.set_available(c, r['id'], rel, 0)
                         if processed%50==0:
                             if c.in_transaction: c.commit()
                             self._update(processed=processed,indexed=indexed)
@@ -117,7 +113,7 @@ class LibraryScanner:
                     except OSError as e: walk_errors.append(e)
                     if not walk_errors and base.is_dir() and target.is_dir():
                         missing=[(r['id'],rel) for rel in old.keys()-seen if old[rel]['available']]
-                        if missing: c.executemany('UPDATE tracks SET available=0 WHERE root=? AND rel=?',missing)
+                        if missing: repo.mark_missing(c, missing)
                     else:
                         for e in walk_errors: self._error(e)
                 self._update(processed=processed,indexed=indexed)

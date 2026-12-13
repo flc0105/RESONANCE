@@ -2,7 +2,7 @@
 from backend.core.text import norm
 from backend.library.artists.rules import ArtistRules, parse_artist_id, name_key
 from backend.library.artists import repository as repo
-from backend.library.indexes import composers as composer_index
+from backend.library.indexes.composers import service as composer_index
 
 
 class ArtistService:
@@ -20,7 +20,7 @@ class ArtistService:
             c.execute('BEGIN IMMEDIATE' if composer else 'BEGIN')
             if composer: composer_index.refresh(c,self.artists)
             self.artists.require(c,identity)
-            rows=self.artists.facets(c,'composer' if composer else 'all',identity)
+            rows=repo.facets(c,'composer' if composer else 'all',identity)
             if composer:
                 for row in rows: row['cover']=None
             if not rows: raise KeyError('Artist not found')
@@ -57,7 +57,7 @@ class ArtistService:
                     c.execute('BEGIN IMMEDIATE')
                     composer_index.refresh(c,self.artists)
                     scope='composer'
-                rows=self.artists.facets(c,scope,pinned=pinned,sort=sort)
+                rows=repo.facets(c,scope,pinned=pinned,sort=sort)
                 if field=='composer':
                     for row in rows: row['cover']=None
                 if q:

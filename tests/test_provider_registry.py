@@ -26,8 +26,9 @@ from backend.extensions.catalog import ototoy
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
 from backend.extensions.online_metadata_manager.service import MetadataManager
-from backend.metadata.album import save_meta, get_meta, identifiers_for
-from backend.metadata.track import saved
+from backend.metadata.album import save_meta
+from backend.metadata.repository import get_meta, identifiers_for
+from backend.metadata.repository import saved
 from test_track_meta import local
 
 

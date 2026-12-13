@@ -1,3 +1,4 @@
+from backend.metadata import repository as metadata_repo
 import io
 import json
 import tempfile
@@ -153,8 +154,8 @@ class IdentityLifecycleTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertEqual(album_meta.snapshot(c,'old')['meta'],{})
             a=album_meta.snapshot(c,'new'); self.assertEqual(a['meta'],{'description':'old','record_label':'label'}); self.assertEqual(a['favorite'],'2020-01-01')
-            self.assertEqual(track_meta.saved(c,'b')['sources'],{'composer':'custom','isrc':'apple'})
-            self.assertEqual(track_meta.saved(c,'a')['meta'],{})
+            self.assertEqual(metadata_repo.saved(c,'b')['sources'],{'composer':'custom','isrc':'apple'})
+            self.assertEqual(metadata_repo.saved(c,'a')['meta'],{})
 
     def test_remove_saved_identifiers_preserves_sources_without_blocking_merge(self):
         p = self.setup_merge(True)
@@ -164,7 +165,7 @@ class IdentityLifecycleTests(unittest.TestCase):
             before={aid:album_meta.snapshot(c,aid) for aid in ('old','new')}
         with self.assertRaises(ValueError):
             album_meta.save_identifiers(self.lib,'old',{'apple':None},expected={'apple':{'id':'stale'}})
-        with self.lib.database.connect() as c: self.assertEqual(album_meta.identifiers_for(c,'old'),before['old']['identifiers'])
+        with self.lib.database.connect() as c: self.assertEqual(metadata_repo.identifiers_for(c,'old'),before['old']['identifiers'])
         for aid, snapshot in before.items():
             self.assertEqual(album_meta.save_identifiers(self.lib,aid,dict.fromkeys(snapshot['identifiers']),expected=snapshot['identifiers']),{})
             with self.lib.database.connect() as c:
@@ -174,26 +175,26 @@ class IdentityLifecycleTests(unittest.TestCase):
                 self.assertTrue(partial['album_plan']['can_merge'])
                 self.assertNotIn('identifier_conflicts',partial['album_plan'])
         with self.lib.database.connect() as c:
-            self.assertEqual(track_meta.saved(c,'a')['sources']['isrc'],'apple')
+            self.assertEqual(metadata_repo.saved(c,'a')['sources']['isrc'],'apple')
         p=self.lib.maintenance.merge_preview('a','b'); self.assertTrue(p['album_plan']['can_merge'])
         self.merge(p,album_choice='merge')
         with self.lib.database.connect() as c:
-            self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
+            self.assertEqual(metadata_repo.saved(c,'b')['sources']['isrc'],'apple')
             self.assertEqual(album_meta.snapshot(c,'new')['meta'],{'description':'old','record_label':'label'})
 
     def test_unlinked_fields_survive_rebinding(self):
         self.setup_merge(True)
         for aid in ('old','new'):
-            with self.lib.database.connect() as c: expected=album_meta.identifiers_for(c,aid)
+            with self.lib.database.connect() as c: expected=metadata_repo.identifiers_for(c,aid)
             album_meta.save_identifiers(self.lib,aid,dict.fromkeys(expected),expected=expected)
         p=self.lib.maintenance.merge_preview('a','b');self.merge(p,album_choice='merge')
         with self.lib.database.connect() as c:
-            before=album_meta.snapshot(c,'new');track=track_meta.saved(c,'b')
+            before=album_meta.snapshot(c,'new');track=metadata_repo.saved(c,'b')
         new={'apple':{'id':'999','storefront':'jp'}}
         self.assertEqual(album_meta.save_identifiers(self.lib,'new',new),new)
         with self.lib.database.connect() as c:
             self.assertEqual(album_meta.snapshot(c,'new'),{**before,'identifiers':new})
-            self.assertEqual(track_meta.saved(c,'b'),track)
+            self.assertEqual(metadata_repo.saved(c,'b'),track)
 
     def test_direct_replacement_and_stale_snapshot_reject_without_partial_writes(self):
         self.add('a','album')
@@ -202,22 +203,22 @@ class IdentityLifecycleTests(unittest.TestCase):
         album_meta.save_meta(self.lib,'album',{'description':'old'},{'description':'apple'},[track],old)
         self.assertEqual(album_meta.save_identifiers(self.lib,'album',new,expected=old),new)
         with self.lib.database.connect() as c:
-            self.assertEqual(track_meta.saved(c,'a')['sources'],{'isrc':'apple'})
+            self.assertEqual(metadata_repo.saved(c,'a')['sources'],{'isrc':'apple'})
         with self.assertRaisesRegex(ValueError,'商品关联已变化'):
             album_meta.save_meta(self.lib,'album',{}, {},identifier_changes={'apple':None},expected_identifiers=old,clear_tracks=True)
         with self.assertRaisesRegex(ValueError,'曲目已变化'):
             album_meta.save_meta(self.lib,'album',{}, {},[dict(id='missing',meta={},sources={})],identifier_changes={'apple':None},expected_identifiers=new)
-        with self.lib.database.connect() as c: self.assertEqual(album_meta.identifiers_for(c,'album'),new)
+        with self.lib.database.connect() as c: self.assertEqual(metadata_repo.identifiers_for(c,'album'),new)
         album_meta.save_meta(self.lib,'album',{'description':'updated'},{'description':'apple'},[track],old,expected_identifiers=new)
         self.assertEqual(album_meta.save_identifiers(self.lib,'album',old,expected=old),old)
         album_meta.save_meta(self.lib,'album',{'description':'updated'},{'description':'apple'},identifier_changes={'apple':None},expected_identifiers=old)
-        with self.lib.database.connect() as c: self.assertEqual(album_meta.identifiers_for(c,'album'),{})
+        with self.lib.database.connect() as c: self.assertEqual(metadata_repo.identifiers_for(c,'album'),{})
         # Stale association snapshots cannot block unrelated manual metadata edits.
         saved=album_meta.save_meta(self.lib,'album',{'description':'manual'},{'description':'custom'},expected_identifiers=old)
         self.assertEqual(saved['identifiers'],{})
         with self.lib.database.connect() as c:
-            self.assertEqual(album_meta.get_meta(c,'album')['meta'],{'description':'manual'})
-            self.assertEqual(track_meta.saved(c,'a')['sources'],{'isrc':'apple'})
+            self.assertEqual(metadata_repo.get_meta(c,'album')['meta'],{'description':'manual'})
+            self.assertEqual(metadata_repo.saved(c,'a')['sources'],{'isrc':'apple'})
 
     def test_unavailable_track_source_does_not_block_rebinding(self):
         self.add('a','album'); self.add('lost','album',available=0)
@@ -226,8 +227,8 @@ class IdentityLifecycleTests(unittest.TestCase):
         new={'mora':{'url':'new'}}
         self.assertEqual(album_meta.save_identifiers(self.lib,'album',new),new)
         with self.lib.database.connect() as c:
-            self.assertEqual(album_meta.identifiers_for(c,'album'),new)
-            self.assertEqual(track_meta.saved(c,'lost'),overlay)
+            self.assertEqual(metadata_repo.identifiers_for(c,'album'),new)
+            self.assertEqual(metadata_repo.saved(c,'lost'),overlay)
 
     def test_cross_album_track_fields_survive_different_product_associations(self):
         p=self.setup_merge(True)
@@ -237,8 +238,8 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.merge(p,album_choice='merge')
         with self.lib.database.connect() as c:
             self.assertEqual(album_meta.snapshot(c,'old')['meta'],{})
-            self.assertEqual(track_meta.saved(c,'b')['meta'],{'composer':['A'],'isrc':['ZZTST9900001']})
-            self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
+            self.assertEqual(metadata_repo.saved(c,'b')['meta'],{'composer':['A'],'isrc':['ZZTST9900001']})
+            self.assertEqual(metadata_repo.saved(c,'b')['sources']['isrc'],'apple')
             self.assertEqual(album_meta.snapshot(c,'new')['identifiers']['apple']['id'],'456')
 
     def test_merge_album_with_one_sided_association_retains_all_fields(self):
@@ -250,16 +251,16 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.merge(p,album_choice='merge')
         with self.lib.database.connect() as c:
             self.assertEqual(album_meta.snapshot(c,'new')['meta'],{'description':'old','record_label':'label'})
-            self.assertEqual(album_meta.identifiers_for(c,'new')['apple']['id'],'456')
-            self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
+            self.assertEqual(metadata_repo.identifiers_for(c,'new')['apple']['id'],'456')
+            self.assertEqual(metadata_repo.saved(c,'b')['sources']['isrc'],'apple')
 
     def test_merge_album_field_choice_does_not_change_target_association(self):
         p=self.setup_merge(True)
         self.merge(p,album_choice='merge',album_metadata_choice='source')
         with self.lib.database.connect() as c:
             self.assertEqual(album_meta.snapshot(c,'new')['meta'],{'description':'old','record_label':'label'})
-            self.assertEqual(album_meta.identifiers_for(c,'new')['apple']['id'],'456')
-            self.assertEqual(track_meta.saved(c,'b')['sources']['isrc'],'apple')
+            self.assertEqual(metadata_repo.identifiers_for(c,'new')['apple']['id'],'456')
+            self.assertEqual(metadata_repo.saved(c,'b')['sources']['isrc'],'apple')
 
     def test_merge_preview_ignores_association_changes_and_keeps_latest_target(self):
         p=self.setup_merge(True)
@@ -269,9 +270,9 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.assertEqual(self.lib.maintenance.merge_preview('a','b')['signature'],p['signature'])
         self.merge(p,album_choice='merge')
         with self.lib.database.connect() as c:
-            self.assertEqual(album_meta.identifiers_for(c,'old'),{})
-            self.assertEqual(album_meta.identifiers_for(c,'new'),{'apple':{'id':'789'}})
-            self.assertEqual(album_meta.get_meta(c,'new')['meta'],{'description':'old','record_label':'label'})
+            self.assertEqual(metadata_repo.identifiers_for(c,'old'),{})
+            self.assertEqual(metadata_repo.identifiers_for(c,'new'),{'apple':{'id':'789'}})
+            self.assertEqual(metadata_repo.get_meta(c,'new')['meta'],{'description':'old','record_label':'label'})
 
     def test_last_unavailable_album_with_only_association_merges_without_choice(self):
         self.add('a','old',available=0); self.add('b','new')
@@ -284,15 +285,15 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.merge(p)
         with self.lib.database.connect() as c:
             self.assertFalse(c.execute("SELECT 1 FROM album_meta WHERE album_id='old'").fetchone())
-            self.assertEqual(album_meta.identifiers_for(c,'new'),{'apple':{'id':'123'}})
+            self.assertEqual(metadata_repo.identifiers_for(c,'new'),{'apple':{'id':'123'}})
 
     def test_merge_with_remaining_tracks_keeps_old_album_data(self):
         self.setup_merge(True); self.add('remaining','old',available=0)
         p=self.lib.maintenance.merge_preview('a','b'); self.assertEqual(p['album_plan']['remaining'],1)
         self.merge(p)
         with self.lib.database.connect() as c:
-            self.assertEqual(album_meta.identifiers_for(c,'old')['apple']['id'],'123')
-            self.assertEqual(album_meta.get_meta(c,'old')['meta'],{'description':'old'})
+            self.assertEqual(metadata_repo.identifiers_for(c,'old')['apple']['id'],'123')
+            self.assertEqual(metadata_repo.get_meta(c,'old')['meta'],{'description':'old'})
 
     def test_standard_album_query_and_save_do_not_expose_associations(self):
         self.add('a','album')
@@ -301,7 +302,7 @@ class IdentityLifecycleTests(unittest.TestCase):
         album_meta.save_identifiers(self.lib,'album',{'apple':{'id':'456'}})
         result=album_meta.save_meta(self.lib,'album',{'description':'Manual'},{'description':'custom'})
         self.assertEqual(result,{'meta':{'description':'Manual'},'sources':{'description':'custom'}})
-        with self.lib.database.connect() as c:self.assertEqual(album_meta.identifiers_for(c,'album'),{'apple':{'id':'456'}})
+        with self.lib.database.connect() as c:self.assertEqual(metadata_repo.identifiers_for(c,'album'),{'apple':{'id':'456'}})
 
     def test_unrelated_concurrent_association_change_is_preserved(self):
         self.add('a','album')

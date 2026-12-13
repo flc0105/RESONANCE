@@ -1,5 +1,6 @@
 """User-saved album metadata, independent of the derived album index."""
-import json
+from backend.metadata import repository as repo
+from backend.library.tracks import repository as tracks_repo
 import re
 import unicodedata
 from datetime import date
@@ -40,19 +41,9 @@ def genre_values(value):
     return result
 
 
-def get_meta(c, album_id):
-    row = c.execute('SELECT meta,sources FROM album_meta WHERE album_id=?', (album_id,)).fetchone()
-    return {key: json.loads(row[key]) if row else {} for key in ('meta', 'sources')}
-
-
-def identifiers_for(c, album_id):
-    row = c.execute('SELECT identifiers FROM album_meta WHERE album_id=?', (album_id,)).fetchone()
-    return json.loads(row[0]) if row else {}
-
-
 def updated_identifiers(c, album_id, changes):
     """Merge already-normalized identifier records; None removes a record."""
-    result = identifiers_for(c, album_id)
+    result = repo.identifiers_for(c, album_id)
     if changes is None:
         return result
     if not isinstance(changes, dict) or any(
@@ -78,14 +69,13 @@ def _check_expected_identifiers(current, expected, changes):
 
 def put(c, album_id, meta, sources, identifiers):
     if meta or sources or identifiers:
-        c.execute('INSERT INTO album_meta(album_id,meta,sources,identifiers) VALUES(?,?,?,?) ON CONFLICT(album_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources,identifiers=excluded.identifiers',
-                  (album_id, *(json.dumps(value, ensure_ascii=False) for value in (meta, sources, identifiers))))
+        repo.upsert_album(c, album_id, meta, sources, identifiers)
     else:
-        c.execute('DELETE FROM album_meta WHERE album_id=?', (album_id,))
+        repo.delete_album(c, album_id)
 
 
 def _require_saved_album(c, album_id):
-    if not c.execute('SELECT 1 FROM tracks WHERE album_id=? UNION ALL SELECT 1 FROM album_meta WHERE album_id=? LIMIT 1', (album_id, album_id)).fetchone():
+    if not repo.saved_album_exists(c, album_id):
         raise KeyError('专辑不存在')
 
 
@@ -96,12 +86,12 @@ def save_identifiers(library, album_id, changes, *, expected=None):
         _require_saved_album(c, album_id)
         if not isinstance(changes, dict):
             raise ValueError('无效平台商品关联')
-        if any(value is not None for value in changes.values()) and not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
+        if any(value is not None for value in changes.values()) and not tracks_repo.available_album_exists(c, album_id):
             raise KeyError('专辑不存在')
-        previous = identifiers_for(c, album_id)
+        previous = repo.identifiers_for(c, album_id)
         _check_expected_identifiers(previous, expected, changes)
         identifiers = updated_identifiers(c, album_id, changes)
-        current = get_meta(c, album_id)
+        current = repo.get_meta(c, album_id)
         put(c, album_id, current['meta'], current['sources'], identifiers)
         return identifiers
 
@@ -135,13 +125,13 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
     cleaned, provenance = validate_meta(meta, sources)
     with library.lock, library.database.connect() as c:
         c.execute('BEGIN IMMEDIATE')
-        if not c.execute('SELECT 1 FROM tracks WHERE album_id=? AND available=1 LIMIT 1', (album_id,)).fetchone():
+        if not tracks_repo.available_album_exists(c, album_id):
             raise KeyError('专辑不存在')
-        previous = identifiers_for(c, album_id)
+        previous = repo.identifiers_for(c, album_id)
         identifiers = updated_identifiers(c, album_id, identifier_changes)
         _check_expected_identifiers(previous, expected_identifiers, identifier_changes)
         if clear_tracks:
-            c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
+            repo.clear_album_tracks(c, album_id)
         if track_changes is not None:
             from backend.metadata.track import save_changes
             save_changes(c, album_id, track_changes, library.artists.rules.protected)
@@ -154,13 +144,13 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
 
 def snapshot(c, album_id):
     from backend.collections.favorites import repository as favorites_repo
-    return dict(get_meta(c,album_id), identifiers=identifiers_for(c,album_id),
+    return dict(repo.get_meta(c,album_id), identifiers=repo.identifiers_for(c,album_id),
                 favorite=favorites_repo.album_favorite(c,album_id))
 
 
 def merge_plan(c, old, target):
     from backend.collections.favorites import repository as favorites_repo
-    a,b=(dict(get_meta(c,aid),favorite=favorites_repo.album_favorite(c,aid)) for aid in (old,target))
+    a,b=(dict(repo.get_meta(c,aid),favorite=favorites_repo.album_favorite(c,aid)) for aid in (old,target))
     conflicts=sorted(k for k in a['meta'].keys() & b['meta'].keys()
                      if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
     return dict(source=a,target=b,conflicts=conflicts)
@@ -184,22 +174,22 @@ def merge_track_album(c, plan, choice=None):
     """Merge standard album data; source product links do not follow record merges."""
     merged=merge_values(plan,choice)
     target=plan['target_id']
-    put(c,target,merged['meta'],merged['sources'],identifiers_for(c,target))
-    c.execute('DELETE FROM album_meta WHERE album_id=?',(plan['source_id'],))
+    put(c,target,merged['meta'],merged['sources'],repo.identifiers_for(c,target))
+    repo.delete_album(c, plan['source_id'])
 
 
 def relocate_meta(c, moves, choice=None):
     """Transfer metadata for complete album moves and return their old/new IDs."""
     moved = {}
     for old, destinations in moves.items():
-        if len(destinations) != 1 or old in destinations or c.execute('SELECT 1 FROM tracks WHERE album_id=? LIMIT 1', (old,)).fetchone():
+        if len(destinations) != 1 or old in destinations or tracks_repo.album_exists(c, old):
             continue
         target = next(iter(destinations))
         merged=merge_values(merge_plan(c,old,target),choice)
         # Physical relocation preserves the existing association migration policy.
-        a,b=identifiers_for(c,old),identifiers_for(c,target)
+        a,b=repo.identifiers_for(c,old),repo.identifiers_for(c,target)
         identifiers={**b,**a} if choice=='source' else {**a,**b}
         put(c,target,merged['meta'],merged['sources'],identifiers)
-        c.execute('DELETE FROM album_meta WHERE album_id=?', (old,))
+        repo.delete_album(c, old)
         moved[old] = target
     return moved

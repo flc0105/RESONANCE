@@ -48,3 +48,6 @@ def transfer_track(c,id,target):
     c.execute('''INSERT INTO favorites(track_id,added) SELECT ?,added FROM favorites WHERE track_id=?
                  ON CONFLICT(track_id) DO UPDATE SET added=min(favorites.added,excluded.added)''',(target,id))
     c.execute('DELETE FROM favorites WHERE track_id=?',(id,))
+
+def is_favorite(c, track_id):
+    return bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(track_id,)).fetchone())

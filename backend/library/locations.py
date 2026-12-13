@@ -1,7 +1,9 @@
 """Explicit filesystem changes and shared library relocation transactions."""
+from backend.library.tracks import repository as tracks_repo
+from backend.media import lyric_repository
 
 from backend.collections.favorites import repository as favorites_repo
-from backend.collections.references import PersonalReferences
+from backend.collections.references import transfer_track_data
 import errno
 import hashlib
 import os
@@ -137,8 +139,7 @@ def validate_locations(library, entries, c=None):
                 raise ValueError(f'目标上级不是目录：{parent}')
         if c is not None and source.suffix.lower() in EXT:
             tid = ident(target['id'], entry['target'])
-            if c.execute('SELECT 1 FROM tracks WHERE id=? OR (root=? AND rel=?)',
-                         (tid, target['id'], entry['target'])).fetchone():
+            if tracks_repo.location_exists(c, tid, target['id'], entry['target']):
                 raise ValueError(f'目标索引已存在：{dest}')
         sources.add(source)
         destinations.add(dest)
@@ -198,7 +199,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     if entry.get('copy'):
                         raise ValueError('音频必须移动而非复制')
                     old = ident(entry['root'], entry['rel'])
-                    original = c.execute('SELECT added_at,album_id FROM tracks WHERE id=?', (old,)).fetchone()
+                    original = tracks_repo.relocation_source(c, old)
                     if existing_only and original is None:
                         continue
                     track = library.indexer.read_track(dest, target, entry['target'], dest.stat())
@@ -208,10 +209,10 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                         if original['album_id'] and track['album_id']:
                             album_moves.setdefault(original['album_id'],set()).add(track['album_id'])
                     library.indexer.index_track(c, track)
-                    offset = c.execute('SELECT offset_ms FROM lyric_offsets WHERE track_id=?', (old,)).fetchone()
+                    offset = lyric_repository.offset_row(c, old)
                     metadata_moves.append((old,new))
-                    PersonalReferences.transfer_track_data(c, old, new, offset[0] if offset else None)
-                    c.execute('DELETE FROM tracks WHERE id=?', (old,))
+                    transfer_track_data(c, old, new, offset[0] if offset else None)
+                    tracks_repo.delete(c, old)
                     moved_audio += 1
                 favorites_repo.transfer_album_favorites(c, relocate_meta(c, album_moves))
                 for old,new in metadata_moves:
@@ -252,8 +253,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     # A stale missing track under the old tree remains recoverable,
                     # but it can no longer be advertised as an available file.
                     prefix = tree.relative + '/'
-                    c.execute('UPDATE tracks SET available=0 WHERE root=? AND rel>=? AND rel<?',
-                              (tree.root, prefix, prefix[:-1]+'0'))
+                    tracks_repo.mark_tree_unavailable(c, tree.root, prefix)
         except BaseException as exc:
             errors = []
             for source, dest in reversed(removed_dirs):
@@ -392,9 +392,7 @@ def manage_location(library, request):
             # Refuse stale target index records even if the destination is absent.
             prefix = target_rel+'/'
             with library.database.connect() as c:
-                if any(not hidden_media_path(row[0]) for row in c.execute(
-                        'SELECT rel FROM tracks WHERE root=? AND rel>=? AND rel<?',
-                        (target['id'],prefix,prefix[:-1]+'0'))):
+                if any(not hidden_media_path(row[0]) for row in tracks_repo.indexed_tree_paths(c, target['id'], prefix)):
                     raise ValueError('目标目录存在旧索引记录，请先处理失效曲目')
         else:
             add_file(source, dest)

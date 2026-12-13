@@ -33,8 +33,9 @@ from pathlib import Path
 from backend.extensions.registry import discover_extensions
 from backend.extensions.state import ExtensionState
 from backend.library.service import Library
-from backend.metadata.album import save_meta, get_meta
-from backend.metadata.track import saved
+from backend.metadata.album import save_meta
+from backend.metadata.repository import get_meta
+from backend.metadata.repository import saved
 lib=Library(Path('data'),Path('config.json'))
 state=ExtensionState(lib.data/'extensions.json',discover_extensions(),lib)
 assert state.available()==[] and state.items()==[] and not state.errors

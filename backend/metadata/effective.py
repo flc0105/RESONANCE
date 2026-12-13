@@ -1,7 +1,9 @@
 """Resolve saved overlays and exact original tag fields for library consumers."""
+from backend.library.tracks import repository as tracks_repo
 from backend.media.audio_info import row_tag_fields
 from backend.metadata.contract import TAG_SOURCE, TAG_FIELDS
-from backend.metadata.album import genre_values, genre_key, get_meta
+from backend.metadata.album import genre_values, genre_key
+from backend.metadata.repository import get_meta
 from backend.metadata.track import split_credit_names, credit_values, original_isrc
 
 
@@ -69,7 +71,7 @@ def album(c, album_id, rows=None, overlay=None):
     if 'genre' in overlay['meta']:
         return resolve(overlay, {})
     if rows is None:
-        rows = c.execute('SELECT codec,tags FROM tracks WHERE album_id=? AND available=1 ORDER BY disc,track,id', (album_id,))
+        rows = tracks_repo.album_tag_rows(c, album_id)
     return resolve(overlay, album_tags(rows))
 
 
