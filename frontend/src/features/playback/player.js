@@ -6,6 +6,7 @@ import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueVi
 import {RANDOM_BATCH,RANDOM_LOW,clearRollingQueue,rememberRandom,trimRandomHistory,rollingRequest,acceptRollingTracks} from './rolling-queue.js'
 import {createPlaybackSource,networkQuality,savedQuality} from './playback-source'
 import {createPlaybackFade,FADE_MS} from './playback-fade.js'
+import {createResourceLifecycle} from './resource-lifecycle.js'
 import {createOutputDiagnostics} from './audio-diagnostics'
 import {bindMediaSession,clearMediaSession,browserMediaSnapshot,audioOutput,publishMediaSession} from './browser-media.js'
 const outputDiagnostics=createOutputDiagnostics()
@@ -17,11 +18,10 @@ let randomGeneration=0, refillPending=null
 function invalidateRandom(){randomGeneration++;refillPending=null}
 function checkpoint(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive&&!switching)persistence.savePosition(store,source?.listening?.snapshot()??null)}
 function pauseForChange(){switching=true;try{audio.pause()}finally{fade.cancel();switching=false}}
-let generation=0,pendingSeek=null,preparing=false,wantPlay=false
-let attachment=0,outputStart=null
-function probingOutput(){return outputStart?.generation===generation&&outputStart.attachment===attachment}
-function releaseResource(resource){source?.cancel?.();source?.release?.(resource)}
-function sample(){if(!preparing&&pendingSeek===null)source?.listening?.sample()}
+const {state:resourceState,actions:resourceActions,release:releaseResource}=createResourceLifecycle({audio,fade,getSource:()=>source,stopListening})
+let outputStart=null
+function probingOutput(){return outputStart?.generation===resourceState.generation&&outputStart.attachment===resourceState.attachment}
+function sample(){if(!resourceState.preparing&&resourceState.pendingSeek===null)source?.listening?.sample()}
 function stopListening(){if(!audio.seeking)sample();source?.listening?.stop()}
 function newListening(track,id,saved){source?.listening?.select(track,id,saved)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
@@ -48,42 +48,42 @@ export const usePlayer=defineStore('player',{
    listen(window,'pagehide',()=>{if(!audio.paused&&!audio.seeking)sample();source?.listening?.pagehide?.();checkpoint(store)})
    listen(document,'visibilitychange',()=>{if(document.visibilityState==='hidden')checkpoint(store)})
    listen(audio,'timeupdate',()=>{
-     if(preparing||pendingSeek!==null||!store.resource)return
+     if(resourceState.preparing||resourceState.pendingSeek!==null||!store.resource)return
      store.position=audio.currentTime
      if(!audio.seeking&&!audio.paused)sample()
    })
-   listen(audio,'durationchange',()=>{if(!preparing&&Number.isFinite(audio.duration))store.duration=audio.duration})
+   listen(audio,'durationchange',()=>{if(!resourceState.preparing&&Number.isFinite(audio.duration))store.duration=audio.duration})
    listen(audio,'playing',()=>{
-     if(preparing)return
+     if(resourceState.preparing)return
      const newSession=source?.listening&&!source.listening.snapshot()
      source?.listening?.start(store.current)
      store.browser.started=true;store.browser.waiting=false;store.browser.playError=false;store.playing=true;store.loading=false;store.error='';store.media();if(newSession)checkpoint(store)
    })
    listen(audio,'pause',()=>{
-     if(preparing||!audio.paused)return
+     if(resourceState.preparing||!audio.paused)return
      stopListening();store.browser.waiting=false;store.playing=false;store.media();checkpoint(store)
    })
-   listen(audio,'waiting',()=>{if(!preparing){stopListening();store.browser.waiting=true;store.loading=true}})
-   listen(audio,'canplay',()=>{if(!preparing)store.loading=false})
+   listen(audio,'waiting',()=>{if(!resourceState.preparing){stopListening();store.browser.waiting=true;store.loading=true}})
+   listen(audio,'canplay',()=>{if(!resourceState.preparing)store.loading=false})
    listen(audio,'ended',()=>{
-     if(preparing||!audio.ended)return
+     if(resourceState.preparing||!audio.ended)return
      fade.cancel();stopListening();store.position=audio.currentTime
      if(store.repeat==='one'){newListening(store.current);audio.currentTime=0;store.position=0;checkpoint(store);store.resume(false)}
      else store.next(true)
    })
    listen(audio,'error',()=>{
-     if(preparing||!store.current||!audio.getAttribute('src'))return
-     wantPlay=false;fade.cancel();source?.listening?.stop();store.loading=false;store.playing=false
+     if(resourceState.preparing||!store.current||!audio.getAttribute('src'))return
+     resourceState.wantPlay=false;fade.cancel();source?.listening?.stop();store.loading=false;store.playing=false
      store.browser.playError=true;store.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
    })
    listen(audio,'seeking',()=>source?.listening?.stop())
    listen(audio,'seeked',()=>{
-     if(!preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)source?.listening?.start()
+     if(!resourceState.preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)source?.listening?.start()
      store.media()
    })
    listen(audio,'loadedmetadata',()=>{
-     if(preparing)return
-     if(pendingSeek!==null){try{audio.currentTime=Math.min(audio.duration||store.duration,pendingSeek)}catch{}pendingSeek=null}
+     if(resourceState.preparing)return
+     if(resourceState.pendingSeek!==null){try{audio.currentTime=Math.min(audio.duration||store.duration,resourceState.pendingSeek)}catch{}resourceState.pendingSeek=null}
      store.updateBrowser()
    })
    for(const event of ['progress','loadeddata','canplay','play','playing','waiting','pause','ended','seeking','seeked','emptied','error'])listen(audio,event,()=>store.updateBrowser())
@@ -100,7 +100,7 @@ export const usePlayer=defineStore('player',{
      if(availableTracks)retainAvailableQueue(saved,availableTracks)
      rebuilt=restoreQueue(this,saved,!!source.randomTracks)
      this.position=saved.position;this.duration=this.current?.duration||0
-     this.playing=false;this.loading=false;wantPlay=false;this.resource=null;if(saved.listening?.trackId===this.current?.id&&saved.listening)newListening(this.current,saved.listening.id,saved.listening);this.media()
+     this.playing=false;this.loading=false;resourceState.wantPlay=false;this.resource=null;if(saved.listening?.trackId===this.current?.id&&saved.listening)newListening(this.current,saved.listening.id,saved.listening);this.media()
    }
    persistenceActive=true;source?.listening?.activate();if(saved&&(availableTracks||rebuilt))saveQueue(this)
  },
@@ -144,13 +144,13 @@ export const usePlayer=defineStore('player',{
    refillPending=promise;return promise
  },
  shuffleCandidate(){return shuffleCandidate(this)},
- async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,preparing||probingOutput()?wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
+ async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,resourceState.preparing||probingOutput()?resourceState.wantPlay:!audio.paused);else this.schedulePrefetch()}catch{}},
  updateBrowser(){this.browser=browserMediaSnapshot(audio,this.browser,this.resource)},
  // Keep the last reading visible while a new probe waits for safe playback startup.
  syncOutputProbe(){this.outputProbe=outputDiagnostics.result;this.outputProbePending=outputDiagnostics.refreshPending;this.outputProbeAttempted=outputDiagnostics.attempted},
  refreshOutput(){outputDiagnostics.invalidate();this.syncOutputProbe();this.detectOutput()},
  async detectOutput(){const output=await audioOutput(navigator,audio);this.browser={...this.browser,...output}},
- async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=preparing||probingOutput()||!this.resource?wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
+ async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=resourceState.preparing||probingOutput()||!this.resource?resourceState.wantPlay:!audio.paused;await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false,fadeIn=true){
    if(i<0||i>=this.queue.length)return
    stopListening();newListening(null);pauseForChange()
@@ -159,42 +159,23 @@ export const usePlayer=defineStore('player',{
    if(structural||changed||trimmed)saveQueue(this);else checkpoint(this)
    this.loadResource(0,true,fadeIn);this.refillRandom()
  },
- async loadResource(at,play,fadeIn=false){
-   const provider=source,n=++generation,active=()=>n===generation&&source===provider
-   provider.cancelPrefetch?.();stopListening();audio.pause();fade.cancel();preparing=true;wantPlay=play;pendingSeek=null
-   this.playing=false;this.position=at;this.loading=true;this.error='';this.resourceError=null;this.browser.started=Boolean(!play&&this.resource?.track_id===this.current?.id&&this.browser.started);this.browser.waiting=false;this.browser.playError=false;releaseResource(this.resource);this.resource=null
-   const t=this.current,q=this.qualityId
-   if(!t){preparing=false;return}
-   audio.removeAttribute('src');audio.load();this.preparation=provider.preparation(q)
-   try{
-     const result=provider.load(t,q,{active,onProgress:message=>{if(active())this.preparation=message}})
-     const data=result?.then?await result:result
-     if(!active()){provider.release?.(data);return}
-     const attached=this.attachResource(data,at,wantPlay,fadeIn)
-     provider.onAttach?.(data,replacement=>{if(active())this.attachResource(replacement,this.position,wantPlay)})
-     await attached;if(!active())return
-     this.schedulePrefetch()
-     provider.describe?.(t,q,description=>{if(active()){this.resource=description;this.updateBrowser()}})
-   }catch(e){if(!active())return;preparing=false;pendingSeek=null;this.loading=false;this.playing=false;this.preparation='';this.error=e.message||'音频准备失败';this.resourceError={message:this.error,code:e.code}}
- },
- // All audio resources use the same attachment and playback lifecycle.
- async attachResource(data,at,play,fadeIn=false){attachment++;stopListening();preparing=true;audio.pause();fade.cancel();this.resource=data;this.position=at;pendingSeek=at>0?at:null;wantPlay=play;this.playing=false;this.error='';this.resourceError=null;this.browser.waiting=false;this.browser.playError=false;this.loading=true;this.preparation='';preparing=false;audio.src=data.url;audio.load();this.updateBrowser();this.detectOutput();this.media();if(wantPlay)await this.resume(fadeIn,FADE_MS.switchIn);else this.loading=false},
+ ...resourceActions,
  // The same audio engine can be mounted again without retaining old mode callbacks.
  disposeMode(){
    if(!this._initialized)return;this.leaveMode()
    persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null
-   generation++;wantPlay=false;preparing=false;pendingSeek=null;source?.dispose?.();source=null
+   resourceState.generation++;resourceState.wantPlay=false;resourceState.preparing=false;resourceState.pendingSeek=null;source?.dispose?.();source=null
    for(const cleanup of modeCleanup)cleanup?.();modeCleanup=[];this._initialized=false
    clearMediaSession(navigator)
  },
  // Save the active mode's queue, stop the media resource and invalidate pending reads before navigation.
- leaveMode(){invalidateRandom();this.pause(false);checkpoint(this);generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
+ leaveMode(){invalidateRandom();this.pause(false);checkpoint(this);resourceState.generation++;resourceState.preparing=false;resourceState.pendingSeek=null;source?.cancelPrefetch?.();stopListening();newListening(null);releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.playing=false;this.loading=false;audio.removeAttribute('src');audio.load();this.media()},
  async resume(useFade=true,duration=FADE_MS.resume){
-   const n=generation,attached=attachment
+   const n=resourceState.generation,attached=resourceState.attachment
    if(!this.current)return
-   if(preparing){wantPlay=true;return}
+   if(resourceState.preparing){resourceState.wantPlay=true;return}
    if(!this.resource||audio.error){if(source?.listening&&!source.listening.snapshot()&&this.duration>0&&this.position>=this.duration)this.position=0;this.loadResource(this.position,true,useFade);return}
-   wantPlay=true
+   resourceState.wantPlay=true
    if(probingOutput())return
    fade.cancel(false)
    let fadeToken=fade.revision
@@ -206,37 +187,37 @@ export const usePlayer=defineStore('player',{
      if(pending){
        const start={generation:n,attachment:attached};outputStart=start
        try{await pending}finally{if(outputStart===start)outputStart=null}
-       if(n!==generation||attached!==attachment)return
+       if(n!==resourceState.generation||attached!==resourceState.attachment)return
        this.syncOutputProbe()
-       if(!wantPlay||!audio.paused){if(!wantPlay)this.loading=false;return}
+       if(!resourceState.wantPlay||!audio.paused){if(!resourceState.wantPlay)this.loading=false;return}
        fadeToken=fade.revision
      }else this.syncOutputProbe()
    }
    const smooth=this.fadeEnabled&&useFade
    if(smooth&&audio.paused)fade.setGain(0);else if(!smooth)fade.setGain(1)
-   try{await audio.play();if(n===generation&&attached===attachment&&fadeToken===fade.revision&&wantPlay&&smooth)fade.to(1,duration)}catch(e){if(n===generation&&attached===attachment&&fadeToken===fade.revision){fade.cancel();if(e.name!=='AbortError'){this.loading=false;this.browser.playError=true;this.error='播放未开始，请再次点击播放或检查文件。'}}}
+   try{await audio.play();if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision&&resourceState.wantPlay&&smooth)fade.to(1,duration)}catch(e){if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision){fade.cancel();if(e.name!=='AbortError'){this.loading=false;this.browser.playError=true;this.error='播放未开始，请再次点击播放或检查文件。'}}}
  },
  pause(useFade=true){
-   wantPlay=false;fade.cancel(false)
-   if(!useFade||!this.fadeEnabled||audio.paused||preparing){audio.pause();fade.cancel();return}
-   const n=generation,attached=attachment,operation=fade.to(0,FADE_MS.pause),token=fade.revision
-   return operation.then(done=>{if(done&&token===fade.revision&&n===generation&&attached===attachment&&!wantPlay){audio.pause();fade.cancel()}})
+   resourceState.wantPlay=false;fade.cancel(false)
+   if(!useFade||!this.fadeEnabled||audio.paused||resourceState.preparing){audio.pause();fade.cancel();return}
+   const n=resourceState.generation,attached=resourceState.attachment,operation=fade.to(0,FADE_MS.pause),token=fade.revision
+   return operation.then(done=>{if(done&&token===fade.revision&&n===resourceState.generation&&attached===resourceState.attachment&&!resourceState.wantPlay){audio.pause();fade.cancel()}})
  },
  manualSwitch(action){
-   if(!this.fadeEnabled||audio.paused||preparing||!this.resource)return action()
-   const n=generation,attached=attachment,operation=fade.to(0,FADE_MS.switchOut),token=fade.revision
+   if(!this.fadeEnabled||audio.paused||resourceState.preparing||!this.resource)return action()
+   const n=resourceState.generation,attached=resourceState.attachment,operation=fade.to(0,FADE_MS.switchOut),token=fade.revision
    return operation.then(done=>{
-     if(!done||token!==fade.revision||n!==generation||attached!==attachment)return
+     if(!done||token!==fade.revision||n!==resourceState.generation||attached!==resourceState.attachment)return
      const result=action()
      // A queue entry may disappear during the fade; do not strand the old
      // resource at zero gain if no new resource was selected.
-     if(n===generation&&attached===attachment&&token===fade.revision){if(!wantPlay&&!audio.paused)audio.pause();fade.cancel()}
+     if(n===resourceState.generation&&attached===resourceState.attachment&&token===fade.revision){if(!resourceState.wantPlay&&!audio.paused)audio.pause();fade.cancel()}
      return result
    })
  },
- setFadeEnabled(value){this.fadeEnabled=!!value;try{localStorage.setItem('resonance.playbackFade',String(this.fadeEnabled))}catch{};if(!this.fadeEnabled){fade.cancel();if(!wantPlay)audio.pause()}},
- toggle(){if(!this.current)return;if(preparing||probingOutput()){wantPlay=!wantPlay;return}(audio.paused||this.fadeEnabled&&!wantPlay)?this.resume():this.pause()},
- seek(v){if(this.current&&Number.isFinite(Number(v))){fade.cancel();if(this.fadeEnabled&&!wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(this.duration||0,Number(v)));if(preparing||pendingSeek!==null)return;if(!this.resource){this.position=t;this.media();return}try{stopListening();audio.currentTime=t;this.position=t}catch{}}},
+ setFadeEnabled(value){this.fadeEnabled=!!value;try{localStorage.setItem('resonance.playbackFade',String(this.fadeEnabled))}catch{};if(!this.fadeEnabled){fade.cancel();if(!resourceState.wantPlay)audio.pause()}},
+ toggle(){if(!this.current)return;if(resourceState.preparing||probingOutput()){resourceState.wantPlay=!resourceState.wantPlay;return}(audio.paused||this.fadeEnabled&&!resourceState.wantPlay)?this.resume():this.pause()},
+ seek(v){if(this.current&&Number.isFinite(Number(v))){fade.cancel();if(this.fadeEnabled&&!resourceState.wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(this.duration||0,Number(v)));if(resourceState.preparing||resourceState.pendingSeek!==null)return;if(!this.resource){this.position=t;this.media();return}try{stopListening();audio.currentTime=t;this.position=t}catch{}}},
  schedulePrefetch(){source?.cancelPrefetch?.();const n=this.repeat==='one'?this.index:nextQueueIndex(this);const t=this.queue[n];if(this.resource&&t&&n!==this.index)source?.prefetch?.(t,this.qualityId)},
  toggleShuffle(){
    if(this.rollingSelection)materializeShuffleOrder(this)
@@ -250,15 +231,15 @@ export const usePlayer=defineStore('player',{
    if(n>=0){this.select(n,beginShuffleCycle(this),!ended);return}
    if(this.rollingSelection){
      fade.cancel()
-     const request=randomGeneration,at=this.index,playGeneration=generation
-     if(ended){wantPlay=false;this.playing=false;this.loading=false;this.media()}
+     const request=randomGeneration,at=this.index,playGeneration=resourceState.generation
+     if(ended){resourceState.wantPlay=false;this.playing=false;this.loading=false;this.media()}
      return this.refillRandom().then(()=>{
-       if(request!==randomGeneration||playGeneration!==generation||this.index!==at)return
+       if(request!==randomGeneration||playGeneration!==resourceState.generation||this.index!==at)return
        const next=this.shuffleCandidate();if(next>=0)ended?this.select(next,false,false):this.manualSwitch(()=>this.select(next,false,true))
        else {fade.cancel();if(ended){newListening(null);checkpoint(this)}this.error='暂无可补充的曲目，请重试下一首。'}
      })
    }
-   if(ended){wantPlay=false;newListening(null);this.playing=false;this.loading=false;checkpoint(this)}else {if(!wantPlay&&!audio.paused)audio.pause();fade.cancel()}
+   if(ended){resourceState.wantPlay=false;newListening(null);this.playing=false;this.loading=false;checkpoint(this)}else {if(!resourceState.wantPlay&&!audio.paused)audio.pause();fade.cancel()}
  },
  prev(transition=true){if(this.position>3){this.seek(0);return}if(transition)return this.manualSwitch(()=>this.prev(false));const i=previousQueueIndex(this);if(i>=0)this.select(i);else this.seek(0)},
  cycleRepeat(){cycleQueueRepeat(this);this.schedulePrefetch();checkpoint(this)},
@@ -266,12 +247,12 @@ export const usePlayer=defineStore('player',{
    if(i<0||i>=this.queue.length)return
    rememberRandom(this,this.queue[i].id)
    remapQueueRemoval(this,i)
-   if(i===this.index){generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();removeQueueEntry(this,i);this.position=0;this.duration=0;this.playing=false;this.loading=false}else removeQueueEntry(this,i)
+   if(i===this.index){resourceState.generation++;resourceState.preparing=false;resourceState.pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;stopListening();newListening(null);pauseForChange();audio.removeAttribute('src');audio.load();removeQueueEntry(this,i);this.position=0;this.duration=0;this.playing=false;this.loading=false}else removeQueueEntry(this,i)
    if(!this.queue.length)this.clearRandomSource()
    this.shuffleNext=[];saveQueue(this);this.schedulePrefetch();this.refillRandom()
  },
  move(i,d){if(moveQueueEntry(this,i,d)){this.schedulePrefetch();saveQueue(this)}},
- reset(){this.clearRandomSource();wantPlay=false;generation++;preparing=false;pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
+ reset(){this.clearRandomSource();resourceState.wantPlay=false;resourceState.generation++;resourceState.preparing=false;resourceState.pendingSeek=null;source?.cancelPrefetch?.();releaseResource(this.resource);this.resource=null;this.preparation='';this.resourceError=null;this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];stopListening();newListening(null);source?.listening?.reset();pauseForChange();audio.removeAttribute('src');audio.load();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
  media(){publishMediaSession(navigator,this,source)}
  }
 })
