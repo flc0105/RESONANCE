@@ -1,3 +1,9 @@
+## v0.1.294
+
+- 将 Album Organizer 和 Online Metadata Manager 的四项专用查询迁回所属扩展 Repository，保留 SQL 及事务语义。
+- 修正核心 SQL 架构守卫对普通业务 execute 的误判，增加核心禁止依赖可选扩展的检查及物理移除扩展后的标准 HTTP 回归测试。
+- 不修改播放统计、播放链路、扫描策略、前端、数据库 Schema 或依赖。
+
 ## v0.1.293
 
 - 曲库设置、扫描、转码与波形服务显式注入依赖，收窄九个 Controller 的依赖边界。
