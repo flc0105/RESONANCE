@@ -3,7 +3,7 @@ from backend.library.tracks import repository as tracks_repo
 import json
 from backend.core.identity import ident
 from backend.library.artists.rules import ArtistRules, name_key, parse_artist_id
-from backend.library.artists.schema import ARTIST_SCHEMA
+from backend.library.artists.schema import initialize
 from backend.library.artists import repository as repo
 
 class ArtistIndex:
@@ -11,7 +11,7 @@ class ArtistIndex:
         self.database = database
         self.rules = rules
         with database.connect() as c:
-            c.executescript(ARTIST_SCHEMA)
+            initialize(c)
             # Rebuild from the authoritative settings at startup, including interrupted saves.
             self.rebuild(c, rules)
 

@@ -2,7 +2,7 @@
 from flask import Blueprint, request, abort, Response, session
 
 
-def create_blueprint(lib, credentials, bearer):
+def create_blueprint(events_service, credentials, bearer):
     bp = Blueprint('events', __name__)
 
     @bp.get('/api/events')
@@ -11,7 +11,7 @@ def create_blueprint(lib, credentials, bearer):
         external=bearer(); revision=session.get('auth')
         # The initial request is guarded normally; revalidate long-lived cookie
         # streams when sending events or heartbeats, including password changes.
-        sub=lib.events.subscribe()
+        sub=events_service.subscribe()
         if sub is None: abort(503,description='Event connection limit reached')
         def generate():
             try:

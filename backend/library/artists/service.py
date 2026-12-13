@@ -28,22 +28,15 @@ class ArtistService:
             artist=self.artwork.decorate(rows,hero=True)[0]
             artist['presentation']=presentation
             artist['aliases']=self.artists.rules.aliases_for(artist['name'])
-            main='SELECT t.album_id FROM primary_track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
-            guest='SELECT t.album_id FROM track_artists m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
-            if composer:
-                main='SELECT t.album_id FROM track_composers m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
-            primary=self.albums.album_page(c,'available=1 AND album_id IN ('+main+')',[identity])['items']
+            primary=self.albums.album_page(c,artist_id=identity,artist_scope='composer' if composer else 'primary')['items']
             if not composer and primary:
-                release_types=dict(repo.release_types(c,main,identity))
+                release_types=dict(repo.release_types(c,identity))
                 for album in primary: album['release_type']=release_types.get(album['id'])
-            appearances=[] if composer else self.albums.album_page(c,'available=1 AND album_id IN ('+guest+') AND album_id NOT IN ('+main+')',[identity,identity])['items']
+            appearances=[] if composer else self.albums.album_page(c,artist_id=identity,artist_scope='appearance')['items']
             # Detail playback and track links still use Track Artist, not discovery scope.
-            membership='track_composers' if composer else 'track_artists'
-            track_where=f'available=1 AND id IN (SELECT track_id FROM {membership} WHERE artist_id=?)'
-            artist['count']=repo.count_tracks(c,track_where,identity)
-            where=track_where+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
-            favorite_count=repo.count_favorites(c,where,identity)
-            favorites=repo.favorites(c,where,identity)
+            artist['count']=repo.count_tracks(c,identity,composer)
+            favorite_count=repo.count_favorites(c,identity,composer)
+            favorites=repo.favorites(c,identity,composer)
             return dict(artist=artist,primary=primary,appearances=appearances,favorites=self.tracks.public_tracks(c,favorites),favorite_count=favorite_count)
 
 

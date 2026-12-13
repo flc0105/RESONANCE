@@ -8,16 +8,20 @@ from backend.library.tracks.indexing import scan_stamp
 
 
 class LibraryScanner:
-    def __init__(self, library):
-        self.library = library
+    def __init__(self, database, settings, indexer, lock, events):
+        self.database = database
+        self.settings = settings
+        self.indexer = indexer
+        self.lock = lock
+        self.events = events
         self.status_lock = threading.Lock()
         self.status = dict(running=False, processed=0, indexed=0, errors=[], error_count=0, message='Ready')
-        self.library.events.publish(**{'scan.state': self.status})
+        self.events.publish(**{'scan.state': self.status})
 
     def _update(self, **v):
         with self.status_lock:
             self.status.update(v)
-            self.library.events.publish(**{'scan.state': self.status})
+            self.events.publish(**{'scan.state': self.status})
 
     def _error(self,msg):
         with self.status_lock:
@@ -30,10 +34,10 @@ class LibraryScanner:
     def scan_targets(self, root=None, folder=None):
         if root is None:
             if folder is not None: raise ValueError('Folder requires a library root')
-            return [(r, '', Path(r['path'])) for r in self.library.settings.roots()]
+            return [(r, '', Path(r['path'])) for r in self.settings.roots()]
         if not isinstance(root, str) or not root: raise ValueError('Invalid library root')
         if folder is not None and not isinstance(folder, str): raise ValueError('Invalid folder')
-        r=self.library.settings.get_root(root); base=Path(r['path']); rel=Path(folder or '')
+        r=self.settings.get_root(root); base=Path(r['path']); rel=Path(folder or '')
         if rel.is_absolute() or '..' in rel.parts or hidden_media_path(rel): raise ValueError('Invalid path')
         if not rel.parts: return [(r, '', base)]
         target=safe_path(base, rel)
@@ -43,11 +47,11 @@ class LibraryScanner:
         return [(r, rel.as_posix()+'/', base/rel)]
 
     def start_scan(self, force=False, root=None, folder=None):
-        if not self.library.lock.acquire(blocking=False): return False
+        if not self.lock.acquire(blocking=False): return False
         try:
             if root is not None or folder is not None: self.scan_targets(root,folder)
         except Exception:
-            self.library.lock.release(); raise
+            self.lock.release(); raise
         self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         try:
             threading.Thread(target=self.scan,args=(force,True,root,folder),daemon=True).start()
@@ -60,28 +64,28 @@ class LibraryScanner:
         # state with the next scan's initial state. All index commits are done.
         with self.status_lock:
             self.status.update(running=False, message=message)
-            self.library.lock.release()
-            self.library.events.publish(**{'scan.state': self.status, 'library.changed': self.status})
+            self.lock.release()
+            self.events.publish(**{'scan.state': self.status, 'library.changed': self.status})
 
     def scan(self, force=False, locked=False, root=None, folder=None):
         if not locked:
-            self.library.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
+            self.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         message='Scan failed'
         try:
             targets=self.scan_targets(root,folder)
             if root is None:
                 ids=[r['id'] for r,_,_ in targets]
-                with self.library.database.connect() as c:
+                with self.database.connect() as c:
                     repo.mark_removed_roots(c, ids)
             processed=indexed=0
-            priority=self.library.settings.config()['artwork']['priority']; artwork_memo={}
+            priority=self.settings.config()['artwork']['priority']; artwork_memo={}
             for r,prefix,target in targets:
                 base=Path(r['path']); seen=set(); walk_errors=[]
                 if not r['online']:
                     if not prefix:
-                        with self.library.database.connect() as c: repo.mark_root_offline(c, r['id'])
+                        with self.database.connect() as c: repo.mark_root_offline(c, r['id'])
                     self._error(f"Offline: {r['name']}"); continue
-                with self.library.database.connect() as c: old=repo.scan_snapshot(c, r['id'], prefix)
+                with self.database.connect() as c: old=repo.scan_snapshot(c, r['id'], prefix)
                 # If the mounted root or target is replaced during traversal, do not
                 # infer missing files from the incomplete directory snapshot.
                 def directory_identity(path):
@@ -90,7 +94,7 @@ class LibraryScanner:
                     identity=(directory_identity(base),directory_identity(target))
                 except OSError as e:
                     self._error(e); continue
-                with self.library.database.connect() as c:
+                with self.database.connect() as c:
                     for entry in self.scan_files(target,walk_errors):
                         p=Path(entry.path); rel=p.relative_to(base).as_posix(); seen.add(rel); processed+=1
                         prev=old.get(rel)
@@ -99,8 +103,8 @@ class LibraryScanner:
                             if not force and prev and st.st_size==prev['size'] and st.st_mtime_ns==prev['mtime'] and stamp==prev['index_stamp']:
                                 if not prev['available']: repo.set_available(c, r['id'], rel, 1)
                             else:
-                                t=self.library.indexer.read_track(p,r,rel,st,priority,stamp,artwork_memo)
-                                self.library.indexer.index_track(c,t); indexed+=1
+                                t=self.indexer.read_track(p,r,rel,st,priority,stamp,artwork_memo)
+                                self.indexer.index_track(c,t); indexed+=1
                         except Exception as e:
                             self._error(f'{rel}: {e}')
                             if prev and prev['available']: repo.set_available(c, r['id'], rel, 0)

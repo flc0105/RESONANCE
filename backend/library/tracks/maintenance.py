@@ -57,16 +57,11 @@ class TrackMaintenance:
 
     def unavailable_tracks(self, q='', limit=50, offset=0, personal='all'):
         if personal not in ('all','personal','empty'): raise ValueError('Invalid personal data filter')
-        present='tracks.id IN ('+references.unavailable_personal_ids_sql()+')'
-        where='available=0'; args=[]
-        if q:
-            where+=" AND instr(search,?)>0"; args.append(norm(q))
         with self.database.connect() as c:
             c.execute('BEGIN')
-            counts=repo.unavailable_counts(c, where, args, present)
-            if personal!='all': where+=' AND '+('NOT ' if personal=='empty' else '')+'('+present+')'
+            counts=repo.unavailable_counts(c, q)
             total=counts['total'] if personal=='all' else counts['personal'] if personal=='personal' else counts['total']-counts['personal']
-            rows=repo.unavailable_page(c, where, args, present, limit, offset)
+            rows=repo.unavailable_page(c, q, personal, limit, offset)
             items=self.tracks.public_tracks(c,rows)
         reasons=self._unavailable_reasons(rows)
         return {'items':[dict(r,has_personal_data=bool(r['has_personal_data']),unavailable_reason=reasons[r['id']]) for r in items],
@@ -77,9 +72,7 @@ class TrackMaintenance:
             raise ValueError('Invalid track selection')
         if type(safe_only) is not bool or (ids is None and not safe_only): raise ValueError('Invalid removal scope')
         selected=set(ids) if ids is not None else None
-        present='tracks.id IN ('+references.unavailable_personal_ids_sql()+')'
-        track_present='tracks.id IN ('+references.personal_track_ids_sql()+')'
-        rows=[r for r in repo.unavailable_candidates(c, present, track_present) if selected is None or r['id'] in selected]
+        rows=[r for r in repo.unavailable_candidates(c) if selected is None or r['id'] in selected]
         if selected is not None and selected!={r['id'] for r in rows}: raise ValueError('曲目状态已变化，请重新选择')
         reasons=self._unavailable_reasons(rows)
         eligible=[r for r in rows if not safe_only or reasons[r['id']] in ('missing','removed')]

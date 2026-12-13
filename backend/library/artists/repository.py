@@ -1,19 +1,31 @@
 """Artist identity, membership and detail persistence on caller-owned connections."""
 from backend.library.artists.rules import parse_artist_id
 from backend.library.tracks.repository import RELATED_COUNT
+from backend.library.albums.repository import artist_album_ids
 
-def release_types(c,main,identity):
-    return c.execute(
-                    "SELECT album_id,json_extract(meta,'$.release_type') FROM album_meta WHERE album_id IN ("+main+')',(identity,))
+def release_types(c,identity):
+    return c.execute("SELECT album_id,json_extract(meta,'$.release_type') FROM album_meta WHERE album_id IN ("+artist_album_ids('primary')+')',(identity,))
 
-def count_tracks(c,track_where,identity):
-    return c.execute('SELECT count(*) FROM tracks WHERE '+track_where,(identity,)).fetchone()[0]
 
-def count_favorites(c,where,identity):
-    return c.execute('SELECT count(*) FROM tracks WHERE '+where,(identity,)).fetchone()[0]
+def _track_membership(composer):
+    membership='track_composers' if composer else 'track_artists'
+    return f'available=1 AND id IN (SELECT track_id FROM {membership} WHERE artist_id=?)'
 
-def favorites(c,where,identity):
-    return c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+where+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
+
+def count_tracks(c,identity,composer):
+    return c.execute('SELECT count(*) FROM tracks WHERE '+_track_membership(composer),(identity,)).fetchone()[0]
+
+
+def _favorite_membership(composer):
+    return _track_membership(composer)+' AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id)'
+
+
+def count_favorites(c,identity,composer):
+    return c.execute('SELECT count(*) FROM tracks WHERE '+_favorite_membership(composer),(identity,)).fetchone()[0]
+
+
+def favorites(c,identity,composer):
+    return c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+_favorite_membership(composer)+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
 
 
 def get_identity(c,identity):
@@ -82,11 +94,6 @@ def merge_identity(c, row):
     presentation = presentation_row(c, aid)
     result['presentation'] = dict(presentation) if presentation else None
     return result
-
-def member_match(table):
-    # Membership table names are internal constants at the call sites.
-    return f'''EXISTS (SELECT 1 FROM {table} m JOIN artists a ON a.id=m.artist_id
-        WHERE m.track_id=tracks.id AND artist_search_rank(a.name)<5)'''
 
 def credit_members(c, table, batch):
     placeholders = ','.join('?' for _ in batch)

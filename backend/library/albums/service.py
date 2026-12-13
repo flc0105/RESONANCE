@@ -1,6 +1,6 @@
 """Album listing, year and artist credit projections."""
 from backend.library.albums import repository as repo
-from backend.library.search_filter import metadata_search_filter
+from backend.core.text import norm
 
 
 class AlbumService:
@@ -8,12 +8,11 @@ class AlbumService:
         self.database=database
         self.artists=artists
 
-    def album_page(self,c,where,args,limit=None,offset=0,sort=''):
-        orders={'':'albumartist COLLATE NOCASE,album COLLATE NOCASE,id','album':'album COLLATE NOCASE,albumartist COLLATE NOCASE,id',
-                'recent':'added_at DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,id'}
-        if sort not in orders: raise ValueError('Invalid album sort')
-        total=repo.count(c,where,args)
-        rows=repo.page(c,where,args,orders,sort,limit,offset)
+    def album_page(self,c,*,album_id=None,album_ids=None,artist_id=None,artist_scope='primary',genre=None,
+                   favorite=False,q='',limit=None,offset=0,sort=''):
+        if q: self.artists.register_search(c,norm(q.strip() or q),norm)
+        total,rows=repo.listing(c,album_id=album_id,album_ids=album_ids,artist_id=artist_id,
+            artist_scope=artist_scope,genre=genre,favorite=favorite,q=q,limit=limit,offset=offset,sort=sort)
         # Include all tracks of each displayed album, not just search matches.
         ids=[row['id'] for row in rows]; years={}
         credits={}
@@ -30,9 +29,4 @@ class AlbumService:
     def albums(self,q='',limit=100,offset=0,sort='',favorite=False):
         with self.database.connect() as c:
             c.execute('BEGIN')
-            where='available=1'; args=[]
-            if favorite: where+=' AND EXISTS (SELECT 1 FROM album_favorites f WHERE f.album_id=tracks.album_id)'
-            if q:
-                clause,pattern=metadata_search_filter(self.artists,c,q)
-                where+=' AND '+clause; args.append(pattern)
-            return self.album_page(c,where,args,limit,offset,sort=sort)
+            return self.album_page(c,q=q,favorite=favorite,limit=limit,offset=offset,sort=sort)
