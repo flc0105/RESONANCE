@@ -1,5 +1,6 @@
 import * as browserMedia from '../frontend/src/features/playback/browser-media.js'
-import * as queueOrder from '../frontend/src/features/playback/queue-order.js'
+import * as queueState from '../frontend/src/features/playback/queue-state.js'
+import * as rollingQueue from '../frontend/src/features/playback/rolling-queue.js'
 // Exercise the actual store action code with a controlled media element/API.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -27,7 +28,7 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
- const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueOrder),...Object.keys(browserMedia),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createOutputDiagnostics','createPlaybackFade','FADE_MS',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueOrder),...Object.values(browserMedia),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,()=>createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)}),createPlaybackFade,FADE_MS)
+ const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),...Object.keys(browserMedia),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createOutputDiagnostics','createPlaybackFade','FADE_MS',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),...Object.values(browserMedia),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,()=>createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)}),createPlaybackFade,FADE_MS)
  const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}

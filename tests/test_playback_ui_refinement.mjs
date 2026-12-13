@@ -25,14 +25,14 @@ test('release grouping preference survives remount, unsupported storage and empt
  assert.equal(readReleaseGrouping(null),false);assert.equal(readReleaseGrouping(denied),false);assert.doesNotThrow(()=>saveReleaseGrouping(denied,true))
 })
 
-test('sidebar empty views fill remaining space and large waveform alone loses 10% height',async()=>{
+test('sidebar empty views fill remaining space and large waveform alone is 60px',async()=>{
  const css=await src('shared/styles/runtime.css'),seek=await src('features/playback/components/SeekBar.vue')
  assert.match(css,/\.rightbar\.both-empty \.right-lower\{flex:1 1 0;/)
  assert.match(css,/\.rightbar\.both-empty \.right-queue-scroll,\.live-app \.rightbar\.both-empty \.sidebar-lyrics\{flex:1 1 0;min-height:80px;overflow:auto\}/)
  assert.match(css,/\.right-queue-scroll:has\(> \.right-empty-state\)\{display:flex;flex-direction:column\}/)
  assert.match(css,/\.right-empty-state\{display:flex;flex-direction:column;align-items:center;justify-content:center;[^}]*flex:1 0 auto;/)
  assert.doesNotMatch(css,/\.rightbar\.both-empty \.right-empty-state\{height:/)
- assert.match(seek,/\.wave-seek\{[^}]*height:28px/);assert.match(seek,/\.wave-seek-large\{height:61\.2px\}/)
+ assert.match(seek,/\.wave-seek\{[^}]*height:28px/);assert.match(seek,/\.wave-seek-large\{height:60px\}/)
  const view=await src('features/playback/PlaybackView.vue'),now=await src('features/playback/components/NowPlayingPanel.vue')
  assert.match(view,/<NowPlayingPanel[^>]*@toggle-cover="toggleArtistCover" @play="playInspected" @playlist="l.choose\(\[t\]\)"/)
  assert.match(now,/<SeekBar large\/><PlayerControls large\/>/);assert.doesNotMatch(now,/usePlayer\(|useLibrary\(|new Audio\(/)
