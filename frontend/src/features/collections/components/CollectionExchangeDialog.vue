@@ -4,7 +4,7 @@ import {FileJson,FileMusic,Download,CheckCircle2,AlertCircle,XCircle} from 'luci
 import UiDialog from '../../../shared/ui/UiDialog.vue'
 import UiSelect from '../../../shared/ui/UiSelect.vue'
 import UiFilePicker from '../../../shared/ui/UiFilePicker.vue'
-import {api,query,quality} from '../../../core/http/api.js'
+import {api,query} from '../../../core/http/api.js';import {quality} from '../../../shared/format/media.js'
 import {importFormat,initialSelections,selectedTracks,downloadCollection} from '../collection-exchange.js'
 const props=defineProps({action:{type:String,required:true},target:{type:String,required:true},playlistId:Number,name:String,count:Number,sort:String})
 const emit=defineEmits(['close','done'])

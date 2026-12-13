@@ -1,3 +1,4 @@
+import {readFeatureSource} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -63,7 +64,7 @@ test('full cache fetches complete current file, handles error fallback, clearing
  }finally{globalThis.fetch=original}
 })
 test('same player and existing playback UI are the only playback implementations; shell builds original index',async()=>{
- const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
+ const src=readFeatureSource
  const main=await src('app/router.js'),bootstrap=await src('features/offline/bootstrap.js'),view=await src('features/offline/DownloadsView.vue'),build=await src('features/offline/build.mjs'),player=await src('features/playback/player.js')
  assert.match(main,/component:PlaybackView/);assert.match(bootstrap,/createMemoryHistory/);assert.match(bootstrap,/offlinePaths.includes/);assert.doesNotMatch(player,/isOffline|features\/offline|IndexedDB/);assert.match(view,/usePlayer\(\)/);assert.match(view,/p.playList\(/);assert.doesNotMatch(view,/new Audio|<audio|timeupdate|currentTime|mediaSession/);assert.match(build,/new URL\('\.\.\/\.\.\/\.\.\/'/);assert.equal((player.match(/new Audio\(/g)||[]).length,1)
 })
@@ -117,7 +118,7 @@ test('quota stops pending writes and sign-out aborts the active transfer',async(
  await jobs.request([track('c'),track('d')]);await submit(jobs);assert.equal(calls.length,2);deny();jobs.reset();assert.equal(calls[1].signal.aborted,true);await wait(0);assert.equal(state.dialog,null);assert.deepEqual(state.jobs,[]);assert.equal(jobs.busy(),false);await assert.rejects(jobs.request([track('e')]),/连接音乐库/);assert.equal(calls.length,2)
 })
 test('both track menus use the same status component and the dialog reuses shared UI without progress',async()=>{
- const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
+ const src=readFeatureSource
  const table=await src('features/library/components/TrackTable.vue'),folders=await src('features/folders/FoldersView.vue'),app=await src('app/App.vue'),manager=await src('features/offline/DownloadsView.vue'),dialog=await src('features/offline/DownloadDialog.vue'),menu=await src('features/offline/DownloadMenuItem.vue'),select=await src('shared/ui/UiSelect.vue'),toast=await src('shared/ui/UiToast.vue')
  assert.match(table,/<DownloadMenuItem/);assert.match(folders,/<DownloadMenuItem/);assert.match(menu,/downloads.status/);assert.match(menu,/已下载/);assert.match(menu,/下载队列中/);assert.doesNotMatch(table,/path:'\/downloads',query:/)
  assert.match(app,/<DownloadDialog v-if="DownloadDialog"\/>/);assert.match(app,/<UiToast/);assert.match(await src('features/offline/app-session.js'),/downloads\.reset\(\)/);assert.match(toast,/<RouterLink/)
@@ -147,7 +148,7 @@ test('production shell keeps the root document and remounts shared routes withou
 
 
 test('shell refresh is explicit; no automatic login prefetch or obsolete URL rewrite',async()=>{
- const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
+ const src=readFeatureSource
  const app=await src('app/App.vue'),main=await src('main.js'),settings=await src('features/offline/CacheSettings.vue'),offline=await src('features/offline/state.js')
  assert.doesNotMatch(app,/warmShell/);assert.doesNotMatch(main,/location.hash.slice\(1\)/);assert.doesNotMatch(offline,/beforeNavigate/)
  assert.match(settings,/if\(await warmShell\(\)\)/);assert.match(settings,/if\(location.pathname==='\/'\)location.reload\(\);else location.replace\('\/'\)/);assert.doesNotMatch(settings,/history.replaceState/)
@@ -155,7 +156,7 @@ test('shell refresh is explicit; no automatic login prefetch or obsolete URL rew
 
 
 test('browser cache labels distinguish file downloads and mode toggle reuses the header icon button',async()=>{
- const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
+ const src=readFeatureSource
  for(const file of ['features/offline/DownloadMenuItem.vue','features/offline/DownloadDialog.vue','features/folders/FoldersView.vue','features/library/LibraryView.vue','features/collections/PlaylistsView.vue']){const text=await src(file);assert.match(text,/缓存到浏览器/);assert.doesNotMatch(text,/下载到浏览器/)}
  const folders=await src('features/folders/FoldersView.vue'),app=await src('app/shell/ShellHeader.vue')
  assert.match(folders,/<a v-if="menu.track&&menu.track.available!==0"[^>]+download[^>]*><Download class="ic"\/>下载<\/a>/)

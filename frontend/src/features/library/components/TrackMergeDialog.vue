@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {ArrowLeft,ArrowRight,Search,Check,Music2,Trash2} from 'lucide-vue-next'
-import {api,query,quality,time} from '../../../core/http/api'
+import {api,query} from '../../../core/http/api';import {quality,time} from '../../../shared/format/media.js'
 import {useLibrary} from '../library'
 import UiDialog from '../../../shared/ui/UiDialog.vue'
 import Cover from './Cover.vue'

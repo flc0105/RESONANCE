@@ -1,14 +1,15 @@
+import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {query} from '../frontend/src/core/http/api.js'
 import {fetchLibraryPages} from '../frontend/src/features/library/library-position.js'
 import * as search from '../frontend/src/features/search/global-search.js'
-const viewText=await readFile(new URL('../frontend/src/features/search/SearchView.vue',import.meta.url),'utf8')
+const viewText=await readFeatureSource('features/search/SearchView.vue')
 const appText=await readFile(new URL('../frontend/src/app/shell/search-state.js',import.meta.url),'utf8')
 const headerText=await readFile(new URL('../frontend/src/app/shell/ShellHeader.vue',import.meta.url),'utf8')
 const mainText=await readFile(new URL('../frontend/src/app/router.js',import.meta.url),'utf8')
-const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const script=featureScript
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 const results={artists:9,albums:24,tracks:137}
@@ -75,7 +76,7 @@ test('search cards use the library album grid in every category and frameless ar
 
 // Mobile artists are rows in both tabs; album geometry and shared ArtistCard stay intact.
 test('mobile search artist layout places the circular avatar beside its text',()=>{
- const mobile=viewText.split('@media(max-width:740px)')[1]
+ const mobile=viewText.match(/<style scoped>([\s\S]*?)<\/style>/)[1].split('@media(max-width:740px)')[1]
  assert.ok(mobile)
  assert.match(mobile,/\.search-artist-grid\{grid-template-columns:minmax\(0,1fr\);gap:12px\}/)
  assert.match(mobile,/\.search-artist-grid :deep\(\.artist-card\)\{display:grid;grid-template-columns:64px minmax\(0,1fr\)/)

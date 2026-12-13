@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,onMounted,onBeforeUnmount} from 'vue'
-import {usePlayer} from '../player';import {time} from '../../../core/http/api'
+import {usePlayer} from '../player';import {time} from '../../../shared/format/media.js'
 import {getWorkspace} from '../../../app/workspace'
 import {seekBarStyle,useWaveform,waveformPath,compactWaveformPath} from '../waveform'
 const p=usePlayer(),props=defineProps({large:Boolean})

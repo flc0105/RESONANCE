@@ -1,3 +1,4 @@
+import {readFeatureSource} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -13,7 +14,7 @@ test('playlist sort and filter do not mutate the stored manual order',()=>{
  assert.deepEqual(ids(saved),['a','b','c'])
 })
 test('playlist and folder entry points preserve original actions and cache scope',async()=>{
- const src=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
+ const src=readFeatureSource
  const playlist=await src('features/collections/PlaylistsView.vue'),folder=await src('features/folders/FoldersView.vue'),node=await src('features/folders/components/FolderNode.vue')
  assert.match(playlist,/label:'自定义顺序'/)
  assert.match(playlist,/p.playList\(visible,0,false\)/)

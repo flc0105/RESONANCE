@@ -1,9 +1,10 @@
+import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fetchLibraryPages} from '../frontend/src/features/library/library-position.js'
-const file=await readFile(new URL('../frontend/src/features/home/HomeView.vue',import.meta.url),'utf8')
-const setup=file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+const file=await readFeatureSource('features/home/HomeView.vue')
+const setup=featureScript(file)
 function fixture(){
   const requests=[],played=[],watches=[],route={query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
   const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playTrack(items){if(this.current?.id===items[0]?.id)played.push('pause');else played.push(items)},toggle:()=>played.push('pause')}

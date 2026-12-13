@@ -3,7 +3,7 @@ import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Search,RefreshCw,ArrowLeft,Check,Download} from 'lucide-vue-next'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
-import {time} from '../../core/http/api'
+import {time} from '../../shared/format/media.js'
 import {dispatch} from '../dispatch.js'
 import {ID} from './index.js'
 const props=defineProps({context:{type:Object,required:true}})

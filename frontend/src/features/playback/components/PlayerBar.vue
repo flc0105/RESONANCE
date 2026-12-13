@@ -1,7 +1,7 @@
 <script setup>
 import ArtistCredit from '../../library/components/ArtistCredit.vue'
 import {Play,Pause,SkipForward,AudioLines,ListMusic,MicVocal,Volume2} from 'lucide-vue-next'
-import {usePlayer} from '../player';import QualitySelector from './QualitySelector.vue';import {streamLabel} from '../stream-quality';import {quality} from '../../../core/http/api';import Cover from '../../library/components/Cover.vue';import PlayerControls from './PlayerControls.vue';import SeekBar from './SeekBar.vue';import IconButton from '../../../shared/ui/IconButton.vue'
+import {usePlayer} from '../player';import QualitySelector from './QualitySelector.vue';import {streamLabel} from '../stream-quality';import {quality} from '../../../shared/format/media.js';import Cover from '../../library/components/Cover.vue';import PlayerControls from './PlayerControls.vue';import SeekBar from './SeekBar.vue';import IconButton from '../../../shared/ui/IconButton.vue'
 import {useRoute} from 'vue-router'
 import {replacePlaybackLink} from '../playback-context'
 const p=usePlayer(),r=useRoute()

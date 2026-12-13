@@ -1,4 +1,4 @@
-import {time} from '../../core/http/api.js'
+import {time} from '../../shared/format/media.js'
 import {fileSize} from './stream-quality.js'
 
 // Prefer the original date tags, preserving the complete value rather than only its year.
