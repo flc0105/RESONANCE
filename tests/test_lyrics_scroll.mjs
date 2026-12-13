@@ -219,7 +219,7 @@ test('right pane drag preserves divider height across compact layout and reverse
  s.keyPaneResize({key:'Home',preventDefault(){}});assert.equal(s.paneHeight.value,64);s.keyPaneResize({key:'ArrowDown',preventDefault(){}});assert.equal(s.paneHeight.value,80);s.keyPaneResize({key:'End',preventDefault(){}});assert.equal(s.paneHeight.value,null)
  assert.doesNotMatch(code,/localStorage|sessionStorage|browserStorage/);assert.match(app,/class="right-pane-splitter"[^>]*@lostpointercapture="stopPaneResize"/);assert.match(css,/var\(--right-identity-height\)/);assert.doesNotMatch(css,/right-pane-splitter::after/)
  assert.match(css,/\.rightbar\.compact-identity \.right-identity\{flex-direction:row;align-items:center;gap:10px\}/);assert.match(css,/@container \(max-height:440px\)\{[\s\S]*?flex-direction:row/);assert.match(css,/@container \(max-height:230px\)/)
- assert.match(app,/<QueueSummary :remaining=/);assert.match(source,/<QueueSummary :remaining=/)
+ assert.match(app,/<QueueSummary :remaining=/);assert.match(source,/<PlaybackQueuePanel /);assert.match(readFileSync(new URL('../frontend/src/features/playback/components/PlaybackQueuePanel.vue',import.meta.url),'utf8'),/<QueueSummary :remaining=/)
 })
 
 test('sidebar-only lyric spacing and inactive opacity preserve the full lyrics layout',()=>{

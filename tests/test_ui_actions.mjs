@@ -43,7 +43,7 @@ test('download actions preserve offline-only playback, confirmation, selection a
 })
 
 test('UI entry points retain playlist operations and distinguish stale references',async()=>{
-  const playlist=await src('features/collections/PlaylistsView.vue'),track=await src('features/library/components/TrackTable.vue'),favorites=await src('features/library/LibraryView.vue'),signal=await src('features/playback/PlaybackView.vue'),downloads=await src('features/offline/DownloadsView.vue')
+  const playlist=await src('features/collections/PlaylistsView.vue'),track=await src('features/library/components/TrackTable.vue'),favorites=await src('features/library/LibraryView.vue'),signal=await src('features/playback/components/SignalPathPanel.vue'),downloads=await src('features/offline/DownloadsView.vue')
   assert.match(playlist,/<UiActionMenu outlined :items="actions"/);for(const key of ['queue','cache','edit','delete'])assert.match(playlist,new RegExp("key:'"+key+"'"));assert.doesNotMatch(playlist,/class="hero-actions playlist-actions"/)
   assert.match(track,/v-if="t.available!==0&&t.related_count>0"/);assert.match(track,/v-if="menu.t.available===0&&menu.t.related_count>0"/);assert.match(track,/openAvailableVersions/)
   assert.doesNotMatch(favorites,/自动汇总已收藏曲目/);assert.match(signal,/step\[1\]==='OUTPUT'&&isCurrent/);assert.equal((signal.match(/刷新输出设备/g)||[]).length,1)
@@ -80,7 +80,7 @@ test('track info and lyric menus use current track and respect offline and avail
   t.value={id:'b',codec:'FLAC',available:0};assert.ok(!state.infoActions.value.some(x=>x.key==='flac_manager:track'));state.infoAction('flac_manager:track');assert.equal(calls.length,offline?0:3)
   t.value={id:'c',codec:'AAC',available:1};assert.ok(!state.infoActions.value.some(x=>x.key==='flac_manager:track'))
  }
- const info=text.slice(text.indexOf("mode==='info'&&t"),text.indexOf("mode==='signal'&&t"));assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.doesNotMatch(info,/<TrackCollectionActions|管理 FLAC<\/RouterLink>/)
+ const info=await src('features/playback/components/TrackInfoPanel.vue');assert.match(text,/<TrackInfoPanel[^>]*:info-actions="infoActions"[^>]*@select="infoAction"/);assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.doesNotMatch(info,/<TrackCollectionActions|管理 FLAC<\/RouterLink>/)
 })
 
 test('blur preference defaults off, persists and enables the four playback layouts',async()=>{
@@ -90,7 +90,7 @@ test('blur preference defaults off, persists and enables the four playback layou
  const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}
  const init=()=>new Function('ref','watch','localStorage',preference+'\nreturn coverBlur')(ref,(_,fn)=>save=fn,storage)
  assert.equal(init().value,false);save(true);assert.equal(init().value,true);save(false);assert.equal(init().value,false)
- assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal((view.match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,4)
+ assert.match(settings,/label="封面模糊背景"[\s\S]*v-model="coverBlur"/);assert.equal(((view+await src('features/playback/components/TrackCreditsPanel.vue')).match(/<PlaybackBackdrop v-if="coverBlur&&t.cover"/g)||[]).length,4)
  assert.match(backdrop,/<Cover :cover="cover" alt=""/);assert.match(backdrop,/pointer-events:none/);assert.match(backdrop,/object-fit:cover/);assert.match(backdrop,/transform:translate/);assert.match(backdrop,/blur\(32px\)/);assert.match(backdrop,/\.cover-empty\)\{display:none/)
 })
 
@@ -119,7 +119,7 @@ test('lyrics extension preserves mobile menu and desktop trigger, and scopes res
  assert.match(dialog,/onMounted\(start\)/);assert.match(dialog,/onBeforeUnmount\(\(\)=>\{serial\+\+;controller.abort\(\)\}\)/)
  assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
  const view=await src('features/playback/PlaybackView.vue'),menu=await src('shared/ui/UiActionMenu.vue')
- assert.match(view,/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
+ assert.match(await src('features/playback/components/TrackInfoPanel.vue'),/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
  assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('features/playback/components/PlaybackBackdrop.vue'),/width:max\(112%,calc\(100% \+ 128px\)\)/)
 })
 
@@ -152,7 +152,7 @@ test('page counts share the title row and English captions follow the page type'
  assert.match(library,/<h1>{{heading}}<\/h1><span v-if="!busy\|\|total" class="track-heading-count">{{total}} {{headingUnit}}/);assert.doesNotMatch(library,/YOUR MUSIC COLLECTION|{{total}} 项/)
  assert.match(folders,/<h1>文件目录<\/h1><span v-if="root&&\(allSearch\?\(!pendingCount\|\|count\):!busy&&!err\)" class="track-heading-count">{{count}} 项/);assert.doesNotMatch(folders,/class="folder-count"/)
  assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
- assert.match(playback,/<h1>播放队列<\/h1><span class="track-heading-count">{{p.queue.length}} 首/)
+ assert.match(playback,/<PlaybackQueuePanel :queue-length="p.queue.length"/);assert.match(await src('features/playback/components/PlaybackQueuePanel.vue'),/<h1>播放队列<\/h1><span class="track-heading-count">{{queueLength}} 首/)
  assert.match(await src('features/settings/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('app/MenuView.vue'),/class="eyebrow">MORE/)
  const tools=await src('features/playback/components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:var\(--media-glass-bg\)/);assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(await src('shared/styles/ui.css'),/--media-glass-bg:rgba\(25,31,38,\.32\)/)
 })

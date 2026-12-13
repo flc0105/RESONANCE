@@ -140,13 +140,13 @@ test('five real nodes use selected resource only, color conversion and actual pl
  player.browser.playError=true;assert.equal(describeSignalPath(ctx)[3].tone,'error')
 })
 test('Signal Path retains refresh button and engine, removes debug text without probing on open',()=>{
- const view=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
- assert.match(view,/@click="p.refreshOutput\(\)"/)
- assert.doesNotMatch(view,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
+ const view=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),panel=readFileSync(new URL('../frontend/src/features/playback/components/SignalPathPanel.vue',import.meta.url),'utf8')
+ assert.match(view,/@refresh-output="p.refreshOutput\(\)"/);assert.match(panel,/@click="emit\('refresh-output'\)"/)
+ assert.doesNotMatch(view+panel,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
  assert.match(view,/describeSignalPath\(\{track:t.value,resource:resource.value,player:p,isCurrent:isCurrent.value,offline\}/)
- assert.match(view,/<p v-if="step\[3\]">/)
- assert.match(view,/<QualitySelector signal-path :current="isCurrent"\/>/)
- assert.match(view,/step-icon.conversion/);assert.match(view,/step-icon.error/)
+ assert.match(panel,/<p v-if="step\[3\]">/)
+ assert.match(panel,/<QualitySelector signal-path :current="isCurrent"\/>/)
+ assert.match(panel,/step-icon.conversion/);assert.match(panel,/step-icon.error/)
 })
 
 test('Signal Path toast hides implementation details only for actual playback and preparation errors',()=>{
