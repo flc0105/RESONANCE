@@ -1,5 +1,5 @@
 <script setup>
-import UiDialog from '../../components/ui/UiDialog.vue'
+import UiDialog from '../../shared/ui/UiDialog.vue'
 import {humanSize,exactSize} from './format.js'
 defineProps({modelValue:Boolean,preview:Object,busy:Boolean,error:String});const emit=defineEmits(['update:modelValue','save'])
 </script>

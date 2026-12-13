@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
-import {Mount} from '../frontend/src/extension-contracts.js'
+import {albumFields,trackFields} from '../frontend/src/features/metadata/metadata-fields.js'
+import {Mount} from '../frontend/src/extensions/extension-contracts.js'
 import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
 import {extensionEntries} from './extension-fixture.mjs'
 await loadExtensions(await extensionEntries())
@@ -17,7 +17,7 @@ test('action menu anchors in viewport, ignores disabled items, dismisses and res
   const button={getBoundingClientRect:()=>({right:310,top:580,bottom:614}),focus:()=>focused++}
   const first={focus:()=>calls.push('focus item')}
   const win={innerHeight:640,addEventListener:(n,f)=>listeners.set(n,f),removeEventListener:n=>listeners.delete(n)}
-  const menu=instantiate(await src('components/ui/UiActionMenu.vue'),{ref,nextTick:async()=>{},onBeforeUnmount:f=>unmount=f,useId:()=>1,watch:()=>{},defineProps:()=>({items:[]}),defineEmits:()=> (...a)=>calls.push(a),listenForMenuDismiss:x=>{dismiss=x;return ()=>cleanup++},window:win,document:{documentElement:{clientWidth:320},activeElement:first}},'{anchor,popup,opened,position,open,select,key,scroll}')
+  const menu=instantiate(await src('shared/ui/UiActionMenu.vue'),{ref,nextTick:async()=>{},onBeforeUnmount:f=>unmount=f,useId:()=>1,watch:()=>{},defineProps:()=>({items:[]}),defineEmits:()=> (...a)=>calls.push(a),listenForMenuDismiss:x=>{dismiss=x;return ()=>cleanup++},window:win,document:{documentElement:{clientWidth:320},activeElement:first}},'{anchor,popup,opened,position,open,select,key,scroll}')
   menu.anchor.value={querySelector:()=>button,contains:x=>x===button};menu.popup.value={scrollHeight:180,querySelectorAll:()=>[first],contains:()=>false}
   await menu.open();assert.equal(menu.opened.value,true);assert.equal(menu.position.value.bottom,'65px');assert.equal(menu.position.value.left,'126px');assert.equal(listeners.size,2)
   menu.select({disabled:true,key:'delete'});assert.ok(menu.opened.value);menu.select({key:'edit'});assert.equal(menu.opened.value,false);assert.deepEqual(calls.at(-1),['select','edit']);assert.equal(focused,1);assert.equal(listeners.size,0)
@@ -42,7 +42,7 @@ test('download actions preserve offline-only playback, confirmation, selection a
 })
 
 test('UI entry points retain playlist operations and distinguish stale references',async()=>{
-  const playlist=await src('views/PlaylistsView.vue'),track=await src('components/TrackTable.vue'),favorites=await src('views/LibraryView.vue'),signal=await src('views/PlaybackView.vue'),downloads=await src('features/offline/DownloadsView.vue')
+  const playlist=await src('features/collections/PlaylistsView.vue'),track=await src('features/library/components/TrackTable.vue'),favorites=await src('features/library/LibraryView.vue'),signal=await src('features/playback/PlaybackView.vue'),downloads=await src('features/offline/DownloadsView.vue')
   assert.match(playlist,/<UiActionMenu outlined :items="actions"/);for(const key of ['queue','cache','edit','delete'])assert.match(playlist,new RegExp("key:'"+key+"'"));assert.doesNotMatch(playlist,/class="hero-actions playlist-actions"/)
   assert.match(track,/v-if="t.available!==0&&t.related_count>0"/);assert.match(track,/v-if="menu.t.available===0&&menu.t.related_count>0"/);assert.match(track,/openAvailableVersions/)
   assert.doesNotMatch(favorites,/自动汇总已收藏曲目/);assert.match(signal,/step\[1\]==='OUTPUT'&&isCurrent/);assert.equal((signal.match(/刷新输出设备/g)||[]).length,1)
@@ -51,7 +51,7 @@ test('UI entry points retain playlist operations and distinguish stale reference
 
 
 test('cover uses separate shuffle and repeat controls, sharing the same Store as the bottom player',async()=>{
- const text=await src('components/PlayerControls.vue')
+ const text=await src('features/playback/components/PlayerControls.vue')
  assert.equal((text.match(/@click="p.toggleShuffle\(\)"/g)||[]).length,1)
  assert.equal((text.match(/@click="p.cycleRepeat\(\)"/g)||[]).length,1)
  assert.match(text,/:active="p.shuffle"/);assert.match(text,/:active="p.repeat!=='off'"/);assert.match(text,/p.repeat==='one'\?Repeat1:Repeat/)
@@ -59,7 +59,7 @@ test('cover uses separate shuffle and repeat controls, sharing the same Store as
 })
 
 test('download and cover retain compact actions, both lyric layouts use shared tools',async()=>{
- const downloads=await src('features/offline/DownloadsView.vue'),view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue'),tools=await src('components/LyricTools.vue')
+ const downloads=await src('features/offline/DownloadsView.vue'),view=await src('features/playback/PlaybackView.vue'),menu=await src('shared/ui/UiActionMenu.vue'),tools=await src('features/playback/components/LyricTools.vue')
  assert.doesNotMatch(downloads,/switchMode|进入 Offline|返回 Online/);assert.match(downloads,/<UiActionMenu :items="bulkActions"/);assert.match(downloads,/播放全部/)
  const cover=view.slice(view.indexOf("mode==='now-playing'&&t"),view.indexOf("mode==='lyrics'&&t"));assert.match(cover,/<PlayerControls large\/>/);assert.match(cover,/<div class="now-actions">[\s\S]*<TrackCollectionActions :track="t" link only="favorite"/);assert.match(cover,/添加到歌单/);assert.doesNotMatch(cover,/播放队列|音频链路/)
  assert.match(menu,/<slot name="footer"/);assert.match(menu,/menuitemcheckbox/);assert.match(view,/key:'translation'/);assert.doesNotMatch(view,/key:'follow'/);assert.match(view,/key:'favorite'/);assert.match(view,/key:'playlist'/)
@@ -67,7 +67,7 @@ test('download and cover retain compact actions, both lyric layouts use shared t
 })
 
 test('track info and lyric menus use current track and respect offline and availability guards',async()=>{
- const text=await src('views/PlaybackView.vue'),handlers=text.slice(text.indexOf('const collectionActions='),text.indexOf('watch([target,mode,explicit]'))
+ const text=await src('features/playback/PlaybackView.vue'),handlers=text.slice(text.indexOf('const collectionActions='),text.indexOf('watch([target,mode,explicit]'))
  for(const offline of [true,false]){
   const t=ref({id:'a',codec:'FLAC',available:1}),translation=ref(true),calls=[],l={favorites:['a'],favoriteBusy:{},toggleFavorite:id=>calls.push(['favorite',id]),choose:items=>calls.push(['choose',items])},router={push:v=>calls.push(['route',v])}
   const args={Mount,useExtensions:()=>({actions:(mount,context)=>registeredActions(['flac_manager'],mount,context),open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])}),Puzzle:'Puzzle',computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
@@ -83,7 +83,7 @@ test('track info and lyric menus use current track and respect offline and avail
 })
 
 test('blur preference defaults off, persists and enables the four playback layouts',async()=>{
- const theme=await src('theme.js'),settings=await src('views/SettingsView.vue'),view=await src('views/PlaybackView.vue'),backdrop=await src('components/PlaybackBackdrop.vue')
+ const theme=await src('shared/styles/theme.js'),settings=await src('features/settings/SettingsView.vue'),view=await src('features/playback/PlaybackView.vue'),backdrop=await src('features/playback/components/PlaybackBackdrop.vue')
  const preference=theme.slice(theme.indexOf('export const coverBlur'),theme.indexOf('const media=')).replace('export const','const')
  const data=new Map();let save
  const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}
@@ -95,7 +95,7 @@ test('blur preference defaults off, persists and enables the four playback layou
 
 
 test('lyrics extension preserves mobile menu and desktop trigger, and scopes results to the selected track',async()=>{
- const text=await src('components/LyricTools.vue'),dialog=await src('extensions/netease_lyrics/OnlineLyricsDialog.vue')
+ const text=await src('features/playback/components/LyricTools.vue'),dialog=await src('extensions/netease_lyrics/OnlineLyricsDialog.vue')
  for(const enabled of [false,true]){
   const props={track:{id:'a'},floating:true,follow:true,items:[{key:'translation'},{key:'favorite'},{key:'playlist'}]},calls=[]
   let available=enabled,changed,dispose,request
@@ -117,9 +117,9 @@ test('lyrics extension preserves mobile menu and desktop trigger, and scopes res
  }
  assert.match(dialog,/onMounted\(start\)/);assert.match(dialog,/onBeforeUnmount\(\(\)=>\{serial\+\+;controller.abort\(\)\}\)/)
  assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active\{color:var\(--accent\);background:var\(--surface2\)/)
- const view=await src('views/PlaybackView.vue'),menu=await src('components/ui/UiActionMenu.vue')
+ const view=await src('features/playback/PlaybackView.vue'),menu=await src('shared/ui/UiActionMenu.vue')
  assert.match(view,/<UiActionMenu v-if="infoActions.length" outlined/);assert.match(menu,/\.action-menu-anchor\.outlined :deep\(\.icon-btn\)/)
- assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('components/PlaybackBackdrop.vue'),/width:max\(112%,calc\(100% \+ 128px\)\)/)
+ assert.match(view,/\.with-cover-blur :deep\(\.quality-line \.pill:not\(\.accent-pill\)\)/);assert.match(await src('features/playback/components/PlaybackBackdrop.vue'),/width:max\(112%,calc\(100% \+ 128px\)\)/)
 })
 
 test('online lyrics dialog retains search, preview, conflict refresh, save and cancellation over dispatch',async()=>{
@@ -144,7 +144,7 @@ test('online lyrics dialog retains search, preview, conflict refresh, save and c
 
 
 test('page counts share the title row and English captions follow the page type',async()=>{
- const library=await src('views/LibraryView.vue'),folders=await src('views/FoldersView.vue'),playlist=await src('views/PlaylistsView.vue'),downloads=await src('features/offline/DownloadsView.vue'),playback=await src('views/PlaybackView.vue')
+ const library=await src('features/library/LibraryView.vue'),folders=await src('features/folders/FoldersView.vue'),playlist=await src('features/collections/PlaylistsView.vue'),downloads=await src('features/offline/DownloadsView.vue'),playback=await src('features/playback/PlaybackView.vue')
  const mode=ref('albums'),defs=library.slice(library.indexOf('const headingEnglish='),library.indexOf('const q=computed'))
  const {headingEnglish,headingUnit}=new Function('computed','mode',defs+'return {headingEnglish,headingUnit}')(computed,mode)
  for(const [key,label,unit] of [['albums','ALBUM','张'],['artists','ARTIST','位'],['sources','SOURCE','类'],['tracks','TRACK','首'],['favorites','FAVORITES','首']]){mode.value=key;assert.equal(headingEnglish.value,label);assert.equal(headingUnit.value,unit)}
@@ -152,18 +152,18 @@ test('page counts share the title row and English captions follow the page type'
  assert.match(folders,/<h1>文件目录<\/h1><span v-if="root&&\(allSearch\?\(!pendingCount\|\|count\):!busy&&!err\)" class="track-heading-count">{{count}} 项/);assert.doesNotMatch(folders,/class="folder-count"/)
  assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
  assert.match(playback,/<h1>播放队列<\/h1><span class="track-heading-count">{{p.queue.length}} 首/)
- assert.match(await src('views/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('views/MenuView.vue'),/class="eyebrow">MORE/)
- const tools=await src('components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:var\(--media-glass-bg\)/);assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(await src('ui.css'),/--media-glass-bg:rgba\(25,31,38,\.32\)/)
+ assert.match(await src('features/settings/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('app/MenuView.vue'),/class="eyebrow">MORE/)
+ const tools=await src('features/playback/components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:var\(--media-glass-bg\)/);assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(await src('shared/styles/ui.css'),/--media-glass-bg:rgba\(25,31,38,\.32\)/)
 })
 
 
 test('playback navigation shares the breadcrumb row and preserves inspected track links',async()=>{
- const view=await src('views/PlaybackView.vue'),css=await src('runtime.css')
+ const view=await src('features/playback/PlaybackView.vue'),css=await src('shared/styles/runtime.css')
  assert.match(view,/<div class="playback-heading"><div class="breadcrumb">[\s\S]*<nav class="playback-switcher"[\s\S]*:to="playbackLink\(r,tab\[0\]\)"[\s\S]*:aria-label="tab\[1\]"/);assert.doesNotMatch(view,/class="subtabs"/)
  assert.match(css,/grid-template-rows:auto minmax\(0,1fr\);gap:10px/);assert.match(css,/\.playback-switcher \.router-link-exact-active/);assert.match(css,/\.playback-panel\.is-now-playing,\.playback-panel\.is-lyrics,\.playback-panel\.is-credits\{scrollbar-gutter:auto/)
 })
 test('top bar follows routes and collection headings retain counts and capacity',async()=>{
- const app=await src('App.vue'),download=await src('features/offline/DownloadsView.vue'),library=await src('views/LibraryView.vue')
+ const app=await src('app/App.vue'),download=await src('features/offline/DownloadsView.vue'),library=await src('features/library/LibraryView.vue')
  const r={path:'/albums',params:{}},l={playlists:[{id:'p',name:'My Playlist'}]},groups=[{items:[['/albums','专辑'],['/artists','艺术家'],['/downloads','下载'],['/lyrics','同步歌词'],['/playlists','我的歌单']]}]
  const code=app.slice(app.indexOf('const pageTitle='),app.indexOf('const storage='))
  const title=new Function('computed','r','l','groups','extensions',code+'return pageTitle')(computed,r,l,ref(groups),{pages:()=>registeredPages(['demo','flac_manager'])})
@@ -173,7 +173,7 @@ test('top bar follows routes and collection headings retain counts and capacity'
 
 
 test('album menu retains all original actions and uses the current album route',async()=>{
- const text=await src('views/LibraryView.vue'),section=text.slice(text.indexOf("const albumActions="),text.indexOf('async function action(kind)'))
+ const text=await src('features/library/LibraryView.vue'),section=text.slice(text.indexOf("const albumActions="),text.indexOf('async function action(kind)'))
  const route={params:{id:'a'}},busy=ref(false),items=ref([{id:'1'}]),calls=[],router={push:value=>calls.push(['route',value])},action=key=>calls.push(['action',key])
  for(const downloads of [null,{}]){
   const {albumActions,albumAction}=new Function('computed','busy','items','route','router','action','downloads','ListStart','ListPlus','Plus','Download','FileAudio','albumExtensionActions','extensions','album','Puzzle','Pencil','editingAlbum',section+'return {albumActions,albumAction}')(computed,busy,items,route,router,action,downloads,'ListStart','ListPlus','Plus','Download','FileAudio',ref(registeredActions(['flac_manager'],Mount.ALBUM_ACTIONS)),{open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])},ref(null),'Puzzle','Pencil',ref(''))
@@ -188,7 +188,7 @@ test('album menu retains all original actions and uses the current album route',
 })
 
 test('mobile playback header spacing applies to all four detail views',async()=>{
- const css=await src('runtime.css'),view=await src('views/PlaybackView.vue')
+ const css=await src('shared/styles/runtime.css'),view=await src('features/playback/PlaybackView.vue')
  assert.match(css,/\.live-app\.playback-view-active \.main\{padding:8px 14px 16px\}/)
  assert.match(css,/\.live-app\.playback-view-active \.playback-view\{gap:6px\}/)
  assert.doesNotMatch(css,/\.main:has\(#lyrics\)|#lyrics\.playback-view/)
@@ -225,7 +225,7 @@ test('FLAC validation displays failure details only and aligns PCM results',asyn
 })
 
 test('artist cover uses the shared context menu at the pointer with no visible trigger',async()=>{
-  const text=await src('components/ui/UiActionMenu.vue'),calls=[];let dismiss
+  const text=await src('shared/ui/UiActionMenu.vue'),calls=[];let dismiss
   const link={focus:()=>calls.push('focus link')},first={focus:()=>calls.push('focus item')}
   const menu=instantiate(text,{ref,nextTick:async()=>{},onBeforeUnmount:()=>{},useId:()=>1,watch:()=>{},defineProps:()=>({items:[]}),defineEmits:()=> (...a)=>calls.push(a),listenForMenuDismiss:x=>{dismiss=x;return ()=>{}},window:{innerHeight:640,addEventListener(){},removeEventListener(){}},document:{documentElement:{clientWidth:320},activeElement:first}},'{anchor,popup,opened,position,contextMenu,select}')
   menu.anchor.value={querySelector:()=>null,closest:()=>link,contains:()=>false}
@@ -233,17 +233,17 @@ test('artist cover uses the shared context menu at the pointer with no visible t
   menu.contextMenu({clientX:312,clientY:630});await Promise.resolve()
   assert.ok(menu.opened.value);assert.equal(menu.position.value.left,'128px');assert.equal(menu.position.value.bottom,'15px')
   menu.select({key:'upload'});assert.equal(menu.opened.value,false);assert.deepEqual(calls.at(-1),['select','upload']);assert.ok(calls.includes('focus link'))
-  const artist=await src('components/ArtistCard.vue'),view=await src('views/LibraryView.vue')
+  const artist=await src('features/library/components/ArtistCard.vue'),view=await src('features/library/LibraryView.vue')
   assert.match(artist,/<template #context><span class="artist-avatar"><Cover/);assert.doesNotMatch(artist,/<IconButton|@click="select/);assert.match(view,/<ArtistCard v-for=/)
   const props={artist:{id:7,name:'A / B',custom_avatar:false}},actions=[],requests=[]
-  const state=instantiate(await src('components/ArtistActions.vue'),{ref,computed,defineProps:()=>props,defineEmits:()=>e=>actions.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off',FormData,document:{createElement:()=>({click(){actions.push('download')}})}},'{actions,select,change,remove,picker,deleting}')
+  const state=instantiate(await src('features/library/components/ArtistActions.vue'),{ref,computed,defineProps:()=>props,defineEmits:()=>e=>actions.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off',FormData,document:{createElement:()=>({click(){actions.push('download')}})}},'{actions,select,change,remove,picker,deleting}')
   assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload']);state.picker.value={click:()=>actions.push('picker')};state.select('upload');assert.deepEqual(actions,['picker'])
   const file=new File(['test'],'image.png',{type:'image/png'});await state.change({target:{files:[file],value:'image.png'}});assert.equal(requests[0][0],'/artists/7/avatar');assert.equal(requests[0][1],'POST');assert.equal(requests[0][2].get('image').name,'image.png')
   props.artist.custom_avatar=true;assert.deepEqual(state.actions.value.map(a=>a.key),['pin','upload','original','delete']);state.select('delete');assert.equal(state.deleting.value,true);assert.equal(requests.length,1);await state.remove();assert.equal(requests[1][1],'DELETE');assert.equal(state.deleting.value,false)
 })
 
 test('API helper sends multipart with browser-generated boundaries and preserves JSON contracts',async()=>{
-  const {api}=await import('../frontend/src/api.js');const old=globalThis.fetch,calls=[]
+  const {api}=await import('../frontend/src/core/http/api.js');const old=globalThis.fetch,calls=[]
   try{
     globalThis.fetch=async (...args)=>{calls.push(args);return {ok:true,status:200,json:async()=>({ok:true})}}
     const form=new FormData();form.append('image',new Blob(['test']),'a.png')
@@ -255,34 +255,34 @@ test('API helper sends multipart with browser-generated boundaries and preserves
 
 
 test('artist pins reuse the context menu, persist explicit state, and show only the pinned star',async()=>{
-  const artist=await src('components/ArtistCard.vue'),requests=[],events=[]
+  const artist=await src('features/library/components/ArtistCard.vue'),requests=[],events=[]
   const props={artist:{id:7,name:'A / B',custom_avatar:false,pinned:false}}
-  const state=instantiate(await src('components/ArtistActions.vue'),{ref,computed,defineProps:()=>props,defineEmits:()=>e=>events.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off'},'{actions,select,busy}')
+  const state=instantiate(await src('features/library/components/ArtistActions.vue'),{ref,computed,defineProps:()=>props,defineEmits:()=>e=>events.push(e),useLibrary:()=>({notify(){},fail(e){throw e}}),useExtensions:()=>null,query:o=>new URLSearchParams(o).toString(),api:async(...a)=>requests.push(a),Upload:'upload',Download:'download',Trash2:'delete',Star:'star',StarOff:'star-off'},'{actions,select,busy}')
   assert.equal(state.actions.value[0].label,'置顶');await state.select('pin')
   assert.deepEqual(requests[0],['/artists/7/pin','PUT',{pinned:true}]);assert.deepEqual(events,['changed'])
   props.artist.pinned=true;assert.equal(state.actions.value[0].label,'取消置顶');await state.select('pin')
   assert.deepEqual(requests[1],['/artists/7/pin','PUT',{pinned:false}]);assert.equal(events.length,2)
   state.busy.value=true;await state.select('pin');assert.equal(requests.length,2)
   state.busy.value=false;props.role='composer';props.artist.pinned=false;await state.select('pin');assert.deepEqual(requests[2],['/composers/7/pin','PUT',{pinned:true}]);props.artist.pinned=true;await state.select('pin');assert.deepEqual(requests[3],['/composers/7/pin','PUT',{pinned:false}])
-  assert.match(artist,/<ArtistActions :artist="artist" :role="role"/);assert.match(await src('views/ArtistDetailView.vue'),/:role="composer\?'composer':'artist'"/)
+  assert.match(artist,/<ArtistActions :artist="artist" :role="role"/);assert.match(await src('features/library/ArtistDetailView.vue'),/:role="composer\?'composer':'artist'"/)
   assert.match(artist,/v-if="artist.pinned" class="artist-pin"/);assert.match(artist,/\.artist-pin\{[^}]*position:absolute;right:3%;bottom:3%[^}]*pointer-events:none/)
   assert.match(artist,/RouterLink :to="\{path:\(role==='composer'\?'\/composers\/':'\/artists\/'\)/);assert.match(artist,/:is="touchLink\?'div':'a'" class="artist-card" :href="touchLink\?undefined:href"/);assert.match(artist,/@click="navigate" @keydown.enter.self="touchLink&&navigate\(\$event\)"/)
 })
 
 test('artist rule settings preserve literal separators and use the shared save flow',async()=>{
- const text=await src('components/ArtistRulesSettings.vue'),events=[],errors=[]
+ const text=await src('features/settings/components/ArtistRulesSettings.vue'),events=[],errors=[]
  const config={separators:[' & '],protected_names:['MYTH & ROID'],aliases:{'Jay Chou':'周杰伦'}}
  const state=instantiate(text,{ref,watch:(get,fn)=>fn(get()),defineProps:()=>({config}),defineEmits:()=> (...a)=>events.push(a),useLibrary:()=>({fail:e=>errors.push(e.message)})},'{separators,protectedNames,aliases,save}')
  state.separators.value.push('、','');state.aliases.value.push({source:'周杰倫',target:'周杰伦'});state.save()
  assert.deepEqual(events[0],['save',{separators:[' & ','、'],protected_names:['MYTH & ROID'],aliases:{'Jay Chou':'周杰伦','周杰倫':'周杰伦'}}])
  state.aliases.value.push({source:'Jay Chou',target:'Other'});state.save();assert.equal(events.length,1);assert.equal(errors.length,1)
- const view=await src('views/LibraryView.vue'),menu=await src('components/ui/TrackFilterMenu.vue')
+ const view=await src('features/library/LibraryView.vue'),menu=await src('shared/ui/TrackFilterMenu.vue')
  assert.match(view,/params.artist_id=route.query.artist_id/);assert.match(view,/artistName.value=page.composer_name\|\|page.artist_name/);assert.match(menu,/choose\('artist_id',''\)/)
 })
 
 test('folder failure controls retry both panes through one shared request and preserve rows',async()=>{
- const {createFolderLoader,createFolderSearch,folderSearchScope}=await import('../frontend/src/folder-data.js')
- const viewText=await src('views/FoldersView.vue'),nodeText=await src('components/FolderNode.vue')
+ const {createFolderLoader,createFolderSearch,folderSearchScope}=await import('../frontend/src/features/folders/folder-data.js')
+ const viewText=await src('features/folders/FoldersView.vue'),nodeText=await src('features/folders/components/FolderNode.vue')
  const provided=new Map(),requests=[],route={path:'/folders',query:{root:'r'}},root={id:'r',name:'Streaming',online:false},l={revision:1,stats:{roots:[root]}}
  let fail=true
  const rows=[{name:'Album',rel:'Album',directory:true}]
@@ -308,7 +308,7 @@ test('folder failure controls retry both panes through one shared request and pr
 
 
 test('global scan lives beside search, directory menu and saved settings row use exact scopes',async()=>{
- const app=await src('App.vue'),library=await src('views/LibraryView.vue'),playlist=await src('views/PlaylistsView.vue'),folder=await src('views/FoldersView.vue'),settings=await src('views/SettingsView.vue')
+ const app=await src('app/App.vue'),library=await src('features/library/LibraryView.vue'),playlist=await src('features/collections/PlaylistsView.vue'),folder=await src('features/folders/FoldersView.vue'),settings=await src('features/settings/SettingsView.vue')
  assert.match(app,/<\/form><\/div><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
  assert.doesNotMatch(library,/l.start\(/);assert.doesNotMatch(playlist,/l.start\(/)
  assert.match(folder,/v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"[\s\S]*?扫描该目录[\s\S]*?扫描该音乐库/)
@@ -323,7 +323,7 @@ test('global scan lives beside search, directory menu and saved settings row use
 
 
 test('manual merge is isolated from the existing related menu and requires explicit selection',async()=>{
- const text=await src('components/TrackMergeDialog.vue'),table=await src('components/TrackTable.vue'),settings=await src('views/SettingsView.vue')
+ const text=await src('features/library/components/TrackMergeDialog.vue'),table=await src('features/library/components/TrackTable.vue'),settings=await src('features/settings/SettingsView.vue')
  assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openMerge"/);assert.match(table,/function openAvailableVersions\(\)\{const m=menu.value,button=trigger;if\(m&&button\)openMenu/)
  assert.match(settings,/TrackMergeDialog v-if="invalidOpen&&getWorkspace\(\).online"/)
  const calls=[],a={id:'old',album:'A',disc:1,track:1,offset_ms:12,saved_track_meta:{meta:{},sources:{}}},b={id:'new',album:'A',disc:1,track:1,offset_ms:24,saved_track_meta:{meta:{},sources:{}}};let closed=false
@@ -334,7 +334,7 @@ test('manual merge is isolated from the existing related menu and requires expli
 })
 
 test('unavailable management keeps page selection, filters and explicit confirmed removal',async()=>{
- const dialog=await src('components/TrackMergeDialog.vue'),table=await src('components/TrackTable.vue'),remove=await src('components/TrackRemoveDialog.vue')
+ const dialog=await src('features/library/components/TrackMergeDialog.vue'),table=await src('features/library/components/TrackTable.vue'),remove=await src('features/library/components/TrackRemoveDialog.vue')
  assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openRemove"/)
  assert.match(dialog,/一键清除/);assert.match(dialog,/移除所选/);assert.match(dialog,/TrackRemoveDialog v-if="removal"/)
  const calls=[],rows=[{id:'a'},{id:'b'}], counts={all:3,personal:1,empty:2}
@@ -347,7 +347,7 @@ test('unavailable management keeps page selection, filters and explicit confirme
 
 
 test('dialog checkbox retains shared horizontal layout and removal copy is concise',async()=>{
- const css=await src('ui.css'),remove=await src('components/TrackRemoveDialog.vue')
+ const css=await src('shared/styles/ui.css'),remove=await src('features/library/components/TrackRemoveDialog.vue')
  assert.match(css,/\.ui-checkbox\{display:inline-flex;align-items:center/)
  assert.match(css,/\.ui-dialog-content label:where\(:not\(\.ui-checkbox\)\)\{display:grid/)
  assert.doesNotMatch(remove,/清理全部符合条件的失效记录，不限当前筛选或页码。|只移除索引及关联数据，音乐文件和 Offline 下载不变。/)
@@ -355,14 +355,14 @@ test('dialog checkbox retains shared horizontal layout and removal copy is conci
 })
 
 test('same-file alias is offered without automatically selecting or merging it',async()=>{
- const text=await src('components/TrackMergeDialog.vue'),calls=[]
+ const text=await src('features/library/components/TrackMergeDialog.vue'),calls=[]
  const a={id:'old',album:'A',disc:1,track:1},b={id:'new',album:'B',disc:1,track:1}
  const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>null,api:async(path,method)=>{calls.push([path,method]);return {source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
  await state.openSource('old');assert.deepEqual(state.rows.value,[b]);assert.equal(state.target.value,null);assert.equal(calls.length,1)
 })
 
 test('shared dialog dismisses only a complete outside pointer gesture',async()=>{
- const text=await src('components/ui/UiDialog.vue'),calls=[],props={busy:false}
+ const text=await src('shared/ui/UiDialog.vue'),calls=[],props={busy:false}
  const d=instantiate(text,{ref,watch:()=>{},nextTick:async()=>{},onBeforeUnmount:()=>{},useId:()=>1,defineProps:()=>props,defineEmits:()=> (...a)=>calls.push(a)},'{el,pointerDown,pointerUp,backdrop,resetBackdrop,close}')
  const dialog={getBoundingClientRect:()=>({left:100,right:700,top:100,bottom:500})};d.el.value=dialog
  const outside={target:dialog,clientX:30,clientY:200,pointerId:1,isPrimary:true,button:0}
@@ -377,7 +377,7 @@ test('shared dialog dismisses only a complete outside pointer gesture',async()=>
 })
 
 test('shared thin scrollbars use the original main-page theme colors, including dialogs',async()=>{
- const css=await src('ui.css'),dark=await src('dark.css'),light=await src('light.css')
+ const css=await src('shared/styles/ui.css'),dark=await src('shared/styles/dark.css'),light=await src('shared/styles/light.css')
  assert.match(css,/\*\{scrollbar-width:thin;scrollbar-color:var\(--scrollbar-thumb\) transparent\}/)
  assert.match(css,/::-webkit-scrollbar\{width:6px;height:6px\}/)
  assert.match(dark,/--scrollbar-thumb:#353b43/);assert.match(light,/--scrollbar-thumb:#c8cdd6/)
@@ -385,7 +385,7 @@ test('shared thin scrollbars use the original main-page theme colors, including 
 })
 
 test('desktop search expands inside the toolbar while mobile retains its popup',async()=>{
- const app=await src('App.vue')
+ const app=await src('app/App.vue')
  assert.match(app,/class="global-search" :class="\{'search-open':searchOpen\}"/)
  assert.match(app,/@media\(min-width:741px\)\{[\s\S]*?\.global-search\.search-open>\.icon-btn\{display:none\}[\s\S]*?\.live-app \.global-search \.live-search\{position:static;/)
  assert.match(app,/@media\(max-width:740px\)\{[^\n]*\.live-app \.global-search \.live-search\{position:absolute;/)
@@ -393,7 +393,7 @@ test('desktop search expands inside the toolbar while mobile retains its popup',
 })
 
 test('split play owns a real menu wrapper instead of passing styling classes to a fragment',async()=>{
- const split=await src('components/ui/PlayMenu.vue')
+ const split=await src('shared/ui/PlayMenu.vue')
  assert.match(split,/<span class="play-split-menu">\s*<UiActionMenu\b[^>]*\/>\s*<\/span>/)
  assert.doesNotMatch(split,/<UiActionMenu\b[^>]*\bclass=/)
  assert.match(split,/\.play-split-menu :deep\(\.action-menu-anchor\)\{[^}]*height:100%/)
@@ -401,7 +401,7 @@ test('split play owns a real menu wrapper instead of passing styling classes to 
 })
 
 test('directory menu highlight distinguishes the originating pane from navigation selection',async()=>{
- const view=await src('views/FoldersView.vue'),node=await src('components/FolderNode.vue'),menu=ref(null),props={root:{id:'r'},path:'B',selectedRoot:'r',selectedPath:'A'}
+ const view=await src('features/folders/FoldersView.vue'),node=await src('features/folders/components/FolderNode.vue'),menu=ref(null),props={root:{id:'r'},path:'B',selectedRoot:'r',selectedPath:'A'}
  const code=node.slice(node.indexOf("const contextMenu=inject('folderContext'"),node.indexOf('const open=ref('))
  const {contextTarget}=new Function('inject','computed','props',code+'\nreturn {contextTarget}')(()=>menu,computed,props)
  assert.equal(Boolean(contextTarget.value),false);menu.value={origin:'tree',root:'r',path:'B'};assert.equal(contextTarget.value,true);menu.value={origin:'row',root:'r',path:'B'};assert.equal(contextTarget.value,false);menu.value={origin:'tree',root:'other',path:'B'};assert.equal(contextTarget.value,false);menu.value=null;assert.equal(Boolean(contextTarget.value),false)

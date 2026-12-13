@@ -1,6 +1,6 @@
 import declaration from '../../../../backend/extensions/mora_tag_validator/extension.json' with {type:'json'}
 export const {id:ID,name:NAME}=declaration
-import {Mount} from '../../extension-contracts.js'
+import {Mount} from '../extension-contracts.js'
 import {FLAC_VALIDATION_MOUNT} from '../shared/flac-contracts.js'
 const component=()=>import('./MoraDialog.vue')
 export default {

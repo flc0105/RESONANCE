@@ -1,5 +1,5 @@
 <script setup>
-import {qualityOptions} from '../../stream-quality.js'
+import {qualityOptions} from '../playback/stream-quality.js'
 import {useDownloads} from './downloads-store.js'
 const props=defineProps({jobs:{type:Array,required:true}})
 const downloads=useDownloads()

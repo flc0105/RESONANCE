@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
-const source=readFileSync(new URL('../frontend/src/views/PlaybackView.vue',import.meta.url),'utf8')
+const source=readFileSync(new URL('../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
 const code=source.slice(source.indexOf('const artistCover=ref('),source.indexOf('async function load('))
 function fixture(api,offline=false){
  const ref=value=>({value}),target=ref('a'),mode=ref('now-playing');let handler,cleanup

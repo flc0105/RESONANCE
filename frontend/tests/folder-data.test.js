@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createFolderLoader,folderSummary} from '../src/folder-data.js'
+import {createFolderLoader,folderSummary} from '../src/features/folders/folder-data.js'
 
 test('tree and list share request and cache per revision',async()=>{
  let calls=0,finish
@@ -19,7 +19,7 @@ test('failure can retry, counts clearly describe indexed audio',async()=>{
 })
 
 test('directory search bounds concurrency, preserves independent errors and supports single-root retry',async()=>{
- const {createFolderSearch}=await import('../src/folder-data.js')
+ const {createFolderSearch}=await import('../src/features/folders/folder-data.js')
  const calls=[],deferred=[],search=createFolderSearch((root,path,q,signal)=>new Promise((resolve,reject)=>{calls.push({root,path,q,signal});deferred.push({resolve,reject})}))
  const settle=()=>new Promise(resolve=>setImmediate(resolve))
  const tasks=['a','b','c','d'].map(id=>search.request(id,'','Aimer'))
@@ -32,7 +32,7 @@ test('directory search bounds concurrency, preserves independent errors and supp
  assert.ok(calls.every(x=>x.path===''&&x.q==='Aimer'))
 })
 test('directory search discards active and queued work when switching keywords or leaving',async()=>{
- const {createFolderSearch}=await import('../src/folder-data.js')
+ const {createFolderSearch}=await import('../src/features/folders/folder-data.js')
  const calls=[],deferred=[],search=createFolderSearch((root,path,q,signal)=>new Promise(resolve=>{calls.push({root,path,q,signal});deferred.push(resolve)}))
  const settle=()=>new Promise(resolve=>setImmediate(resolve))
  const old=['a','b','c','d'].map(id=>search.request(id,'','old'));await settle();search.cancel()

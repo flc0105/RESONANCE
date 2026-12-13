@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters} from '../src/session-state.js'
+import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters} from '../src/app/session/session-state.js'
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),m}}
 const a={id:'a',title:'A',duration:300,added_at:1600000000123,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',title:'B',duration:180}
 test('queue, duplicates, cursor, modes survive reload; resource URLs and raw tags are excluded',()=>{

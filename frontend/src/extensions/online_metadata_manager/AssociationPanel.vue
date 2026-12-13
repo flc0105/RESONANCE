@@ -1,7 +1,7 @@
 <script setup>
 import {ID} from './index.js'
 import {ref} from 'vue'
-import UiDialog from '../../components/ui/UiDialog.vue'
+import UiDialog from '../../shared/ui/UiDialog.vue'
 import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
 import {dispatch} from '../dispatch.js'
 const request=dispatch.bind(null,ID)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createLibraryPositions,fetchLibraryPages} from '../src/library-position.js'
+import {createLibraryPositions,fetchLibraryPages} from '../src/features/library/library-position.js'
 test('each route and query has independent scroll and loaded-count state',()=>{
  const s=createLibraryPositions();s.remember('/albums',710,200);s.remember('/tracks',2880,300);s.remember('/tracks?q=A',150,100);s.remember('/albums/a',420,12)
  assert.deepEqual(s.get('/albums'),{top:710,count:200});assert.deepEqual(s.get('/tracks'),{top:2880,count:300});assert.deepEqual(s.get('/tracks?q=A'),{top:150,count:100});assert.deepEqual(s.get('/albums/a'),{top:420,count:12});assert.deepEqual(s.get('/tracks?q=B'),{top:0,count:0});s.clear();assert.equal(s.get('/tracks').count,0)

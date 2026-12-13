@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {installContextHold} from '../frontend/src/components/ui/context-hold.js'
+import {installContextHold} from '../frontend/src/shared/ui/context-hold.js'
 
 function fixture(){
   const listeners=new Map(),timers=new Map();let seq=0,opened=0,tapped=0,cleared=0;const selection={isCollapsed:true,anchorNode:null,focusNode:null,removeAllRanges(){cleared++;this.isCollapsed=true}}

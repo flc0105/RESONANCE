@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {playbackLink,playbackTarget,inspectedId,replacePlaybackLink,playbackTabs} from '../src/playback-context.js'
+import {playbackLink,playbackTarget,inspectedId,replacePlaybackLink,playbackTabs} from '../src/features/playback/playback-context.js'
 test('inspected track survives all four tabs independently of playback',()=>{
  let route={path:'/info',query:{id:'selected'}}
  for(const path of ['/signal','/lyrics','/now-playing','/info','/credits']) {

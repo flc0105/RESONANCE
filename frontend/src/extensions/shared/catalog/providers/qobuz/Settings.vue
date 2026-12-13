@@ -1,9 +1,9 @@
 <script setup>
 import {ref,onMounted,onBeforeUnmount} from 'vue'
-import {SettingsAction} from '../../../../../extension-contracts.js'
+import {SettingsAction} from '../../../../extension-contracts.js'
 import {RefreshCw} from 'lucide-vue-next'
-import UiDialog from '../../../../../components/ui/UiDialog.vue'
-import UiSelect from '../../../../../components/ui/UiSelect.vue'
+import UiDialog from '../../../../../shared/ui/UiDialog.vue'
+import UiSelect from '../../../../../shared/ui/UiSelect.vue'
 const props=defineProps({target:String,metadataOnly:Boolean,embedded:Boolean,request:{type:Function,required:true}})
 const emit=defineEmits(['close','saved'])
 const form=ref({app_id:'',app_secret:'',token:'',proxy:'',max_retries:5,retry_delay:2}),saved=ref(null)

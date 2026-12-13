@@ -2,7 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import {Download,CheckCircle2,Clock} from 'lucide-vue-next'
 import {useDownloads} from './downloads-store.js'
-import {useLibrary} from '../../stores/library'
+import {useLibrary} from '../library/library'
 const props=defineProps({track:{type:Object,required:true}}),emit=defineEmits(['close'])
 const downloads=useDownloads(),l=useLibrary(),ready=ref(false),error=ref(false)
 let sequence=0

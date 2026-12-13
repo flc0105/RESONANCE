@@ -2,9 +2,9 @@
 import {ref,computed,watch,onMounted,onBeforeUnmount} from 'vue'
 import {call,imageBlob} from './transport.js'
 import {Hash} from 'lucide-vue-next'
-import {listenForMenuDismiss} from '../../components/ui/dismiss-menu'
-import UiSelect from '../../components/ui/UiSelect.vue'
-import UiImageFile from '../../components/ui/UiImageFile.vue'
+import {listenForMenuDismiss} from '../../shared/ui/dismiss-menu'
+import UiSelect from '../../shared/ui/UiSelect.vue'
+import UiImageFile from '../../shared/ui/UiImageFile.vue'
 import {humanSize,exactSize} from './format.js'
 const props=defineProps({snapshot:Object,drafts:Array,block:Object,editable:Boolean});const emit=defineEmits(['changed']);const error=ref(''),busy=ref(false);let seq=0
 const original=computed(()=>props.block.index===null?null:props.snapshot.blocks[props.block.index]);const draft=computed(()=>props.block.picture||{});const detail=computed(()=>({...original.value?.detail,...draft.value}));const url=ref(''),filename=ref('')

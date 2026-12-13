@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {createFolderLoader,createFolderSearch,folderSearchScope,folderSearchScopes} from '../frontend/src/folder-data.js'
-import {query} from '../frontend/src/api.js'
-const viewText=await readFile(new URL('../frontend/src/views/FoldersView.vue',import.meta.url),'utf8')
-const nodeText=await readFile(new URL('../frontend/src/components/FolderNode.vue',import.meta.url),'utf8')
+import {createFolderLoader,createFolderSearch,folderSearchScope,folderSearchScopes} from '../frontend/src/features/folders/folder-data.js'
+import {query} from '../frontend/src/core/http/api.js'
+const viewText=await readFile(new URL('../frontend/src/features/folders/FoldersView.vue',import.meta.url),'utf8')
+const nodeText=await readFile(new URL('../frontend/src/features/folders/components/FolderNode.vue',import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const settle=()=>new Promise(resolve=>setImmediate(resolve))

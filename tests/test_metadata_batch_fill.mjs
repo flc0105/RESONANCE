@@ -1,13 +1,13 @@
 import {ID} from '../frontend/src/extensions/online_metadata_manager/index.js'
-import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
-import {EditOperation} from '../frontend/src/metadata-editor.js'
-import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
+import {Mount,SettingsAction} from '../frontend/src/extensions/extension-contracts.js'
+import {EditOperation} from '../frontend/src/features/metadata/metadata-editor.js'
+import {ReleaseType,releaseTypes} from '../frontend/src/features/metadata/metadata-fields.js'
 import {FieldStatus,MetadataAction} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import * as editorResult from '../frontend/src/extensions/shared/catalog/editor-result.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {albumFields,trackFields} from '../frontend/src/metadata-fields.js'
+import {albumFields,trackFields} from '../frontend/src/features/metadata/metadata-fields.js'
 import {metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {loadExtensions,registeredPages,registeredActions} from '../frontend/src/extensions/registry.js'
 import {extensionEntries} from './extension-fixture.mjs'
@@ -256,7 +256,7 @@ test('original product groups separate identity, audio and unmatched, and keep a
 
 
 test('shared dropdown tab focuses the dropdown without activating a non-existent tab and selects a child view',async()=>{
- const text=await src('components/ui/UiTabs.vue'),select=await src('components/ui/UiSelect.vue')
+ const text=await src('shared/ui/UiTabs.vue'),select=await src('shared/ui/UiSelect.vue')
  const props={items:[{id:'all',label:'全部'},{id:'checks',label:'检查项',options:[{value:'partial',label:'Partial'},{value:'originalProduct',label:'原商品差异 (13)'}]}],modelValue:'all',disabled:false},focus=[],changes=[]
  const vm=state(text,{defineProps:()=>props,defineEmits:()=> (name,id)=>{changes.push([name,id]);props.modelValue=id}},'tabKey,active,selectTab')
  const key=(key,index)=>{let prevented=false;vm.tabKey({key,preventDefault:()=>prevented=true,currentTarget:{parentElement:{children:props.items.map(t=>({focus:()=>focus.push(t.id)}))}}},index);return prevented}

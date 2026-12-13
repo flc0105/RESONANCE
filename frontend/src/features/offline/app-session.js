@@ -1,4 +1,4 @@
-import {useAppSession,createOnlineSession} from '../../app-session'
+import {useAppSession,createOnlineSession} from '../../app/session/app-session'
 import {isOffline,eligible,access,enterOffline,enterOnline} from './state'
 import {localTracks} from './provider'
 import {useDownloads} from './downloads-store.js'

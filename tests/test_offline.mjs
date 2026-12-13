@@ -64,7 +64,7 @@ test('full cache fetches complete current file, handles error fallback, clearing
 })
 test('same player and existing playback UI are the only playback implementations; shell builds original index',async()=>{
  const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
- const main=await src('main.js'),bootstrap=await src('features/offline/bootstrap.js'),view=await src('features/offline/DownloadsView.vue'),build=await src('features/offline/build.mjs'),player=await src('stores/player.js')
+ const main=await src('app/router.js'),bootstrap=await src('features/offline/bootstrap.js'),view=await src('features/offline/DownloadsView.vue'),build=await src('features/offline/build.mjs'),player=await src('features/playback/player.js')
  assert.match(main,/component:PlaybackView/);assert.match(bootstrap,/createMemoryHistory/);assert.match(bootstrap,/offlinePaths.includes/);assert.doesNotMatch(player,/isOffline|features\/offline|IndexedDB/);assert.match(view,/usePlayer\(\)/);assert.match(view,/p.playList\(/);assert.doesNotMatch(view,/new Audio|<audio|timeupdate|currentTime|mediaSession/);assert.match(build,/new URL\('\.\.\/\.\.\/\.\.\/'/);assert.equal((player.match(/new Audio\(/g)||[]).length,1)
 })
 
@@ -118,12 +118,12 @@ test('quota stops pending writes and sign-out aborts the active transfer',async(
 })
 test('both track menus use the same status component and the dialog reuses shared UI without progress',async()=>{
  const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
- const table=await src('components/TrackTable.vue'),folders=await src('views/FoldersView.vue'),app=await src('App.vue'),manager=await src('features/offline/DownloadsView.vue'),dialog=await src('features/offline/DownloadDialog.vue'),menu=await src('features/offline/DownloadMenuItem.vue'),select=await src('components/ui/UiSelect.vue'),toast=await src('components/ui/UiToast.vue')
+ const table=await src('features/library/components/TrackTable.vue'),folders=await src('features/folders/FoldersView.vue'),app=await src('app/App.vue'),manager=await src('features/offline/DownloadsView.vue'),dialog=await src('features/offline/DownloadDialog.vue'),menu=await src('features/offline/DownloadMenuItem.vue'),select=await src('shared/ui/UiSelect.vue'),toast=await src('shared/ui/UiToast.vue')
  assert.match(table,/<DownloadMenuItem/);assert.match(folders,/<DownloadMenuItem/);assert.match(menu,/downloads.status/);assert.match(menu,/已下载/);assert.match(menu,/下载队列中/);assert.doesNotMatch(table,/path:'\/downloads',query:/)
  assert.match(app,/<DownloadDialog v-if="DownloadDialog"\/>/);assert.match(app,/<UiToast/);assert.match(await src('features/offline/app-session.js'),/downloads\.reset\(\)/);assert.match(toast,/<RouterLink/)
  assert.match(dialog,/<UiDialog/);assert.match(dialog,/<UiSelect/);assert.doesNotMatch(dialog,/<select|DownloadTasks|<progress/);assert.match(dialog,/downloads\.submit\(\)/);assert.match(dialog,/已加入下载队列/);assert.match(select,/closest\('dialog\[open\]'\)/);assert.match(select,/<Teleport :to="popupTarget">/)
  assert.match(manager,/<DownloadTasks :jobs="tasks"/);assert.match(manager,/downloads\.state\.revision/);assert.doesNotMatch(manager,/\/tracks\?|selectFromRoute|searchTask|onBeforeUnmount|下载音乐|搜索下载曲目/)
- for(const view of ['LibraryView','FoldersView','PlaylistsView'])assert.match(await src('views/'+view+'.vue'),/downloads\.request\(/)
+ for(const view of ['features/library/LibraryView.vue','features/folders/FoldersView.vue','features/collections/PlaylistsView.vue'])assert.match(await src(view),/downloads\.request\(/)
 })
 test('manual offline switch requires no fetch or document navigation, online switch checks server',async()=>{
  memory.clear();access(true);setOffline(false);const original=globalThis.fetch,changes=[];state.setModeNavigator(async v=>{changes.push(v);setOffline(v)})
@@ -132,7 +132,8 @@ test('manual offline switch requires no fetch or document navigation, online swi
 
 test('production shell keeps the root document and remounts shared routes without a new navigation',async()=>{
  const raw=await readFile(new URL('../frontend/src/main.js',import.meta.url),'utf8'),bootstrap=await readFile(new URL('../frontend/src/features/offline/bootstrap.js',import.meta.url),'utf8')
- const code=bootstrap.replace(/^import .*\n/gm,'').replace('export async function','async function').replaceAll('import.meta.env','env')+'\n'+raw.replace(/^import .*\n/gm,'').replace(/\nstartOfflineSupport\(mountApplication\)\s*$/,'\nreturn startOfflineSupport(mountApplication)')
+ const routes=await readFile(new URL('../frontend/src/app/router.js',import.meta.url),'utf8')
+ const code=routes.replace(/^import .*\n/gm,'').replace('export const routes=','const routes=')+'\n'+bootstrap.replace(/^import .*\n/gm,'').replace('export async function','async function').replaceAll('import.meta.env','env')+'\n'+raw.replace(/^import .*\n/gm,'').replace(/\nstartOfflineSupport\(mountApplication\)\s*$/,'\nreturn startOfflineSupport(mountApplication)')
  let mode=false,navigate,mounts=0,unmounts=0,destroyed=0,disposed=0;const kinds=[],paths=[]
  const location={pathname:'/',hash:''},history={replaceState(_a,_b,url){paths.push(url);const u=new URL(url,'http://local');location.pathname=u.pathname;location.hash=u.hash}}
  const makeHistory=kind=>()=>({kind,destroy(){destroyed++}})
@@ -147,7 +148,7 @@ test('production shell keeps the root document and remounts shared routes withou
 
 test('shell refresh is explicit; no automatic login prefetch or obsolete URL rewrite',async()=>{
  const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
- const app=await src('App.vue'),main=await src('main.js'),settings=await src('features/offline/CacheSettings.vue'),offline=await src('features/offline/state.js')
+ const app=await src('app/App.vue'),main=await src('main.js'),settings=await src('features/offline/CacheSettings.vue'),offline=await src('features/offline/state.js')
  assert.doesNotMatch(app,/warmShell/);assert.doesNotMatch(main,/location.hash.slice\(1\)/);assert.doesNotMatch(offline,/beforeNavigate/)
  assert.match(settings,/if\(await warmShell\(\)\)/);assert.match(settings,/if\(location.pathname==='\/'\)location.reload\(\);else location.replace\('\/'\)/);assert.doesNotMatch(settings,/history.replaceState/)
 })
@@ -155,8 +156,8 @@ test('shell refresh is explicit; no automatic login prefetch or obsolete URL rew
 
 test('browser cache labels distinguish file downloads and mode toggle reuses the header icon button',async()=>{
  const src=async p=>readFile(new URL('../frontend/src/'+p,import.meta.url),'utf8')
- for(const file of ['features/offline/DownloadMenuItem.vue','features/offline/DownloadDialog.vue','views/FoldersView.vue','views/LibraryView.vue','views/PlaylistsView.vue']){const text=await src(file);assert.match(text,/缓存到浏览器/);assert.doesNotMatch(text,/下载到浏览器/)}
- const folders=await src('views/FoldersView.vue'),app=await src('App.vue')
+ for(const file of ['features/offline/DownloadMenuItem.vue','features/offline/DownloadDialog.vue','features/folders/FoldersView.vue','features/library/LibraryView.vue','features/collections/PlaylistsView.vue']){const text=await src(file);assert.match(text,/缓存到浏览器/);assert.doesNotMatch(text,/下载到浏览器/)}
+ const folders=await src('features/folders/FoldersView.vue'),app=await src('app/App.vue')
  assert.match(folders,/<a v-if="menu.track&&menu.track.available!==0"[^>]+download[^>]*><Download class="ic"\/>下载<\/a>/)
  assert.match(app,/<IconButton v-if="switchMode" class="offline-mode-toggle" :icon="offline\?WifiOff:Wifi" :label="offline\?'返回 Online':'进入 Offline'" @click="switchMode"\/>/)
  assert.doesNotMatch(app,/\.offline-mode-toggle\s*\{[^}]*display:none/)

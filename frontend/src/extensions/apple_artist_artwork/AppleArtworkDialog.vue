@@ -3,8 +3,8 @@ import {ID} from './index.js'
 import {ref,onMounted,onBeforeUnmount} from 'vue'
 import {Search,UserRound} from 'lucide-vue-next'
 import {dispatch} from '../dispatch.js'
-import {useLibrary} from '../../stores/library'
-import UiSelect from '../../components/ui/UiSelect.vue'
+import {useLibrary} from '../../features/library/library'
+import UiSelect from '../../shared/ui/UiSelect.vue'
 const props=defineProps({context:{type:Object,required:true}})
 const emit=defineEmits(['close'])
 const library=useLibrary(),extension=ID

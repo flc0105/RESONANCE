@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-const text=await readFile(new URL('../frontend/src/components/FileOperationDialog.vue',import.meta.url),'utf8')
+const text=await readFile(new URL('../frontend/src/features/folders/components/FileOperationDialog.vue',import.meta.url),'utf8')
 const script=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 function fixture(action,selection){
  const calls=[],events=[],roots=[{id:'a',name:'Streaming',online:true},{id:'b',name:'Offline',online:false},{id:'c',name:'Hi-Res',online:true}];let reject=false

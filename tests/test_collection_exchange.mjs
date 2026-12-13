@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {importFormat,initialSelections,selectedTracks} from '../frontend/src/collection-exchange.js'
+import {importFormat,initialSelections,selectedTracks} from '../frontend/src/features/collections/collection-exchange.js'
 
 test('only JSON and M3U8 file extensions are accepted',()=>{
   assert.equal(importFormat('Aimer.JSON'),'json');assert.equal(importFormat('playlist.m3u8'),'m3u8')
@@ -17,7 +17,7 @@ test('preview selects only unique matches and preserves input order after explic
 })
 test('shared collection dialog is wired to playlists and favorites without altering track menus',async()=>{
   const read=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
-  const [playlist,library,dialog]=await Promise.all(['views/PlaylistsView.vue','views/LibraryView.vue','components/CollectionExchangeDialog.vue'].map(read))
+  const [playlist,library,dialog]=await Promise.all(['features/collections/PlaylistsView.vue','features/library/LibraryView.vue','features/collections/components/CollectionExchangeDialog.vue'].map(read))
   assert.match(playlist,/CollectionExchangeDialog v-if="exchange"/);assert.match(playlist,/:target="id\?'playlist':'new'"/)
   assert.match(library,/CollectionExchangeDialog v-if="mode==='favorites'&&exchange"/);assert.match(library,/target="favorites"/)
   assert.match(dialog,/format\.value==='m3u8'\?'path':'metadata'/);assert.match(dialog,/fieldset v-if="format==='json'"/)
@@ -28,7 +28,7 @@ test('shared collection dialog is wired to playlists and favorites without alter
 
 test('import file picker uses hidden native input and shared styled button',async()=>{
   const read=f=>readFile(new URL('../frontend/src/'+f,import.meta.url),'utf8')
-  const [dialog,picker,library]=await Promise.all(['components/CollectionExchangeDialog.vue','components/ui/UiFilePicker.vue','views/LibraryView.vue'].map(read))
+  const [dialog,picker,library]=await Promise.all(['features/collections/components/CollectionExchangeDialog.vue','shared/ui/UiFilePicker.vue','features/library/LibraryView.vue'].map(read))
   assert.match(dialog,/<UiFilePicker :model-value="file"/);assert.doesNotMatch(dialog,/type="file"/)
   assert.match(picker,/<input[^>]+type="file"[^>]+hidden/);assert.match(picker,/class="btn ui-file-trigger"/)
   assert.match(dialog,/sort:favorites\?props.sort:undefined/);assert.match(library,/:count="l.favorites.length" :sort="sort"/)

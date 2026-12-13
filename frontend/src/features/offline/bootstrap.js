@@ -1,9 +1,9 @@
 import {createWebHistory,createWebHashHistory,createMemoryHistory} from 'vue-router'
 import DownloadsView from './DownloadsView.vue'
 import {chooseOffline,setOffline,offlinePaths,eligible,read,setModeNavigator} from './state'
-import {configureWorkspace} from '../../workspace'
+import {configureWorkspace} from '../../app/workspace'
 import {createOfflineWorkspace} from './workspace'
-import {configurePlaybackSource} from '../../playback-source'
+import {configurePlaybackSource} from '../playback/playback-source'
 import {createLocalPlayback,createCachedNetworkPlayback} from './playback'
 
 // Keep the cacheable root document through navigation and both playback modes.

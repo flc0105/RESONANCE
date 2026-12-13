@@ -1,10 +1,10 @@
 import {ID as metadataID,NAME as metadataName} from '../frontend/src/extensions/online_metadata_manager/index.js'
 import {ID as organizerID} from '../frontend/src/extensions/album_organizer/index.js'
-import {metadataSourceLabel} from '../frontend/src/metadata-source-labels.js'
+import {metadataSourceLabel} from '../frontend/src/features/metadata/metadata-source-labels.js'
 import {BATCH_CONFIRM_MOUNT} from '../frontend/src/extensions/online_metadata_manager/editor-actions.js'
-import {Mount,SettingsAction} from '../frontend/src/extension-contracts.js'
-import {EditOperation} from '../frontend/src/metadata-editor.js'
-import {ReleaseType,releaseTypes} from '../frontend/src/metadata-fields.js'
+import {Mount,SettingsAction} from '../frontend/src/extensions/extension-contracts.js'
+import {EditOperation} from '../frontend/src/features/metadata/metadata-editor.js'
+import {ReleaseType,releaseTypes} from '../frontend/src/features/metadata/metadata-fields.js'
 import {FieldStatus,MetadataAction,ProductMatch} from '../frontend/src/extensions/shared/catalog/contracts.js'
 import * as editorResult from '../frontend/src/extensions/shared/catalog/editor-result.js'
 const {catalogSession,singleEditorResult,stagedEditorResult}=editorResult
@@ -21,7 +21,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {defaultGenres} from '../frontend/src/extensions/shared/catalog/genre.js'
-import {albumFields as fields,trackFields} from '../frontend/src/metadata-fields.js'
+import {albumFields as fields,trackFields} from '../frontend/src/features/metadata/metadata-fields.js'
 import {metadataFields} from '../frontend/src/extensions/shared/catalog/fields.js'
 import {ProviderRole,isSupplemental} from '../frontend/src/extensions/shared/catalog/providers.js'
 import {loadExtensions,registeredActions} from '../frontend/src/extensions/registry.js'
@@ -42,7 +42,7 @@ import qobuzSettingsDeclaration from '../frontend/src/extensions/shared/catalog/
 function make(text,deps,names){deps={ID:metadataID,NAME:metadataName,providerSettings:{qobuz:qobuzSettingsDeclaration},defineAsyncComponent:load=>load,metadataSourceLabel,Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,...editorResult,useIsrcConfirmation,isSupplemental,defaultGenres,fields,albumFields:fields,trackFields,metadataFields,computed,onMounted:()=>{},...deps};if(deps.dispatch){const call=deps.dispatch;deps.dispatch=async(...args)=>{const r=wireFixture(await call(...args));if(r&&args[1]==='metadata.context'&&!r.providerDetails)return {...r,providerDetails:details,preferredProvider:r.preferredProvider??r.providers?.[0]};if(r&&args[1]==='settings.get'&&!r.providerDetails)return {...r,providerDetails:details};return r}};if(text.includes('const batchActions=')&&deps.useExtensions){const use=deps.useExtensions;deps.useExtensions=()=>{const host=use();if(!host)return host;return {...host,invoke:host.invoke||((action,context,signal)=>action.execute(context,{call:(name,params)=>deps.dispatch(action.extensionId,name,params,signal),request:host.request||((mount,ctx)=>mount===Mount.ALBUM_META_IDENTIFIERS?new Promise(resolve=>host.open(host.actions(mount)[0],ctx,resolve)):Promise.resolve(true))}))}}}if(deps.api){const call=deps.api;deps.api=async(...args)=>{const result=await call(...args);if(args[1]==='GET'&&Array.isArray(result))return result.map(t=>{if(t.saved_track_meta)return t;const sources=Object.fromEntries(Object.entries(t.track_meta?.sources||{}).filter(([,v])=>v!=='tag'));return {...t,saved_track_meta:{sources,meta:Object.fromEntries(Object.keys(sources).map(k=>[k,t.track_meta.meta[k]]))}}});return result}};if(text.includes('const send=props.request')){const props=deps.defineProps;deps.defineProps=()=>{const input=props();return {...input,request:input.request||((action,params,signal)=>deps.dispatch(input.context.field?'online_metadata_manager':'album_organizer',action,params,signal))}}}const editor=text.includes('const batchActions=');const vm=new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+(editor&&!names.split(',').includes('editorSession')?',editorSession':'')+'}')(...Object.values(deps));if(editor)fixtureCommitters.set(vm.editorSession,(payload,signal)=>deps.api('/extensions/dispatch','POST',{extension:'online_metadata_manager',action:MetadataAction.SAVE,params:{...payload}},signal));return vm}
 
 test('metadata editor uses existing mounts, applies one field, edits source and saves explicitly',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[];let dispose
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[];let dispose
  const extensions={actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args),active:ref(null),close(){}}
  const vm=make(text,{ref,computed,onBeforeUnmount:fn=>dispose=fn,defineProps:()=>({album:{album_id:'a',album:'Album',source:'mora',date:'1990',album_meta:{meta:{},sources:{}}}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,edit,fetchField,save')
  assert.deepEqual(vm.draft.value,{});assert.equal(vm.actions.value.description.length,1);assert.equal(vm.actions.value.release_date.length,1);assert.equal(vm.actions.value.copyright.length,1)
@@ -76,7 +76,7 @@ test('Qobuz exact local ID loads once, returns selected field and reuses whole r
 
 
 test('Genre editor delegates provider policy, receives arrays and preserves corrected source',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[],calls=[]
  const extensions={actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args)}
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',source:'Qobuz',album_meta:{meta:{copyright:'© Label'},sources:{copyright:'qobuz'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,edit,fetchField,save')
  assert.equal(vm.actions.value.genre.length,1)
@@ -102,7 +102,7 @@ test('Genre selection reuses Japanese response with one localized lookup, defaul
 })
 
 test('Composer editor loads complete album independently, overwrites existing values by default, clears editor values and saves dirty rows atomically',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[]
  const extensions={actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args),active:ref(null),close(){}}
  const rows=[{id:'a',title:'A',track_meta:{meta:{composer:['Local']},sources:{composer:'tag'}},tag_meta:{composer:['Local']}},{id:'b',title:'B',track_meta:{meta:{},sources:{}},tag_meta:{composer:[]}},{id:'c',title:'C',track_meta:{meta:{composer:[]},sources:{composer:'manual'}},tag_meta:{composer:['Original']}},{id:'d',title:'D',track_meta:{meta:{composer:['Saved'],lyricist:['Writer']},sources:{composer:'mora',lyricist:'mora'}}},{id:'e',title:'E',track_meta:{meta:{composer:['Keep unmatched']},sources:{composer:'manual'}}},{id:'f',title:'F',track_meta:{meta:{composer:['Keep empty']},sources:{composer:'manual'}}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',source:'Qobuz',album_meta:{meta:{genre:['Rock']},sources:{genre:'apple'}}}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>extensions,api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]}},'trackRows,loadTracks,trackActions,fetchTrackField,trackChanges,resetTrack,editTrack,trackValues,save,switchTab,switchTrackField,trackField,currentField')
@@ -136,7 +136,7 @@ test('linked catalog identities reload automatically in a new dialog, no search 
 })
 
 test('confirmed product link is saved in same request; pending Token input is committed before save',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[],opened=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],opened=[]
  const extensions={actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...a)=>opened.push(a)}
  const rows=[{id:'a',title:'Song',track_meta:{meta:{composer:['A; B']},sources:{composer:'tag'}}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'actions,fetchField,loadTracks,trackRows,setTokenEditor,editTrack,save')
@@ -147,7 +147,7 @@ test('confirmed product link is saved in same request; pending Token input is co
 })
 
 test('Token input preserves punctuation, commits on Enter, ignores IME confirmation, edits and removes independently',async()=>{
- const text=await read('components/ui/UiTokenInput.vue'),props={modelValue:['A; B'],label:'Composer'},events=[]
+ const text=await read('shared/ui/UiTokenInput.vue'),props={modelValue:['A; B'],label:'Composer'},events=[]
  const vm=make(text,{ref,nextTick:async()=>{},defineProps:()=>props,defineEmits:()=> (name,value)=>{events.push(value);props.modelValue=value},defineExpose:()=>{}},'draft,commit,edit,remove,onKey')
  vm.draft.value='C & D';vm.onKey({key:'Enter',isComposing:true});assert.equal(events.length,0)
  vm.onKey({key:'Enter',preventDefault(){}});assert.deepEqual(props.modelValue,['A; B','C & D'])
@@ -157,7 +157,7 @@ test('Token input preserves punctuation, commits on Enter, ignores IME confirmat
 
 
 test('track metadata field switching preserves other saved values and resets only the selected field',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[],opened=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],opened=[]
  const extensions={actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...a)=>opened.push(a)}
  const rows=[{id:'a',title:'Song',track_meta:{meta:{composer:['Existing'],genre:['Rock'],lyricist:['Old writer']},sources:{composer:'mora',genre:'apple',lyricist:'manual'}},tag_meta:{composer:['Tag']}},{id:'b',title:'B',track_meta:{meta:{composer:['Tag B']},sources:{composer:'tag'}},tag_meta:{composer:['Tag B']}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'loadTracks,trackRows,trackActions,switchTrackField,fetchTrackField,editTrack,resetTrack,trackValues,trackSource,trackChanges,setTokenEditor,save')
@@ -221,7 +221,7 @@ test('manual lookup never falls back on a missing field or connection failure',a
 })
 
 test('explicit association changes clear only affected draft links while preserving edited fields',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],events=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[],calls=[],events=[]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,editorSession,applyEdits,draft,error')
  const old='https://mora.jp/package/old/id/',replacement='https://mora.jp/package/new/id/'
  vm.applyEdits(stageFixture(vm.editorSession,singleEditorResult('description','mora',old,'Intro')),'album')
@@ -263,7 +263,7 @@ test('profile settings edit ordered sources and save the server contract',async(
 })
 
  test('album editor keeps association beside page actions and commits pending Genre tokens before save',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{genre:['Rock']},sources:{genre:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount)}),api:async(...args)=>{calls.push(args);return args[2]}},'setTokenEditor,edit,save,sources')
  vm.setTokenEditor('album-genre',{commit:()=>vm.edit('genre',['Rock','Anime'])});await vm.save()
  assert.deepEqual(calls[0][2].meta.genre,['Rock','Anime']);assert.equal(vm.sources.value.genre,'apple')
@@ -276,7 +276,7 @@ test('profile settings edit ordered sources and save the server contract',async(
 
 
 test('album and track source pickers preserve saved source identities when registry unavailable',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[]
  const rows=[{id:'a',title:'Song',track_meta:{meta:{composer:['A'],lyricist:['B']},sources:{composer:'official',lyricist:'mora'}}},{id:'b',title:'Tag',track_meta:{meta:{composer:['Tag']},sources:{composer:'tag'}},tag_meta:{composer:['Tag']}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{description:'Intro',copyright:'Label'},sources:{description:'unknown',copyright:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>null,api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]}},'sourceOptions,sourceValue,sourceLabel,sources,edit,editTrack,loadTracks,trackRows,trackSource,save')
  assert.deepEqual(vm.sourceOptions.value.map(x=>x.value),['unknown','apple','custom'])
@@ -291,7 +291,7 @@ test('album and track source pickers preserve saved source identities when regis
 })
 
 test('one-click acquisition applies only the requested album or track draft with partial failures and no save',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[],requests=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],requests=[]
  const rows=[{id:'a',title:'Song A',track_meta:{meta:{composer:['Old'],lyricist:['Keep']},sources:{composer:'custom',lyricist:'custom'}}},{id:'b',title:'Song B',track_meta:{meta:{genre:['Keep']},sources:{genre:'apple'}}}]
  const result={results:{description:{source:'qobuz',productRef:'q1',meta:{description:'Intro'}},genre:{source:'apple',productRef:'123',meta:{genre:['J-Pop','Music','Anime']}},composer:{source:'mora',productRef:'https://mora.jp/package/123/a/',trackCredits:[{id:'a',matched:true,composer:['New']},{id:'b',matched:false,composer:[]}]},lyricist:{source:'mora',productRef:'https://mora.jp/package/123/a/',trackCredits:[{id:'a',matched:true,lyricist:[]},{id:'b',matched:true,lyricist:['Writer']}]},track_genre:{source:'apple',productRef:'123',trackCredits:[{id:'a',matched:true,genre:['Rock','Music']},{id:'b',matched:true,genre:['Music']}] }},missing:{copyright:'offline',release_date:'apple：未关联平台商品'}}
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{copyright:'Keep copyright'},sources:{copyright:'qobuz'}}}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount)}),api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]},dispatch:async(...args)=>{requests.push(args);if(args[1]===MetadataAction.SAVE)return args[2];return result}},'fetchAll,draft,sources,trackRows,allMissing,allNotice,save,fetchingAll')
@@ -305,7 +305,7 @@ test('one-click acquisition applies only the requested album or track draft with
 
 
 test('one-click preflight opens only when no products are linked and resumes after saving',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[];let associated=false
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[];let associated=false
  const rows=[{id:'a',title:'A'},{id:'b',title:'B'}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return associated?{results:{},missing:{}}:{results:{},missing:{},missingProviders:['mora','apple','qobuz']}}},'fetchAll,allMissing,allNotice,fetchingAll,associationActions,editAssociation')
  assert.equal(requests.length,0);assert.equal(opened.length,0);assert.doesNotMatch(text, /请先关联|仅获取已关联平台|v-if="missingProviders/)
@@ -340,7 +340,7 @@ test('saved mora association opens directly, persists across switches, and wins 
 
 
 test('track-tab one-click only fills track fields and preserves scope when resuming after association',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[];let missing=true
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[],calls=[],requests=[];let missing=true
  const rows=[{id:'a',title:'A'}]
  const result={results:{description:{source:'qobuz',meta:{description:'Unexpected'}},composer:{source:'mora',trackCredits:[{id:'a',matched:true,composer:['TK']}]},lyricist:{source:'mora',trackCredits:[{id:'a',matched:true,lyricist:['TK']}]},track_genre:{source:'apple',trackCredits:[{id:'a',matched:true,genre:['Rock','Music']}]}}}
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{description:'Keep'},sources:{description:'custom'}}}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return rows},dispatch:async(...args)=>{requests.push(args);return missing?{missingProviders:['mora','apple']}:result}},'fetchAll,switchTab,draft,sources,trackRows,allNotice,allMissing,fetchingAll')
@@ -354,7 +354,7 @@ test('track-tab one-click only fills track fields and preserves scope when resum
 })
 
 test('all track fields preview tags until explicit overlay, without persisting untouched previews',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[]
  const tag_meta={composer:['Tag composer'],lyricist:['Tag writer'],genre:['Rock']}
  const rows=[{id:'a',title:'Song',tag_meta,track_meta:{meta:tag_meta,sources:{composer:'tag',lyricist:'tag',genre:'tag'}}}]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[]}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'loadTracks,trackRows,trackValues,trackSource,editTrack,resetTrack,save')
@@ -367,7 +367,7 @@ test('all track fields preview tags until explicit overlay, without persisting u
 })
 
 test('track batch replaces valid fields, clears confirmed missing rows and preserves unavailable values without autosave',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[];let data
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[];let data
  const keys=['composer','lyricist','arranger','producer','genre'],tag_meta={composer:['Tag C'],lyricist:['Tag L'],arranger:['Tag A'],producer:['Tag P'],genre:['Tag G']}
  const rows=['a','b','c','d'].map(id=>({id,title:id,tag_meta,track_meta:{meta:id==='b'?{composer:['Old C'],lyricist:['Old L'],arranger:['Old A'],producer:['Old P'],genre:['Old G']}:tag_meta,sources:Object.fromEntries(keys.map(k=>[k,id==='b'?'custom':'tag']))}}))
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount)}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]},dispatch:async()=>data},'loadTracks,trackRows,trackValues,trackSource,fetchAll,save,allMissing')
@@ -380,7 +380,7 @@ test('track batch replaces valid fields, clears confirmed missing rows and prese
 })
 
 test('single-field confirmations clear missing rows for every track field and preserve unchecked valid candidates',async()=>{
- const panel=await read('extensions/shared/catalog/MetadataPanel.vue'),editor=await read('components/AlbumMetaDialog.vue')
+ const panel=await read('extensions/shared/catalog/MetadataPanel.vue'),editor=await read('features/metadata/components/AlbumMetaDialog.vue')
  for(const key of ['composer','lyricist','genre']){
   const events=[],opened=[];let dispose
   const field=key==='genre'?'track_genre':key,source=key==='genre'?'apple':'mora'
@@ -461,7 +461,7 @@ test('every manual field exposes all platform tabs; unsupported track values can
 })
 
 test('ISRC overlay and online candidates override tag suggestions, while missing copyright preserves old value',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),calls=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[]
  const rows=[{id:'a',title:'A',tag_meta:{isrc:['JPABC2512345']},saved_track_meta:{meta:{isrc:['USXYZ2412345'],copyright:['Keep']},sources:{isrc:'custom',copyright:'custom'}}},{id:'b',title:'B',tag_meta:{},saved_track_meta:{meta:{},sources:{}}}]
  const data={results:{isrc:{source:'apple',productRef:'123',trackCredits:[{id:'a',matched:true,isrc:['USZZZ2512345']},{id:'b',matched:true,isrc:['USXYZ2412345']}]},track_copyright:{source:'mora',trackCredits:[{id:'a',matched:true,copyright:[]},{id:'b',matched:true,copyright:['℗ A & B']}]}}}
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount)}),api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]},dispatch:async(ext,action,params)=>{if(action===MetadataAction.SAVE){calls.push([ext,action,params]);return params}return data}},'loadTracks,trackRows,trackValues,trackSource,fetchAll,save,editTrack')
@@ -536,7 +536,7 @@ test('closing the panel aborts every concurrent lookup without late state or toa
 })
 
 test('shared field order and labels; a singleton source is replaceable and fallbacks use registry options only',async()=>{
- const text=await read('extensions/online_metadata_manager/MetadataSettings.vue'),editor=await read('components/AlbumMetaDialog.vue');let mount,dispose
+ const text=await read('extensions/online_metadata_manager/MetadataSettings.vue'),editor=await read('features/metadata/components/AlbumMetaDialog.vue');let mount,dispose
  assert.deepEqual(fields.map(x=>x.key),['description','release_date','copyright','record_label','genre','release_type']);assert.deepEqual(trackFields.map(x=>x.key),['release_date','isrc','copyright','composer','lyricist','arranger','producer','genre']);assert.equal(fields.find(x=>x.key==='genre').label,'流派');assert.match(editor,/label="流派"/)
  const profile={album:{description:['apple']},track:{lyricist:['mora']}}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,defineEmits:()=>()=>{},dispatch:async()=>({profile,fieldProviders:{album:{description:['apple','qobuz','mora']},track:{lyricist:['mora']}}})},'profile,chipOptions,chipAction,options,add')
@@ -591,7 +591,7 @@ test('association batch aborts all searches on close and preserves original sing
 
 
 test('association keyword shortcuts are lightweight fill buttons and all-platform search is a header icon',async()=>{
- const text=await read('extensions/shared/catalog/MetadataPanel.vue'),wrapper=await read('extensions/online_metadata_manager/AssociationPanel.vue'),dialog=await read('components/ui/UiDialog.vue')
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),wrapper=await read('extensions/online_metadata_manager/AssociationPanel.vue'),dialog=await read('shared/ui/UiDialog.vue')
  const caption=text.match(/<div v-if="associationMode&&local" class="org-search-caption">([\s\S]*?)<\/div>/)?.[1]
  assert.ok(caption);assert.match(caption,/<label for="association-search-keyword">搜索关键词<\/label>/)
  assert.match(caption,/<span class="org-search-shortcuts">[\s\S]*class="org-search-shortcut"[\s\S]*:disabled="busy\|\|!option.term" @click="keyword=option.term"/)
@@ -619,13 +619,13 @@ test('association keyword shortcuts are lightweight fill buttons and all-platfor
 })
 
 test('album and track release date placeholders require complete dates',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  assert.equal((text.match(/\?'YYYY-MM-DD'/g)||[]).length,2)
  assert.doesNotMatch(text,/YYYY-MM-DD \/ YYYY/)
 })
 
 test('supplemental source appears only in the description picker, adopted provenance stays field-local',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),opened=[],calls=[];let mount
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[],calls=[];let mount
  const manual={id:'ototoy',label:'OTOTOY',enabled:true,role:ProviderRole.SUPPLEMENTAL,supported:1}
  const extensions={actions:key=>registeredActions(['online_metadata_manager'],key),open:(...args)=>opened.push(args),active:ref(null),close(){}}
  const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',album_meta:{meta:{copyright:'Rights'},sources:{copyright:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch:async()=>({providerDetails:[...details,manual]}),api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,fetchField,fieldSourceOptions,sourceOptions,save')
@@ -680,7 +680,7 @@ test('shared product ISRC list keeps ordered titles and aligned separate code co
 
 
 test('one-click acquisition waits for extension-owned confirmation in both scopes',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),dialog=await read('extensions/shared/catalog/IsrcConfirmDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),dialog=await read('extensions/shared/catalog/IsrcConfirmDialog.vue')
  assert.match(dialog,/<UiDialog/);assert.doesNotMatch(text,/extensions\/shared|extensions\/dispatch|IsrcConfirm|isSupplemental|isrcConflicts|defaultGenres/)
  const conflict={provider:'apple',id:'t',title:'Song',disc:1,track:1,tagIsrc:'JPABC2512345',remoteIsrc:'USABC2512345'}
  for(const scope of ['album','track']){
@@ -697,7 +697,7 @@ test('one-click acquisition waits for extension-owned confirmation in both scope
 })
 
 test('one-click clear follows current scope, preserves other draft and associations, and saves only explicitly',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  const row={id:'t',title:'Song',tag_meta:{isrc:['JPABC2512345']},saved_track_meta:{meta:{isrc:['USABC2512345']},sources:{isrc:'apple'}}}
  for(const scope of ['album','tracks'])for(const loaded of [false,true]){
   const calls=[],events=[]
@@ -717,7 +717,7 @@ test('one-click clear follows current scope, preserves other draft and associati
 })
 
 test('Composer and ISRC recommendations persist across field and tab switches and are adopted only on save',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  for(const key of ['composer','isrc'])for(const mode of ['unviewed','same','other-field','album','both']){
   const calls=[],rows=[{id:'t',title:'Song',tag_meta:{composer:['Local'],isrc:['JPABC2512345'],genre:['Rock']},saved_track_meta:{meta:{},sources:{}}}]
   const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[]}),api:async(...a)=>{calls.push(a);return a[1]==='GET'?rows:a[2]}},'loadTracks,switchTab,switchTrackField,trackRows,trackChanges,trackValues,save')
@@ -735,7 +735,7 @@ test('Composer and ISRC recommendations persist across field and tab switches an
 })
 
 test('tag recommendations are remembered only after the selected field has loaded',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  for(const leave of [false,true]){
   const calls=[];let resolve
   const pending=new Promise(r=>resolve=r)
@@ -750,7 +750,7 @@ test('tag recommendations are remembered only after the selected field has loade
 })
 
 test('tag adoption can replace an online value; explicit removals, empty overrides and clear remain authoritative',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  for(const key of ['composer','isrc'])for(const op of ['adopt','remove','clear','empty','edit','online']){
   const calls=[],local=key==='isrc'?['JPABC2512345']:['Local'],online=key==='isrc'?['USABC2512345']:['Online']
   const row={id:'t',title:'Song',tag_meta:{[key]:local},saved_track_meta:{meta:{[key]:online},sources:{[key]:'apple'}}}
@@ -770,7 +770,7 @@ test('tag adoption can replace an online value; explicit removals, empty overrid
 })
 
 test('one-click and single-field acquisition can overwrite adopted tag drafts and saved tag values',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  for(const key of ['composer','isrc'])for(const mode of ['single','all'])for(const saved of [true,false]){
   const local=key==='isrc'?['JPABC2512345']:['Local'],remote=key==='isrc'?['USABC2512345']:['Remote'],source=key==='isrc'?'apple':'mora',calls=[],opened=[]
   const result={source,trackCredits:[{id:'t',matched:true,[key]:remote}]}
@@ -788,7 +788,7 @@ test('catalog session isolation and generic editor operations reject wrong scope
  const first={},second={};catalogSession(first).candidates.apple={url:'123'};assert.deepEqual(catalogSession(second).candidates,{})
  const result=singleEditorResult('composer','mora','m1',null,[{id:'a',composer:['Writer']}],['b'])
  assert.deepEqual(result,{edits:[{operation:EditOperation.SET,scope:'track',field:'composer',value:['Writer'],source:'mora',trackId:'a'},{operation:EditOperation.CLEAR,scope:'track',field:'composer',trackId:'b'}],links:{mora:'m1'}})
- const text=await read('components/AlbumMetaDialog.vue'),opened=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[]
  const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[],open:(...args)=>opened.push(args)}),api:async()=>[]},'fetchField,draft,editorSession')
  vm.fetchField('description',{});opened[0][2](stageFixture(vm.editorSession,result));assert.deepEqual(vm.draft.value,{});assert.deepEqual(catalogSession(vm.editorSession).links,{})
  assert.doesNotMatch(text,/fieldResult|trackCredits|productRef|missingProviders|cachedCandidates|isrcConflicts|registrySignature/)
@@ -863,16 +863,16 @@ test('completed preview reconciles an existing search match without labelling ti
 })
 
 test('standard editor has only the registered association action; disabling the plugin leaves manual save independent',async()=>{
-  const text=await read('components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[]
+  const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],events=[],opened=[]
   const makeEditor=ids=>make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_identifiers:{apple:{id:'123'}},album_meta:{meta:{description:'Keep'},sources:{description:'apple'}}}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>({actions:mount=>registeredActions(ids,mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'associationActions,editAssociation,save,edit')
   const active=makeEditor(['online_metadata_manager']);assert.equal(active.associationActions.value.length,1);active.editAssociation(active.associationActions.value[0]);assert.equal(opened.length,1);assert.equal(opened[0][1].field,undefined);assert.equal(calls.length,0)
   const disabled=makeEditor([]);assert.deepEqual(disabled.associationActions.value,[]);disabled.edit('description','Manual');await disabled.save();assert.deepEqual(calls[0].slice(0,3),['/albums/a/meta','PUT',{meta:{description:'Manual'},sources:{description:'apple'}}]);assert.doesNotMatch(text,/SavedIdentifiersDialog|openSavedAssociations|pendingLinks|unlink_expected|online_metadata_manager|productRef/)
-  const merge=await read('components/TrackMergeDialog.vue');assert.doesNotMatch(merge,/SavedIdentifiersDialog/);assert.doesNotMatch(merge,/associationActions|identifier_conflicts|商品关联/)
+  const merge=await read('features/library/components/TrackMergeDialog.vue');assert.doesNotMatch(merge,/SavedIdentifiersDialog/);assert.doesNotMatch(merge,/associationActions|identifier_conflicts|商品关联/)
   assert.equal(metadataSourceLabel('test-provider',[{value:'test-provider',label:'Registered label'}]),'Registered label');assert.equal(metadataSourceLabel('unknown'),'unknown');assert.equal(metadataSourceLabel('custom'),'自定义')
 })
 
 test('adopting a field uses the original panel transaction after that panel closes',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),panel=await read('extensions/shared/catalog/MetadataPanel.vue'),opened=[],calls=[],events=[];let mount,dispose
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),panel=await read('extensions/shared/catalog/MetadataPanel.vue'),opened=[],calls=[],events=[];let mount,dispose
  const editor=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_identifiers:{}}}),defineEmits:()=> (...args)=>events.push(args),useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args)}),api:async()=>{throw Error('standard PUT must not receive online links')}},'actions,fetchField,save,draft,error')
  editor.fetchField('description',editor.actions.value.description[0]);const [,context,accept]=opened[0]
  const ui=make(panel,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context}),defineEmits:()=> (event,result)=>{if(event==='result')accept(result)},dispatch:async(ext,action,params,signal)=>{calls.push({ext,action,params,signal});if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['apple'],links:{}};if(action===MetadataAction.FETCH)return {url:'123',productRef:'123',meta:{description:'Intro'}};if(action===MetadataAction.SAVE)return {meta:params.meta,sources:params.sources,identifiers:{apple:{id:'123'}}};throw Error('unexpected action')}},'fetchMetadata,acceptField')
@@ -886,7 +886,7 @@ test('existing association panel unlinks a saved-only provider without network l
 })
 
 test('one draft can adopt different products for one provider, latest association wins',async()=>{
-  const text=await read('components/AlbumMetaDialog.vue'),calls=[],opened=[],initial={apple:{id:'123',storefront:'jp'}},committed={...initial,mora:{url:'m'}}
+  const text=await read('features/metadata/components/AlbumMetaDialog.vue'),calls=[],opened=[],initial={apple:{id:'123',storefront:'jp'}},committed={...initial,mora:{url:'m'}}
   const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_identifiers:initial}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:mount=>registeredActions(['online_metadata_manager'],mount),open:(...args)=>opened.push(args)}),api:async(...args)=>{calls.push(args);return args[2]}},'applyEdits,draft,editorSession,error,editorContext,save')
   vm.applyEdits(stagedEditorResult(singleEditorResult('description','apple','123','Intro'),vm.editorSession,fixtureCommitters.get(vm.editorSession),initial),'album');assert.equal(vm.draft.value.description,'Intro')
   vm.applyEdits(stagedEditorResult(singleEditorResult('copyright','apple','456','Rights'),vm.editorSession,fixtureCommitters.get(vm.editorSession),initial),'album');assert.equal(vm.draft.value.copyright,'Rights');assert.equal(vm.draft.value.description,'Intro');assert.deepEqual(catalogSession(vm.editorSession).links,{apple:'456'});assert.equal(vm.error.value,'')
@@ -906,13 +906,13 @@ test('source descriptions come from optional registered action; core has no prov
  const options=await action.execute({}, {call:async()=>({providerDetails:details})})
  assert.equal(metadataSourceLabel('apple',options),'Apple Music');assert.equal(metadataSourceLabel('mora',options),'mora');assert.equal(metadataSourceLabel('qobuz',options),'Qobuz')
  assert.equal(metadataSourceLabel('apple'),'apple');assert.equal(metadataSourceLabel('other'),'other');assert.equal(metadataSourceLabel('apple',[{value:'apple',label:'Override'}]),'Override')
- const summary=await read('components/AlbumMetaSummary.vue');assert.match(summary,/Mount.ALBUM_META_SOURCES/);assert.doesNotMatch(summary,/settings\.get|dispatch\(|api\(/)
- const helper=await read('metadata-source-labels.js');assert.doesNotMatch(helper,/import\.meta\.glob|extensions\/catalog/)
+ const summary=await read('features/metadata/components/AlbumMetaSummary.vue');assert.match(summary,/Mount.ALBUM_META_SOURCES/);assert.doesNotMatch(summary,/settings\.get|dispatch\(|api\(/)
+ const helper=await read('features/metadata/metadata-source-labels.js');assert.doesNotMatch(helper,/import\.meta\.glob|extensions\/catalog/)
  const vite=await readFile(new URL('../frontend/vite.config.js',import.meta.url),'utf8');assert.doesNotMatch(vite,/catalog\/presets/)
 })
 
 test('album editor and Metadata Manager settings share accessible UiTabs and preserve their own selection behavior',async()=>{
- const text=await read('components/AlbumMetaDialog.vue'),settings=await read('extensions/online_metadata_manager/MetadataSettings.vue'),shared=await read('components/ui/UiTabs.vue'),calls=[],focus=[],commits=[]
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),settings=await read('extensions/online_metadata_manager/MetadataSettings.vue'),shared=await read('shared/ui/UiTabs.vue'),calls=[],focus=[],commits=[]
  const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>null,api:async(...args)=>{calls.push(args);return []}},'tab,switchTab,tabs,trackLoaded,draft,edit,setTokenEditor,busy')
  assert.match(shared,/role="tablist"[\s\S]*?role="tab"[\s\S]*?:aria-selected="modelValue===item.id"[\s\S]*?:aria-controls="idPrefix\+'-panel-'\+item.id"/)
  for(const [source,prefix,ids,select] of [[text,'album-meta',['album','tracks'],'switchTab'],[settings,'mm',['profile','providers'],'selectTab']]){
@@ -933,7 +933,7 @@ test('album editor and Metadata Manager settings share accessible UiTabs and pre
 })
 
 test('album editor groups association with page actions and preserves field acquisition',async()=>{
- const text=await read('components/AlbumMetaDialog.vue')
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
  const toolbar=text.match(/<div class="album-meta-toolbar">([\s\S]*?)<div v-if="allNotice"/)[1]
  assert.match(toolbar,/<div class="album-meta-bulk-actions"><button v-for="a in associationActions"[^>]*class="btn album-meta-action"[^>]*:disabled="busy"[^>]*@click="editAssociation\(a\)"[^>]*><Link2 class="ic"\/>[\s\S]*?@click="fetchAll\(\)"/);assert.doesNotMatch(text,/#header-actions|album-associations/)
  assert.match(toolbar,/@click="fetchAll\(\)"[^>]*><CloudDownload class="ic"\/>\{\{fetchingAll\?'获取中…':'获取本页'\}\}/)
@@ -966,13 +966,13 @@ test('original metadata copy supports local HTTP fallback and reports actual fai
 })
 
 test('folder workspace removes the readonly notice and all reserved notice styling',async()=>{
- assert.doesNotMatch(await read('views/FoldersView.vue'),/浏览目录不会修改原始文件|folder-readonly/)
- assert.doesNotMatch(await read('runtime.css'),/folder-readonly/)
+ assert.doesNotMatch(await read('features/folders/FoldersView.vue'),/浏览目录不会修改原始文件|folder-readonly/)
+ assert.doesNotMatch(await read('shared/styles/runtime.css'),/folder-readonly/)
 })
 
 
 test('association footer stays outside the scrolling content and keeps the existing actions',async()=>{
- const panel=await read('extensions/shared/catalog/MetadataPanel.vue'),wrapper=await read('extensions/online_metadata_manager/AssociationPanel.vue'),dialog=await read('components/ui/UiDialog.vue')
+ const panel=await read('extensions/shared/catalog/MetadataPanel.vue'),wrapper=await read('extensions/online_metadata_manager/AssociationPanel.vue'),dialog=await read('shared/ui/UiDialog.vue')
  assert.match(wrapper,/:footer-actions="footerActions"/)
  assert.match(wrapper,/<template #footer><div ref="footerActions" class="association-footer-actions"\/><\/template>/)
  assert.match(dialog,/<div class="ui-dialog-content"><slot\/><\/div><footer v-if="\$slots.footer" class="ui-dialog-footer">/)

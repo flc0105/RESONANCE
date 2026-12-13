@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {query} from '../frontend/src/api.js'
+import {query} from '../frontend/src/core/http/api.js'
 
-const source=await readFile(new URL('../frontend/src/components/MusicLibraryPicker.vue',import.meta.url),'utf8')
+const source=await readFile(new URL('../frontend/src/features/settings/components/MusicLibraryPicker.vue',import.meta.url),'utf8')
 const script=source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 function mount(api,initial={rootId:'a',rel:'old'}){
   const props={modelValue:initial,roots:[{id:'a',name:'Purchased',path:'/music',online:true},{id:'B / 2',name:'Streaming',path:'/stream',online:true},{id:'off',name:'Archive',path:'/archive',online:false}]},emitted=[]

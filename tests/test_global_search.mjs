@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {query} from '../frontend/src/api.js'
-import {fetchLibraryPages} from '../frontend/src/library-position.js'
-import * as search from '../frontend/src/global-search.js'
-const viewText=await readFile(new URL('../frontend/src/views/SearchView.vue',import.meta.url),'utf8')
-const appText=await readFile(new URL('../frontend/src/App.vue',import.meta.url),'utf8')
-const mainText=await readFile(new URL('../frontend/src/main.js',import.meta.url),'utf8')
+import {query} from '../frontend/src/core/http/api.js'
+import {fetchLibraryPages} from '../frontend/src/features/library/library-position.js'
+import * as search from '../frontend/src/features/search/global-search.js'
+const viewText=await readFile(new URL('../frontend/src/features/search/SearchView.vue',import.meta.url),'utf8')
+const appText=await readFile(new URL('../frontend/src/app/App.vue',import.meta.url),'utf8')
+const mainText=await readFile(new URL('../frontend/src/app/router.js',import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
@@ -56,12 +56,12 @@ test('Banner submits unified search, retains existing controls and search page r
  const action=new Function('search','r','router','offline','searchKeyword',find+'\n'+clear+'\nreturn {find,clearSearchInput}')(searchBox,route,{push:v=>calls.push(v)},false,search.searchKeyword)
  action.find();assert.deepEqual(calls[0],{path:'/search',query:{q:'Aimer'}});searchBox.value='';action.find();assert.equal(calls.length,1)
  route.path='/search';route.query.q='Aimer';action.clearSearchInput({target:{value:''}});assert.deepEqual(calls[1],{path:'/search'});action.find();assert.deepEqual(calls[2],{path:'/search',query:{q:undefined}})
- assert.match(mainText,/path:'\/search',component:\(\)=>import\('\.\/views\/SearchView.vue'\)/);assert.match(appText,/\(e.metaKey\|\|e.ctrlKey\).*==='k'/);assert.match(appText,/v-if="!offline" ref="searchArea"/);assert.match(viewText,/<ArtistCard/);assert.match(viewText,/<AlbumCard/);assert.match(viewText,/<TrackTable/);assert.doesNotMatch(viewText,/type="search"/)
+ assert.match(mainText,/path:'\/search',component:\(\)=>import\('\.\.\/features\/search\/SearchView.vue'\)/);assert.match(appText,/\(e.metaKey\|\|e.ctrlKey\).*==='k'/);assert.match(appText,/v-if="!offline" ref="searchArea"/);assert.match(viewText,/<ArtistCard/);assert.match(viewText,/<AlbumCard/);assert.match(viewText,/<TrackTable/);assert.doesNotMatch(viewText,/type="search"/)
 })
 
 // A category switch changes result count, not the shared library card geometry.
 test('search cards use the library album grid in every category and frameless artist avatars',async()=>{
- const libraryText=await readFile(new URL('../frontend/src/views/LibraryView.vue',import.meta.url),'utf8')
+ const libraryText=await readFile(new URL('../frontend/src/features/library/LibraryView.vue',import.meta.url),'utf8')
  assert.match(libraryText,/class="album-grid"><AlbumCard/)
  assert.match(viewText,/class="album-grid"><AlbumCard/)
  assert.match(viewText,/class="album-grid search-artist-grid"><ArtistCard/)
@@ -69,7 +69,7 @@ test('search cards use the library album grid in every category and frameless ar
  assert.doesNotMatch(viewText,/search-overview/)
  assert.doesNotMatch(styles,/\.album-grid\s*\{|\.album-meta/)
  assert.doesNotMatch(styles.split('@media(max-width:740px)')[0],/grid-template-columns|\.artist-avatar\s*\{/)
- assert.match(await readFile(new URL('../frontend/src/components/ArtistCard.vue',import.meta.url),'utf8'),/\.artist-card\{[^}]*border:0;background:transparent;border-radius:0/)
+ assert.match(await readFile(new URL('../frontend/src/features/library/components/ArtistCard.vue',import.meta.url),'utf8'),/\.artist-card\{[^}]*border:0;background:transparent;border-radius:0/)
 })
 
 // Mobile artists are rows in both tabs; album geometry and shared ArtistCard stay intact.

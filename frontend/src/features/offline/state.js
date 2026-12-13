@@ -1,4 +1,4 @@
-import {browserStorage} from '../../session-state.js'
+import {browserStorage} from '../../app/session/session-state.js'
 const storage=browserStorage(),prefix='resonance.offline.'
 export const read=key=>{try{return storage.getItem(prefix+key)}catch{return null}}
 export function write(key,value){try{value===null?storage.removeItem(prefix+key):storage.setItem(prefix+key,value);return true}catch{return false}}

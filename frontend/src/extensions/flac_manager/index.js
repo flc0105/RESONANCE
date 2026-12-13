@@ -1,6 +1,6 @@
 import declaration from '../../../../backend/extensions/flac_manager/extension.json' with {type:'json'}
 export const {id:ID,name:NAME}=declaration
-import {Mount} from '../../extension-contracts.js'
+import {Mount} from '../extension-contracts.js'
 const label='管理 FLAC'
 const nonempty=value=>typeof value==='string'&&value.length>0
 export default {

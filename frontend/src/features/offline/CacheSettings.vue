@@ -1,12 +1,12 @@
 <script setup>
 import {ref} from 'vue'
-import SettingsPanel from '../../components/ui/SettingsPanel.vue'
-import SettingField from '../../components/ui/SettingField.vue'
-import UiSelect from '../../components/ui/UiSelect.vue'
+import SettingsPanel from '../../shared/ui/SettingsPanel.vue'
+import SettingField from '../../shared/ui/SettingField.vue'
+import UiSelect from '../../shared/ui/UiSelect.vue'
 import {cachePolicy,write,warmShell} from './state.js'
 import {clearPlaybackCache} from './playback'
-import {usePlayer} from '../../stores/player'
-import {useLibrary} from '../../stores/library'
+import {usePlayer} from '../playback/player'
+import {useLibrary} from '../library/library'
 import {useDownloads} from './downloads-store.js'
 const p=usePlayer(),l=useLibrary(),downloads=useDownloads()
 const value=ref(cachePolicy()),shellBusy=ref(false)

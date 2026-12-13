@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-const src=await readFile(new URL('../frontend/src/waveform.js',import.meta.url),'utf8')
+const src=await readFile(new URL('../frontend/src/features/playback/waveform.js',import.meta.url),'utf8')
 const code=src.replace(/^import .*\n/gm,'').replace(/^export /gm,'')+'\nreturn {seekBarStyle,useWaveform,waveformPath,compactWaveformPath}'
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 function setup(initial, api){
@@ -35,7 +35,7 @@ test('energy pooling gives rounded narrow bars and preserves dynamic contrast',(
  assert.equal(a.waveformPath([],100),'')
 })
 test('shared seekbar keeps native input, no offline request, and settings use shared preference',async()=>{
- const seek=await readFile(new URL('../frontend/src/components/SeekBar.vue',import.meta.url),'utf8');const settings=await readFile(new URL('../frontend/src/views/SettingsView.vue',import.meta.url),'utf8');assert.equal((seek.match(/type="range"/g)||[]).length,1);assert.match(seek,/getWorkspace\(\)\.online/);assert.match(seek,/@input="p\.seek\(\$event\.target\.value\)"/);assert.match(settings,/v-model="seekBarStyle"/)
+ const seek=await readFile(new URL('../frontend/src/features/playback/components/SeekBar.vue',import.meta.url),'utf8');const settings=await readFile(new URL('../frontend/src/features/settings/SettingsView.vue',import.meta.url),'utf8');assert.equal((seek.match(/type="range"/g)||[]).length,1);assert.match(seek,/getWorkspace\(\)\.online/);assert.match(seek,/@input="p\.seek\(\$event\.target\.value\)"/);assert.match(settings,/v-model="seekBarStyle"/)
 })
 
 test('compact waveform uses available pixels for thin bars and real detail',()=>{
@@ -55,8 +55,8 @@ test('compact waveform uses available pixels for thin bars and real detail',()=>
  assert.equal(a.waveformPath(levels,96),a.waveformPath(levels,96,.40))
 })
 test('compact waveform observes its track width while large keeps the original path',async()=>{
- const seek=await readFile(new URL('../frontend/src/components/SeekBar.vue',import.meta.url),'utf8')
- const bar=await readFile(new URL('../frontend/src/components/PlayerBar.vue',import.meta.url),'utf8')
+ const seek=await readFile(new URL('../frontend/src/features/playback/components/SeekBar.vue',import.meta.url),'utf8')
+ const bar=await readFile(new URL('../frontend/src/features/playback/components/PlayerBar.vue',import.meta.url),'utf8')
  assert.match(seek,/props.large\?waveformPath\(levels,96\):compactWaveformPath\(levels,artWidth.value\)/)
  assert.match(seek,/new ResizeObserver\(measure\)/);assert.match(seek,/observer\?\.disconnect\(\)/)
  assert.doesNotMatch(bar,/\.player:has\(\.wave-seek\)/);assert.doesNotMatch(bar,/grid-template-columns/)

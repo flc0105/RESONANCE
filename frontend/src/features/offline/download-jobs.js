@@ -1,6 +1,6 @@
 import {download} from './download.js'
 import {listIds} from './storage.js'
-import {qualityOptions} from '../../stream-quality.js'
+import {qualityOptions} from '../playback/stream-quality.js'
 import {eligible,isOffline,read,write} from './state.js'
 
 export const pendingJob=job=>job.status==='queued'||job.status==='running'||job.status==='cancelling'

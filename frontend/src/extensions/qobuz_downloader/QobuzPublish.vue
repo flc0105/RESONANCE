@@ -2,9 +2,9 @@
 import {ID} from './index.js'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {Info,RotateCcw,X} from 'lucide-vue-next'
-import MusicLibraryPicker from '../../components/MusicLibraryPicker.vue'
-import {api} from '../../api.js'
-import UiCheckbox from '../../components/ui/UiCheckbox.vue'
+import MusicLibraryPicker from '../../features/settings/components/MusicLibraryPicker.vue'
+import {api} from '../../core/http/api.js'
+import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
 import {dispatch} from '../dispatch.js'
 const props=defineProps({job:{type:Object,required:true},draft:{type:Object,default:null}})
 const emit=defineEmits(['published','draft','submitting'])

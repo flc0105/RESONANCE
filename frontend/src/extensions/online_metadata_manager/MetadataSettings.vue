@@ -1,16 +1,16 @@
 <script setup>
 import {ID,NAME} from './index.js'
-import {SettingsAction} from '../../extension-contracts.js'
+import {SettingsAction} from '../extension-contracts.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
 import {ref,computed,defineAsyncComponent,onMounted,onBeforeUnmount} from 'vue'
 import {ChevronRight} from 'lucide-vue-next'
-import UiDialog from '../../components/ui/UiDialog.vue'
-import UiTabs from '../../components/ui/UiTabs.vue'
-import UiSelect from '../../components/ui/UiSelect.vue'
+import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiTabs from '../../shared/ui/UiTabs.vue'
+import UiSelect from '../../shared/ui/UiSelect.vue'
 import {providerSettings} from '../shared/catalog/provider-settings.js'
 import {dispatch} from '../dispatch.js'
 import {metadataFields} from '../shared/catalog/fields.js'
-import {metadataSourceLabel} from '../../metadata-source-labels.js'
+import {metadataSourceLabel} from '../../features/metadata/metadata-source-labels.js'
 const emit=defineEmits(['close'])
 const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
 const providerDetails=ref([]),providerPath=ref(''),providerErrors=ref({})

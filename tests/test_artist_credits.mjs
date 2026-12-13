@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {artistCreditParts,createArtistCreditLookup} from '../frontend/src/artist-credit.js'
+import {artistCreditParts,createArtistCreditLookup} from '../frontend/src/features/library/artist-credit.js'
 
 test('artist credits preserve literal text, separate identities and offline fallback',()=>{
   const artist='A / MYTH & ROID',artist_links=[{text:'A',id:1},{text:' / '},{text:'MYTH & ROID',id:2}],track={artist,artist_links,albumartist:'Alias',albumartist_links:[{text:'Alias',id:3}]}
@@ -27,8 +27,8 @@ test('stale responses and failed requests cannot supply old artist identities',a
 })
 test('shared artist link uses identity route and isolates normal click',()=>{
   const read=p=>readFileSync(new URL('../frontend/src/'+p,import.meta.url),'utf8')
-  const component=read('components/ArtistCredit.vue')
+  const component=read('features/library/components/ArtistCredit.vue')
   assert.match(component,/:to="'\/artists\/'\+part.id" @click.stop/)
   assert.match(component,/@media\(hover:hover\)/);assert.match(component,/:focus-visible/)
-  for(const file of ['components/TrackTable.vue','components/AlbumCard.vue','components/PlayerBar.vue','views/LibraryView.vue','views/PlaybackView.vue','views/ArtistDetailView.vue','views/HomeView.vue','App.vue','features/offline/DownloadsView.vue'])assert.match(read(file),/<ArtistCredit\b/,file)
+  for(const file of ['features/library/components/TrackTable.vue','features/library/components/AlbumCard.vue','features/playback/components/PlayerBar.vue','features/library/LibraryView.vue','features/playback/PlaybackView.vue','features/library/ArtistDetailView.vue','features/home/HomeView.vue','app/App.vue','features/offline/DownloadsView.vue'])assert.match(read(file),/<ArtistCredit\b/,file)
 })

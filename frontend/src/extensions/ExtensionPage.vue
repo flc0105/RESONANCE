@@ -3,7 +3,7 @@ import {computed,shallowRef,ref,watch,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {useExtensions} from './host.js'
 import {pageContext} from './registry.js'
-import {getWorkspace} from '../workspace.js'
+import {getWorkspace} from '../app/workspace.js'
 const route=useRoute(),router=useRouter(),host=useExtensions()
 const page=computed(()=>host.pages().find(p=>p.path===route.path))
 const context=computed(()=>page.value?pageContext(page.value,route.query):null)
