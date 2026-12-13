@@ -1,18 +1,33 @@
 <script setup>
-import {computed} from 'vue'
+import {computed,ref,onMounted,onBeforeUnmount} from 'vue'
 import {usePlayer} from '../stores/player';import {time} from '../api'
 import {getWorkspace} from '../workspace'
-import {seekBarStyle,useWaveform,waveformPath} from '../waveform'
+import {seekBarStyle,useWaveform,waveformPath,compactWaveformPath} from '../waveform'
 const p=usePlayer(),props=defineProps({large:Boolean})
 const wanted=computed(()=>seekBarStyle.value==='waveform'&&getWorkspace().online?p.current?.id||null:null)
 const waveform=useWaveform(wanted)
-const path=computed(()=>wanted.value&&waveform.value?.id===wanted.value?waveformPath(waveform.value.levels,props.large?96:100):'')
+const track=ref(null),artWidth=ref(0)
+let observer
+onMounted(()=>{
+  if(props.large)return
+  const measure=()=>{artWidth.value=Math.max(0,track.value.clientWidth-16)}
+  measure()
+  if(typeof ResizeObserver!=='undefined'){
+    observer=new ResizeObserver(measure);observer.observe(track.value)
+  }
+})
+onBeforeUnmount(()=>observer?.disconnect())
+const path=computed(()=>{
+  if(!wanted.value||waveform.value?.id!==wanted.value)return ''
+  const levels=waveform.value.levels
+  return props.large?waveformPath(levels,96):compactWaveformPath(levels,artWidth.value)
+})
 const fill=computed(()=>(p.duration?Math.min(100,Math.max(0,p.position/p.duration*100)):0)+'%')
 </script>
 <template>
   <div :class="large?'now-progress':'player-timeline'">
     <span>{{time(p.position)}}</span>
-    <div class="seek-track" :class="{'wave-seek':path,'wave-seek-large':path&&large}" :style="{'--fill':fill}">
+    <div ref="track" class="seek-track" :class="{'wave-seek':path,'wave-seek-large':path&&large}" :style="{'--fill':fill}">
       <div v-if="path" class="wave-seek-art" aria-hidden="true">
         <svg viewBox="0 0 1000 32" preserveAspectRatio="none"><path :d="path"/></svg>
         <svg class="wave-seek-played" viewBox="0 0 1000 32" preserveAspectRatio="none"><path :d="path"/></svg>

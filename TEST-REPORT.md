@@ -1,3 +1,15 @@
+## v0.1.285 — Restore compact player layout
+
+- Root Node suite: 367/367 passed after updating the layout assertion to reject waveform-specific grid widening. Compact geometry, native seek input and large waveform checks remain intact.
+- Chromium isolated fixture with the existing synthetic 240-second FLAC: waveform width matches v283 at 741, 800, 980, 981, 1024, 1280, 1440 and 1920 CSS pixels; at 1440 px, 714 → 526 px, 238 → 175 bars; thin-bar geometry unchanged. Native range click and keyboard step passed.
+- Vite build blocked by missing Vite; full Vue application and real library not tested. No backend changes or Python suite rerun.
+
+## v0.1.284 — Responsive compact waveform geometry
+
+- Root Node suite: 367/367 passed (8 waveform tests). Compact geometry tests cover widths from 90 to 1800 CSS pixels, short level arrays, empty and hidden tracks, fixed thin bars, bounded sample count, and unchanged large geometry.
+- Chromium isolated fixture, using the actual theme CSS and waveform functions with one 240-second synthetic FLAC analyzed by the existing RMS backend: at 1440 CSS pixels, waveform width 526 → 714 px, displayed bars 100 → 238; light and dark comparison inspected. Tested layouts at 741, 800, 980, 981, 1024, 1280, 1440 and 1920 px; native range click and keyboard step passed. Ordinary layout width matched at 981 and 1440 px. Surrounding controls are representative HTML, not a running Vue application.
+- Vite build attempted but unavailable (vite not found); full application and actual library, mobile touch and mounted Vue lifecycle are not verified. Backend unchanged, no Python suite rerun. No changes to waveform cache, API, preferences or playback path.
+
 ## v0.1.283 — Waveform contrast and geometry correction
 
 - Python full suite: 447 passed, 38 skipped, 165 subtests passed. Focused waveform suite: 8 passed, including the original silence/opposite-phase and cache tests, regeneration of obsolete peak caches, and a real 96 kHz FLAC with identical short transients but different sustained signal energy. Source checksum unchanged. HTTP integration remains skipped because Flask is absent.

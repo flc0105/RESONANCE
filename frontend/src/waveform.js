@@ -38,8 +38,8 @@ export function useWaveform(wanted){
 
 // Average energy over each display interval, including fractional boundary samples.
 // Normalize to the strongest displayed interval, without boosting every quiet bar.
-export function waveformPath(levels,bars){
-  const count=Math.min(bars,levels.length),step=1000/count,width=step*.40
+export function waveformPath(levels,bars,widthRatio=.40){
+  const count=Math.min(bars,levels.length),step=1000/count,width=step*widthRatio
   if(!count)return ''
   const values=Array.from({length:count},(_,i)=>{
     const start=i*levels.length/count,end=(i+1)*levels.length/count
@@ -56,4 +56,11 @@ export function waveformPath(levels,bars){
     const ry=Math.min(1.25,h/2),r=x+width,b=y+h,f=n=>n.toFixed(2)
     return `M${f(x+rx)} ${f(y)}H${f(r-rx)}Q${f(r)} ${f(y)} ${f(r)} ${f(y+ry)}V${f(b-ry)}Q${f(r)} ${f(b)} ${f(r-rx)} ${f(b)}H${f(x+rx)}Q${f(x)} ${f(b)} ${f(x)} ${f(b-ry)}V${f(y+ry)}Q${f(x)} ${f(y)} ${f(x+rx)} ${f(y)}Z`
   }).join('')
+}
+
+// Compact timeline: real display pixels determine time resolution and stroke width.
+export function compactWaveformPath(levels,pixelWidth){
+  if(!Number.isFinite(pixelWidth)||pixelWidth<3||!levels.length)return ''
+  const count=Math.min(levels.length,Math.floor(pixelWidth/3))
+  return waveformPath(levels,count,Math.min(.40,1.15*count/pixelWidth))
 }
