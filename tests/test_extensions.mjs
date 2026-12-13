@@ -451,7 +451,7 @@ test('dialog result is returned exactly once and old sessions cannot return or c
 
 
 test('Metadata Manager contributes settings only at plugin management, independent of Downloader',async()=>{
-  assert.deepEqual(registeredActions(['qobuz_downloader'],'extension.settings'),[])
+  const [qobuzSettings]=registeredActions(['qobuz_downloader'],'extension.settings');assert.equal(qobuzSettings.id,'settings');assert.equal(qobuzSettings.ownsDialog,true);assert.equal(qobuzSettings.extensionId,'qobuz_downloader')
   assert.deepEqual(registeredActions(['album_organizer'],'extension.settings'),[])
   const [action]=registeredActions(['online_metadata_manager'],'extension.settings')
   assert.equal(action.label,'Online Metadata Manager 设置');assert.equal(action.extensionId,'online_metadata_manager');assert.equal(action.ownsDialog,true)

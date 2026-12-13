@@ -138,3 +138,15 @@ test('metadata-only settings use Metadata Manager dispatch independently and nev
   const {state,mounted}=await fixture('QobuzSettings','form,test,save,params',dispatch,{props:{metadataOnly:true,target:'album'}})
   await mounted();await state.test();await state.save();assert.ok(calls.every(c=>c.id==='online_metadata_manager'&&c.action==='provider.settings'&&c.params.provider==='qobuz'));assert.ok(calls.every(c=>!('app_secret' in c.params.params)&&!('token' in c.params.params)))
 })
+
+test('plugin management opens the same Qobuz connection settings without introducing a core dependency',async()=>{
+  const [action]=registeredActions([qobuzID],'extension.settings');assert.equal(action.id,'settings');assert.equal(action.ownsDialog,true);assert.equal(action.extensionId,qobuzID)
+  assert.deepEqual(registeredActions([],'extension.settings'),[])
+  const text=await readFile(new URL('../frontend/src/extensions/qobuz_downloader/ConnectionSettings.vue',import.meta.url),'utf8')
+  const code=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
+  const calls=[],events=[],controller=new AbortController()
+  const dispatch=(...args)=>{calls.push(args);return {app_id:'123',has_secret:true,has_token:true}}
+  const request=new Function('ID','dispatch','defineEmits',code+'\nreturn request')(qobuzID,dispatch,()=>event=>events.push(event))
+  for(const operation of [SettingsAction.GET,SettingsAction.TEST,SettingsAction.SAVE,SettingsAction.DISCOVER])await request(operation,{},controller.signal)
+  assert.ok(calls.every(([id,,params,signal])=>id===qobuzID&&signal===controller.signal));assert.match(text,/import QobuzSettings from '..\/shared\/catalog\/providers\/qobuz\/Settings.vue'/);assert.match(text,/<QobuzSettings :request="request" @close="emit\('close'\)"\/>/)
+})
