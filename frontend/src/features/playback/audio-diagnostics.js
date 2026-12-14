@@ -1,4 +1,4 @@
-import {streamLabel,fileSize} from './stream-quality.js'
+import {knownNumber,codec,join,kbps,khz,describeSpec,describeSource,describeStream} from './signal-spec.js'
 
 // Probe the default output preference without connecting the playback element.
 const positive=value=>Number.isFinite(value)&&value>0?value:null
@@ -34,26 +34,6 @@ export function createOutputDiagnostics(env=globalThis){
 
 // Presentation only. Resource mode and measured specs, rather than the
 // requested quality profile or the backend's diagnostic reason, drive labels.
-const knownNumber=value=>Number(value)>0&&Number.isFinite(Number(value))
-const codec=s=>{const name=s?.codec?.toUpperCase()||'';return name==='UNKNOWN'?'':name}
-const lossy=s=>['AAC','MP3','OGG','OPUS','VORBIS','WMA','MP2','AC3','EAC3'].includes(codec(s))
-const join=parts=>parts.filter(Boolean).join(' · ')
-const kbps=value=>knownNumber(value)?`${Math.round(value/1000)} kbps`:''
-const khz=value=>knownNumber(value)?`${value/1000} kHz`:''
-const size=s=>Number.isFinite(s?.size)&&s.size>=0?fileSize(s.size):''
-export function describeSpec(s){
- if(!s)return '—'
- const name=codec(s),bits=knownNumber(s.bits),rate=knownNumber(s.rate)
- if(lossy(s))return [name,kbps(s.bitrate)].filter(Boolean).join(' ')
- if(bits&&rate&&name)return streamLabel({...s,codec:name})
- if(bits&&rate)return `${s.bits}/${s.rate/1000}`
- return [name,bits?`${s.bits} bit`:'',rate?khz(s.rate):''].filter(Boolean).join(' ')||'—'
-}
-export function describeStream(s){
- if(!s)return ''
- const channels=knownNumber(s.channels)?`${s.channels} ch`:''
- return lossy(s)?join([khz(s.rate),channels,size(s)]):join([size(s),channels,kbps(s.bitrate)])
-}
 const changed=(a,b)=>knownNumber(a)&&knownNumber(b)&&Number(a)!==Number(b)
 function conversion(source,stream){
  const a=source||{},b=stream||{},format=codec(a)&&codec(b)&&codec(a)!==codec(b),rate=changed(a.rate,b.rate),bits=changed(a.bits,b.bits),channels=changed(a.channels,b.channels)
@@ -134,7 +114,7 @@ export function describeSignalPath({track,resource,player,isCurrent,offline}){
  const server=x?describeResource(x):describePreparation({isCurrent,offline,track,loading:player.loading,preparation:player.preparation,resourceError:player.resourceError})
  const status=isCurrent&&ss?describeBrowser(b,player.playing,player.loading):'Idle'
  return [
-  {label:'SOURCE',title:describeSpec(source),detail:size(source),tone:describeSpec(source)==='—'?'neutral':'good'},
+  describeSource(source),
   server,
   {label:'STREAM',title:describeSpec(ss),detail:describeStream(ss),tone:ss?server.tone:'neutral'},
   {label:'BROWSER',title:isCurrent&&ss?'HTMLAudioElement':'Idle',detail:isCurrent&&ss?status:'',tone:status==='Playback Error'?'error':'neutral'},

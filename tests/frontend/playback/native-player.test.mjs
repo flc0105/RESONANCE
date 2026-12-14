@@ -3,26 +3,33 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {nativeSignalPath,nativeOutputLabel,nativeOutputStatus} from '../../../frontend/src/features/playback/native-diagnostics.js'
 const read=p=>readFileSync(new URL('../../../frontend/src/'+p,import.meta.url),'utf8')
+const playerSource=read('features/playback/player.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')
+const contractSource=read('features/playback/playback-contract.js').replace(/^export /gm,'')
+const createPlayer=new Function('reactive',contractSource+'\n'+playerSource+'\nreturn createPlayer')(x=>x)
 function fixture(initial='browser',online=true){
- const calls=[],storage=new Map([['resonance.playbackTarget',initial]]),state={epoch:'one',revision:1,native:{settings:{device:'coreaudio/DAC'}}}
- const store=name=>({volume:name==='native'?.2:.8,queue:[name],$onAction(){return()=>{}},$reset(){calls.push(name+'.reset')},init(){this._initialized=true;calls.push(name+'.init')},disposeMode(){this._initialized=false;calls.push(name+'.dispose')},restoreSession(){calls.push(name+'.restore')},async loadStreamingSettings(){calls.push(name+'.streaming')},applyState(){calls.push(name+'.state')},applyPosition(){calls.push(name+'.position')},toggle(){calls.push(name+'.toggle')},leaveMode(){calls.push(name+'.leave')},clearSession(){calls.push(name+'.clear')}})
- const browser=store('browser'),native=store('native')
- const code=read('features/playback/player.js').replace(/^import .*$/gm,'').replace('export function usePlayer','function usePlayer')+'\nreturn usePlayer'
- const use=new Function('reactive','getActivePinia','useBrowserPlayer','useNativePlayer','nativeRequest','getWorkspace','localStorage','setInterval','clearInterval','browserStorage','playbackPersistence',code)(x=>x,()=>({}),()=>browser,()=>native,async path=>path==='/capabilities'?{available:true,devices:[{id:'coreaudio/DAC'}]}:state,()=>({online}),{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},()=>1,()=>{},()=>null,()=>({clear(){calls.push('storage.clear')}}))
- return {p:use(),calls,storage}
+ const calls=[],storage=new Map([['resonance.playbackTarget',initial]])
+ const controller=name=>({state:{volume:name==='native'?.2:.8,queue:[name]},commands:{toggle(){calls.push(name+'.toggle')}},features:{qualitySelection:name==='browser'},init(){calls.push(name+'.init')},async prepare(){calls.push(name+'.prepare')},async activate(){calls.push(name+'.activate')},async enter(){calls.push(name+'.restore')},detach(){calls.push(name+'.detach')},clear(){calls.push(name+'.clear')},loadStreamingSettings(){calls.push(name+'.streaming')},signalPath(){return [name]},toast(){return name}})
+ const browser=controller('browser'),native=controller('native')
+ const p=createPlayer(online?{browser,native}:{browser},online?{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}:null)
+ return {p,calls,storage,browser,native}
 }
-test('switch targets without sharing queue, volume, streaming or command ownership',async()=>{const {p,calls,storage}=fixture();p.init();await p.restoreSession();assert.equal(p.volume,.8);await p.setPlaybackTarget('native');assert.equal(p.volume,.2);assert.deepEqual(p.queue,['native']);assert.ok(calls.includes('browser.dispose'));p.toggle();assert.equal(calls.at(-1),'native.toggle');assert.equal(storage.get('resonance.playbackTarget'),'native');await p.setPlaybackTarget('browser');assert.equal(p.volume,.8);p.toggle();assert.equal(calls.at(-1),'browser.toggle');p.disposeMode()})
+test('explicit facade delegates to active controller and never exposes private methods',async()=>{const {p,calls,storage}=fixture();p.init();await p.restoreSession();assert.equal(p.volume,.8);await p.setPlaybackTarget('native');assert.equal(p.volume,.2);assert.deepEqual(p.queue,['native']);assert.ok(calls.includes('browser.detach'));p.toggle();assert.equal(calls.at(-1),'native.toggle');assert.equal(storage.get('resonance.playbackTarget'),'native');assert.equal(p.features.qualitySelection,false);assert.deepEqual(p.signalPath(),['native']);assert.equal(p.$reset,undefined);assert.equal(p.native,undefined);assert.throws(()=>{p.volume=1},TypeError);await p.setPlaybackTarget('browser');assert.equal(p.volume,.8);p.toggle();assert.equal(calls.at(-1),'browser.toggle');p.disposeMode()})
 test('native startup never initializes Browser; offline ignores saved native target',async()=>{let f=fixture('native');f.p.init();await f.p.restoreSession();assert.equal(f.p.playbackTarget,'native');assert.ok(!f.calls.includes('browser.init'));f.p.disposeMode();f=fixture('native',false);f.p.init();await f.p.restoreSession();assert.equal(f.p.playbackTarget,'browser');await f.p.setPlaybackTarget('native');assert.equal(f.p.playbackTarget,'browser')})
-test('native state and position events are ignored when Browser owns controls',async()=>{const {p,calls}=fixture();p.init();await p.restoreSession();p.acceptNativeState({});p.acceptNativePosition({});assert.ok(!calls.includes('native.state'));assert.ok(!calls.includes('native.position'));await p.setPlaybackTarget('native');p.acceptNativePosition({});assert.equal(calls.at(-1),'native.position');p.disposeMode()})
-test('native output shows hardware rate rather than AO rate, and bit-perfect is conditional',()=>{const rt={device:'coreaudio/DAC',hardware:{rate:44100,name:'DAC'},output:{samplerate:96000,format:'s32',channels:'stereo'},exclusive:true,bitPerfect:false};assert.equal(nativeOutputLabel(rt),'Native · 44.1 kHz');const steps=nativeSignalPath({codec:'FLAC',bits:24,rate:96000},rt,.7);assert.equal(steps.at(-1).title,'DAC');assert.match(steps.at(-1).detail,/44.1 kHz/);assert.equal(steps.at(-1).tone,'conversion');assert.match(steps[2].title,/-9\.3 dB/);assert.equal(nativeOutputStatus({...rt,bitPerfect:true}),'Bit-perfect');assert.equal(nativeOutputStatus(rt),'Exclusive');assert.equal(nativeOutputStatus(null),'');assert.equal(nativeSignalPath({}, {...rt,bitPerfect:true},1).at(-1).tone,'good');assert.equal(nativeOutputLabel(null),'Native')})
-test('settings owns mode selection; playbar only replaces quality information',()=>{const bar=read('features/playback/components/PlayerBar.vue'),settings=read('features/settings/components/NativePlaybackSettings.vue');assert.doesNotMatch(bar,/setPlaybackTarget/);assert.match(bar,/<QualitySelector v-if="p.playbackTarget!=='native'" compact/);assert.match(bar,/nativeOutputStatus\(p.native\?\.runtime\)/);assert.match(settings,/setPlaybackTarget/);assert.match(settings,/输出设备/);assert.match(settings,/独占模式/)})
+test('switch preflight invalidated on session clear, diagnostics remain readable while switching',async()=>{const {p,calls,native}=fixture();p.init();await p.restoreSession();let resolve,signal;native.prepare=s=>{signal=s;return new Promise(r=>resolve=r)};const switching=p.setPlaybackTarget('native');assert.deepEqual(p.signalPath(),['browser']);p.clearSession();assert.equal(signal.aborted,true);resolve();await switching;assert.equal(p.playbackTarget,'browser');assert.ok(!calls.includes('native.activate'));p.init();await p.restoreSession();assert.equal(p.switchingTarget,false)})
+test('native output label uses physical rate rather than AO rate',()=>{
+ const rt={hardware:{rate:44100,name:'DAC'},output:{samplerate:96000,format:'s32',channels:'stereo'},exclusive:true,bitPerfect:false}
+ assert.equal(nativeOutputLabel(rt),'Native · 44.1 kHz');const steps=nativeSignalPath({codec:'FLAC',bits:24,rate:96000},rt)
+ assert.equal(steps.at(-1).title,'DAC');assert.match(steps.at(-1).detail,/44.1 kHz/);assert.equal(steps.at(-1).tone,'conversion')
+ assert.equal(nativeOutputStatus({...rt,bitPerfect:true}),'Bit-perfect');assert.equal(nativeOutputStatus(rt),'Exclusive');assert.equal(nativeOutputStatus(null),'');assert.equal(nativeOutputLabel(null),'Native')
+})
+test('settings owns mode selection; playbar only replaces quality information',()=>{const bar=read('features/playback/components/PlayerBar.vue'),settings=read('features/settings/components/NativePlaybackSettings.vue');assert.doesNotMatch(bar,/setPlaybackTarget/);assert.match(bar,/<QualitySelector v-if="p.features.qualitySelection" compact/);assert.match(bar,/p.output.status/);assert.match(settings,/setPlaybackTarget/);assert.match(settings,/输出设备/);assert.match(settings,/独占模式/)})
 
 function settingsFixture({initialPath='',device=null,exclusive=false,capabilities}={}){
  const calls=[],messages=[],p={playbackTarget:'browser',async setPlaybackTarget(mode){calls.push(['target',mode]);this.playbackTarget=mode},async refreshOutput(){}},l={notify:m=>messages.push(m)}
  let stored={mpvPath:initialPath,device,exclusive}
  const request=async (url,method='GET',data)=>{calls.push([url,method,data]);if(url==='/settings'&&method==='GET')return {...stored};if(url==='/capabilities')return capabilities(data.mpvPath);if(url==='/settings'&&method==='PUT'){stored={...data};return {...stored}};throw Error('unexpected request')}
  const code=read('features/settings/components/NativePlaybackSettings.vue').match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm,'')+'\nreturn {mode,caps,mpvPath,checkedPath,device,exclusive,pathChecked,selected,refresh,save,error}'
- const c=new Function('computed','ref','watch','usePlayer','useLibrary','nativeRequest','Monitor','AudioLines',code)(fn=>({get value(){return fn()}}),value=>({value}),()=>{},()=>p,()=>l,request,{}, {})
+ const c=new Function('computed','ref','watch','usePlayer','useNativeConfiguration','useLibrary','nativeRequest','Monitor','AudioLines',code)(fn=>({get value(){return fn()}}),value=>({value}),()=>{},()=>p,()=>({runtime:null}),()=>l,request,{}, {})
  c.mode.value='native';return {c,p,calls,messages}
 }
 test('Native settings prefill server PATH and save path alone without activating Native',async()=>{
@@ -50,28 +57,36 @@ test('a missing device after path change is not silently cleared',async()=>{
  await c.refresh(true);c.mpvPath.value='/new/mpv';await c.save();assert.equal(c.device.value,'coreaudio/DAC');assert.match(c.error.value,/不可用/);assert.equal(calls.filter(x=>x[1]==='PUT').length,0)
  c.device.value='';await c.save();assert.equal(calls.at(-1)[2].device,null)
 })
-test('native diagnostic labels distinguish decoder, software gain, AO and physical output',()=>{
- const rt={device:'coreaudio/DAC',driver:'coreaudio_exclusive',source:{samplerate:96000,format:'s32'},output:{samplerate:48000,format:'s32',channels:'stereo'},hardware:{name:'DAC',rate:48000,physical:{pcm:true,bits:24,channels:2}},exclusive:true,bitPerfect:false};const steps=nativeSignalPath({codec:'FLAC',bits:24,rate:96000},rt,.7);assert.equal(steps[1].title,'PCM · s32 · 96 kHz');assert.equal(steps[2].title,'70% · -9.3 dB');assert.equal(steps[3].title,'CoreAudio Exclusive');assert.equal(steps[3].tone,'conversion');assert.equal(steps[4].title,'DAC');assert.match(steps[4].detail,/48 kHz · 24 bit PCM · 2 ch/);assert.equal(nativeSignalPath({},null,1)[4].title,'—')
+const track={codec:'FLAC',bits:24,rate:96000,channels:2}
+const pcm={format:'s32',samplerate:96000,channels:'stereo','channel-count':2}
+const rt={driver:'coreaudio_exclusive',source:pcm,output:pcm,hardware:{name:'DAC',rate:96000,physical:{pcm:true,bits:32,channels:2,rate:96000}},exclusive:true,bitPerfect:true,volume:100,mute:false}
+const path=(r=rt,t=track)=>nativeSignalPath(t,r)
+const processing=nodes=>nodes.filter(n=>n.label==='PROCESSING')
+test('Native unity gain uses four nodes, consistent compact specs and no redundant driver detail',()=>{
+ const steps=path();assert.deepEqual(steps.map(n=>n.label),['SOURCE','DECODER','NATIVE','OUTPUT']);assert.deepEqual(steps.map(n=>n.tone),Array(4).fill('good'))
+ assert.equal(steps[0].title,'FLAC 24/96');assert.equal(steps[1].title,'PCM 32/96');assert.equal(steps[1].detail,'mpv');assert.equal(steps[2].title,'CoreAudio Exclusive');assert.equal(steps[2].detail,'');assert.equal(steps[3].detail,'PCM 32/96 · 2 ch · Bit-perfect')
+ const differentContainer=path({...rt,source:{...pcm,format:'float'}});assert.equal(differentContainer[1].title,'PCM Float 32/96');assert.equal(differentContainer[2].detail,'PCM 32/96 · 2 ch');assert.equal(processing(differentContainer).length,0)
 })
-
-test('native signal output retains exclusive and bit-perfect text in the existing output step',()=>{
- const runtime={hardware:{name:'DAC',rate:96000},exclusive:true,bitPerfect:true};const track={codec:'FLAC',bits:24,rate:96000};const detail=rt=>nativeSignalPath(track,rt,1).at(-1).detail;assert.equal(detail(runtime),'96 kHz · Exclusive · Bit-perfect');assert.equal(detail({...runtime,exclusive:false,bitPerfect:false}),'96 kHz · Shared · Not Bit-perfect');assert.equal(detail({...runtime,bitPerfect:null}),'96 kHz · Exclusive · Bit-perfect 未知');assert.equal(detail(null),'');assert.deepEqual(nativeSignalPath(track,runtime,1).map(x=>x.tone),['good','good','good','good','good']);assert.equal(nativeSignalPath(track,runtime,.7)[2].tone,'conversion')
+test('Native observed gain inserts processing only for nonunity or mute',()=>{
+ const adjusted=path({...rt,volume:70,bitPerfect:false});assert.deepEqual(adjusted.map(n=>n.label),['SOURCE','DECODER','PROCESSING','NATIVE','OUTPUT']);assert.equal(adjusted[2].title,'Volume Adjustment');assert.equal(adjusted[2].detail,'≈ -9.3 dB');assert.equal(adjusted[2].icon,'volume');assert.equal(adjusted[2].tone,'conversion');assert.equal(adjusted.at(-1).tone,'conversion');assert.doesNotMatch(adjusted.at(-1).detail,/Bit-perfect/)
+ for(const r of [{...rt,volume:0,bitPerfect:false},{...rt,mute:true,bitPerfect:false}])assert.equal(processing(path(r))[0].detail,'Muted')
+ assert.equal(processing(path({...rt,volume:null,mute:null,bitPerfect:null})).length,0)
 })
-
-
-test('Native tone follows evidence: unity gain, actual conversion, unknown and idle',()=>{
- const track={codec:'FLAC',bits:24,rate:96000,channels:2}
- const pcm={format:'s32',samplerate:96000,channels:'stereo','channel-count':2}
- const rt={source:pcm,output:pcm,hardware:{name:'DAC',rate:96000},exclusive:true,bitPerfect:true}
- const tones=(r,v,t=track)=>nativeSignalPath(t,r,v).map(x=>x.tone)
- assert.deepEqual(tones(rt,1),['good','good','good','good','good'])
- assert.deepEqual(tones({...rt,bitPerfect:false},.7),['good','good','conversion','good','conversion'])
- assert.deepEqual(tones({...rt,bitPerfect:null,exclusive:false},1),['good','good','good','good','neutral'])
- assert.deepEqual(tones({...rt,bitPerfect:false,output:{...pcm,samplerate:48000}},1),['good','good','good','conversion','conversion'])
- assert.deepEqual(tones({...rt,bitPerfect:false,output:{...pcm,format:'s16'}},1),['good','good','good','conversion','conversion'])
- assert.deepEqual(tones({...rt,bitPerfect:null,source:null,output:null},undefined),['good','neutral','neutral','neutral','neutral'])
- assert.deepEqual(tones(null,1),['good','neutral','neutral','neutral','neutral'])
- assert.deepEqual(tones(null,1,null),Array(5).fill('neutral'))
+test('Native conversion nodes distinguish AO and physical changes without treating padding as loss',()=>{
+ const converted=path({...rt,bitPerfect:false,output:{...pcm,samplerate:48000,format:'s16'},hardware:{...rt.hardware,rate:48000,physical:{...rt.hardware.physical,bits:24,rate:48000}}})
+ assert.deepEqual(processing(converted).map(n=>[n.title,n.detail]),[['Resampling','96 → 48 kHz'],['Bit Depth Reduction','24 → 16 bit']]);assert.equal(converted.at(-1).detail,'PCM 24/48 · 2 ch')
+ const hw=path({...rt,bitPerfect:false,hardware:{...rt.hardware,rate:44100,physical:{...rt.hardware.physical,bits:16,rate:44100}}});assert.deepEqual(processing(hw).map(n=>n.title),['Resampling','Bit Depth Reduction']);assert.equal(hw.at(-1).detail,'PCM 16/44.1 · 2 ch')
+ const channels=path({...rt,bitPerfect:false,output:{...pcm,channels:'mono','channel-count':1},hardware:{...rt.hardware,physical:{...rt.hardware.physical,channels:1}}});assert.equal(processing(channels)[0].detail,'2 → 1 ch')
+})
+test('Native source lossy is yellow independently of playback, unknown and preview are not confirmed',()=>{
+ for(const codec of ['AAC','MP3','OPUS','VORBIS','AC3','WMAV2']){
+  const t={codec,rate:44100,bitrate:320000,channels:2};const nodes=path(null,t);assert.equal(nodes[0].title,`${codec} 320 kbps`);assert.equal(nodes[0].tone,'conversion');assert.match(nodes[0].detail,/Lossy/);assert.equal(nodes.at(-1).tone,'neutral')
+  const active=path({...rt,bitPerfect:false},t);assert.equal(active[0].tone,'conversion');assert.equal(active.at(-1).tone,'conversion')
+ }
+ assert.deepEqual(path(null).map(n=>n.tone),['good','neutral','neutral','neutral']);assert.deepEqual(path(null,null).map(n=>n.tone),Array(4).fill('neutral'))
+ assert.equal(path(null,{codec:'UNKNOWN'})[0].tone,'neutral');assert.equal(path({...rt,bitPerfect:null,exclusive:false,driver:'coreaudio'}).at(-1).tone,'neutral')
+ assert.equal(path({...rt,bitPerfect:null,source:null,output:null,hardware:null}).at(-1).detail,'')
+ const view=read('features/playback/PlaybackView.vue');assert.match(view,/signalIcons\[step.icon\|\|step.label\]/);assert.doesNotMatch(view,/nativeIcons/)
 })
 test('Native settings use shared rows rather than an inner card',()=>{
  const s=read('features/settings/components/NativePlaybackSettings.vue')

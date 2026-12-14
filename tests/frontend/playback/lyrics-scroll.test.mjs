@@ -198,17 +198,16 @@ test('right pane drag preserves divider height across compact layout and reverse
 })
 
 
-test('lyrics session follows playback actions and provider availability without Player Store state',()=>{
- let action,unsubscribed=false,watcher,dispose,available=true
- const player={queue:[{id:'a'},{id:'b'}],index:0,$onAction:fn=>{action=fn;return ()=>unsubscribed=true}}
- const create=new Function('ref','watch','onScopeDispose',shared.replace(/^import[^\n]*\n/m,'').replaceAll('export function','function').replace('export const lyricSessionKey','const lyricSessionKey')+'\nreturn createLyricSession')(ref,(get,fn)=>watcher=()=>fn(get()),fn=>dispose=fn)
- const state=create(player,()=>available),value={id:'a',data:{lines:[]},owner:'provider'}
- state.override.value=value;action({name:'select',args:[0]});assert.equal(state.override.value,value)
- action({name:'remove',args:[1]});assert.equal(state.override.value,value)
- action({name:'select',args:[1]});assert.equal(state.override.value,null)
- state.override.value=value;action({name:'remove',args:[0]});assert.equal(state.override.value,null)
- state.override.value=value;action({name:'reset',args:[]});assert.equal(state.override.value,null)
- state.override.value=value;available=false;watcher();assert.equal(state.override.value,null)
+test('lyrics session follows current identity for both controllers and provider availability',()=>{
+ let watchers=[],dispose,available=true,unsubscribed=false
+ const player={current:{id:'a'}}
+ const create=new Function('ref','watch','onScopeDispose',shared.replace(/^import[^\n]*\n/m,'').replaceAll('export function','function').replace('export const lyricSessionKey','const lyricSessionKey')+'\nreturn createLyricSession')(ref,(get,fn)=>{let previous=get();watchers.push(()=>{const v=get();if(v!==previous){const old=previous;previous=v;fn(v,old)}});return()=>{unsubscribed=true}},fn=>dispose=fn)
+ const state=create(player,()=>available),value={id:'a',data:{lines:[]},owner:'provider'},tick=()=>watchers.forEach(w=>w())
+ state.override.value=value;tick();assert.equal(state.override.value,value)
+ player.current={id:'a'};tick();assert.equal(state.override.value,value)
+ player.current={id:'b'};tick();assert.equal(state.override.value,null)
+ state.override.value=value;player.current=null;tick();assert.equal(state.override.value,null)
+ state.override.value=value;available=false;tick();assert.equal(state.override.value,null)
  dispose();assert.ok(unsubscribed)
  const store=readFileSync(new URL('../../../frontend/src/features/playback/player.js',import.meta.url),'utf8');assert.doesNotMatch(store,/lyricOverride|lyricSession/)
 })

@@ -1,17 +1,25 @@
 <script setup>
-import {computed} from 'vue'
+import {computed,ref,watch} from 'vue'
 import {Download} from 'lucide-vue-next'
 import {useDownloads} from './downloads-store.js'
-import {usePlayer} from '../playback/player'
+import {api} from '../../core/http/api.js'
 import {useLibrary} from '../library/library'
 import {selectableQualityOptions} from '../playback/stream-quality.js'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiSelect from '../../shared/ui/UiSelect.vue'
 import Cover from '../library/components/Cover.vue'
-const downloads=useDownloads(),p=usePlayer(),l=useLibrary()
+const downloads=useDownloads(),l=useLibrary(),capabilities=ref({ffmpeg:false,ffprobe:false})
 const dialog=computed(()=>downloads.state.dialog)
 const open=computed({get:()=>!!dialog.value,set:v=>{if(!v)downloads.close()}})
-const options=computed(()=>selectableQualityOptions(p.capabilities))
+// Transcoding downloads is a server capability, independent of playback target.
+watch(()=>dialog.value,async (value,_,onCleanup)=>{
+ if(!value)return
+ const controller=new AbortController();onCleanup(()=>controller.abort())
+ capabilities.value={ffmpeg:false,ffprobe:false}
+ try{const result=await api('/quality-profiles','GET',undefined,controller.signal);if(!controller.signal.aborted)capabilities.value={ffmpeg:result.ffmpeg,ffprobe:result.ffprobe}}
+ catch(e){if(!controller.signal.aborted)l.fail(e)}
+})
+const options=computed(()=>selectableQualityOptions(capabilities.value))
 const canSubmit=computed(()=>!downloads.state.checking&&options.value.some(o=>o.value===dialog.value?.quality&&!o.disabled))
 async function submit(){if(canSubmit.value&&await downloads.submit())l.notify('已加入下载队列',{to:'/downloads',label:'查看下载'})}
 </script>

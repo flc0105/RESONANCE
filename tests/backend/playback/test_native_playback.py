@@ -42,7 +42,7 @@ class NativeTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name);self.file=self.root/'song';self.file.touch();self.engine=Engine();self.devices=Devices(self.engine);self.events=Events();self.s=self.make();self.addCleanup(self.s.close)
     def make(self):
         s=NativePlayback(self.root,Tracks(),Library(self.file),self.events,Listening(),self.engine,self.devices);s.ensure_worker=lambda:None;return s
-    def cmd(self,action,**kwargs):return self.s.command(dict(action=action,**kwargs))
+    def cmd(self,action,**kwargs):return self.s.command(dict(action=action,epoch=self.s.epoch,**kwargs))
     def config(self,device=DAC,exclusive=True,mpv_path='/default/bin/mpv'):return self.s.configure(dict(device=device,exclusive=exclusive,mpvPath=mpv_path))
     def play(self):return self.cmd('play_list',ids=['a','b','a'],index=0,shuffle=False)
     def test_no_auto_or_arbitrary_commands(self):
@@ -54,7 +54,7 @@ class NativeTests(unittest.TestCase):
         self.config();self.play();self.assertTrue(self.s.playing);self.assertFalse(self.engine.props['mute']);self.assertEqual(self.engine.calls[-1],(DAC,True,20,0));self.engine.props['time-pos']=12
         self.cmd('pause');self.assertIsNone(self.engine.pid);self.assertEqual(self.s.position,12)
         self.cmd('seek',position=30);self.cmd('resume');self.assertEqual(self.engine.calls[-1][-1],30)
-        self.cmd('pause');restored=self.make();self.assertFalse(restored.playing);self.assertEqual(restored.position,30);self.assertEqual([x['id'] for x in restored.queue],['a','b','a']);restored.close()
+        self.cmd('pause');restored=self.make();self.assertFalse(restored.playing);self.assertEqual(restored.position,30);self.assertEqual([x['id'] for x in restored.snapshot()['queue']],['a','b','a']);restored.close()
     def test_per_device_volume_and_configuration_pause(self):
         self.config();self.play();self.cmd('volume',volume=.7);self.assertEqual(self.engine.props['volume'],70);self.config(OTHER);self.assertFalse(self.s.playing);self.assertEqual(self.s.volume,20);self.config();self.assertEqual(self.s.volume,70)
     def test_lock_required_before_unmute(self):
@@ -63,15 +63,35 @@ class NativeTests(unittest.TestCase):
         self.config();self.devices.alive=False;self.play();self.assertFalse(self.s.playing);self.assertFalse(self.engine.calls)
     def test_queue_revision(self):
         self.config();self.play();rev=self.s.queue_revision;self.cmd('move',index=2,delta=-1,queueRevision=rev)
-        self.assertEqual([x['id'] for x in self.s.queue],['a','a','b'])
+        self.assertEqual([x['id'] for x in self.s.snapshot()['queue']],['a','a','b'])
         with self.assertRaises(ValueError):self.cmd('remove',index=1,queueRevision=rev)
-        self.cmd('next');self.assertEqual(self.s.index,1);self.cmd('reset');self.assertEqual(self.s.queue,[])
+        self.cmd('next');self.assertEqual(self.s.snapshot()['index'],1);self.cmd('reset');self.assertEqual(self.s.snapshot()['queue'],[])
+    def test_stale_epoch_rejected_before_any_mutation(self):
+        self.config();self.play();before=self.s.snapshot()
+        for data in ({'action':'next','epoch':'old'},{'action':'reset'}):
+            with self.assertRaisesRegex(ValueError,'会话已变化'):self.s.command(data)
+            self.assertEqual(self.s.snapshot(),before)
+    def test_deleted_shuffle_current_survives_restore(self):
+        self.config();self.cmd('play_list',ids=['a','b','c','d'],index=0,shuffle=True)
+        self.cmd('next');before=self.s.snapshot();expected=before['queue'][before['shuffleOrder'][2]]['id']
+        removed=self.cmd('remove',index=before['index'],queueRevision=before['queueRevision'])
+        self.assertEqual(removed['index'],-1);self.assertEqual(removed['shuffleCursor'],0)
+        restored=self.make();self.addCleanup(restored.close);state=restored.command({'action':'next','epoch':restored.epoch})
+        self.assertEqual(state['queue'][state['index']]['id'],expected)
     def test_poll_device_loss_stops_without_reselect(self):
         self.config();self.play();self.devices.alive=False
         with self.assertLogs('backend.playback.service',level='ERROR'):self.s.poll()
         self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid);self.assertEqual(len(self.engine.calls),1)
+    def test_runtime_observes_gain_and_mute(self):
+        self.config();self.play()
+        self.engine.props.update({'current-ao':'coreaudio_exclusive','audio-device':DAC,'volume':70,'mute':False})
+        self.s.poll();self.assertEqual(self.s.runtime['volume'],70);self.assertIs(self.s.runtime['mute'],False)
+        self.cmd('volume',volume=1);self.assertIsNone(self.s.runtime['volume'])
+        self.engine.props.update({'volume':100,'mute':True});self.s.poll()
+        self.assertEqual(self.s.snapshot()['native']['runtime']['volume'],100);self.assertIs(self.s.runtime['mute'],True)
+
     def test_eof_advances_server_queue(self):
-        self.config();self.play();self.engine.props.update({'eof-reached':True,'time-pos':60});self.s.poll();self.assertEqual(self.s.index,1);self.assertTrue(self.s.playing)
+        self.config();self.play();self.engine.props.update({'eof-reached':True,'time-pos':60});self.s.poll();self.assertEqual(self.s.snapshot()['index'],1);self.assertTrue(self.s.playing)
     def test_private_ipc_real_child_process(self):
         fake=self.root/'mpv';fake.write_text('#!'+sys.executable+'\n'+textwrap.dedent("""
             import sys,json,socket

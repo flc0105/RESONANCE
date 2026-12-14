@@ -2,7 +2,6 @@
 import copy
 import json
 import math
-import random
 import threading
 import time
 import uuid
@@ -12,7 +11,7 @@ from backend.playback.devices import Devices, executable, fourcc
 from backend.playback.mpv import Mpv, MpvError
 from backend.playback.listening import NativeListening
 
-MAX_QUEUE = 5000
+from backend.playback.queue import NativeQueue, MAX_QUEUE, RANDOM_BATCH
 
 
 def number(value, minimum, maximum):
@@ -32,7 +31,7 @@ def bit_perfect(track, facts, hardware, exclusive, pid):
     if not track or not facts or not hardware:
         return None
     codec = str(track.get('codec','')).upper()
-    if codec in {'MP3','AAC','OGG','OPUS','WMA'} or hardware.get('transport') in {fourcc('blue'), fourcc('blea')}:
+    if codec in {'AAC','MP3','OGG','OPUS','VORBIS','WMA','WMAV1','WMAV2','WMAPRO','MP2','AC3','EAC3'} or hardware.get('transport') in {fourcc('blue'), fourcc('blea')}:
         return False
     if any(facts.get(k) is None for k in ('volume','mute','speed','audio-speed-correction')):
         return None
@@ -72,14 +71,7 @@ class NativePlayback:
         self.settings_file = self.directory/'native-settings.json'
         self.session_file = self.directory/'native-session.json'
         self.settings = {'mpvPath':'','device':None,'exclusive':False,'volumes':{}}
-        self.queue = []
-        self.index = -1
-        self.shuffle = False
-        self.repeat = 'off'
-        self.order = []
-        self.rolling = None
-        self.rolling_total = 0
-        self.recent = []
+        self.queue = NativeQueue()
         self.position = 0
         self.playing = False
         self.error = ''
@@ -101,27 +93,8 @@ class NativePlayback:
             pass
         try:
             data = json.loads(self.session_file.read_text())
-            ids = data['tracks']; old_index = data['index']
-            if not isinstance(ids,list) or len(ids)>MAX_QUEUE:
-                return
-            remap = {}
-            for i,tid in enumerate(ids):
-                try:
-                    track = self.track_service.track(tid)
-                    if track['available']:
-                        remap[i] = len(self.queue); self.queue.append(track)
-                except (KeyError, ValueError, TypeError):
-                    continue
-            self.index = remap.get(old_index,-1)
-            self.repeat = data['repeat'] if data['repeat'] in ('off','all','one') else 'off'
-            self.shuffle = data['shuffle'] is True
-            self.order = [remap[i] for i in data['order'] if i in remap] if self.shuffle else []
-            if self.shuffle and sorted(self.order)!=list(range(len(self.queue))):
-                self.reorder()
-            self.position = min(number(data['position'],0,1e9),self.duration) if self.index>=0 else 0
-            self.rolling = data.get('rolling') if self.shuffle else None
-            self.rolling_total = data.get('rolling_total',0)
-            self.recent = data.get('recent',[])[:100]
+            self.queue.restore(data,self.track_service.track)
+            self.position = min(number(data['position'],0,1e9),self.duration) if self.current else 0
         except FileNotFoundError:
             pass
         except (OSError,ValueError,TypeError,KeyError,IndexError):
@@ -129,7 +102,7 @@ class NativePlayback:
 
     @property
     def current(self):
-        return self.queue[self.index] if 0<=self.index<len(self.queue) else None
+        return self.queue.current
 
     @property
     def duration(self):
@@ -141,12 +114,12 @@ class NativePlayback:
         return value if type(value) in (int,float) and 0<=value<=100 else 20
 
     def save(self):
-        atomic_json(self.session_file,{'tracks':[t['id'] for t in self.queue],'index':self.index,'position':self.position,'repeat':self.repeat,'shuffle':self.shuffle,'order':self.order,'rolling':self.rolling,'rolling_total':self.rolling_total,'recent':self.recent})
+        atomic_json(self.session_file,{**self.queue.saved(),'position':self.position})
         self.last_save = time.monotonic()
 
     def snapshot(self):
         with self.lock:
-            return {'epoch':self.epoch,'revision':self.revision,'queueRevision':self.queue_revision,'generation':self.generation,'queue':copy.deepcopy(self.queue),'index':self.index,'position':self.position,'duration':self.duration,'playing':self.playing,'loading':False,'error':self.error,'shuffle':self.shuffle,'repeat':self.repeat,'shuffleOrder':list(self.order),'shuffleCursor':self.order.index(self.index) if self.index in self.order else -1,'rollingSelection':self.rolling,'rollingTotal':self.rolling_total,'volume':self.volume/100,'native':{'settings':copy.deepcopy(self.settings),'runtime':copy.deepcopy(self.runtime)}}
+            return {'epoch':self.epoch,'revision':self.revision,'queueRevision':self.queue_revision,'generation':self.generation,**copy.deepcopy(self.queue.snapshot()),'position':self.position,'duration':self.duration,'playing':self.playing,'loading':False,'error':self.error,'volume':self.volume/100,'native':{'settings':copy.deepcopy(self.settings),'runtime':copy.deepcopy(self.runtime)}}
 
     def publish(self, structural=False):
         self.revision += 1
@@ -245,61 +218,33 @@ class NativePlayback:
 
     def select(self, index):
         self.checkpoint_engine();self.halt()
-        if self.shuffle and index in self.order:
-            at=self.order.index(index);cursor=self.order.index(self.index) if self.index in self.order else -1
-            if at>cursor+1:
-                self.order.pop(at);self.order.insert(cursor+1,index)
-        self.index = index
+        self.queue.select(index)
         self.position = 0
         self.generation += 1
-        self.listening.select(self.current['id'] if self.current else None)
-        if self.current:
-            if self.rolling:
-                tid=self.current['id']; self.recent=[x for x in self.recent if x!=tid][-99:]+[tid]
-            self.start()
-            self.refill()
-
-    def reorder(self):
-        self.order = list(range(len(self.queue))) if self.shuffle else []
-        if self.shuffle:
-            random.shuffle(self.order)
-            if self.index in self.order:
-                self.order.remove(self.index);self.order.insert(0,self.index)
+        self.listening.select(self.current['id'])
+        self.start()
+        self.refill()
 
     def refill(self):
-        if not self.rolling:
+        request = self.queue.refill_request()
+        if request is None:
             return
-        cursor = self.order.index(self.index) if self.index in self.order else -1
-        if cursor>100:
-            keep = self.order[cursor-50:]; remap = {old:new for new,old in enumerate(keep)}
-            self.queue=[self.queue[i] for i in keep]; self.index=remap[self.index];self.order=list(range(len(keep)));cursor=50
-        pending = self.order[cursor+1:]
-        if len(pending)>20:
-            return
-        exclude = list(dict.fromkeys([self.queue[i]['id'] for i in pending]+([self.current['id']] if self.current else [])))
-        try:result = self.track_service.random_tracks(self.rolling,exclude,self.recent,100-len(pending))
+        try:
+            result = self.track_service.random_tracks(*request)
         except Exception:
             logging.getLogger(__name__).exception('Native random queue refill failed');return
-        self.rolling_total=result['total']
-        additions=[t for t in result['items'] if t['id'] not in exclude]
-        n=len(self.queue); self.queue.extend(additions); self.order.extend(range(n,len(self.queue)))
+        self.queue.accept_refill(result,request[1],request[3])
 
     def advance(self, ended=False):
-        if ended and self.repeat=='one' and self.current:
-            self.select(self.index); return
-        self.refill()
-        order=self.order if self.shuffle else list(range(len(self.queue)))
-        at=order.index(self.index) if self.index in order else -1
-        if at+1<len(order):
-            self.select(order[at+1])
-        elif order and self.repeat=='all' and not self.rolling:
-            if self.shuffle:
-                old=self.index;random.shuffle(self.order)
-                if len(self.order)>1 and self.order[0]==old:self.order.append(self.order.pop(0))
-                order=self.order
-            self.select(order[0])
+        if not (ended and self.queue.repeat=='one' and self.current):
+            self.refill()
+        index = self.queue.next_index(ended)
+        if index >= 0:
+            self.select(index)
         elif ended:
             self.halt();self.position=self.duration
+        if index < 0 and self.queue.rolling:
+            self.error='暂无可补充的曲目，请重试下一首。'
 
     def tracks(self, ids):
         if not isinstance(ids,list) or len(ids)>MAX_QUEUE or any(not isinstance(i,str) or not i or len(i)>128 for i in ids):
@@ -314,9 +259,10 @@ class NativePlayback:
     def command(self, data):
         action=data.get('action')
         fields={'play_list':{'ids','index','shuffle'},'random':{'selection'},'add':{'ids','next'},'play_item':{'index','queueRevision'},'remove':{'index','queueRevision'},'move':{'index','delta','queueRevision'},'seek':{'position'},'volume':{'volume'}}
-        if not isinstance(action,str) or set(data)-{'action'}!=fields.get(action,set()):raise ValueError('Invalid native playback command')
+        if not isinstance(action,str) or set(data)-{'action','epoch'}!=fields.get(action,set()):raise ValueError('Invalid native playback command')
         with self.lock:
             if self.closed.is_set():raise ValueError('Native playback is shutting down')
+            if data.get('epoch')!=self.epoch:raise ValueError('Native 播放会话已变化，请重试')
             if action in ('play_item','remove','move') and data.get('queueRevision')!=self.queue_revision:
                 raise ValueError('队列已变化，请重试')
             self.error=''
@@ -328,47 +274,40 @@ class NativePlayback:
                 # Preserve duplicate-track occurrences when unavailable items are filtered.
                 available={t['id'] for t in items}
                 first=sum(ids[j] in available for j in range(i or 0)) if selected in available else 0
-                self.checkpoint_engine();self.halt();self.queue=items;self.shuffle=shuffle;self.rolling=None;self.rolling_total=0;self.recent=[];self.index=first if i is not None else -1;self.reorder();self.select(self.order[0] if shuffle and i is None else max(0,self.index))
+                self.checkpoint_engine();self.halt()
+                self.select(self.queue.replace(items,first if i is not None else -1,shuffle))
             elif action=='random':
-                result=self.track_service.random_tracks(data.get('selection'),[],[],100)
+                result=self.track_service.random_tracks(data.get('selection'),[],[],RANDOM_BATCH)
                 if not result['items']:raise ValueError('没有可播放的在线曲目')
-                self.checkpoint_engine();self.halt();self.queue=result['items'];self.index=-1;self.shuffle=True;self.rolling=data['selection'] if result['total']>len(self.queue) else None;self.rolling_total=result['total'] if self.rolling else 0;self.recent=[];self.reorder();self.select(self.order[0])
+                self.checkpoint_engine();self.halt()
+                rolling=data['selection'] if result['total']>len(result['items']) else None
+                self.select(self.queue.replace(result['items'],-1,True,rolling,result['total']))
             elif action=='add':
-                items=self.tracks(data.get('ids'));next_=boolean(data.get('next'))
-                if len(items)+len(self.queue)>MAX_QUEUE:raise ValueError('播放队列过长')
-                if self.shuffle:
-                    old=len(self.queue);self.queue.extend(items);at=self.order.index(self.index)+1 if next_ and self.index in self.order else 0 if next_ else len(self.order);self.order[at:at]=range(old,len(self.queue))
-                else:self.queue[self.index+1 if next_ else len(self.queue):self.index+1 if next_ else len(self.queue)]=items
+                self.queue.add(self.tracks(data.get('ids')),boolean(data.get('next')))
             elif action in ('play_item','remove','move'):
                 i=data.get('index')
-                if type(i) is not int or not 0<=i<len(self.queue):raise ValueError('Invalid queue index')
+                if type(i) is not int or not 0<=i<len(self.queue.items):raise ValueError('Invalid queue index')
                 if action=='play_item':self.select(i)
                 elif action=='remove':
-                    if i==self.index:self.checkpoint_engine();self.halt();self.listening.select(None);self.index=-1;self.position=0;self.generation+=1
-                    elif i<self.index:self.index-=1
-                    self.queue.pop(i);self.order=[j-(j>i) for j in self.order if j!=i]
-                    if not self.queue:self.rolling=None;self.rolling_total=0
+                    if i==self.queue.index:
+                        self.checkpoint_engine();self.halt();self.listening.select(None);self.position=0;self.generation+=1
+                    self.queue.remove(i)
+                    self.refill()
                 else:
                     d=data.get('delta')
                     if type(d) is not int or d not in (-1,1):raise ValueError('Invalid move')
-                    order=self.order if self.shuffle else self.queue;at=self.order.index(i) if self.shuffle else i;j=at+d
-                    if 0<=j<len(order):
-                        order[at],order[j]=order[j],order[at]
-                        if not self.shuffle:self.index=j if self.index==at else at if self.index==j else self.index
+                    self.queue.move(i,d)
             elif action=='next':self.advance()
             elif action=='prev':
                 if self.position>3:self.seek(0)
                 else:
-                    order=self.order if self.shuffle else list(range(len(self.queue)));at=order.index(self.index) if self.index in order else -1
-                    if at>0:self.select(order[at-1])
-                    elif order and self.repeat=='all':self.select(order[-1])
+                    index=self.queue.previous_index()
+                    if index>=0:self.select(index)
                     else:self.seek(0)
-            elif action=='shuffle':
-                if self.rolling and self.shuffle:
-                    self.index=self.order.index(self.index) if self.index in self.order else -1;self.queue=[self.queue[i] for i in self.order]
-                self.rolling=None;self.rolling_total=0;self.recent=[];self.shuffle=not self.shuffle;self.reorder()
-            elif action=='repeat':self.repeat={'off':'all','all':'one','one':'off'}[self.repeat]
-            elif action=='reset':self.checkpoint_engine();self.halt();self.listening.select(None);self.queue=[];self.index=-1;self.order=[];self.position=0;self.rolling=None;self.rolling_total=0;self.generation+=1
+            elif action=='shuffle':self.queue.toggle_shuffle()
+            elif action=='repeat':self.queue.cycle_repeat()
+            elif action=='reset':
+                self.checkpoint_engine();self.halt();self.listening.select(None);self.queue.reset();self.position=0;self.generation+=1
             elif action in ('stop','pause'):self.checkpoint_engine();self.halt()
             elif action=='resume' or action=='toggle':
                 if action=='toggle' and self.playing:self.checkpoint_engine();self.halt()
@@ -383,7 +322,9 @@ class NativePlayback:
                 if self.engine.pid:
                     try:self.engine.set('volume',volume)
                     except (OSError,MpvError) as exc:self.fail(exc);return self.snapshot()
-                if self.runtime:self.runtime['bitPerfect']=False if volume!=100 else None
+                if self.runtime:
+                    self.runtime['bitPerfect']=False if volume!=100 else None
+                    self.runtime['volume']=None  # refreshed from mpv on the next observation
                 self.settings['volumes'][self.settings['device']]=volume;atomic_json(self.settings_file,self.settings)
             else:raise ValueError('Unknown native playback action')
             self.save()
@@ -424,7 +365,7 @@ class NativePlayback:
             if facts['idle-active'] or facts['current-ao']!=('coreaudio_exclusive' if self.settings['exclusive'] else 'coreaudio') or facts['audio-device']!=self.settings['device']:
                 raise MpvError('Native 音频输出中断')
             old_runtime=self.runtime
-            self.runtime={'device':self.settings['device'],'driver':facts['current-ao'],'source':facts['audio-params'],'output':facts['audio-out-params'],'hardware':hw,'exclusive':hw.get('hog_pid')==self.engine.pid,'bitPerfect':bit_perfect(self.current,facts,hw,self.settings['exclusive'],self.engine.pid)}
+            self.runtime={'device':self.settings['device'],'driver':facts['current-ao'],'source':facts['audio-params'],'output':facts['audio-out-params'],'hardware':hw,'exclusive':hw.get('hog_pid')==self.engine.pid,'volume':facts['volume'],'mute':facts['mute'],'bitPerfect':bit_perfect(self.current,facts,hw,self.settings['exclusive'],self.engine.pid)}
             if facts['time-pos'] is not None:self.position=facts['time-pos']
             self.listening.sample(self.position,not facts['pause'] and not facts['paused-for-cache'] and not facts['seeking'])
             if time.monotonic()-self.last_save>=5:self.save()

@@ -14,7 +14,6 @@ import {provideExtensions} from '../extensions/host.js'
 import ExtensionHost from '../extensions/ExtensionHost.vue'
 import {api} from '../core/http/api'
 import {createLyricSession,lyricSessionKey} from '../features/playback/synced-lyrics'
-import {describeSignalToast} from '../features/playback/audio-diagnostics'
 import LoginShell from './shell/LoginShell.vue'
 import ShellNavigation from './shell/ShellNavigation.vue'
 import MobileNavigation from './shell/MobileNavigation.vue'
@@ -27,7 +26,7 @@ import {createNavigationHistory} from './navigation-history.js'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
 const DownloadDialog=workspace.downloads?.Dialog
 const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();p.init()
-const playbackToast=computed(()=>r.path==='/signal'&&p.playbackTarget!=='native'?describeSignalToast(p,offline):p.error)
+const playbackToast=computed(()=>p.toast(r.path==='/signal')||'')
 const main=ref(null)
 const pageTitle=computed(()=>{
   if(r.path==='/search')return '搜索结果'
@@ -64,4 +63,4 @@ watch(()=>r.fullPath,more.routeChanged,{flush:'sync'})
 onUnmounted(more.dispose)
 searchControls.bindRoute()
 </script>
-<template><LoginShell v-if="!ready||!auth||mustChange" :session="session"/><div v-else class="app live-app" :class="{'wide-view':wide,'rightbar-hidden':wide||!rightVisible,'playback-view-active':playbackView,'folders-view-active':r.path==='/folders',[extensions.pages().find(page=>page.path===r.path)?.shellClass||'extension-shell-default']:true}"><ShellNavigation :groups="groups" :l="l" :offline="offline" :home-path="homePath"/><ShellHeader :offline="offline" :home-path="homePath" :page-title="pageTitle" :l="l" :wide="wide" :is-home="isHome" :right-visible="rightVisible" :switch-mode="switchMode" :search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"/><main class="main" ref="main"><RouterView/></main><PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"/><PlayerBar/><MobileNavigation :mobile="mobile" :more="more"/><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.error='';l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>
+<template><LoginShell v-if="!ready||!auth||mustChange" :session="session"/><div v-else class="app live-app" :class="{'wide-view':wide,'rightbar-hidden':wide||!rightVisible,'playback-view-active':playbackView,'folders-view-active':r.path==='/folders',[extensions.pages().find(page=>page.path===r.path)?.shellClass||'extension-shell-default']:true}"><ShellNavigation :groups="groups" :l="l" :offline="offline" :home-path="homePath"/><ShellHeader :offline="offline" :home-path="homePath" :page-title="pageTitle" :l="l" :wide="wide" :is-home="isHome" :right-visible="rightVisible" :switch-mode="switchMode" :search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"/><main class="main" ref="main"><RouterView/></main><PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"/><PlayerBar/><MobileNavigation :mobile="mobile" :more="more"/><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.dismissError();l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>

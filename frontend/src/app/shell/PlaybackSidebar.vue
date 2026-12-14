@@ -2,7 +2,6 @@
 import {useRoute} from 'vue-router'
 import {AudioLines,ArrowUpRight,ChevronRight,MicVocal,ListMusic,LocateFixed} from 'lucide-vue-next'
 import {replacePlaybackLink} from '../../features/playback/playback-context'
-import {streamLabel} from '../../features/playback/stream-quality'
 import ArtistCredit from '../../features/library/components/ArtistCredit.vue'
 import Cover from '../../features/library/components/Cover.vue'
 import IconButton from '../../shared/ui/IconButton.vue'
@@ -21,7 +20,7 @@ const {sidebarTarget,sidebarLyricData,sidebarFollow,sidebarActive,sidebarSeekLin
   </div>
   <div class="right-pane-splitter" role="separator" tabindex="0" aria-label="调整播放侧栏上下空间" aria-orientation="horizontal" @pointerdown="startPaneResize" @pointermove="movePaneResize" @pointerup="stopPaneResize" @pointercancel="stopPaneResize" @lostpointercapture="stopPaneResize" @keydown="keyPaneResize" @dblclick="paneHeight=null"></div>
   <div class="right-lower">
-    <RouterLink v-if="sidebarBothEmpty" class="right-quality" to="/signal" :replace="replacePlaybackLink(r,'/signal')"><span class="quality-icon"><AudioLines class="ic"/></span><div><strong>{{p.playbackTarget==='native'?'Native':p.preparation||(p.resource?.transport==='temporary'?'Playback Cache':p.resource?.mode==='transcoded'?'Transcoded · Cached':p.resource?.reason||'未播放')}}</strong><small>{{p.playbackTarget==='native'?(p.native?.runtime?.hardware?.rate?p.native.runtime.hardware.rate/1000+' kHz':'—'):streamLabel(p.resource?.stream)}}</small></div><ChevronRight class="ic"/></RouterLink>
+    <RouterLink v-if="sidebarBothEmpty" class="right-quality" to="/signal" :replace="replacePlaybackLink(r,'/signal')"><span class="quality-icon"><AudioLines class="ic"/></span><div><strong>{{p.output.sidebarTitle}}</strong><small>{{p.output.sidebarDetail}}</small></div><ChevronRight class="ic"/></RouterLink>
     <div class="right-title queue-head right-view-head">
       <span>{{sidebarView==='lyrics'?'SYNCED LYRICS':'UP NEXT'}}</span>
       <div class="right-view-actions">

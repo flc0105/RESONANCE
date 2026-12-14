@@ -23,6 +23,7 @@ export function useAppSession({p,l,storage,onKey},createSession=createOnlineSess
 export function createOnlineSession(ctx,onAccess){
   const {p,l,auth,mustChange,signal,expire,onKey}=ctx
   let active=null
+  const events=p.sessionEvents(value=>{l.counts[value.id]=Math.max(l.counts[value.id]||0,value.count);l.listeningRevision++})
   function stop(){
     if(!active)return
     active.controller.abort();active.source?.close();clearTimeout(active.retry);active=null
@@ -31,14 +32,12 @@ export function createOnlineSession(ctx,onAccess){
     if(active!==current||signal.aborted)return
     const source=new EventSource('/api/events');current.source=source
     const valid=()=>active===current&&current.source===source&&!signal.aborted
-    source.onopen=()=>{if(valid())current.delay=1000}
+    source.onopen=()=>{if(valid()){current.delay=1000;p.transportConnected()}}
     source.addEventListener('snapshot',event=>{
       if(!valid())return
-      const data=JSON.parse(event.data);l.scan=data['scan.state'];p.acceptNativeState?.(data['native.state']);p.acceptNativePosition?.(data['native.position']);sync(current)
+      const data=JSON.parse(event.data);l.scan=data['scan.state'];for(const [name,handler] of Object.entries(events))if(handler.snapshot&&Object.hasOwn(data,name))handler.receive(data[name]);sync(current)
     })
-    source.addEventListener('native.state',event=>{if(valid())p.acceptNativeState?.(JSON.parse(event.data))})
-    source.addEventListener('native.position',event=>{if(valid())p.acceptNativePosition?.(JSON.parse(event.data))})
-    source.addEventListener('native.listening',event=>{if(valid()){const value=JSON.parse(event.data);l.counts[value.id]=Math.max(l.counts[value.id]||0,value.count);l.listeningRevision++}})
+    for(const [name,handler] of Object.entries(events))source.addEventListener(name,event=>{if(valid())handler.receive(JSON.parse(event.data))})
     source.addEventListener('scan.state',event=>{if(valid())l.scan=JSON.parse(event.data)})
     source.addEventListener('library.changed',event=>{
       if(!valid())return
@@ -47,7 +46,7 @@ export function createOnlineSession(ctx,onAccess){
     source.addEventListener('collection.changed',()=>{if(valid())sync(current)})
     source.onerror=()=>{
       if(!valid())return
-      source.close();current.source=null;p.nativeDisconnected?.()
+      source.close();current.source=null;p.transportDisconnected()
       // Reconnect only after a transport failure, never query scan status.
       const delay=current.delay;current.delay=Math.min(delay*2,30000)
       current.retry=setTimeout(async()=>{
@@ -81,8 +80,8 @@ export function createOnlineSession(ctx,onAccess){
     if(allowed){
       const current={controller:new AbortController(),source:null,retry:null,delay:1000,dirty:false,refreshing:null};active=current
       // Initial REST load keeps the library usable even if event connections are full.
-      const loaded=sync(current);connect(current)
-      await Promise.all([loaded,p.loadStreamingSettings()]);if(active===current&&!signal.aborted&&auth.value&&!mustChange.value)p.restoreSession()
+      p.init();const loaded=sync(current);connect(current)
+      await Promise.all([loaded,p.loadStreamingSettings()]);if(active===current&&!signal.aborted&&auth.value&&!mustChange.value)await p.restoreSession()
     }else ctx.clearLibrarySession()
   }
   return {

@@ -1,3 +1,18 @@
+## 0.2.0 — 开发补丁 329
+
+- Native 命令直接委托 Controller 持有的连接，消除 Store 重复查找及未初始化命令静默丢弃。
+- 以共享 SSE 实际连接状态启动/停止断线降级轮询，空闲及暂停不触发周期请求；重连和服务端 Epoch 变化重新同步，丢弃过期响应。
+
+## 0.2.0 — 开发补丁 328
+
+- 公共 Player 改为显式 Controller 契约，播放界面使用能力、诊断和交互策略，不依赖各模式私有 Store；保留 Browser 执行策略。
+- Native Controller 独立管理 REST、SSE、轮询及命令生命周期，拒绝过期响应和跨服务端重启的命令；歌词跟随当前曲目变化。
+- Native 队列抽离为独立领域模块，保留随机游标及会话恢复，增加 Browser / Native 共享行为测试。
+
+## 0.2.0 — 开发补丁 327
+
+- Browser / Native Signal Path 统一音频规格和有损源标记；Native 仅展示实际处理节点，保留原面板布局及输出刷新入口。
+
 ## 0.2.0 — 开发补丁 326
 
 - Native 播放设置恢复公共 SettingField 行布局，保留 mpv 自动检测保存与设备状态；Signal Path 图标颜色按已知处理事实及 Bit-perfect 结果显示，保留原面板和样式。

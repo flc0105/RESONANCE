@@ -5,11 +5,9 @@ export const lyricSessionKey=Symbol('lyricSession')
 // One session per application mount, shared by the full view and sidebar.
 export function createLyricSession(player,isAvailable=()=>true){
   const override=ref(null)
-  const stop=player.$onAction(({name,args})=>{
-    if(name==='select'){
-      const track=player.queue[args[0]]
-      if(track&&override.value?.id!==track.id)override.value=null
-    }else if(name==='reset'||(name==='remove'&&args[0]===player.index&&player.queue[args[0]]))override.value=null
+  // Observe track identity rather than a particular controller's private action.
+  const stop=watch(()=>player.current?.id??null,(id,previous)=>{
+    if(id!==previous&&(!id||override.value?.id!==id))override.value=null
   })
   watch(()=>override.value?.owner&&!isAvailable(override.value.owner),unavailable=>{if(unavailable)override.value=null},{flush:'sync'})
   onScopeDispose(stop)

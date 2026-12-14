@@ -17,7 +17,7 @@ onMounted(()=>refresh())
 </script>
 <template><SettingsPanel title="音质与转码缓存" description="按需转码并缓存音频。">
   <SettingField label="服务器默认音质"><UiSelect v-model="config.default_quality" :options="qualityOptions" aria-label="服务器默认音质"/></SettingField>
-  <SettingField v-if="p.playbackTarget!=='native'" label="本设备音质" description="本浏览器独立保存，立即生效"><UiSelect :model-value="p.qualityOverride||'default'" :options="deviceOptions" aria-label="本设备音质" @update:model-value="p.setQuality($event==='default'?null:$event)"/></SettingField>
+  <SettingField v-if="p.features.qualitySelection" label="本设备音质" description="本浏览器独立保存，立即生效"><UiSelect :model-value="p.quality.override||'default'" :options="deviceOptions" aria-label="本设备音质" @update:model-value="p.setQuality($event==='default'?null:$event)"/></SettingField>
   <SettingField label="缓存容量上限" description="优先回收最久未使用的缓存，播放中的缓存可暂时超出上限。"><UiSelect v-model="config.max_cache_mib" :options="caps" aria-label="缓存容量上限"/></SettingField>
   <SettingField label="缓存有效期" description="最后访问时间"><UiSelect v-model="config.ttl_hours" :options="ttls" aria-label="缓存有效期"/></SettingField>
   <SettingField label="下一首预转码"><UiCheckbox v-model="config.prefetch">启用</UiCheckbox></SettingField>

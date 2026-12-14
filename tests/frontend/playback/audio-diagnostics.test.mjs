@@ -1,7 +1,8 @@
 import test from 'node:test'
+import {describeSpec,describeStream} from '../../../frontend/src/features/playback/signal-spec.js'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput,describeSpec,describeStream,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../../../frontend/src/features/playback/audio-diagnostics.js'
+import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../../../frontend/src/features/playback/audio-diagnostics.js'
 
 function fixture(rates=[96000,44100,48000]){
  const env=new EventTarget(),devices=new EventTarget(),created=[]
@@ -144,7 +145,7 @@ test('Signal Path retains refresh button and engine, removes debug text without 
  const view=readFileSync(new URL('../../../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),panel=readFileSync(new URL('../../../frontend/src/features/playback/components/SignalPathPanel.vue',import.meta.url),'utf8')
  assert.match(view,/@refresh-output="p.refreshOutput\(\)"/);assert.match(panel,/@click="emit\('refresh-output'\)"/)
  assert.doesNotMatch(view+panel,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
- assert.match(view,/describeSignalPath\(\{track:t.value,resource:resource.value,player:p,isCurrent:isCurrent.value,offline\}/)
+ assert.match(view,/p.signalPath\(t.value,isCurrent.value\)/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
  assert.match(panel,/<p v-if="step\[3\]">/)
  assert.match(panel,/<QualitySelector signal-path :current="isCurrent"\/>/)
  assert.match(panel,/step-icon.conversion/);assert.match(panel,/step-icon.error/)
@@ -157,6 +158,16 @@ test('Signal Path toast hides implementation details only for actual playback an
  player.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。';player.browser.playError=true;assert.equal(describeSignalToast(player,false),'无法播放此音频')
  player.error='';assert.equal(describeSignalToast(player,false),'')
  const app=readFileSync(new URL('../../../frontend/src/app/App.vue',import.meta.url),'utf8')
- assert.match(app,/r.path==='\/signal'&&p.playbackTarget!=='native'\?describeSignalToast\(p,offline\):p.error/)
+ assert.match(app,/p.toast\(r.path==='\/signal'\)/);assert.doesNotMatch(app,/describeSignalToast|playbackTarget.*native/)
  assert.match(app,/:message="l.error\|\|playbackToast\|\|l.notice"/)
+})
+
+test('Browser source marks lossy even before playback, preserves actual resource and transport colors',()=>{
+ const player={browser:{output:'USB DAC',ready:4,paused:false,started:true},playing:true}
+ const track={codec:'MP3',rate:44100,bitrate:320000,channels:2,size:1048576}
+ const resource={mode:'direct',source:track,stream:track}
+ const ctx={track,resource,player,isCurrent:true,offline:false}
+ const steps=describeSignalPath(ctx);assert.equal(steps[0].title,'MP3 320 kbps');assert.equal(steps[0].detail,'Lossy · 1.00 MiB · 2 ch');assert.deepEqual(steps.map(n=>n.tone),['conversion','good','good','neutral','neutral'])
+ assert.equal(describeSignalPath({...ctx,isCurrent:false})[0].tone,'conversion');assert.equal(describeSignalPath({...ctx,track:{codec:'UNKNOWN'},isCurrent:false})[0].tone,'neutral')
+ assert.equal(describeSignalPath({...ctx,track:flac,isCurrent:false})[0].title,'FLAC 24/96')
 })

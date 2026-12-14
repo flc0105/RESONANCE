@@ -4,15 +4,16 @@ import {Monitor,AudioLines,RefreshCw,CheckCircle2,AlertCircle} from 'lucide-vue-
 import UiChoiceGroup from '../../../shared/ui/UiChoiceGroup.vue'
 import {usePlayer} from '../../playback/player.js'
 import {nativeRequest} from '../../playback/native-player.js'
+import {useNativeConfiguration} from '../../playback/native-controller.js'
 import {useLibrary} from '../../library/library.js'
 import SettingField from '../../../shared/ui/SettingField.vue'
 import UiSelect from '../../../shared/ui/UiSelect.vue'
 import UiCheckbox from '../../../shared/ui/UiCheckbox.vue'
-const p=usePlayer(),l=useLibrary(),mode=ref(p.playbackTarget),caps=ref(null),mpvPath=ref(''),checkedPath=ref(null),device=ref(null),exclusive=ref(false),busy=ref(false),error=ref(''),keepPlaying=ref(false)
+const p=usePlayer(),native=useNativeConfiguration(),l=useLibrary(),mode=ref(p.playbackTarget),caps=ref(null),mpvPath=ref(''),checkedPath=ref(null),device=ref(null),exclusive=ref(false),busy=ref(false),error=ref(''),keepPlaying=ref(false)
 const modes=[{id:'browser',label:'Browser',icon:Monitor},{id:'native',label:'Native',icon:AudioLines}]
 const options=computed(()=>{const rows=[{value:'',label:'暂不选择'},...(caps.value?.devices||[]).map(d=>({value:d.id,label:d.label}))];if(device.value&&!rows.some(x=>x.value===device.value))rows.push({value:device.value,label:'设备不可用',disabled:true});return rows})
 const selected=computed(()=>caps.value?.devices.find(d=>d.id===device.value))
-const runtime=computed(()=>p.playbackTarget==='native'&&p.native?.runtime?.device===device.value?p.native.runtime:null)
+const runtime=computed(()=>p.playbackTarget==='native'&&native.runtime?.device===device.value?native.runtime:null)
 const pathChecked=computed(()=>checkedPath.value===mpvPath.value&&caps.value?.available)
 const selectedRate=computed(()=>runtime.value?.hardware?.rate||selected.value?.rate)
 const maxRate=computed(()=>Math.max(0,...(selected.value?.rates||[]).map(r=>r.max)))

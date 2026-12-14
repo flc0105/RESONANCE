@@ -1,0 +1,116 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
+import {createNativeConnection} from '../../../frontend/src/features/playback/native-connection.js'
+import {createPlaybackContract} from '../../../frontend/src/features/playback/playback-contract.js'
+import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView} from '../../../frontend/src/features/playback/queue-state.js'
+const read=p=>readFileSync(new URL('../../../frontend/src/'+p,import.meta.url),'utf8')
+const load=(p,args,result)=>new Function(...Object.keys(args),read(p).replace(/^import .*$/gm,'').replace(/^export /gm,'')+'\nreturn '+result)(...Object.values(args))
+const snapshot=(epoch,revision,other={})=>({epoch,revision,generation:1,position:0,queue:[],index:-1,...other})
+const tick=()=>new Promise(r=>setImmediate(r))
+function fixture(){
+ const requests=[],timers=new Set()
+ function defineStore(id,{state,actions,getters}){return()=>{const store={...state(),$patch(v){Object.assign(this,v)},$reset(){Object.assign(this,state())}};for(const [k,fn] of Object.entries(actions))store[k]=fn.bind(store);for(const [k,fn] of Object.entries(getters))Object.defineProperty(store,k,{get:()=>fn(store)});return store}}
+ const api=(path,method,data,signal)=>new Promise((resolve,reject)=>requests.push({path,method,data,signal,resolve,reject}))
+ const create=(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)})
+ const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
+ const store=useNativePlayer();let connection
+ const controller=load('features/playback/native-controller.js',{createPlaybackContract,useNativePlayer:()=>store,resetNative,nativeRequest,createNativeConnection:(...args)=>connection=create(...args),nativeSignalPath:()=>['native'],nativeOutputLabel:()=>'',nativeOutputStatus:()=>''},'createNativeController')()
+ return {store,connection,controller,requests,timers,reset:()=>controller.clear()}
+}
+test('logout aborts old attachment, ignores its response and drops queued commands even after reattach',async()=>{
+ const {store,controller,connection:c,requests,timers,reset}=fixture();c.attach();c.seed(snapshot('one',1));const a=controller.commands.setVolume(.7),b=controller.commands.seek(22);await tick()
+ assert.equal(requests.length,1);assert.equal(requests[0].data.epoch,'one');const old=requests[0];reset();assert.equal(old.signal.aborted,true);assert.equal(timers.size,0)
+ c.attach();c.seed(snapshot('two',1,{queue:[{id:'new'}]}));old.resolve(snapshot('one',2,{queue:[{id:'old'}]}));assert.equal(await a,null);assert.equal(await b,null);assert.equal(requests.length,1);assert.equal(store.queue[0].id,'new');c.detach()
+})
+test('old epoch HTTP response cannot roll back confirmed new server epoch or launch queued old commands',async()=>{
+ const {store,controller,connection:c,requests}=fixture();c.attach();c.seed(snapshot('one',1));const a=controller.commands.pause(),b=controller.commands.next();await tick();const old=requests[0]
+ c.state(snapshot('two',1));await tick();assert.equal(requests[1].path,'/playback/native/state');requests[1].resolve(snapshot('two',2,{position:11}));await tick();assert.equal(store.epoch,'two')
+ old.resolve(snapshot('one',200,{position:50}));assert.equal(await a,null);assert.equal(await b,null);assert.equal(requests.length,2);assert.equal(store.position,11);c.state(snapshot('one',201));assert.equal(store.epoch,'two');assert.equal(requests.length,2);c.detach()
+})
+test('late state keeps newer same-generation position and old generation positions cannot update new track',()=>{
+ const {store,connection:c}=fixture();c.attach();c.seed(snapshot('one',2,{position:1}));c.position(snapshot('one',6,{position:15}));c.state(snapshot('one',4,{position:5}));assert.equal(store.position,15);assert.equal(store.revision,6);assert.equal(store.stateRevision,4)
+ c.state(snapshot('one',7,{generation:2,position:0}));c.position(snapshot('one',8,{position:55}));assert.equal(store.position,0);c.detach()
+})
+test('command acknowledged after newer SSE remains successful without overwriting state',async()=>{
+ const {store,controller,connection:c,requests}=fixture();c.attach();c.seed(snapshot('one',1,{playing:true}));const task=controller.commands.pause();await tick();c.state(snapshot('one',3,{playing:false,position:20}));requests[0].resolve(snapshot('one',2,{playing:false,position:19}));assert.equal((await task).revision,2);assert.equal(store.position,20);c.detach()
+})
+test('fallback polls deduplicate and detached SSE and timers do not update state',async()=>{
+ const {store,connection:c,requests,timers}=fixture();c.attach();c.seed(snapshot('one',1));assert.equal(timers.size,0);c.disconnected();assert.equal(timers.size,1);for(const fn of timers){fn();fn()}assert.equal(requests.length,1);const old=requests[0];c.detach();c.state(snapshot('two',2));old.resolve(snapshot('two',2));await tick();assert.equal(store.epoch,'one');assert.equal(timers.size,0)
+})
+test('actual controller input policies, public read-only contract and diagnostic ownership',async()=>{
+ const calls=[],base={volume:.8,position:4,queue:[],seek:v=>calls.push(['browser.seek',v]),setVolume:v=>calls.push(['browser.volume',v]),error:'',privateMethod:()=>assert.fail('private')}
+ const browser=load('features/playback/browser-controller.js',{createPlaybackContract,useBrowserPlayer:()=>base,browserStorage:()=>null,playbackPersistence:()=>({clear(){}}),describeSignalPath:ctx=>['browser',ctx.isCurrent],describeSignalToast:()=>'',streamLabel:()=>'-'},'createBrowserController')(null,false)
+ const {store,connection:c,requests,controller:native}=fixture()
+ assert.equal(browser.store,undefined);assert.equal(browser.commands.privateMethod,undefined);assert.throws(()=>{browser.state.volume=1},TypeError)
+ browser.seekInput(1);browser.seekInput(2);browser.seekCommit(2);browser.volumeInput(.5);browser.volumeCommit(.5);assert.deepEqual(calls,[['browser.seek',1],['browser.seek',2],['browser.volume',.5]])
+ c.attach();c.seed(snapshot('one',1));native.seekInput(1);native.seekInput(2);native.volumeInput(.5);await tick();assert.equal(requests.length,0);const seek=native.seekCommit(2);await tick();assert.equal(requests[0].data.action,'seek');requests[0].resolve(snapshot('one',2));await seek;const volume=native.volumeCommit(.5);await tick();assert.equal(requests[1].data.action,'volume');requests[1].resolve(snapshot('one',3));await volume;assert.deepEqual(native.signalPath(),['native']);assert.deepEqual(browser.signalPath(null,true),['browser',true]);c.detach()
+})
+test('shared UI and session do not import or inspect a concrete playback target',()=>{
+ for(const path of ['app/App.vue','app/session/app-session.js','app/shell/PlaybackSidebar.vue','features/playback/PlaybackView.vue','features/playback/components/PlayerBar.vue','features/playback/components/SeekBar.vue','features/settings/SettingsView.vue','features/settings/components/StreamingSettings.vue']){
+  const text=read(path);assert.doesNotMatch(text,/playbackTarget\s*[!=]==?\s*['"]native|\bp\.native\b|acceptNativeState|acceptNativePosition|nativeDisconnected|native-diagnostics|native-player|native\.state|native\.position/,path)
+ }
+ const facade=read('features/playback/player.js');assert.doesNotMatch(facade,/new Proxy|nativeRequest|setInterval|\.store\b|applyState|applyPosition/)
+})
+
+
+test('healthy SSE has no idle/paused polling; only real failure starts one fallback, reconnect stops it',async()=>{
+ const {store,connection:c,requests,timers}=fixture();c.connected();c.attach();const initial=c.refresh();requests[0].resolve(snapshot('one',1,{playing:false}));await initial
+ assert.equal(timers.size,0);assert.equal(requests.length,1)
+ // Neither a paused snapshot nor hours without any Native events creates a timer.
+ c.state(snapshot('one',2,{playing:false}));assert.equal(timers.size,0);assert.equal(requests.length,1)
+ c.disconnected();c.disconnected();assert.equal(timers.size,1);const fallback=[...timers][0];fallback();fallback();assert.equal(requests.length,2)
+ const old=requests[1];c.connected();assert.equal(timers.size,0);assert.equal(old.signal.aborted,true);assert.equal(requests.length,3)
+ requests[2].resolve(snapshot('two',1,{position:8}));await tick();old.resolve(snapshot('one',200,{position:90}));await tick();assert.equal(store.epoch,'two');assert.equal(store.position,8)
+ fallback();c.connected();assert.equal(requests.length,3);c.detach();assert.equal(timers.size,0)
+})
+
+test('connection failure before Native entry is remembered, Browser/Native detach clears the fallback',()=>{
+ const {connection:c,timers}=fixture();c.disconnected();assert.equal(timers.size,0);c.attach();assert.equal(timers.size,1);c.detach();assert.equal(timers.size,0);c.connected();c.attach();assert.equal(timers.size,0);c.detach()
+})
+
+test('new epoch notification supersedes an old REST read; no stale snapshot can replace it',async()=>{
+ const {store,connection:c,requests}=fixture();c.attach();c.seed(snapshot('one',1));const old=c.refresh();c.state(snapshot('two',1));c.state(snapshot('two',2));assert.equal(requests.length,2);assert.equal(requests[0].signal.aborted,true)
+ requests[0].resolve(snapshot('one',90));await old;requests[1].resolve(snapshot('two',2,{position:15}));await tick();assert.equal(store.epoch,'two');assert.equal(store.position,15);c.detach()
+})
+
+test('public Player click path uses the exact attached Native connection; initial state, play, pause and SSE update',async()=>{
+ const {store,controller,requests,timers}=fixture();const createPlayer=load('features/playback/player.js',{reactive:x=>x,playbackStateFields:['queue','current','playing','position','error'],playbackCommands:['playTrack','toggle','pause','playList']},'createPlayer')
+ const p=createPlayer({native:controller},{getItem:()=> 'native'});p.init();p.transportConnected();const restore=p.restoreSession();assert.equal(requests[0].method,'GET');requests[0].resolve(snapshot('one',1));await restore
+ assert.equal(timers.size,0);assert.equal(store.command,undefined);assert.equal(store.playTrack,undefined)
+ // Same expression as TrackTable.vue: p.playTrack(props.items,i).
+ const t={id:'a',available:1},play=p.playTrack([t],0);await tick();assert.deepEqual(requests[1].data,{action:'play_list',ids:['a'],index:0,shuffle:false,epoch:'one'});assert.equal(requests[1].method,'POST')
+ requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await play;assert.equal(p.current.id,'a');assert.equal(p.playing,true)
+ // Same expression as PlayerControls.vue when a current track exists.
+ const pause=p.current?p.toggle():p.next();await tick();assert.equal(requests[2].data.action,'toggle');requests[2].resolve(snapshot('one',3,{queue:[t],index:0,playing:false}));await pause;assert.equal(p.playing,false)
+ const events=p.sessionEvents(()=>{});events['native.state'].receive(snapshot('one',4,{queue:[t],index:0,playing:true}));events['native.position'].receive(snapshot('one',5,{position:17}));assert.equal(p.playing,true);assert.equal(p.position,17);assert.equal(timers.size,0);p.clearSession();assert.equal(timers.size,0)
+})
+
+test('uninitialized Native command and failed initial state read surface a visible error rather than silently dropping the click',async()=>{
+ const {store,controller,connection:c,requests}=fixture();assert.equal(await controller.commands.playTrack([{id:'a'}],0),null);assert.match(controller.toast(),/尚未初始化/)
+ c.attach();store.error='';const play=controller.commands.playTrack([{id:'a'}],0);await tick();assert.equal(requests[0].method,'GET');requests[0].reject(Error('state unavailable'));assert.equal(await play,null);assert.match(controller.toast(),/state unavailable/);assert.equal(requests.length,1);c.detach()
+})
+
+
+// With the project's actual installed dependencies, exercise Pinia action/getter
+// binding and Vue reactivity, not only the light-weight Store fixture above.
+const requireFrontend=createRequire(new URL('../../../frontend/package.json',import.meta.url))
+let installed=true
+try{requireFrontend.resolve('vue');requireFrontend.resolve('pinia')}catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;installed=false}
+test('real Pinia/Vue public player consumers share a connection and dispatch play', {skip:installed?false:'frontend dependencies are not installed'},async()=>{
+ const {defineStore,createPinia,setActivePinia,getActivePinia,disposePinia}=requireFrontend('pinia'),{reactive,watch,nextTick}=requireFrontend('vue')
+ const requests=[],timers=new Set(),api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,method,data,signal,resolve}))
+ const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
+ const createNativeController=load('features/playback/native-controller.js',{createPlaybackContract,useNativePlayer,resetNative,nativeRequest,createNativeConnection:(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)}),nativeSignalPath:()=>[],nativeOutputLabel:()=>'',nativeOutputStatus:()=>''},'createNativeController')
+ const contract=load('features/playback/playback-contract.js',{},'{playbackStateFields,playbackCommands}')
+ const usePlayer=load('features/playback/player.js',{reactive,getActivePinia,getWorkspace:()=>({online:true}),createBrowserController:()=>({detach(){}}),createNativeController,localStorage:{getItem:()=> 'native'},...contract},'usePlayer')
+ const pinia=createPinia();setActivePinia(pinia);const root=usePlayer(),child=usePlayer();assert.equal(root,child)
+ let stop=()=>{}
+ try{
+  root.init();root.transportConnected();const restore=root.restoreSession();requests[0].resolve(snapshot('one',1));await restore
+  const seen=[];stop=watch(()=>child.current?.id,id=>seen.push(id))
+  const t={id:'a',available:1},task=child.playTrack([t],0);await tick();assert.equal(requests[1].data.action,'play_list');assert.equal(requests[1].data.epoch,'one')
+  requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await task;await nextTick();assert.equal(child.playing,true);assert.deepEqual(seen,['a']);assert.equal(timers.size,0)
+ }finally{stop();root.disposeMode();disposePinia(pinia)}
+})
