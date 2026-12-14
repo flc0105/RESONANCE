@@ -32,7 +32,7 @@ class ArtistCreditsTests(unittest.TestCase):
         for item in [self.lib.tracks.tracks()['items'][0],self.lib.tracks.tracks(favorite=True)['items'][0],self.lib.playlists.get(playlist['id'])['items'][0],self.lib.artist_queries.artist_detail(identities['Aimer'])['favorites'][0]]:
             self.assertEqual(item['artist_links'],track['artist_links'])
         self.assertEqual(self.lib.albums.albums()['items'][0]['albumartist_links'],track['albumartist_links'])
-        self.assertEqual(self.lib.tracks.artist_credits(['one','missing','one']),[{'id':'one','artist_links':track['artist_links'],'albumartist_links':track['albumartist_links']}])
+        self.assertEqual(self.lib.tracks.artist_credits(['one','missing','one']),[{'id':'one','album_id':track['album_id'],'artist_links':track['artist_links'],'albumartist_links':track['albumartist_links']}])
 
     def test_literal_and_multivalue_same_display(self):
         self.add('one',['A / B']);self.add('two',['A','B'])

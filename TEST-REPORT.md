@@ -1,3 +1,9 @@
+## 0.1.0 — Development patch 307: release polish
+
+- Root Node test_*.mjs: 424/425 passed, with the existing stale root-layout assertion as the sole failure. Six new behavioral tests cover playlist write/refresh outcomes and error timers, loading and retry, download refresh request ordering, track navigation identity, external mobile follow and direct queue reset, and lyrics reads waiting for later queued adjustments. Existing album pagination test also exercises independent play/add, duplicate clicks, failure and unmount.
+- Focused Python artist identity and HTTP blueprint tests: 4 passed, 3 skipped (Flask unavailable). Supplemental frontend: 28/29, existing obsolete FLAC import. Changed JS, Vue scripts and Python syntax: 20/20. Table headers are identical before/after; downloaded track navigation uses the existing batched current identity lookup with album_id included. No new endpoint or schema migration.
+- Production build unavailable (Vite missing); actual Vue template compilation and browser UI unverified. The supplied source does not contain the user's locally adjusted lyric opacity or apply_rch_patch.py. Incremental archive verified by independent byte comparison; formal script validation not performed.
+
 ## 0.1.0 — Development patch 306: lyric controls, copy and README
 
 - Root Node before/after: 418/419, same pre-existing stale root-layout assertion; focused UI, album metadata, audio diagnostics, fade and batch-fill suite: 143/143. Supplemental frontend before/after: 28/29, same pre-existing obsolete FLAC import.

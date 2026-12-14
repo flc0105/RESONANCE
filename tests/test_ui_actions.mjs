@@ -2,7 +2,8 @@ import {readFeatureSource,featureScript} from './feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {artistCreditParts} from '../frontend/src/features/library/artist-credit.js'
+import {trackAlbumTarget,trackArtistTargets} from '../frontend/src/features/library/track-navigation.js'
+import {artistCreditLookupKey} from '../frontend/src/features/library/artist-credit.js'
 import {albumFields,trackFields} from '../frontend/src/features/metadata/metadata-fields.js'
 import {Mount} from '../frontend/src/extensions/extension-contracts.js'
 import {loadExtensions,registeredActions,registeredPages} from '../frontend/src/extensions/registry.js'
@@ -11,7 +12,7 @@ await loadExtensions(await extensionEntries())
 
 const src=readFeatureSource
 const script=featureScript
-const instantiate=(text,args,result)=>{if(text.includes('const associationActions=')&&!args.useExtensions)args={useExtensions:()=>null,...args};return new Function('albumFields','trackFields',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,...Object.values(args))}
+const instantiate=(text,args,result)=>{if(text.includes('const associationActions=')&&!args.useExtensions)args={useExtensions:()=>null,...args};return new Function('albumFields','trackFields','trackAlbumTarget','trackArtistTargets',...Object.keys(args),script(text)+'\nreturn '+result)(albumFields,trackFields,trackAlbumTarget,trackArtistTargets,...Object.values(args))}
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 
 test('action menu anchors in viewport, ignores disabled items, dismisses and restores focus',async()=>{
@@ -29,14 +30,15 @@ test('action menu anchors in viewport, ignores disabled items, dismisses and res
 
 test('download actions preserve offline-only playback, confirmation, selection and local deletion',async()=>{
   const text=await src('features/offline/DownloadsView.vue')
-  const listRows=[{id:'a',track:{title:'One',artist:'Artist'},bytes:20},{id:'b',track:{title:'Two'},bytes:30}]
+  const listRows=[{id:'a',track:{title:'One',artist:'Artist',album_id:'album/a',artist_links:[{text:'Artist',id:7}]},bytes:20},{id:'b',track:{title:'Two'},bytes:30}]
   for(const offline of [false,true]){
-    let busy=false,rows=listRows.slice();const calls=[]
+    let busy=false,rows=listRows.slice(),updateCredits,identityChanged=false;const calls=[]
     const p={queue:[{id:'a'},{id:'b'}],remove:i=>{calls.push(['queue remove',i]);p.queue.splice(i,1)},playList:(...a)=>calls.push(['play',...a]),add:(items,next)=>calls.push(['add',items,next])}
-    const state=instantiate(text,{ref,computed,watch:()=>{},onMounted:()=>{},useRouter:()=>({push:v=>calls.push(['route',v])}),usePlayer:()=>p,useLibrary:()=>({notify(){}}),useDownloads:()=>({busy:()=>busy,state:{jobs:[]},removed:ids=>calls.push(['removed',ids])}),isOffline:()=>offline,list:async()=>rows,remove:async ids=>{calls.push(['delete',ids]);rows=rows.filter(r=>!ids.includes(r.id))},localTrack:r=>({id:r.id}),Info:'Info',Trash2:'Trash2',ListStart:'ListStart',ListPlus:'ListPlus'},'{bulkActions,bulkAction,refresh,visible,localSelected,selectLocal,play,enqueue,rowActions,rowAction,deleteIds,confirmDelete,requestDelete,filter,filteredBytes}')
-    await state.refresh();assert.equal(state.filteredBytes.value,50);state.filter.value='one';assert.equal(state.filteredBytes.value,20);state.filter.value='';state.visible.value.forEach(r=>state.selectLocal(r.id,true));assert.deepEqual(state.localSelected.value,['a','b'])
+    const state=instantiate(text,{ref,shallowRef:ref,computed,artistCreditLookupKey,inject:()=>({read:async id=>{const track=listRows.find(r=>r.id===id)?.track;return track?{id,album_id:identityChanged?'new-album':track.album_id,artist_links:identityChanged?[{text:'Artist',id:8}]:track.artist_links}:null}}),watch:(sources,fn)=>{if(Array.isArray(sources))updateCredits=()=>fn([sources[0].value,0],null,()=>{})},onMounted:()=>{},useRouter:()=>({push:v=>calls.push(['route',v])}),usePlayer:()=>p,useLibrary:()=>({notify(){}}),useDownloads:()=>({busy:()=>busy,state:{jobs:[]},removed:ids=>calls.push(['removed',ids])}),isOffline:()=>offline,list:async()=>rows,remove:async ids=>{calls.push(['delete',ids]);rows=rows.filter(r=>!ids.includes(r.id))},localTrack:r=>({id:r.id}),Info:'Info',Trash2:'Trash2',ListStart:'ListStart',ListPlus:'ListPlus',Disc3:'Disc3',Users:'Users'},'{bulkActions,bulkAction,refresh,visible,localSelected,selectLocal,play,enqueue,rowActions,rowAction,deleteIds,confirmDelete,requestDelete,filter,filteredBytes}')
+    await state.refresh();await updateCredits();assert.equal(state.filteredBytes.value,50);state.filter.value='one';assert.equal(state.filteredBytes.value,20);state.filter.value='';state.visible.value.forEach(r=>state.selectLocal(r.id,true));assert.deepEqual(state.localSelected.value,['a','b'])
     assert.deepEqual(state.bulkActions.value.map(x=>x.key),offline?['next','queue','delete']:['delete']);state.play('a');state.bulkAction('queue');assert.equal(calls.some(c=>c[0]==='play'),offline);assert.equal(calls.some(c=>c[0]==='add'),offline);state.bulkAction('next');if(offline)assert.deepEqual(calls.filter(c=>c[0]==='add').map(c=>c[2]),[false,true])
-    assert.deepEqual(state.rowActions(listRows[0]).map(r=>r.key),offline?['info','delete']:['delete'])
+    assert.deepEqual(state.rowActions(listRows[0]).map(r=>r.key),offline?['info','delete']:['album','artist:7','delete']);state.rowAction('album',listRows[0]);state.rowAction('artist:7',listRows[0]);assert.deepEqual(calls.filter(c=>c[0]==='route'),offline?[]:[['route','/albums/album%2Fa'],['route','/artists/7']])
+    identityChanged=true;await updateCredits();assert.deepEqual(state.rowActions(listRows[0]).map(r=>r.key),offline?['info','delete']:['artist:8','delete']);identityChanged=false;await updateCredits()
     busy=true;state.bulkAction('delete');assert.deepEqual(state.deleteIds.value,[]);state.rowAction('delete',listRows[0]);assert.deepEqual(state.deleteIds.value,[]);busy=false
     state.rowAction('delete',listRows[0]);assert.deepEqual(state.deleteIds.value,['a']);assert.ok(!calls.some(c=>c[0]==='delete'));await state.confirmDelete();assert.deepEqual(state.localSelected.value,['b']);assert.equal(p.queue.some(x=>x.id==='a'),!offline)
     state.bulkAction('delete');await state.confirmDelete();assert.equal(state.visible.value.length,0)
@@ -65,14 +67,14 @@ test('download and cover retain compact actions, both lyric layouts use shared t
  assert.doesNotMatch(downloads,/switchMode|进入 Offline|返回 Online/);assert.match(downloads,/<UiActionMenu :items="bulkActions"/);assert.match(downloads,/播放全部/)
  const cover=await src('features/playback/components/NowPlayingPanel.vue');assert.match(view,/<NowPlayingPanel[^>]*@playlist="l.choose\(\[t\]\)"/);assert.match(cover,/<PlayerControls large\/>/);assert.match(cover,/<div class="now-actions">[\s\S]*<TrackCollectionActions :track="t" link only="favorite"/);assert.match(cover,/添加到歌单/);assert.doesNotMatch(cover,/播放队列|音频链路/)
  assert.match(menu,/<slot name="footer"/);assert.match(menu,/menuitemcheckbox/);assert.match(view,/key:'translation'/);assert.doesNotMatch(view,/key:'follow'/);assert.match(view,/key:'favorite'/);assert.match(view,/key:'playlist'/)
- assert.equal((view.match(/<LyricTools /g)||[]).length,2);assert.match(tools,/class="btn lyric-extension-trigger"[\s\S]*<IconButton v-if="!floating" class="lyric-follow" :icon="LocateFixed"[\s\S]*<UiActionMenu/);assert.match(tools,/emit\('adjust-offset',-.25\)/);assert.match(tools,/emit\('adjust-offset',.25\)/)
+ assert.equal((view.match(/<LyricTools /g)||[]).length,2);assert.match(tools,/class="btn lyric-extension-trigger"[\s\S]*<IconButton class="lyric-follow" :icon="LocateFixed"[\s\S]*<UiActionMenu/);assert.match(tools,/emit\('adjust-offset',-.25\)/);assert.match(tools,/emit\('adjust-offset',.25\)/)
 })
 
 test('track info and lyric menus use current track and respect offline and availability guards',async()=>{
  const text=await src('features/playback/PlaybackView.vue'),handlers=text.slice(text.indexOf('const collectionActions='),text.indexOf('watch([target,mode,explicit]'))
  for(const offline of [true,false]){
   const t=ref({id:'a',codec:'FLAC',available:1,album_id:'album/a',artist:'A & B',artist_links:[{text:'A',id:11},{text:' & '},{text:'B',id:12}]}),translation=ref(true),calls=[],l={favorites:['a'],favoriteBusy:{},toggleFavorite:id=>calls.push(['favorite',id]),choose:items=>calls.push(['choose',items])},router={push:v=>calls.push(['route',v])}
-  const args={Mount,artistCreditParts,Disc3:'Disc3',Users:'Users',useExtensions:()=>({actions:(mount,context)=>registeredActions(['flac_manager'],mount,context),open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])}),Puzzle:'Puzzle',computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
+  const args={Mount,trackAlbumTarget,trackArtistTargets,Disc3:'Disc3',Users:'Users',useExtensions:()=>({actions:(mount,context)=>registeredActions(['flac_manager'],mount,context),open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])}),Puzzle:'Puzzle',computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
   const state=new Function(...Object.keys(args),handlers+'\nreturn {lyricActions,lyricAction,infoActions,infoAction}')(...Object.values(args))
   assert.deepEqual(state.lyricActions.value.map(x=>x.key),offline?['translation']:['translation','favorite','playlist']);state.lyricAction('translation');assert.equal(translation.value,false)
   assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['favorite','playlist','album','artist:11','artist:12','flac_manager:track']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac_manager:track');assert.equal(calls.length,offline?0:3)
@@ -108,10 +110,10 @@ test('lyrics extension preserves mobile menu and desktop trigger, and scopes res
    close:()=>{const old=active.value;active.value=null;old?.dismiss()}}
   const t=instantiate(text,{computed,watch:(_,fn)=>changed=fn,onBeforeUnmount:fn=>dispose=fn,defineProps:()=>props,defineEmits:()=> (...args)=>calls.push(args),useExtensions:()=>extensions,Mount,Globe:'Globe',Puzzle:'Puzzle',LocateFixed:'LocateFixed'},'{menuItems,favorite,select,lyricExtensions,openAction}')
   const key='netease_lyrics:search'
-  assert.deepEqual(t.menuItems.value.map(x=>x.key),[...(enabled?[key]:[]),'follow','translation','playlist']);assert.equal(t.favorite.value.key,'favorite')
-  assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,true);props.follow=false;assert.equal(t.menuItems.value.find(x=>x.key==='follow').checked,false)
+  assert.deepEqual(t.menuItems.value.map(x=>x.key),[...(enabled?[key]:[]),'translation','playlist']);assert.equal(t.favorite.value.key,'favorite')
+  assert.ok(!t.menuItems.value.some(x=>x.key==='follow'));props.follow=false;assert.ok(!t.menuItems.value.some(x=>x.key==='follow'))
   if(enabled){t.select(key);assert.equal(request.action.label,'在线搜索');assert.equal(request.action.icon,'Globe');request.result({lines:[]});assert.deepEqual(calls,[['search','a'],['apply',{lines:[]},'netease_lyrics']]);active.value=null}
-  t.select('follow');t.select('translation');assert.deepEqual(calls.slice(-2),[['toggle-follow'],['select','translation']])
+  t.select('translation');assert.deepEqual(calls.at(-1),['select','translation'])
   props.floating=false;assert.deepEqual(t.menuItems.value.map(item=>item.key),['translation','playlist']);t.select(t.favorite.value.key);assert.deepEqual(calls.at(-1),['select','favorite']);props.items=props.items.filter(item=>item.key!=='favorite');assert.equal(t.favorite.value,undefined)
   if(enabled){
    t.openAction(t.lyricExtensions.value[0]);const stale=request;props.track={id:'b'};changed();assert.equal(active.value,null);stale.result({lines:['stale']});assert.equal(calls.filter(c=>c[0]==='apply').length,1)
@@ -120,7 +122,7 @@ test('lyrics extension preserves mobile menu and desktop trigger, and scopes res
   available=false;assert.deepEqual(t.lyricExtensions.value,[])
  }
  assert.match(dialog,/onMounted\(start\)/);assert.match(dialog,/onBeforeUnmount\(\(\)=>\{serial\+\+;controller.abort\(\)\}\)/)
- assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active,\.lyric-favorite\.active,\.lyric-toolbar\.floating \.lyric-favorite\.active\{color:var\(--accent\);background:color-mix\(in srgb,var\(--surface2\) 80%,transparent\)\}/)
+ assert.match(text,/v-if="!floating"[\s\S]*class="btn lyric-extension-trigger"/);assert.match(text,/\.lyric-follow\.active,\.lyric-favorite\.active,\.lyric-toolbar\.floating \.lyric-follow\.active,\.lyric-toolbar\.floating \.lyric-favorite\.active\{color:var\(--accent\);background:color-mix\(in srgb,var\(--surface2\) \d+%,transparent\)\}/)
  assert.match(text,/class="lyric-favorite" :active="favorite.checked"/);assert.match(text,/\.lyric-favorite\.active :deep\(\.ic\)\{fill:currentColor\}/)
  const view=await src('features/playback/PlaybackView.vue'),menu=await src('shared/ui/UiActionMenu.vue')
  assert.match(view,/:is\(\.lyric-follow,\.lyric-favorite\):not\(\.active\)\)\{background:color-mix\(in srgb,var\(--surface2\) 38%,transparent\)\}/);assert.match(view,/:is\(\.lyric-follow,\.lyric-favorite\):not\(\.active\):hover/);assert.doesNotMatch(text,/border-color:color-mix\(in srgb,var\(--accent\)/)
@@ -156,7 +158,7 @@ test('page counts share the title row and English captions follow the page type'
  for(const [key,label,unit] of [['albums','ALBUM','张'],['artists','ARTIST','位'],['sources','SOURCE','类'],['tracks','TRACK','首'],['favorites','FAVORITES','首']]){mode.value=key;assert.equal(headingEnglish.value,label);assert.equal(headingUnit.value,unit)}
  assert.match(library,/<h1>{{heading}}<\/h1><span v-if="!busy\|\|total" class="track-heading-count">{{total}} {{headingUnit}}/);assert.doesNotMatch(library,/YOUR MUSIC COLLECTION|{{total}} 项/)
  assert.match(folders,/<h1>文件目录<\/h1><span v-if="root&&\(allSearch\?\(!pendingCount\|\|count\):!busy&&!err\)" class="track-heading-count">{{count}} 项/);assert.doesNotMatch(folders,/class="folder-count"/)
- assert.match(playlist,/<h1>{{pl\?\.name\|\|'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
+ assert.match(playlist,/<h1>{{id\?\(pl\?\.name\|\|'歌单详情'\):'我的歌单'}}<\/h1><span v-if="!id\|\|pl" class="track-heading-count"/);assert.match(downloads,/<h1>下载<\/h1><span class="track-heading-count">{{records.length}} 首/);assert.match(downloads,/<h2>已下载<\/h2><span class="track-heading-count">{{filtered.length}} 首/)
  assert.match(playback,/<PlaybackQueuePanel :queue-length="p.queue.length"/);assert.match(await src('features/playback/components/PlaybackQueuePanel.vue'),/<h1>播放队列<\/h1><span class="track-heading-count">{{queueLength}} 首/)
  assert.match(await src('features/settings/SettingsView.vue'),/class="eyebrow">SETTINGS/);assert.match(await src('app/MenuView.vue'),/class="eyebrow">MORE/)
  const tools=await src('features/playback/components/LyricTools.vue');assert.match(tools,/\.lyric-follow,\.lyric-favorite,\.lyric-toolbar:not\(\.floating\) :deep\(\.action-menu-anchor>\.icon-btn\)\{width:34px;height:34px/);assert.match(tools,/background:var\(--media-glass-bg\)/);assert.match(tools,/backdrop-filter:var\(--media-glass-filter\)/);assert.match(await src('shared/styles/ui.css'),/--media-glass-bg:rgba\(25,31,38,\.32\)/)
@@ -412,4 +414,23 @@ test('directory menu highlight distinguishes the originating pane from navigatio
  const {contextTarget}=new Function('inject','computed','props',code+'\nreturn {contextTarget}')(()=>menu,computed,props)
  assert.equal(Boolean(contextTarget.value),false);menu.value={origin:'tree',root:'r',path:'B'};assert.equal(contextTarget.value,true);menu.value={origin:'row',root:'r',path:'B'};assert.equal(contextTarget.value,false);menu.value={origin:'tree',root:'other',path:'B'};assert.equal(contextTarget.value,false);menu.value=null;assert.equal(Boolean(contextTarget.value),false)
  assert.match(view,/provide\('folderContext',menu\)/);assert.match(view,/function closeMenu\(\)\{menu.value=null\}/);assert.match(node,/:class="\{chosen:selected,'context-target':contextTarget\}"/);assert.match(view,/menu\?\.origin==='row'&&menu.root===group.rootId&&menu.path===f.rel/)
+})
+
+test('download refresh only clears read errors and ignores stale successes and failures',async()=>{
+ const text=await src('features/offline/DownloadsView.vue'),pending=[]
+ const vm=instantiate(text,{ref,shallowRef:ref,inject:()=>null,artistCreditLookupKey,computed,watch:()=>{},onMounted:()=>{},useRouter:()=>({}),usePlayer:()=>({}),useLibrary:()=>({}),useDownloads:()=>({state:{jobs:[]},busy:()=>false}),isOffline:()=>false,list:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),remove:async()=>{throw Error('delete failed')}},'{refresh,readError,error,records,requestDelete,confirmDelete}')
+ const first=vm.refresh();pending[0].reject(Error('read failed'));await first;assert.equal(vm.readError.value,'read failed')
+ vm.requestDelete(['a']);await vm.confirmDelete();assert.equal(vm.error.value,'delete failed')
+ const old=vm.refresh(),newer=vm.refresh();const rows=[{id:'b',track:{title:'B'},bytes:1}];pending[2].resolve(rows);await newer;pending[1].reject(Error('stale failure'));await old;assert.deepEqual(vm.records.value,rows);assert.equal(vm.readError.value,'');assert.equal(vm.error.value,'delete failed')
+ const stale=vm.refresh(),latest=vm.refresh();pending[4].resolve([]);await latest;pending[3].resolve(rows);await stale;assert.deepEqual(vm.records.value,[])
+})
+
+test('track navigation uses actual album and distinct artist IDs, preserves existing table columns and never targets offline',async()=>{
+ const track={album_id:'album/a',artist:'A & B & A',artist_links:[{text:'A',id:7},{text:' & '},{text:'B',id:8},{text:' & '},{text:'A',id:7}]}
+ assert.equal(trackAlbumTarget(track),'/albums/album%2Fa');assert.deepEqual(trackArtistTargets(track).map(x=>[x.label,x.to]),[['转到艺术家 · A','/artists/7'],['转到艺术家 · B','/artists/8']]);assert.equal(trackAlbumTarget(track,false),null);assert.deepEqual(trackArtistTargets(track,false),[]);assert.equal(trackAlbumTarget({album:'Only name'}),null);assert.deepEqual(trackArtistTargets({...track,artist_links:[{text:'wrong',id:7}]}),[])
+ const table=await src('features/library/components/TrackTable.vue'),downloads=await src('features/offline/DownloadsView.vue');assert.match(table,/<RouterLink v-if="albumTarget\(t\)" class="album-credit-link" :to="albumTarget\(t\)" @click.stop>{{t.album}}/);assert.match(table,/<RouterLink v-for="target in artistTargets"/);assert.match(downloads,/class="album-credit-link" :to="albumTarget\(record\)" @click.stop/);assert.doesNotMatch(table,/<th[^>]*>专辑<\/th>/);assert.doesNotMatch(downloads,/<th[^>]*>专辑<\/th>/);assert.match(table,/only="favorite"/)
+})
+
+test('mobile follow is external alongside favorite; clearing a queue requires no confirmation',async()=>{
+ const tools=await src('features/playback/components/LyricTools.vue'),queue=await src('features/playback/components/PlaybackQueuePanel.vue');assert.match(tools,/<IconButton class="lyric-follow" :icon="LocateFixed" :active="follow" :aria-pressed="follow"[^>]*@click="emit\('toggle-follow'\)"/);assert.doesNotMatch(tools,/key:'follow'/);assert.match(tools,/\.lyric-toolbar\.floating \.lyric-follow,\.lyric-toolbar\.floating \.lyric-favorite,/);assert.match(queue,/:disabled="!queueLength" :title="queueLength&&index>=0\?'清空队列并停止播放':'清空队列'" @click="emit\('reset'\)"/);assert.doesNotMatch(queue,/UiDialog|confirm\(/)
 })

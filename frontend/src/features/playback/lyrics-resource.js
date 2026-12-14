@@ -3,7 +3,7 @@ const lyricsPath = id => '/lyrics/' + encodeURIComponent(id)
 
 export async function readOnlineLyrics(id, api) {
   // A quick return to the view must not read ahead of its last adjustment.
-  await pendingOffsets.get(id)?.catch(() => {})
+  while (pendingOffsets.has(id)) await pendingOffsets.get(id).catch(() => {})
   return api(lyricsPath(id))
 }
 

@@ -40,7 +40,7 @@ def track_filters(q='',album='',artist_id='',source='',root='',folder=None,favor
 
 
 def credits_rows(c,ids):
-    return c.execute('SELECT id,artist,albumartist,tags FROM tracks WHERE id IN ('+','.join('?' for _ in ids)+')',ids).fetchall()
+    return c.execute('SELECT id,album_id,artist,albumartist,tags FROM tracks WHERE id IN ('+','.join('?' for _ in ids)+')',ids).fetchall()
 
 def get(c,id):
     return c.execute('SELECT * FROM tracks WHERE id=?',(id,)).fetchone()

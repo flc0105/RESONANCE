@@ -51,3 +51,14 @@ test('playlist batch selection is visible-scope and ordered; removal uses one sc
  assert.deepEqual(calls[1],['/playlists/7/items','DELETE',{item_ids:[100,102]}]);assert.deepEqual(s.selectedItems.value,[]);assert.equal(s.batchRemoveOpen.value,false)
  route.params.id='8';watches.filter(([source])=>source===s.id).forEach(([,cb])=>cb('8'));assert.equal(s.selecting.value,false)
 })
+
+test('playlist loading distinguishes first load, retry, route change and same-playlist refresh',async()=>{
+ const text=await readFeatureSource('features/collections/PlaylistsView.vue'),script=featureScript(text),route={params:{id:'1'}},pending=[]
+ const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+ const deps={ref,computed,watch:()=>{},useRoute:()=>route,useRouter:()=>({}),useLibrary:()=>({favorites:[],counts:{}}),usePlayer:()=>({}),getWorkspace:()=>({}),browserStorage:()=>null,readListFilters:()=>({}),saveListFilters:()=>{},playlistTracks,trackSortOptions,favoriteSortOption,api:path=>new Promise((resolve,reject)=>pending.push({path,resolve,reject}))}
+ const vm=new Function(...Object.keys(deps),script+'\nreturn {id,pl,loading,err,load}')(...Object.values(deps))
+ const first=vm.load();assert.equal(vm.loading.value,true);assert.equal(vm.pl.value,null);pending[0].reject(Error('unavailable'));await first;assert.equal(vm.err.value,'unavailable');assert.equal(vm.loading.value,false)
+ const retry=vm.load();const one={id:1,name:'One',items:[]};pending[1].resolve(one);await retry;assert.equal(vm.pl.value,one);assert.equal(vm.err.value,'')
+ const refresh=vm.load();assert.equal(vm.pl.value,one);assert.equal(vm.loading.value,true);route.params.id='2';const other=vm.load();assert.equal(vm.pl.value,null);pending[2].resolve({...one,name:'stale'});await refresh;assert.equal(vm.loading.value,true);assert.equal(vm.pl.value,null);const two={id:2,name:'Two',items:[]};pending[3].resolve(two);await other;assert.equal(vm.pl.value,two);assert.equal(vm.loading.value,false)
+ assert.match(text,/id&&loading&&!pl/);assert.match(text,/@click="load\(\)">重试/)
+})

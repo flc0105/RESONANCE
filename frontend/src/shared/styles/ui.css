@@ -136,3 +136,7 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 }
 
 .ui-checkbox input:indeterminate+.ui-checkbox-mark{background:var(--accent);border-color:var(--accent);color:var(--bg)}.ui-checkbox-mixed{font-size:15px;line-height:1;font-weight:600}
+
+.album-credit-link{color:inherit;font:inherit;text-decoration:none;cursor:pointer}
+.album-credit-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em}
+@media(hover:hover){.album-credit-link:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;text-decoration-color:currentColor}}

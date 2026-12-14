@@ -247,3 +247,10 @@ test('lyrics session follows playback actions and provider availability without 
  dispose();assert.ok(unsubscribed)
  const store=readFileSync(new URL('../frontend/src/features/playback/player.js',import.meta.url),'utf8');assert.doesNotMatch(store,/lyricOverride|lyricSession/)
 })
+
+test('returning lyrics read waits for a later adjustment queued during an earlier write',async()=>{
+ const calls=[],gates=[];let stored=0
+ const api=async(path,method,body)=>{calls.push([path,method,body?.offset_ms]);if(method==='PUT'){await new Promise(resolve=>gates.push(resolve));stored=body.offset_ms}return {offset_ms:stored}}
+ const first=saveOnlineLyricOffset('returning-track',250,api);await new Promise(r=>setTimeout(r,0));const read=readOnlineLyrics('returning-track',api);const last=saveOnlineLyricOffset('returning-track',750,api)
+ gates[0]();await first;await new Promise(r=>setTimeout(r,0));assert.deepEqual(calls.map(c=>c[1]),['PUT','PUT']);gates[1]();await last;assert.deepEqual(await read,{offset_ms:750});assert.deepEqual(calls.map(c=>c[1]),['PUT','PUT',undefined])
+})

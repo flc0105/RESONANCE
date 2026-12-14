@@ -34,9 +34,13 @@ test('artist navigation ignores stale responses and stops pending playback on un
 })
 
 test('shared album card collects all tracks using the same pagination utility',async()=>{
- const text=await src('features/library/components/AlbumCard.vue'),selected=[],requests=[]
- const state=instantiate(text,{defineProps:()=>({album:{id:'album'}}),useLibrary:()=>({choose:x=>selected.push(x),fail:e=>{throw e}}),fetchLibraryPages,query,api:async path=>{const offset=Number(new URLSearchParams(path.split('?')[1]).get('offset'));requests.push(offset);return {items:Array.from({length:offset?1:1000},(_,i)=>({id:i+offset})),total:1001}}},'{addAlbum}')
- await state.addAlbum();assert.deepEqual(requests,[0,1000]);assert.equal(selected[0].length,1001)
+ const text=await src('features/library/components/AlbumCard.vue'),selected=[],requests=[],played=[],errors=[];let dispose,release,fail=false
+ const state=instantiate(text,{ref,onBeforeUnmount:f=>dispose=f,defineProps:()=>({album:{id:'album'}}),useLibrary:()=>({choose:x=>selected.push(x),fail:e=>errors.push(e.message)}),usePlayer:()=>({playList:x=>played.push(x)}),fetchLibraryPages,query,api:async path=>{const offset=Number(new URLSearchParams(path.split('?')[1]).get('offset'));requests.push(offset);if(release)await new Promise(r=>release=r);if(fail)throw Error('read failed');return {items:Array.from({length:offset?1:1000},(_,i)=>({id:i+offset})),total:1001}}},'{albumAction,pending}')
+ const add=state.albumAction('add');assert.equal(state.pending.value,'add');await state.albumAction('add');await state.albumAction('play');await add;assert.deepEqual(requests,[0,1000]);assert.equal(selected[0].length,1001);assert.deepEqual(played,[]);assert.equal(state.pending.value,'')
+ await state.albumAction('play');assert.deepEqual(requests,[0,1000,0,1000]);assert.equal(played[0].length,1001)
+ fail=true;await state.albumAction('add');assert.deepEqual(errors,['read failed']);assert.equal(state.pending.value,'');fail=false
+ release=true;const stale=state.albumAction('play');dispose();release();await stale;assert.equal(played.length,1)
+ assert.match(text,/<div class="artwrap"><RouterLink[\s\S]*<\/RouterLink><button type="button" class="cover-play"/);assert.match(text,/:aria-busy="pending==='add'"/);assert.match(text,/:disabled="!!pending"/)
  assert.match(await src('features/library/LibraryView.vue'),/<AlbumCard v-for="a in items"/)
 })
 

@@ -100,3 +100,16 @@ test('album favorite state is independent, guarded and refreshed from collection
  reject=true;await store.actions.toggleAlbumFavorite.call(state,'album');assert.deepEqual(state.albumFavorites,[]);assert.equal(state.albumFavoriteRevision,1);assert.deepEqual(errors,['write failed']);assert.equal(state.albumFavoriteBusy.album,undefined)
  reject=false;const add=store.actions.toggleAlbumFavorite.call(state,'album');release();await add;assert.deepEqual(state.albumFavorites,['album']);assert.equal(state.albumFavoriteRevision,2);assert.deepEqual(calls.filter(c=>c[1]==='PUT').at(-1),['/albums/album/favorite','PUT',{favorite:true}]);assert.equal(notices.length,2)
 })
+
+test('successful playlist writes survive failed list refresh and errors have independent reset timers',async()=>{
+ const calls=[],notices=[],pending=new Map();let nextTimer=0,failRefresh=true,failWrite=false
+ const playlist={id:1,name:'Created',items:[]},updated={...playlist,items:[{id:'a'}]}
+ const api=async(path,method)=>{calls.push([path,method]);if(method==='POST'){if(failWrite)throw Error('write failed');return path==='/playlists'?playlist:updated}if(failRefresh)throw Error('refresh failed');return [{id:1,name:'Created',count:1}]}
+ const store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api,setTimeout:fn=>{const id=++nextTimer;pending.set(id,fn);return id},clearTimeout:id=>pending.delete(id)},'useLibrary')
+ const vm=Object.assign(store.state(),store.actions);vm.notify=s=>notices.push(s)
+ assert.equal(await vm.create('Created'),playlist);assert.deepEqual(vm.playlists,[{id:1,name:'Created',count:0}]);assert.match(vm.error,/歌单列表刷新失败/)
+ vm.choose([{id:'a'}]);await vm.addTo(1);assert.equal(vm.dialog,null);assert.deepEqual(notices,['已加入歌单']);assert.equal(vm.playlists[0].count,1);assert.equal(calls.filter(c=>c[1]==='POST').length,2)
+ vm.fail(Error('first'));const old=[...pending.keys()][0];vm.fail(Error('second'));assert.ok(!pending.has(old));assert.equal(vm.error,'second');assert.equal(pending.size,1);[...pending.values()][0]();assert.equal(vm.error,'')
+ vm.choose([{id:'b'}]);failWrite=true;await assert.rejects(vm.addTo(1),/write failed/);assert.equal(vm.dialog[0].id,'b');assert.equal(notices.length,1)
+ failWrite=false;failRefresh=false;await vm.addTo(1);assert.equal(vm.dialog,null);assert.equal(notices.length,2)
+})

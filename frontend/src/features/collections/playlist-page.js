@@ -6,7 +6,7 @@ import {browserStorage,readListFilters,saveListFilters} from '../../app/session/
 
 // One routed playlist instance owns its filters, selection, dialogs and requests.
 export function usePlaylistPage({r,router,l,p,downloads}){
-const pl=ref(null),err=ref(''),editOpen=ref(false),deleteOpen=ref(false),dialogError=ref(''),busy=ref(false);let serial=0;const id=computed(()=>r.params.id);async function load(){let n=++serial;err.value='';if(!id.value){pl.value=null;return}if(String(pl.value?.id)!==String(id.value))pl.value=null;try{const data=await api('/playlists/'+id.value);if(n===serial)pl.value=data}catch(e){if(n===serial)err.value=e.message}}watch([id,()=>l.revision,()=>l.collectionRevision],load,{immediate:true});watch(id,()=>{editOpen.value=false;deleteOpen.value=false});
+const pl=ref(null),err=ref(''),loading=ref(false),editOpen=ref(false),deleteOpen=ref(false),dialogError=ref(''),busy=ref(false);let serial=0;const id=computed(()=>r.params.id);async function load(){const n=++serial,pid=id.value;err.value='';if(!pid){pl.value=null;loading.value=false;return}if(String(pl.value?.id)!==String(pid))pl.value=null;loading.value=true;try{const data=await api('/playlists/'+pid);if(n===serial&&id.value===pid)pl.value=data}catch(e){if(n===serial&&id.value===pid)err.value=e.message}finally{if(n===serial&&id.value===pid)loading.value=false}}watch([id,()=>l.revision,()=>l.collectionRevision],load,{immediate:true});watch(id,()=>{editOpen.value=false;deleteOpen.value=false});
 const storage=browserStorage(),sort=ref(''),favoriteOnly=ref(false)
 const sortOptions=[{value:'',label:'自定义顺序'},...trackSortOptions,favoriteSortOption]
 const visible=computed(()=>playlistTracks(pl.value?.items||[],{sort:sort.value,favoriteOnly:favoriteOnly.value,favorites:l.favorites,counts:l.counts}))
@@ -51,5 +51,5 @@ async function mutate(method,path,body){if(busy.value)return;busy.value=true;try
 async function del(){if(busy.value)return;busy.value=true;try{await api('/playlists/'+id.value,'DELETE');deleteOpen.value=false;await l.refreshPlaylists();await router.push('/playlists')}catch(e){dialogError.value=e.message}finally{busy.value=false}}
 function move(i,d){if(!reorderable.value)return;let a=pl.value.items.map(x=>x.item_id),j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];mutate('PUT','/order',{item_ids:a})}
 
-return {pl,err,editOpen,deleteOpen,dialogError,busy,id,load,sort,favoriteOnly,sortOptions,visible,reorderable,setFilter,selecting,selectedItems,batchRemoveOpen,selectedTracks,endSelection,toggleSelection,toggleAll,addSelection,removeSelection,exchange,imported,canPlay,actions,shufflePlaylist,chooseAction,openEdit,save,mutate,del,move}
+return {pl,err,loading,editOpen,deleteOpen,dialogError,busy,id,load,sort,favoriteOnly,sortOptions,visible,reorderable,setFilter,selecting,selectedItems,batchRemoveOpen,selectedTracks,endSelection,toggleSelection,toggleAll,addSelection,removeSelection,exchange,imported,canPlay,actions,shufflePlaylist,chooseAction,openEdit,save,mutate,del,move}
 }
