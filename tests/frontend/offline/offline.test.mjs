@@ -2,12 +2,15 @@ import {readFeatureSource} from '../fixtures/feature-page-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {createBrowserPlayback} from '../../../frontend/src/features/playback/browser-playback.js'
 const memory=new Map()
 globalThis.localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,String(v)),removeItem:k=>memory.delete(k)}
 const state=await import('../../../frontend/src/features/offline/state.js')
 const {access,eligible,write,cachePolicy,chooseOffline,setOffline}=state
 const {fetchBlob,download}=await import('../../../frontend/src/features/offline/download.js')
 const {temporaryCache}=await import('../../../frontend/src/features/offline/temporary.js')
+// Use the actual browser observation adapter with a controlled media element.
+const observation=audio=>createBrowserPlayback({audio}).createSource(context=>context.mediaObservation,{})
 const {save,list,listIds,get,remove,clearTemporary}=await import('../../../frontend/src/features/offline/storage.js')
 const {localTrack,localResource,releaseLocal,localDetails,localLyrics}=await import('../../../frontend/src/features/offline/provider.js')
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
@@ -40,7 +43,7 @@ test('complete audio fetch reports progress and rejects partial, wrong type and 
 test('range is default: no complete file fetch or IndexedDB access',async()=>{
  memory.clear();assert.equal(cachePolicy(),'range');const previous=globalThis.fetch;let calls=0
  globalThis.fetch=async()=>{calls++;throw Error('unexpected')}
- try{const audio=new EventTarget();const cache=temporaryCache(audio);cache.start({url:'/api/stream/a'},()=>assert.fail('unexpected fallback'));audio.dispatchEvent(new Event('waiting'));audio.dispatchEvent(new Event('error'));cache.stop();await wait(5);assert.equal(calls,0);assert.equal(dbOpened,0)}finally{globalThis.fetch=previous}
+ try{const audio=new EventTarget();const cache=temporaryCache(observation(audio));cache.start({url:'/api/stream/a'},()=>assert.fail('unexpected fallback'));audio.dispatchEvent(new Event('waiting'));audio.dispatchEvent(new Event('error'));cache.destroy();await wait(5);assert.equal(calls,0);assert.equal(dbOpened,0)}finally{globalThis.fetch=previous}
 })
 test('download stores metadata without audio reads in list, local provider returns actual specs and original source, cover and dual-line lyrics',async()=>{
  memory.clear();access(true);await save(meta,audioBlob,picture,lyrics);reads.length=0;assert.deepEqual(await list(),[meta]);assert.deepEqual(reads,[['tracks','all']]);reads.length=0;assert.deepEqual(await listIds(),['a']);assert.deepEqual(reads,[['tracks','keys']]);assert.equal(localTrack(meta).rate,44100);assert.equal(localTrack(meta).available,1)
@@ -59,8 +62,8 @@ test('full cache fetches complete current file, handles error fallback, clearing
  memory.clear();write('cache','full');const original=globalThis.fetch;let calls=0,url
  globalThis.fetch=async()=>{calls++;return new Response(audioBlob,{headers:{'Content-Type':'audio/flac','Content-Length':'4'}})}
  const audio=new EventTarget();audio.paused=false;audio.readyState=4;audio.error=null
- try{await clearTemporary();await save(meta,audioBlob,picture,lyrics);const cache=temporaryCache(audio);cache.start({url:'/api/stream/a',stream:{size:4}},v=>url=v);for(let i=0;i<50&&!(await get('temporary','current'));i++)await wait(5);await wait(0);assert.equal((await get('temporary','current')).size,4);assert.equal(calls,1)
-  audio.error={code:2};audio.dispatchEvent(new Event('error'));await wait(0);assert.match(url,/^blob:/);await cache.clear();assert.equal(await get('temporary','current'),undefined);assert.equal((await get('audio','a')).size,4);cache.stop();await wait(0);await remove(['a'])
+ try{await clearTemporary();await save(meta,audioBlob,picture,lyrics);const cache=temporaryCache(observation(audio));cache.start({url:'/api/stream/a',stream:{size:4}},v=>url=v);for(let i=0;i<50&&!(await get('temporary','current'));i++)await wait(5);await wait(0);assert.equal((await get('temporary','current')).size,4);assert.equal(calls,1)
+  audio.error={code:2};audio.dispatchEvent(new Event('error'));await wait(0);assert.match(url,/^blob:/);await cache.clear();assert.equal(await get('temporary','current'),undefined);assert.equal((await get('audio','a')).size,4);cache.destroy();await wait(0);await remove(['a'])
  }finally{globalThis.fetch=original}
 })
 test('same player and existing playback UI are the only playback implementations; shell builds original index',async()=>{
@@ -154,3 +157,32 @@ test('shell refresh is explicit; no automatic login prefetch or obsolete URL rew
  assert.match(settings,/if\(await warmShell\(\)\)/);assert.match(settings,/if\(location.pathname==='\/'\)location.reload\(\);else location.replace\('\/'\)/);assert.doesNotMatch(settings,/history.replaceState/)
 })
 
+
+test('browser media observations expose only facts and unsubscribe from all four notifications',()=>{
+ const audio=new EventTarget();Object.assign(audio,{paused:true,readyState:2,error:null})
+ const media=observation(audio),calls=[]
+ assert.deepEqual(media.snapshot(),{paused:true,ready:false,failed:false})
+ const names=['waiting','error','playing','pause']
+ const unsubscribe=media.subscribe(Object.fromEntries(names.map(name=>[name,(...args)=>{assert.deepEqual(args,[]);calls.push(name)}])))
+ for(const name of names)audio.dispatchEvent(new Event(name))
+ assert.deepEqual(calls,names)
+ Object.assign(audio,{paused:false,readyState:3,error:{code:2}})
+ assert.deepEqual(media.snapshot(),{paused:false,ready:true,failed:true})
+ unsubscribe();for(const name of names)audio.dispatchEvent(new Event(name));assert.deepEqual(calls,names)
+})
+
+test('full cache waits for persistent buffering, cancels on pause, and releases on destroy',async()=>{
+ memory.clear();write('cache','full');const previous=globalThis.fetch;let url,calls=0
+ globalThis.fetch=async()=>new Response(audioBlob,{headers:{'Content-Type':'audio/flac','Content-Length':'4'}})
+ const audio=new EventTarget();Object.assign(audio,{paused:false,readyState:4,error:null})
+ const cache=temporaryCache(observation(audio))
+ try{
+   await clearTemporary();cache.start({url:'/api/stream/a',stream:{size:4}},v=>{calls++;url=v})
+   for(let i=0;i<50&&!(await get('temporary','current'));i++)await wait(5);await wait(0)
+   assert.equal((await get('temporary','current')).size,4)
+   audio.readyState=2;audio.dispatchEvent(new Event('waiting'));audio.paused=true;audio.dispatchEvent(new Event('pause'))
+   await wait(1550);assert.equal(calls,0)
+   audio.paused=false;audio.dispatchEvent(new Event('waiting'));await wait(1550);assert.equal(calls,1);assert.match(url,/^blob:/)
+   cache.destroy();audio.dispatchEvent(new Event('error'));await wait(0);assert.equal(calls,1);await assert.rejects(previous(url));assert.equal(await get('temporary','current'),undefined)
+ }finally{cache.destroy();globalThis.fetch=previous}
+})

@@ -9,7 +9,7 @@ export function savedQuality(){try{const v=localStorage.getItem('resonance.quali
 function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index',mime:({FLAC:'audio/flac',AAC:'audio/mp4',ALAC:'audio/mp4',MP3:'audio/mpeg',WAV:'audio/wav',OGG:'audio/ogg',OPUS:'audio/ogg'})[t.codec]||''},url:'/api/stream/'+encodeURIComponent(t.id)}}
 
 // Owns network-only side effects for one player lifecycle.
-function listeningTracker(audio,storage){
+function listeningTracker(storage){
   if(storage===undefined){try{storage=localStorage}catch{storage=null}}
   let listening=null,sending=false,disposed=false,enabled=false
   const pending=new Map(),prefix='resonance.listening.pending.'
@@ -45,16 +45,16 @@ function listeningTracker(audio,storage){
     activate(){enabled=true;flush()},
     deactivate(){enabled=false},
     snapshot(){return listening?.snapshot()??null},
-    start(track){enabled=true;if(!listening&&track)select(track);if(!listening?.anchor)listening?.start(audio.currentTime,performance.now())},
-    sample(){if(!listening)return;listening.sample(audio.currentTime,performance.now(),audio.playbackRate);report()},
+    start(track,{position,now}){enabled=true;if(!listening&&track)select(track);if(!listening?.anchor)listening?.start(position,now)},
+    sample({position,now,rate}){if(!listening)return;listening.sample(position,now,rate);report()},
     stop(){report(true);listening?.stop()},
     reset(){select(null)},
     dispose(){pagehide();disposed=true;listening=null}
   }
 }
 
-export function createNetworkPlayback(audio,store){
-  const listening=listeningTracker(audio)
+export function createNetworkPlayback({getResource,prefetchEnabled,updateBrowser}){
+  const listening=listeningTracker()
   let prefetchTimer,leaseTimer,playTimer,disposed=false
   function cancelPrefetch(){clearTimeout(prefetchTimer)}
   return {
@@ -74,13 +74,13 @@ export function createNetworkPlayback(audio,store){
     artwork(track){return track.cover?[{src:location.origin+'/api/artwork/'+track.cover,type:'image/jpeg'}]:[]},
     listening,
     start(){
-      leaseTimer=setInterval(()=>{if(disposed)return;if(store.resource?.key)api('/stream/status/'+store.resource.key+'?lease=1').catch(()=>{});store.updateBrowser()},45000)
+      leaseTimer=setInterval(()=>{if(disposed)return;const resource=getResource();if(resource?.key)api('/stream/status/'+resource.key+'?lease=1').catch(()=>{});updateBrowser()},45000)
       window.addEventListener('online',listening.flush)
       playTimer=setInterval(listening.flush,15000)
     },
     cancelPrefetch,
     prefetch(track,quality){
-      if(disposed||!store.streamSettings.prefetch||quality==='original')return
+      if(disposed||!prefetchEnabled()||quality==='original')return
       prefetchTimer=setTimeout(()=>{if(disposed)return;api('/stream/prepare','POST',{track_id:track.id,quality,prefetch:true}).catch(()=>{})},250)
     },
     dispose(){disposed=true;cancelPrefetch();clearInterval(leaseTimer);clearInterval(playTimer);window.removeEventListener('online',listening.flush);listening.dispose()}
@@ -90,4 +90,4 @@ export function createNetworkPlayback(audio,store){
 // The default is online. A feature may choose another source before mounting a player.
 let sourceFactory=createNetworkPlayback
 export function configurePlaybackSource(factory=createNetworkPlayback){sourceFactory=factory}
-export function createPlaybackSource(audio,store){return sourceFactory(audio,store)}
+export function createPlaybackSource(context){return sourceFactory(context)}

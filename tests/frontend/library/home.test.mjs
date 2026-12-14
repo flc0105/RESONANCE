@@ -32,17 +32,17 @@ test('pending listening intervals survive in-flight responses and reload',async(
   const {ListeningSession}=await import('../../../frontend/src/features/playback/listening.js')
   const {webcrypto}=await import('node:crypto');if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
   const source=(await readFile(new URL('../../../frontend/src/features/playback/playback-source.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
-  let now=0;const audio={currentTime:0,playbackRate:1},calls=[],requests=[],data=new Map()
+  const calls=[],requests=[],data=new Map()
   const storage={get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
   const useLibrary=()=>({recordPlay:e=>new Promise(resolve=>calls.push({e,resolve}))})
   const api=(...args)=>{requests.push(args);return new Promise(()=>{})}
-  const factory=new Function('ListeningSession','performance','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,{now:()=>now},useLibrary,api)
-  const tracker=factory(audio,storage),track={id:'one',duration:180};tracker.select(track);tracker.start()
-  const at=seconds=>{now=seconds*1000;audio.currentTime=seconds;tracker.sample()}
+  const factory=new Function('ListeningSession','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,useLibrary,api)
+  const tracker=factory(storage),track={id:'one',duration:180};tracker.select(track);tracker.start(track,{position:0,now:0,rate:1})
+  const at=seconds=>tracker.sample({position:seconds,now:seconds*1000,rate:1})
   at(15);at(30);assert.equal(calls.length,1);assert.equal(data.size,2)
   calls[0].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,2);assert.equal(data.size,1)
   const saved=tracker.snapshot();at(34);tracker.stop();assert.equal(data.size,2);tracker.dispose()
-  const restored=factory(audio,storage);restored.select(track,saved.id,saved);assert.deepEqual(restored.snapshot(),saved)
+  const restored=factory(storage);restored.select(track,saved.id,saved);assert.deepEqual(restored.snapshot(),saved)
   restored.activate();assert.equal(calls.length,3);assert.equal(calls[2].e.session_id,saved.id)
   calls[2].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,4);assert.equal(calls[3].e.segments[0].seconds,4);calls[3].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(data.size,0)
   calls[1].resolve();await new Promise(r=>setTimeout(r,0));assert.ok(requests.some(a=>a[4].keepalive===true))
@@ -128,6 +128,6 @@ test('persisted qualifying batch precedes its tail even if storage enumerates th
  const values=new Map([['resonance.listening.pending.last',JSON.stringify(tail)],['resonance.listening.pending.first',JSON.stringify(initial)]])
  const storage={get length(){return values.size},key:i=>[...values.keys()][i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}
  const calls=[],apiCalls=[],useLibrary=()=>({recordPlay:e=>new Promise(resolve=>calls.push({e,resolve}))}),api=(...args)=>{apiCalls.push(args);return new Promise(()=>{})}
- const tracker=new Function('ListeningSession','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,useLibrary,api)({},storage)
+ const tracker=new Function('ListeningSession','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,useLibrary,api)(storage)
  tracker.activate();assert.equal(calls[0].e.segments[0].id,'first');tracker.pagehide();assert.deepEqual(apiCalls.map(x=>x[2].segments[0].id),['first']);calls[0].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1].e.segments[0].id,'last');calls[1].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(values.size,0)
 })

@@ -1,3 +1,9 @@
+## 0.2.0 — Development patch 319: source observation boundary
+
+- Targeted playback, output, fade, offline and listening: 86/86; full frontend discovery: 445/446, sole failure remains the existing obsolete root-layout architecture guard in the reconstructed baseline.
+- Browser strategy and temporary cache imported as real ESM in controlled fixtures; source adapters and store use injected dependencies. Verified media fact snapshots, four notifications without DOM event leakage, unsubscribe, 1500 ms buffering fallback, pause cancellation, Blob revocation and temporary storage cleanup, and 2x-rate listening observations. Existing network lease, prefetch, stale preparation, listening batches and mode restore tests retained.
+- Static check of 214 current-layer JS/Vue files and 878 relative bindings found no missing exports. Production Vite build attempted: vite not found. Real browser audio and Safari not verified; no backend, UI, schema or dependency changes.
+
 ## 0.2.0 — Development patch 318: Browser Playback Strategy
 
 - Frontend targeted playback, output diagnostics, fade and offline: 74/74; full discovery: 442/443. The existing root-layout architecture guard remains the only failure in the reconstructed baseline, which includes deprecated root directories. The extracted browser module and its dependencies are imported using real ESM; the store and environment remain controlled test fixtures.

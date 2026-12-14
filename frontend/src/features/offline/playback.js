@@ -17,18 +17,18 @@ export function createLocalPlayback(){
 
 // Add complete-file caching to network playback without changing the network source.
 let currentCache
-export function createCachedNetworkPlayback(audio,store){
-  const network=createNetworkPlayback(audio,store),cache=temporaryCache(audio)
+export function createCachedNetworkPlayback(context){
+  const network=createNetworkPlayback(context),cache=temporaryCache(context.mediaObservation)
   currentCache=cache
   return {...network,
     onAttach(resource,replace){
       cache.start(resource,url=>{
-        const current=store.resource
+        const current=context.getResource()
         if(current?.track_id===resource.track_id)replace({...current,url,key:undefined,transport:'temporary',reason:'Playback Cache'})
       })
     },
     describe(track,quality,update){network.describe(track,quality,data=>{
-      const current=store.resource
+      const current=context.getResource()
       update(current?.transport==='temporary'?{...data,url:current.url,key:undefined,transport:'temporary',reason:'Playback Cache'}:data)
     })},
     cancel(){cache.stop()},

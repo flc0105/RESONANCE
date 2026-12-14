@@ -24,13 +24,13 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  const lib=()=>({recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const devices=new EventTarget();const nav={mediaDevices:devices};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
  const interval=(fn,ms)=>{timers.push({fn,ms});return timers.length},clear=id=>{if(id!=null)clearedTimers.add(id)}
- const network=new Function('api','useLibrary','ListeningSession','qualityOptions','prepareStream','localStorage','window','setInterval','clearInterval','performance',networkText)(api,lib,ListeningSession,quality.qualityOptions,new Function('api',prepareText)(api),local,win,interval,clear,{now:()=>now})
+ const network=new Function('api','useLibrary','ListeningSession','qualityOptions','prepareStream','localStorage','window','setInterval','clearInterval',networkText)(api,lib,ListeningSession,quality.qualityOptions,new Function('api',prepareText)(api),local,win,interval,clear)
  const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
  const audio=new FakeAudio()
- const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,outputDiagnostics:createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)})}))
- const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
+ const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now,outputDiagnostics:createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)})}))
+ const p=usePlayer();p.init();return {advance(seconds,mediaSeconds=seconds){now+=seconds*1000;audio.currentTime+=mediaSeconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
@@ -258,4 +258,10 @@ test('pending browser output detection cannot overwrite the next mode projection
  devices.enumerateDevices=async()=>[{kind:'audiooutput',deviceId:'default',label:'New output'}]
  const next=ctx.remount(false);next.refreshOutput();await tick();assert.equal(next.browser.output,'New output')
  release([{kind:'audiooutput',deviceId:'default',label:'Old output'}]);await tick();assert.equal(next.browser.output,'New output');next.disposeMode()
+})
+
+
+test('browser observation supplies actual media position, monotonic time and playback rate',async()=>{
+ const {p,audio,requests,advance}=setup({withoutFeature:true});p.playList([a]);await tick();audio.playbackRate=2;advance(8,16);await tick();
+ const event=requests.find(r=>r.path==='/play-events')?.body;assert.ok(event);assert.equal(event.segments.reduce((n,s)=>n+s.seconds,0),16);assert.ok(Math.abs(event.segments[0].end-event.segments[0].start-8)<.01);p.disposeMode()
 })

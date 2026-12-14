@@ -5,7 +5,7 @@ import {bindMediaSession,clearMediaSession,browserMediaSnapshot,audioOutput,publ
 
 // Browser execution owns the media element and its lifetime. The view is the
 // reactive playback projection; queue decisions enter only through callbacks.
-export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav=globalThis.navigator,window:win=globalThis.window,outputDiagnostics=createOutputDiagnostics()}={}){
+export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav=globalThis.navigator,window:win=globalThis.window,outputDiagnostics=createOutputDiagnostics(),now=()=>performance.now()}={}){
  audio.preload='metadata'
  const fade=createPlaybackFade(audio)
  let view,host,cleanup=[],switching=false,outputStart=null,mountRevision=0
@@ -19,10 +19,23 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
  function pauseForChange(){switching=true;try{audio.pause()}finally{fade.cancel();switching=false}}
  const {state:resourceState,loadResource,release:releaseResource}=createResourceLifecycle({audio,fade,getSource,getView:()=>view,stopListening,updateBrowser,detectOutput,media,resume,onPrefetch:()=>host.onPrefetch()})
  function probingOutput(){return outputStart?.generation===resourceState.generation&&outputStart.attachment===resourceState.attachment}
- function sample(){if(!resourceState.preparing&&resourceState.pendingSeek===null)source()?.listening?.sample()}
+ function listeningObservation(){return {position:audio.currentTime,now:now(),rate:audio.playbackRate}}
+ function startListening(track){const listening=source()?.listening;if(listening)listening.start(track,listeningObservation())}
+ function sample(){const listening=source()?.listening;if(listening&&!resourceState.preparing&&resourceState.pendingSeek===null)listening.sample(listeningObservation())}
  function stopListening(){if(!audio.seeking)sample();source()?.listening?.stop()}
- // The source's existing browser adapter remains internal to this strategy.
- function createSource(factory,sourceView){return factory(audio,sourceView)}
+ // Sources receive playback facts and buffer notifications, never the media element.
+ const mediaObservation={
+   snapshot:()=>({paused:audio.paused,ready:audio.readyState>=3,failed:!!audio.error}),
+   subscribe(callbacks){
+     const listeners=[]
+     for(const name of ['waiting','error','playing','pause']){
+       const callback=callbacks[name];if(!callback)continue
+       const listener=()=>callback();audio.addEventListener(name,listener);listeners.push([name,listener])
+     }
+     return ()=>{for(const [name,listener] of listeners)audio.removeEventListener(name,listener)}
+   }
+ }
+ function createSource(factory,sourceView){return factory({getResource:()=>sourceView.resource,prefetchEnabled:()=>sourceView.streamSettings.prefetch,updateBrowser,mediaObservation})}
  function mount(state,callbacks){
    view=state;host=callbacks;mountRevision++;syncOutputProbe()
    const listen=(target,name,fn)=>{target?.addEventListener?.(name,fn);cleanup.push(()=>target?.removeEventListener?.(name,fn))}
@@ -36,7 +49,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
    listen(audio,'playing',()=>{
      if(resourceState.preparing)return
      const newSession=source()?.listening&&!source().listening.snapshot()
-     source()?.listening?.start(view.current)
+     startListening(view.current)
      view.browser.started=true;view.browser.waiting=false;view.browser.playError=false;view.playing=true;view.loading=false;view.error='';media();if(newSession)host.onCheckpoint()
    })
    listen(audio,'pause',()=>{
@@ -57,7 +70,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
    })
    listen(audio,'seeking',()=>source()?.listening?.stop())
    listen(audio,'seeked',()=>{
-     if(!resourceState.preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)source()?.listening?.start()
+     if(!resourceState.preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)startListening()
      media()
    })
    listen(audio,'loadedmetadata',()=>{
