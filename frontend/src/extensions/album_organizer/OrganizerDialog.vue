@@ -1,4 +1,5 @@
 <script setup>
+import UiProgress from '../../shared/ui/UiProgress.vue'
 import {ID} from './index.js'
 import {SettingsAction} from '../extension-contracts.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
@@ -44,7 +45,7 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
   <div class="organizer">
     <template v-if="job">
       <div class="org-status"><strong>{{running?'正在整理':job.state==='completed'?'整理完成':'整理已停止'}}</strong><span class="muted">{{job.completed}} / {{job.total}} 张专辑</span></div>
-      <progress :value="job.completed" :max="job.total||1"/>
+      <UiProgress :value="job.completed" :max="job.total||1"/>
       <p v-if="job.current" class="muted small">{{job.current}}</p><p v-if="job.error" class="error-text" role="alert">{{job.error}}</p>
       <div v-for="result in job.results" :key="result.folder" class="org-card"><strong>{{result.folder}}</strong><span class="muted small">移动 {{result.tracks}} 首 · {{result.moved}} 个文件 · 复制 {{result.copied}} 个封面</span></div>
       <div class="org-actions"><button class="btn" v-if="!running" :disabled="busy" @click="load">重新扫描</button><button class="btn" @click="emit('close')">关闭</button></div>

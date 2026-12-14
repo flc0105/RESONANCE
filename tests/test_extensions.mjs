@@ -125,7 +125,7 @@ async function integrityFixture(extensionId='audio_integrity'){
   let dispose;const calls=[],timers=[]
   const watchers=new Map(),observedRef=value=>({get value(){return value},set value(next){value=next;watchers.get(this)?.()}})
   const deps={Mount,ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},extensionId,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},setTimeout:(fn,ms)=>{assert.equal(ms,900);timers.push(fn);return timers.length},clearTimeout:()=>{},dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
-  const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,page,goPage,currentPage,pageCount,pageNumbers,running,percent,keyword,filtering}')(...Object.values(deps))
+  const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,goPage,currentPage,pageCount,running,percent,keyword,filtering}')(...Object.values(deps))
   return {state,calls,timers,dispose:()=>dispose()}
 }
 
@@ -137,9 +137,9 @@ test('integrity report starts once, pages results, and cancels on close',async()
   calls[1].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await first
   assert.equal(state.percent.value,49)
   state.changeFilter('all');assert.equal(calls[2].params.filter,'all');assert.equal(calls[2].params.offset,0)
-  state.page(50);assert.equal(calls.length,3)
+  state.goPage(state.currentPage.value+1);assert.equal(calls.length,3)
   calls[2].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await flush()
-  state.page(50);assert.equal(calls[3].params.filter,'all');assert.equal(calls[3].params.offset,50)
+  state.goPage(state.currentPage.value+1);assert.equal(calls[3].params.filter,'all');assert.equal(calls[3].params.offset,50)
   calls[3].resolve({id:'job',state:'running',processed:128,total:130,result_total:128});await flush();assert.equal(state.report.value.processed,128)
   dispose();assert.equal(calls[4].action,'scan.cancel');assert.deepEqual(calls[4].params,{scanId:'job'});calls[4].resolve({})
 })
@@ -153,9 +153,9 @@ test('closing while scan creation is pending cancels the returned job',async()=>
  test('integrity pagination shows meaningful counts and bounded page numbers',async()=>{
   const {state,calls}=await integrityFixture()
   state.report.value={id:'job',state:'complete',result_total:95}
-  assert.equal(state.pageCount.value,2);assert.deepEqual(state.pageNumbers.value,[1,2])
-  state.report.value.result_total=1200;assert.deepEqual(state.pageNumbers.value,[1,2,'gap-24',24])
-  state.goPage(12);assert.equal(state.currentPage.value,12);assert.deepEqual(state.pageNumbers.value,[1,'gap-11',11,12,13,'gap-24',24])
+  assert.equal(state.pageCount.value,2)
+  state.report.value.result_total=1200;assert.equal(state.pageCount.value,24)
+  state.goPage(12);assert.equal(state.currentPage.value,12)
   assert.equal(calls[0].params.offset,550);state.goPage(25);assert.equal(calls.length,1)
  })
 

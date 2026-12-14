@@ -63,7 +63,7 @@ test('App alone initializes session and shared providers; shell components bind 
  assert.match(app,/<ShellHeader[^>]*:search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"\/>/)
  assert.match(app,/<PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"\/>/)
  assert.match(login,/\}=props.session/);assert.match(login,/v-model="username"/);assert.match(login,/v-model="newPassword"/)
- assert.match(header,/\}=props.searchControls/);assert.match(header,/ref="searchInput" v-model="search"/)
+ assert.match(header,/\}=props.searchControls/);assert.match(header,/<UiSearchField v-if="searchOpen" ref="searchInput" v-model="search"/)
  assert.match(sidebar,/\}=props.pane/);assert.match(sidebar,/\}=props.lyrics/);assert.match(sidebar,/ref="rightPane"/)
  for(const view of [header,login,sidebar])assert.doesNotMatch(view,/useAppSession\(|createLyricSession\(|useShellSearch\(|useSidebarPane\(|useSidebarLyrics\(|p\.init\(/)
 })

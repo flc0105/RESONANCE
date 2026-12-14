@@ -1,11 +1,14 @@
 <script setup>
+import UiSearchField from '../../shared/ui/UiSearchField.vue'
+import UiPagination from '../../shared/ui/UiPagination.vue'
+import AlbumCredit from '../library/components/AlbumCredit.vue'
 import ArtistCredit from '../library/components/ArtistCredit.vue'
 import {trackAlbumTarget,trackArtistTargets} from '../library/track-navigation.js'
 import {artistCreditLookupKey} from '../library/artist-credit.js'
 import {computed,ref,shallowRef,inject,onMounted,watch} from 'vue'
 import {useRouter} from 'vue-router'
 import UiActionMenu from '../../shared/ui/UiActionMenu.vue'
-import {Play,Pause,Trash2,Info,ListStart,ListPlus,Search,Disc3,Users} from 'lucide-vue-next'
+import {Play,Pause,Trash2,Info,ListStart,ListPlus,Disc3,Users} from 'lucide-vue-next'
 import {usePlayer} from '../playback/player'
 import {useLibrary} from '../library/library'
 import {time} from '../../shared/format/media.js'
@@ -68,7 +71,7 @@ onMounted(refresh)
     <div class="downloads-library">
       <div class="section-title"><div class="track-heading-line"><h2>已下载</h2><span class="track-heading-count">{{filtered.length}} 首 · {{fileSize(filteredBytes)}}</span><span v-if="filter.trim()" class="track-heading-count">（总计 {{fileSize(used)}}）</span></div></div>
       <div class="downloads-toolbar downloads-library-toolbar">
-        <div class="downloads-search"><Search class="ic" aria-hidden="true"/><input v-model="filter" class="field search-field" type="search" placeholder="搜索本地音乐" aria-label="搜索本地音乐"></div>
+        <UiSearchField v-model="filter" class="downloads-search" :input-attrs="{class:'field search-field',type:'search',placeholder:'搜索本地音乐','aria-label':'搜索本地音乐'}" :icon-attrs="{class:'ic','aria-hidden':true}"/>
         <div class="downloads-task-actions">
           <button v-if="offline" class="btn primary" :disabled="!filtered.length" @click="play()"><Play class="ic"/>播放全部</button>
           <UiActionMenu :items="bulkActions" label="批量操作" @select="bulkAction"/>
@@ -79,14 +82,14 @@ onMounted(refresh)
           <thead><tr><th class="download-select"><UiCheckbox aria-label="选择本页" title="选择本页" :model-value="!!visible.length&&visible.every(r=>localSelected.includes(r.id))" @update:model-value="v=>visible.forEach(r=>selectLocal(r.id,v))"/></th><th>曲目</th><th class="download-spec hide-mobile">规格</th><th class="download-size hide-mobile">大小</th><th class="download-time hide-mobile">时长</th><th class="download-actions">操作</th></tr></thead>
           <tbody><tr v-for="record in visible" :key="record.id" :class="{'playing-row':offline&&p.current?.id===record.id,'download-selected':localSelected.includes(record.id)}">
             <td class="download-select"><UiCheckbox :aria-label="'选择 '+record.track.title" :model-value="localSelected.includes(record.id)" @update:model-value="selectLocal(record.id,$event)"/></td>
-            <td><div class="track-title download-title"><Cover class="tiny" :cover="localTrack(record).cover" local/><div><strong :title="record.track.title">{{record.track.title}}</strong><small :title="record.track.artist+' · '+record.track.album"><ArtistCredit :track="record.track" live/> · <RouterLink v-if="albumTarget(record)" class="album-credit-link" :to="albumTarget(record)" @click.stop>{{record.track.album}}</RouterLink><template v-else>{{record.track.album}}</template></small><small class="download-mobile-spec">{{streamLabel(record.stream)}} · {{fileSize(record.bytes)}} · {{time(record.track.duration)}}</small></div></div></td>
+            <td><div class="track-title download-title"><Cover class="tiny" :cover="localTrack(record).cover" local/><div><strong :title="record.track.title">{{record.track.title}}</strong><small :title="record.track.artist+' · '+record.track.album"><ArtistCredit :track="record.track" live/> · <AlbumCredit :name="record.track.album" :to="albumTarget(record)"/></small><small class="download-mobile-spec">{{streamLabel(record.stream)}} · {{fileSize(record.bytes)}} · {{time(record.track.duration)}}</small></div></div></td>
             <td class="hide-mobile"><span class="pill">{{streamLabel(record.stream)}}</span></td><td class="hide-mobile">{{fileSize(record.bytes)}}</td><td class="hide-mobile">{{time(record.track.duration)}}</td>
             <td><div class="track-row-actions"><IconButton v-if="offline" :icon="p.current?.id===record.id&&p.playing?Pause:Play" :label="'播放 '+record.track.title" @click="play(record.id)"/><UiActionMenu :items="rowActions(record)" :label="record.track.title+' 更多操作'" @select="key=>rowAction(key,record)"/></div></td>
           </tr></tbody>
         </table>
         <p v-if="!visible.length" class="empty-state">暂无已下载曲目</p>
       </div>
-      <div v-if="filtered.length>pageSize" class="downloads-toolbar downloads-pagination"><button class="btn" :disabled="localPage===0" @click="localPage--">上一页</button><span class="muted small">{{localPage+1}} / {{Math.ceil(filtered.length/pageSize)}}</span><button class="btn" :disabled="(localPage+1)*pageSize>=filtered.length" @click="localPage++">下一页</button></div>
+      <UiPagination v-if="filtered.length>pageSize" class="downloads-toolbar downloads-pagination" variant="muted" :page="localPage+1" :pages="Math.ceil(filtered.length/pageSize)" @change="localPage=$event-1"/>
     </div>
     <p v-if="readError" class="notice error-text downloads-error" role="alert">{{readError}}</p>
     <p v-if="error" class="notice error-text downloads-error" role="alert">{{error}}</p>
@@ -94,7 +97,7 @@ onMounted(refresh)
   </section>
 </template>
 <style scoped>
-.downloads-panel{padding:16px;margin:16px 0}.downloads-toolbar,.downloads-task-heading,.downloads-task-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.downloads-task-heading{justify-content:space-between}.downloads-library{margin:24px 0;min-width:0;container-type:inline-size}.downloads-library-toolbar{justify-content:space-between;margin:12px 0 16px}.downloads-search{position:relative;flex:1 1 180px;min-width:0}.downloads-search>.ic{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}.downloads-search .field{width:100%;min-width:0;padding-left:36px}.downloads-table .tracks{table-layout:fixed;width:100%;min-width:0}.downloads-table .download-select{width:44px;text-align:center}.downloads-table .download-spec{width:110px}.downloads-table .download-size{width:105px}.downloads-table .download-time{width:68px}.downloads-table .download-actions{width:86px;text-align:right}.download-title{min-width:0}.download-title>.tiny{flex:none}.download-title>div{flex:1;min-width:0}.download-title .download-mobile-spec{display:none}.download-selected td{background:color-mix(in srgb,var(--accent) 8%,transparent)}.downloads-pagination{justify-content:flex-end;margin-top:12px}.downloads-error{white-space:pre-wrap;overflow-wrap:anywhere}
+.downloads-panel{padding:16px;margin:16px 0}.downloads-toolbar,.downloads-task-heading,.downloads-task-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.downloads-task-heading{justify-content:space-between}.downloads-library{margin:24px 0;min-width:0;container-type:inline-size}.downloads-library-toolbar{justify-content:space-between;margin:12px 0 16px}.downloads-search{position:relative;flex:1 1 180px;min-width:0}.downloads-search>:deep(.ic){position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}.downloads-search :deep(.field){width:100%;min-width:0;padding-left:36px}.downloads-table .tracks{table-layout:fixed;width:100%;min-width:0}.downloads-table .download-select{width:44px;text-align:center}.downloads-table .download-spec{width:110px}.downloads-table .download-size{width:105px}.downloads-table .download-time{width:68px}.downloads-table .download-actions{width:86px;text-align:right}.download-title{min-width:0}.download-title>.tiny{flex:none}.download-title>div{flex:1;min-width:0}.download-title .download-mobile-spec{display:none}.download-selected td{background:color-mix(in srgb,var(--accent) 8%,transparent)}.downloads-pagination{justify-content:flex-end;margin-top:12px}.downloads-error{white-space:pre-wrap;overflow-wrap:anywhere}
 @container (max-width:540px){.downloads-table .hide-mobile{display:none}.download-title .download-mobile-spec{display:block}.downloads-table .download-select{width:38px}.downloads-table .download-actions{width:70px}.downloads-table th,.downloads-table td{padding:9px 6px}.downloads-library-toolbar .downloads-task-actions{justify-content:flex-end}.downloads-library-toolbar .downloads-search{flex-basis:100%}}
 @media(max-width:740px){.downloads-panel{padding:12px}.downloads-table .hide-mobile{display:none}.download-title .download-mobile-spec{display:block}.downloads-table .download-title{gap:7px}.downloads-table .download-title>.tiny{display:block;width:32px;height:32px}.downloads-table .download-actions{width:70px}.downloads-library-toolbar{gap:10px}}
 </style>

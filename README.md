@@ -1,6 +1,6 @@
 # Resonance
 
-**Personal Music Archive** — 面向个人音乐收藏的自托管 Web 播放器、音乐库与元数据管理工具。
+**Personal Music Library** — 面向个人音乐收藏的自托管 Web 播放器、音乐库与元数据管理工具。
 
 将本地硬盘、外置磁盘或 NAS 上的音乐目录交给 Resonance，即可在电脑与手机浏览器中浏览收藏、播放原始音频、整理歌单、查看同步歌词和管理音乐资料。内置扩展提供在线元数据、音频检查、FLAC 编辑及文件整理等能力。
 
@@ -496,18 +496,18 @@ SSE 使用同源认证，`snapshot` 同步当前状态，`scan.state` 及 `libra
 在项目根目录执行：
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+.venv/bin/python -m unittest discover -s tests/backend -p 'test_*.py'
 ```
 
 ```bash
-node --test tests/*.mjs frontend/tests/*.js
+node --test tests/frontend/*/*.test.mjs
 ```
 
 ```bash
 cd frontend && npm run build
 ```
 
-使用隔离临时音乐库测试扫描、文件事务及标签保存。安装 FFmpeg 和 FLAC CLI 可覆盖音频相关用例；浏览器与设备行为在实际部署环境验证。
+测试集中在 `tests/`，前后端按功能领域分组，公共测试夹具与用例分开。测试关注稳定的业务行为、数据完整性、接口契约及交互边界；普通文案和纯视觉样式通过界面验收。使用隔离临时音乐库测试扫描、文件事务及标签保存。安装 FFmpeg 和 FLAC CLI 可覆盖音频相关用例；浏览器与设备行为在实际部署环境验证。
 
 - [macOS 本地开发](README-MAC.md)
 - [CHANGELOG](CHANGELOG.md)：版本变化

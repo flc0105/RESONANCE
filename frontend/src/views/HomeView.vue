@@ -92,7 +92,7 @@ function ratio(key,t){return 100*t.seconds/Math.max(1,items(key)[0]?.seconds||0)
    </section></div>
   </template>
   <button v-if="section&&data[section]?.more" class="btn load-more" :disabled="busy" @click="load({append:true})">{{busy?'正在加载…':'加载更多'}}</button>
-  <p v-if="!section" class="footer-note">RESONANCE · Personal Music Archive</p>
+  <p v-if="!section" class="footer-note">RESONANCE · Personal Music Library</p>
  </div>
 </section>
 </template>

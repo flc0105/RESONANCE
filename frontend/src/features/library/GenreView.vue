@@ -1,4 +1,5 @@
 <script setup>
+import UiChoiceGroup from '../../shared/ui/UiChoiceGroup.vue'
 import {ref,computed,watch,onMounted,onBeforeUnmount} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {ChevronRight,Play} from 'lucide-vue-next'
@@ -51,7 +52,7 @@ onBeforeUnmount(()=>{serial++;observer?.disconnect()})
     </RouterLink>
   </div>
   <template v-else>
-    <div class="genre-toolbar"><div class="genre-tabs" role="group" aria-label="流派范围"><button class="btn" :class="{primary:scope==='albums'}" :aria-pressed="scope==='albums'" @click="selectScope('albums')">专辑{{genre?' · '+genre.albums:''}}</button><button class="btn" :class="{primary:scope==='tracks'}" :aria-pressed="scope==='tracks'" @click="selectScope('tracks')">曲目{{genre?' · '+genre.tracks:''}}</button></div><div class="genre-actions"><TrackFilterMenu :sort="sort" :sort-options="sortOptions" @change="changeSort"/><button v-if="scope==='tracks'" class="btn primary" :disabled="busy||playing||!total" @click="play"><Play class="ic"/>播放</button></div></div>
+    <div class="genre-toolbar"><UiChoiceGroup class="genre-tabs" label="流派范围" variant="primary" :items="[{id:'albums',label:'专辑'+(genre?' · '+genre.albums:'')},{id:'tracks',label:'曲目'+(genre?' · '+genre.tracks:'')}]" :model-value="scope" @update:model-value="selectScope"/><div class="genre-actions"><TrackFilterMenu :sort="sort" :sort-options="sortOptions" @change="changeSort"/><button v-if="scope==='tracks'" class="btn primary" :disabled="busy||playing||!total" @click="play"><Play class="ic"/>播放</button></div></div>
     <div v-if="scope==='albums'" class="album-grid"><AlbumCard v-for="a in items" :key="a.id" :album="a"/></div><TrackTable v-else :items="items"/>
   </template>
   <div v-if="error" class="notice error-text">{{error}} <button class="btn" @click="load()">重试</button></div><div v-else-if="busy" class="empty-state">正在加载…</div><div v-else-if="!items.length" class="empty-state">{{key===null?'暂无流派':scope==='albums'?'暂无专辑':'暂无曲目'}}</div>

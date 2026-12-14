@@ -317,7 +317,7 @@ test('folder failure controls retry both panes through one shared request and pr
 
 test('global scan lives beside search, directory menu and saved settings row use exact scopes',async()=>{
  const app=await src('app/shell/ShellHeader.vue'),library=await src('features/library/LibraryView.vue'),playlist=await src('features/collections/PlaylistsView.vue'),folder=await src('features/folders/FoldersView.vue'),settings=await src('features/settings/SettingsView.vue')
- assert.match(app,/<\/form><\/div><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
+ assert.match(app,/<UiSearchField[^>]*\/><\/div><IconButton v-if="!offline" class="global-scan"[\s\S]*?@click="l.start\(\).catch\(l.fail\)"/)
  assert.doesNotMatch(library,/l.start\(/);assert.doesNotMatch(playlist,/l.start\(/)
  assert.match(folder,/v-if="!menu.track" :disabled="l.scan.running" @click="scanFolder"[\s\S]*?扫描该目录[\s\S]*?扫描该音乐库/)
  assert.match(settings,/<IconButton :icon="RefreshCw"[\s\S]*?@click="scanRoot\(root\)"\/><button class="btn"[^>]*@click="cfg.roots.splice/)
@@ -428,7 +428,7 @@ test('download refresh only clears read errors and ignores stale successes and f
 test('track navigation uses actual album and distinct artist IDs, preserves existing table columns and never targets offline',async()=>{
  const track={album_id:'album/a',artist:'A & B & A',artist_links:[{text:'A',id:7},{text:' & '},{text:'B',id:8},{text:' & '},{text:'A',id:7}]}
  assert.equal(trackAlbumTarget(track),'/albums/album%2Fa');assert.deepEqual(trackArtistTargets(track).map(x=>[x.label,x.to]),[['转到艺术家 · A','/artists/7'],['转到艺术家 · B','/artists/8']]);assert.equal(trackAlbumTarget(track,false),null);assert.deepEqual(trackArtistTargets(track,false),[]);assert.equal(trackAlbumTarget({album:'Only name'}),null);assert.deepEqual(trackArtistTargets({...track,artist_links:[{text:'wrong',id:7}]}),[])
- const table=await src('features/library/components/TrackTable.vue'),downloads=await src('features/offline/DownloadsView.vue');assert.match(table,/<RouterLink v-if="albumTarget\(t\)" class="album-credit-link" :to="albumTarget\(t\)" @click.stop>{{t.album}}/);assert.match(table,/<RouterLink v-for="target in artistTargets"/);assert.match(downloads,/class="album-credit-link" :to="albumTarget\(record\)" @click.stop/);assert.doesNotMatch(table,/<th[^>]*>专辑<\/th>/);assert.doesNotMatch(downloads,/<th[^>]*>专辑<\/th>/);assert.match(table,/only="favorite"/)
+ const table=await src('features/library/components/TrackTable.vue'),downloads=await src('features/offline/DownloadsView.vue');assert.match(table,/<AlbumCredit :name="t.album" :to="albumTarget\(t\)"\/>/);assert.match(table,/<RouterLink v-for="target in artistTargets"/);assert.match(downloads,/<AlbumCredit :name="record.track.album" :to="albumTarget\(record\)"\/>/);const credit=await src('features/library/components/AlbumCredit.vue');assert.match(credit,/<RouterLink v-if="to" class="album-credit-link" :to="to" @click.stop>{{name}}/);assert.match(credit,/<template v-else>{{name}}<\/template>/);assert.doesNotMatch(table,/<th[^>]*>专辑<\/th>/);assert.doesNotMatch(downloads,/<th[^>]*>专辑<\/th>/);assert.match(table,/only="favorite"/)
 })
 
 test('mobile follow is external alongside favorite; clearing a queue requires no confirmation',async()=>{

@@ -94,7 +94,9 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 .track-title-cell .track-related{width:22px;height:26px;padding:3px;opacity:.78}
 .track-title-cell .track-related .ic{width:15px;height:15px;stroke-width:1.6}
 .track-title-cell .track-related:hover,.track-title-cell .track-related[aria-expanded=true]{opacity:1;color:var(--accent)}
-.track-related-menu{width:min(310px,calc(100vw - 16px));max-height:min(440px,calc(100dvh - 16px));overflow:auto;overscroll-behavior:contain}
+.track-table-menu{box-sizing:border-box;min-width:min(144px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:var(--track-menu-height,calc(100dvh - 16px));overflow:auto;overscroll-behavior:contain}
+.track-table-menu>*{flex-shrink:0}.track-table-menu button,.track-table-menu a{white-space:normal;overflow-wrap:anywhere}.track-table-menu .ic{flex-shrink:0}
+.track-related-menu{width:min(310px,calc(100vw - 16px));max-height:min(440px,var(--track-menu-height,calc(100dvh - 16px)))}
 .track-related-menu .related-heading{padding:7px 8px;border-bottom:1px solid var(--line);min-width:0}
 .track-related-menu .related-heading strong,.track-related-menu strong{display:block;font-size:12px;font-weight:550;white-space:normal;overflow-wrap:anywhere}
 .track-related-menu small{display:block;color:var(--muted);font-size:11px;white-space:normal;overflow-wrap:anywhere;margin-top:3px}
