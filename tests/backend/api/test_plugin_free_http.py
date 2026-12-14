@@ -68,6 +68,10 @@ try:
     assert client.get('/api/tracks').status_code == 401
     assert call('GET', '/api/extensions').json == []
     assert call('GET', '/api/extensions/manage').json == []
+    assert call('GET', '/api/library/maintenance/people').json['total'] == 0
+    assert call('POST', '/api/tracks/unavailable/remove/preview', json={'ids':None}).json['orphan_albums'] == []
+    assert call('GET', '/api/library/maintenance/cache').json['cover']['count'] == 0
+    assert call('POST', '/api/library/maintenance/cache/clean', json={'categories':['cover']}).json['removed']['cover']['count'] == 0
     call('PUT', '/api/settings', json={'roots':[{'name':'Test','path':str(music)}]})
     call('POST', '/api/scan', 202, json={})
     deadline = time.monotonic() + 15

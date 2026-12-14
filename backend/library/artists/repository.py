@@ -37,7 +37,9 @@ def identity_by_name(c,name):
 
 
 def insert_identity(c,name):
-    return c.execute('INSERT INTO artists(name) VALUES(?)', (name,)).lastrowid
+    # Never reuse an identity after cleanup, including the highest deleted ID.
+    c.execute('UPDATE artist_identity_sequence SET last_id=max(last_id,coalesce((SELECT max(id) FROM artists),0))+1 WHERE id=1')
+    return c.execute('INSERT INTO artists(id,name) SELECT last_id,? FROM artist_identity_sequence WHERE id=1', (name,)).lastrowid
 
 
 def all_identities(c):
@@ -184,3 +186,17 @@ def artwork_extension(c, key):
 
 def names(c):
     return c.execute('SELECT name FROM artists')
+
+
+def orphan_identities(c):
+    return c.execute("""SELECT a.*, EXISTS(SELECT 1 FROM composer_pins p WHERE p.artist_id=a.id) AS composer_pinned,
+        EXISTS(SELECT 1 FROM artist_presentation p WHERE p.artist_id=a.id) AS has_presentation,
+        (SELECT json_array(p.mode,p.x,p.y,p.blur,p.artwork_key) FROM artist_presentation p WHERE p.artist_id=a.id) AS presentation_snapshot
+        FROM artists a WHERE NOT EXISTS(SELECT 1 FROM track_artists m WHERE m.artist_id=a.id)
+        AND NOT EXISTS(SELECT 1 FROM primary_track_artists m WHERE m.artist_id=a.id)
+        AND NOT EXISTS(SELECT 1 FROM track_composers m WHERE m.artist_id=a.id)
+        ORDER BY a.name COLLATE NOCASE,a.id""")
+
+def remove_identities(c, ids):
+    c.execute('UPDATE artist_identity_sequence SET last_id=max(last_id,coalesce((SELECT max(id) FROM artists),0)) WHERE id=1')
+    c.executemany('DELETE FROM artists WHERE id=?', ((aid,) for aid in ids))

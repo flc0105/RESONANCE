@@ -38,7 +38,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
         <SettingsPanel title="音乐库索引">
           <div class="settings-scan"><div><strong>{{l.scan.message||'Ready'}}</strong><small>已处理 {{l.scan.processed||0}} · 新读取 {{l.scan.indexed||0}} · 错误 {{l.scan.error_count||0}}</small></div><span class="pill">{{l.scan.running?'Scanning':'Idle'}}</span></div>
           <details v-if="l.scan.errors?.length"><summary>扫描日志</summary><div v-for="(e,i) in l.scan.errors" :key="i" class="note-small">{{e}}</div></details>
-          <template #footer><button class="btn" :disabled="l.scan.running" @click="l.start().catch(l.fail)"><RefreshCw class="ic"/>增量扫描</button><button class="btn" :disabled="l.scan.running" @click="l.start(true).catch(l.fail)">完整重扫</button><button class="btn" @click="invalidOpen=true">失效曲目</button></template>
+          <template #footer><button class="btn" :disabled="l.scan.running" @click="l.start().catch(l.fail)"><RefreshCw class="ic"/>增量扫描</button><button class="btn" :disabled="l.scan.running" @click="l.start(true).catch(l.fail)">完整重扫</button><button class="btn" @click="invalidOpen=true">音乐库维护</button></template>
         </SettingsPanel>
       </template>
       <ExtensionSettings v-if="getWorkspace().online"/>

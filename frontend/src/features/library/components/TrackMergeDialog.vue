@@ -1,8 +1,11 @@
 <script setup>
+import UiTabs from '../../../shared/ui/UiTabs.vue'
+import PeopleMaintenance from './PeopleMaintenance.vue'
+import MediaCacheMaintenance from './MediaCacheMaintenance.vue'
 import UiChoiceGroup from '../../../shared/ui/UiChoiceGroup.vue'
 import UiPagination from '../../../shared/ui/UiPagination.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
-import {ArrowLeft,ArrowRight,Search,Check,Music2,Trash2} from 'lucide-vue-next'
+import {ArrowLeft,ArrowRight,Search,Check,Music2,Trash2,RefreshCw} from 'lucide-vue-next'
 import {api,query} from '../../../core/http/api';import {quality,time} from '../../../shared/format/media.js'
 import {useLibrary} from '../library'
 import UiDialog from '../../../shared/ui/UiDialog.vue'
@@ -13,6 +16,11 @@ import {albumFields,trackFields} from '../../metadata/metadata-fields.js'
 const props=defineProps({sourceId:String}),emit=defineEmits(['close'])
 const l=useLibrary(),source=ref(null),target=ref(null),rows=ref([]),total=ref(0),page=ref(0),filter=ref(''),search=ref(''),searching=ref(false),candidatePage=ref(0),candidateTotal=ref(0),loading=ref(false),busy=ref(false),error=ref(''),choice=ref(''),metadataChoice=ref(''),metadataConflicts=ref([])
 const personalFilter=ref('all'),counts=ref({all:0,personal:0,empty:0}),selected=ref([]),removal=ref(null)
+const tab=ref('track'),visited=ref(['track']),peoplePanel=ref(null),cachePanel=ref(null)
+const tabs=[{id:'track',label:'曲目'},{id:'person',label:'人物'},{id:'cache',label:'缓存'}]
+const subBusy=computed(()=>!!(peoplePanel.value?.busy||cachePanel.value?.busy))
+function setTab(v){if(busy.value||loading.value||subBusy.value)return;tab.value=v;if(!visited.value.includes(v))visited.value=[...visited.value,v];else if(v==='person')peoplePanel.value?.refresh();else if(v==='cache')cachePanel.value?.refresh();else{list(page.value)}}
+function refreshTab(){if(subBusy.value||loading.value)return;if(tab.value==='person')peoplePanel.value?.refresh();else if(tab.value==='cache')cachePanel.value?.refresh();else{list(page.value)}}
 const filters=[{id:'all',label:'全部'},{id:'personal',label:'有个人数据'},{id:'empty',label:'无个人数据'}]
 const reasons={missing:'',removed:'音乐库已移除',offline:'音乐库离线',present:'原文件仍存在',unknown:'无法确认'}
 const pageSelected=computed(()=>rows.value.length>0&&rows.value.every(t=>selected.value.includes(t.id)))
@@ -79,15 +87,21 @@ onMounted(()=>props.sourceId?openSource(props.sourceId):list())
 onBeforeUnmount(()=>{serial++;controller?.abort()})
 </script>
 <template>
-  <UiDialog :model-value="true" :title="source||sourceId?'合并记录':'失效曲目'" :dialog-class="source||sourceId?'track-merge-dialog merge-detail-dialog':'track-merge-dialog merge-index-dialog'" :busy="busy" @update:model-value="emit('close')">
+  <UiDialog :model-value="true" :title="source||sourceId?'合并记录':'音乐库维护'" :dialog-class="source||sourceId?'track-merge-dialog merge-detail-dialog':tab==='cache'?'track-merge-dialog merge-cache-dialog':'track-merge-dialog merge-index-dialog'" :busy="busy||subBusy" @update:model-value="emit('close')">
+    <template v-if="!source&&!sourceId" #header-actions><button class="icon-btn" title="刷新" aria-label="刷新" :disabled="loading||subBusy" @click="refreshTab"><RefreshCw class="ic"/></button></template>
     <div class="merge-body">
       <template v-if="!source&&!sourceId">
+        <UiTabs class="maintenance-tabs" id-prefix="library-maintenance" label="音乐库维护" :items="tabs" :model-value="tab" :disabled="loading||busy||subBusy" @update:model-value="setTab"/>
+        <div v-show="tab==='track'" id="library-maintenance-panel-track" role="tabpanel" aria-labelledby="library-maintenance-tab-track" class="maintenance-track">
         <form class="merge-search" @submit.prevent="searchList"><input v-model="filter" class="field" placeholder="搜索失效曲目" aria-label="搜索失效曲目"><button class="btn" :disabled="loading"><Search class="ic"/>搜索</button></form>
         <UiChoiceGroup class="merge-filters" label="个人数据筛选" :items="filters" :model-value="personalFilter" :disabled="loading" @update:model-value="setPersonal"><template #default="{item}">{{item.label}} <span>{{counts[item.id]}}</span></template></UiChoiceGroup>
         <div class="merge-selection"><UiCheckbox :model-value="pageSelected" :disabled="loading||!rows.length" @update:model-value="togglePage">全选本页</UiCheckbox><span class="muted small">已选 {{selected.length}} 首</span><button v-if="selected.length" class="btn" @click="selected=[]">取消选择</button></div>
         <div v-if="rows.length" class="merge-list"><div v-for="t in rows" :key="t.id" class="merge-index-row"><UiCheckbox :model-value="selected.includes(t.id)" :aria-label="'选择 '+t.title" :disabled="loading" @update:model-value="toggle(t.id,$event)"/><button class="merge-row" :disabled="loading" @click="openSource(t.id)"><Cover class="merge-art" :cover="t.cover"/><span class="merge-row-text"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.album}}</small><small :title="t.rel">{{t.rel}}</small><small v-if="reasons[t.unavailable_reason]">{{reasons[t.unavailable_reason]}}</small></span><span v-if="t.has_personal_data" class="pill">有个人数据</span><span class="pill">{{t.related_count||0}} 个版本</span><ArrowRight class="ic merge-arrow"/></button><button class="icon-btn merge-remove" type="button" :disabled="loading" :aria-label="'移除失效 '+t.title" title="移除失效" @click="openRemoval([t.id])"><Trash2 class="ic"/></button></div></div>
         <p v-else-if="!loading&&!error" class="empty-state">没有失效曲目</p>
         <UiPagination v-if="total" class="merge-pages" :page="page+1" :pages="Math.ceil(total/limit)" :disabled="loading" @change="list($event-1)"><template #prefix><span class="merge-total">共 {{total}} 首</span></template></UiPagination>
+        </div>
+        <PeopleMaintenance v-if="visited.includes('person')" v-show="tab==='person'" id="library-maintenance-panel-person" role="tabpanel" aria-labelledby="library-maintenance-tab-person" ref="peoplePanel"/>
+        <MediaCacheMaintenance v-if="visited.includes('cache')" v-show="tab==='cache'" id="library-maintenance-panel-cache" role="tabpanel" aria-labelledby="library-maintenance-tab-cache" ref="cachePanel"/>
       </template>
       <template v-if="source">
         <button v-if="!sourceId" class="btn merge-back" :disabled="busy||loading" @click="list(page)"><ArrowLeft class="ic"/>失效曲目</button>
@@ -112,7 +126,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
           <p class="muted small">旧专辑有 {{Object.keys(albumPlan.source.meta).length}} 项元数据{{albumPlan.source.favorite?'及专辑收藏':''}}。</p>
           <p v-if="albumPlan.remaining" class="muted small">旧专辑还有 {{albumPlan.remaining}} 首曲目，保留原专辑资料。</p>
           <template v-else>
-            <div class="merge-offset"><label><input v-model="albumChoice" type="radio" value="keep" :disabled="busy">保留旧专辑资料，稍后处理</label><label v-if="albumPlan.can_merge"><input v-model="albumChoice" type="radio" value="merge" :disabled="busy">确认同一专辑，合并资料及收藏</label></div>
+            <div class="merge-offset"><label><input v-model="albumChoice" type="radio" value="remove" :disabled="busy">移除旧专辑资料及收藏</label><label v-if="albumPlan.can_merge"><input v-model="albumChoice" type="radio" value="merge" :disabled="busy">确认同一专辑，合并资料及收藏</label></div>
             <div v-if="albumChoice==='merge'&&albumPlan.conflicts.length" class="merge-offset"><strong>选择保留的冲突专辑元数据</strong><label v-for="side in ['source','target']" :key="side"><input v-model="albumMetadataChoice" type="radio" :value="side" :disabled="busy">{{side==='source'?'旧专辑':'目标专辑'}} · {{albumPlan.conflicts.map(k=>albumLabels[k]+': '+albumValue(albumPlan[side],k)).join(' · ')}}</label></div>
           </template>
           <details><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="merge-album-values"><strong>{{side==='source'?'旧专辑':'目标专辑'}}</strong><div v-for="(v,k) in albumPlan[side].meta" :key="k" class="small">{{albumLabels[k]||k}}：{{albumValue(albumPlan[side],k)}} · {{albumPlan[side].sources[k]}}</div></div></details>
@@ -121,13 +135,14 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
       <p v-if="loading" class="muted small" role="status">正在加载…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
       <p v-if="target" class="muted small">将收藏、歌单、播放记录、歌词偏移及曲目元数据合并至目标曲目，移除失效记录。原文件重新入库时将作为独立曲目。</p>
     </div>
-    <template #footer><button v-if="!source&&!sourceId" class="btn" :disabled="loading" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId" class="btn" :disabled="loading||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><button class="btn" :disabled="busy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)||mergeBlocked" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
+    <template #footer><button v-if="!source&&!sourceId&&tab==='track'" class="btn" :disabled="loading||subBusy" @click="openRemoval(null)">一键清除</button><button v-if="!source&&!sourceId&&tab==='track'" class="btn" :disabled="loading||subBusy||!selected.length" @click="openRemoval(selected.slice())">移除所选</button><template v-if="!source&&!sourceId&&tab==='person'"><button class="btn" :disabled="subBusy||peoplePanel?.loading||!peoplePanel?.canClean" @click="peoplePanel.preview(null)">一键清除</button><button class="btn" :disabled="subBusy||peoplePanel?.loading||!peoplePanel?.selectedCount" @click="peoplePanel.removeSelected()">移除所选</button></template><template v-if="!source&&!sourceId&&tab==='cache'"><button class="btn" :disabled="subBusy||cachePanel?.loading||!cachePanel?.canCleanSelected" @click="cachePanel.clean(false)">清理所选</button><button class="btn primary" :disabled="subBusy||cachePanel?.loading||!cachePanel?.canClean" @click="cachePanel.clean(true)">全部清理</button></template><button class="btn" :disabled="busy||subBusy" @click="emit('close')">{{source?'取消':'关闭'}}</button><button v-if="source" class="btn primary" :disabled="busy||loading||!target||(conflict&&!choice)||(metadataConflicts.length&&!metadataChoice)||mergeBlocked" @click="merge">{{busy?'合并中…':'合并记录'}}</button></template>
   </UiDialog>
   <TrackRemoveDialog v-if="removal" :ids="removal.ids" @close="removal=null" @removed="removed"/>
 </template>
 <style scoped>
 /* More specific than the shared dialog rules, independent of CSS load order. */
 :global(.ui-dialog.track-merge-dialog){width:min(1080px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:hidden}
+:global(.ui-dialog.merge-cache-dialog){width:min(720px,calc(100vw - 32px))}
 :global(.ui-dialog.merge-index-dialog){height:min(880px,calc(100dvh - 48px))}
 :global(.ui-dialog.track-merge-dialog .ui-dialog-inner){display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-height:0;gap:14px}
 :global(.ui-dialog.merge-index-dialog .ui-dialog-inner){height:100%;max-height:100%}
@@ -138,5 +153,5 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
 .merge-row{display:flex;gap:10px;align-items:center;text-align:left;padding:7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);width:100%;min-width:0;cursor:pointer;flex:none}.merge-row:hover,.merge-row.selected{background:var(--surface2);border-color:var(--line2)}.merge-row.selected{border-color:var(--accent)}.merge-art{width:42px;height:42px;flex:none;border-radius:5px}.merge-row-text{flex:1;min-width:0;display:grid;gap:3px}.merge-row-text strong,.merge-row-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.merge-row-text strong{font-size:13px}.merge-row-text small{font-size:11px;color:var(--muted)}.merge-arrow,.merge-check{flex:none;color:var(--muted);width:15px}.merge-check{color:var(--accent)}.merge-pages{display:flex;align-items:center;justify-content:flex-end;gap:12px;color:var(--muted);font-size:12px;flex:none}.merge-total{margin-right:auto}.merge-back{align-self:flex-start}.merge-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex:none}.merge-card{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;display:grid;align-content:start;gap:10px}.merge-card.merge-target{border-color:var(--accent)}.merge-card-label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}.merge-target .merge-card-label{color:var(--accent)}.merge-card-label .ic{width:16px;height:16px}.merge-identity{display:flex;gap:10px;align-items:center;min-width:0}.merge-cover{width:58px;height:58px;flex:none;border-radius:6px}.merge-identity>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.merge-identity strong{font-size:14px}.merge-identity small{color:var(--muted);font-size:12px}.merge-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;font-size:12px;margin:0}.merge-card dt{color:var(--muted)}.merge-card dd{margin:0;overflow-wrap:anywhere}.merge-card .merge-path-label,.merge-card .merge-path{grid-column:1/-1}.merge-path{font-size:11px;color:var(--muted);line-height:1.45}.merge-placeholder{display:grid;place-content:center;justify-items:center;gap:8px;color:var(--muted);font-size:12px;min-height:100px;height:100%}.merge-placeholder .ic{width:25px;height:25px}.merge-offset{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12px}.merge-offset label{display:flex;gap:5px;align-items:center}.merge-body p{margin:0}@media(max-width:640px){.merge-compare{grid-template-columns:1fr}.merge-card{padding:10px}.merge-body .merge-search{flex-wrap:wrap}.merge-row .pill{font-size:10px}.merge-pages{gap:6px;flex-wrap:wrap}.merge-row{gap:7px;padding:6px}.merge-art{width:36px;height:36px}}
 .merge-filters,.merge-selection{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}.merge-filters :deep(.btn){font-size:12px;padding:5px 10px}.merge-filters :deep(.btn.active){border-color:var(--accent);color:var(--accent);background:var(--surface2)}.merge-filters :deep(.btn span){color:var(--muted);font-size:11px}.merge-selection{justify-content:flex-start}.merge-selection>.btn{margin-left:auto}.merge-index-row{display:flex;align-items:center;gap:6px;padding:0 5px;min-width:0;flex:none}.merge-index-row>.ui-checkbox,.merge-index-row>.merge-remove{flex:none}.merge-index-row>.merge-row{flex:1;width:auto}.merge-index-row .pill{white-space:nowrap}.merge-index-row .merge-remove{color:var(--muted)}.merge-index-row .merge-remove:hover{color:var(--text)}
 @media(max-width:640px){.merge-index-row{gap:3px;padding:0 2px}.merge-index-row .merge-row{gap:5px;flex-wrap:wrap}.merge-index-row .merge-row-text{flex:1 1 calc(100% - 46px)}.merge-index-row .pill{font-size:10px}.merge-index-row .merge-arrow{margin-left:auto}}
-.merge-album-plan{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:10px;overflow-wrap:anywhere}.merge-album-values{display:grid;gap:4px;padding:6px 0}
+.maintenance-tabs{flex:none;border-bottom:1px solid var(--line)}.maintenance-track{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:12px}.merge-album-plan{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:10px;overflow-wrap:anywhere}.merge-album-values{display:grid;gap:4px;padding:6px 0}
 </style>

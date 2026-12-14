@@ -68,7 +68,7 @@ class TrackMaintenance:
                 'total':total,'counts':{'all':counts['total'],'personal':counts['personal'],'empty':counts['total']-counts['personal']}}
 
     def _removal_plan(self,c,ids,safe_only):
-        if ids is not None and (not isinstance(ids,list) or not ids or any(not isinstance(i,str) or not i for i in ids)):
+        if ids is not None and (not isinstance(ids,list) or (not ids and not safe_only) or any(not isinstance(i,str) or not i for i in ids)):
             raise ValueError('Invalid track selection')
         if type(safe_only) is not bool or (ids is None and not safe_only): raise ValueError('Invalid removal scope')
         selected=set(ids) if ids is not None else None
@@ -83,13 +83,19 @@ class TrackMaintenance:
             members=repo.album_member_ids(c, aid)
             if not members<=selected_ids:
                 continue
-            data=album_meta.snapshot(c,aid)
+            data=dict(metadata_repo.get_meta(c,aid),favorite=favorites_repo.album_favorite(c,aid))
             row=next(r for r in eligible if r['album_id']==aid)
             albums.append(dict(id=aid,album=row['album'],artist=row['albumartist'],tracks=len(members),**data))
-        signature=ident([dict(r) for r in eligible],[(i,reasons[i]) for i in ids],albums,
+        # Only the global cleanup includes already-orphaned album records.
+        # A selected-track removal must never remove unrelated album data.
+        orphan_albums=[]
+        if safe_only:
+            for aid in sorted(metadata_repo.orphan_album_ids(c)|favorites_repo.orphan_album_ids(c)):
+                orphan_albums.append(dict(id=aid, **metadata_repo.get_meta(c,aid), favorite=favorites_repo.album_favorite(c,aid)))
+        signature=ident([dict(r) for r in eligible],[(i,reasons[i]) for i in ids],albums,orphan_albums,
                         references.track_data_snapshot(c,ids),safe_only)
         return {'ids':ids, 'personal':sum(r['personal'] for r in eligible),
-                'albums':albums,'signature':signature,'track_personal':sum(r['track_personal'] for r in eligible),
+                'albums':albums,'orphan_albums':orphan_albums,'signature':signature,'track_personal':sum(r['track_personal'] for r in eligible),
                 'protected':len(rows)-len(eligible),'offline':sum(reasons[r['id']]=='offline' for r in eligible),
                 'uncertain':sum(reasons[r['id']] in ('unknown','present') for r in eligible),'safe_only':safe_only}
 
@@ -99,20 +105,22 @@ class TrackMaintenance:
             return self._removal_plan(c,ids,ids is None)
 
     def remove_unavailable(self,ids,safe_only=False,personal=None,signature=None):
-        if not isinstance(ids,list) or not ids or type(personal) is not int: raise ValueError('Invalid removal preview')
+        if not isinstance(ids,list) or (not ids and not safe_only) or type(personal) is not int: raise ValueError('Invalid removal preview')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
         try:
             with self.database.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
                 plan=self._removal_plan(c,ids,safe_only)
                 if plan['protected'] or plan['personal']!=personal or plan['signature']!=signature: raise ValueError('曲目状态或个人数据已变化，请重新预览')
+                if not plan['ids'] and not plan['orphan_albums']: raise ValueError('没有符合清理条件的记录')
                 references.remove_track_data(c,plan['ids'])
                 repo.delete_many(c, plan['ids'])
-                album_ids=[a['id'] for a in plan['albums']]
+                album_ids=[a['id'] for a in plan['albums']+plan['orphan_albums']]
                 favorites_repo.remove_album_data(c,album_ids)
                 metadata_repo.delete_albums(c, album_ids)
-            self.events.publish(**{'collection.changed': {'removed':len(plan['ids'])}})
-            return {'removed':len(plan['ids'])}
+            result={'removed':len(plan['ids']),'albums_removed':len(plan['orphan_albums'])}
+            self.events.publish(**{'collection.changed': result})
+            return result
         finally: self.lock.release()
 
     def _merge_summary(self, c, id):
@@ -210,7 +218,7 @@ class TrackMaintenance:
                     raise ValueError('曲目或专辑资料已变化，请重新预览')
                 album=plan.get('album_plan')
                 merge_album=album_choice=='merge'
-                if album_choice not in (None,'keep','merge') or (merge_album and (not album or not album['can_merge'])):
+                if album_choice not in (None,'remove','merge') or (album_choice is not None and (not album or album['remaining'])) or (merge_album and not album['can_merge']):
                     raise ValueError('请选择有效的专辑资料处理方式')
                 if album and not album['remaining'] and album['has_data'] and album_choice is None:
                     raise ValueError('请选择如何处理旧专辑资料')
@@ -231,9 +239,9 @@ class TrackMaintenance:
                 if merge_album:
                     album_meta.merge_track_album(c,album,album_metadata_choice)
                     favorites_repo.transfer_album_favorites(c,{old['album_id']:new['album_id']})
-                elif album and not album['remaining'] and not album['has_data']:
-                    # No standard album data to retain after the last record is merged.
+                elif album and not album['remaining']:
                     metadata_repo.delete_album(c, old['album_id'])
+                    favorites_repo.remove_album_data(c,[old['album_id']])
                 track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None)
                 result=self._merge_summary(c,target)
             self.events.publish(**{'collection.changed': {'source':id,'target':target}})

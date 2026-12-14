@@ -55,3 +55,7 @@ def delete_track(c, track_id):
 def upsert_track(c, track_id, overlay):
     c.execute('INSERT INTO track_meta(track_id,meta,sources) VALUES(?,?,?) ON CONFLICT(track_id) DO UPDATE SET meta=excluded.meta,sources=excluded.sources',
               (track_id, json.dumps(overlay['meta'], ensure_ascii=False), json.dumps(overlay['sources'], ensure_ascii=False)))
+
+
+def orphan_album_ids(c):
+    return {r[0] for r in c.execute('SELECT album_id FROM album_meta WHERE NOT EXISTS(SELECT 1 FROM tracks WHERE tracks.album_id=album_meta.album_id)')}

@@ -182,6 +182,21 @@ class BackendBlueprintTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/collection', headers=self.bearer).status_code, 200)
         self.assertFalse(self.client.get('/api/session').json['authenticated'])
 
+    def test_library_maintenance_requires_auth_and_revalidates_removal(self):
+        lib=self.app.extensions['library']
+        with lib.database.connect() as c: identity=lib.artists.ensure(c,'Unused')
+        base='/api/library/maintenance'
+        self.assertEqual(self.client.get(base+'/people').status_code,401)
+        self.assertEqual(self.client.post(base+'/cache/clean',json={'categories':['cover']}).status_code,401)
+        rows=self.client.get(base+'/people',headers=self.bearer).json
+        self.assertEqual([r['id'] for r in rows['items']],[identity])
+        p=self.client.post(base+'/people/preview',headers=self.bearer,json={'ids':[identity]}).json
+        self.assertEqual(self.client.post(base+'/people/remove',headers=self.bearer,json={'ids':[identity],'signature':'invalid'}).status_code,400)
+        self.assertEqual(self.client.post(base+'/people/remove',headers=self.bearer,json={'ids':p['ids'],'signature':p['signature']}).json['removed'],1)
+        self.assertEqual(self.client.get(base+'/albums',headers=self.bearer).json['count'],0)
+        self.assertEqual(self.client.get(base+'/cache',headers=self.bearer).status_code,200)
+        self.assertEqual(self.client.post(base+'/cache/clean',headers=self.bearer,json={'categories':['cover']}).json['removed']['cover']['count'],0)
+
     def test_validation_and_error_envelopes(self):
         from unittest.mock import patch
 

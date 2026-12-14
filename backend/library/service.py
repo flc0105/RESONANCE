@@ -19,6 +19,8 @@ from backend.collections.schema import initialize as initialize_collections
 from backend.collections.favorites.service import FavoritesService
 from backend.collections.listening.service import ListeningService
 from backend.media.artist_artwork import ArtistArtwork
+from backend.media.waveform import Waveforms
+from backend.library.maintenance import LibraryMaintenance
 from backend.library.artists.index import ArtistIndex
 from backend.library.artists.rules import ArtistRules
 from backend.library.indexes.genres import schema as genre_schema
@@ -53,5 +55,7 @@ class Library:
         self.home = Home(self.database,self.albums,self.tracks,self.artist_artwork)
         self.discovery = LibraryDiscovery(self.database,self.settings,self.artists,self.albums,self.tracks,self.artist_artwork)
         self.maintenance = TrackMaintenance(self.database, self.settings, self.tracks, self.artists, self.lock, self.events)
+        self.waveforms = Waveforms(self.data,self.tracks,self.settings)
+        self.library_maintenance = LibraryMaintenance(self.database,self.artists,self.artist_artwork,self.art,self.waveforms,self.lock,self.events)
         self.folders = FolderBrowser(self.database, self.settings, self.tracks)
         self.playlists = PlaylistService(self.database, self.tracks)
