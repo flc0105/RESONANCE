@@ -30,6 +30,24 @@ async function fixture(name,vars,dispatch,extra={}){
   const state=new Function(...Object.keys(deps),await source(name)+'\nreturn {'+vars+'}')(...Object.values(deps))
   return {state,mounted,unmounted,emitted}
 }
+test('Qobuz download size formatter imports link against real modules',async()=>{
+  const page=new URL('../../../frontend/src/extensions/qobuz_downloader/QobuzPage.vue',import.meta.url)
+  const text=await readFile(page,'utf8')
+  const imports=[...text.matchAll(/^import\s+\{[^}]+\}\s+from\s+['"](\.\.\/\.\.\/(?:shared\/format\/media|features\/folders\/folder-data)\.js)['"]/gm)]
+  assert.ok(imports.length)
+  // Evaluate the real import statements: a removed named export fails ESM linking,
+  // unlike the script fixture below which strips imports before evaluating setup.
+  const linked=imports.map(([statement,path])=>statement.replace(path,new URL(path,page).href)).join('\n')
+  await import('data:text/javascript,'+encodeURIComponent(linked))
+  assert.ok(imports.every(([,path])=>path==='../../shared/format/media.js'))
+  const {byteSize}=await import(new URL('../../shared/format/media.js',page))
+  assert.equal(byteSize(0),'0 B')
+  assert.equal(byteSize(1024),'1.0 KiB')
+  assert.equal(byteSize(10485760),'10.0 MiB')
+  assert.equal(byteSize(1073741824),'1.0 GiB')
+  assert.equal(byteSize(undefined),'—')
+  for(const field of ['t.progress.bytes','t.progress.total','t.progress.speed','t.actual.size'])assert.ok(text.includes(`byteSize(${field})`))
+})
 test('Qobuz is a context-free independently managed navigation page',()=>{
   const [page]=registeredPages(['qobuz_downloader']);assert.equal(page.path,'/extensions/qobuz_downloader/download');assert.equal(page.navigation,true)
   assert.deepEqual(pageContext(page,{}),{});assert.equal(extensionName('qobuz_downloader'),'Qobuz Downloader');assert.deepEqual(registeredActions(['qobuz_downloader'],'album.actions'),[])

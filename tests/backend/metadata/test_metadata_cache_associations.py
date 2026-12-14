@@ -88,8 +88,9 @@ class PersistedAssociationTests(unittest.TestCase):
             c.execute("UPDATE tracks SET tags=?,source=?,available=0 WHERE id='song'",(json.dumps([['ALBUMID','125']]),'apple music'))
         cache.save('apple','129','jp','ja',b'{}');cache.save('unknown','1','','',b'{}')
         with cache.using('apple','126'):
-            result=svc.cache_list({});self.assertEqual({r['ref'] for r in result['products']},{'127','128'});self.assertEqual({r['ref'] for r in result['unverified']},{'129','1'})
-            rows={r['ref']:r for r in result['products']};self.assertEqual(len(rows['128']['snapshots']),2)
+            result=svc.cache_list({});self.assertEqual({r['ref'] for r in result['products']},{'127','128','129','1'});self.assertEqual(result['unverified'],[])
+            rows={r['ref']:r for r in result['products']};self.assertEqual(rows['128']['snapshotCount'],2)
+            self.assertTrue(rows['129']['reason']);self.assertTrue(rows['1']['reason'])
             selection=lambda *refs: {'products':[{k:rows[r][k] for k in ('provider','ref','signature')} for r in refs]}
             put('127','en')
             with self.assertRaises(ValueError):svc.cache_clean(selection('127','128'))
@@ -97,10 +98,11 @@ class PersistedAssociationTests(unittest.TestCase):
             # A newly saved association invalidates a previously selected group.
             with self.lib.database.connect() as c:c.execute("UPDATE album_meta SET identifiers=? WHERE album_id='local'",(json.dumps({'apple':{'id':'128'}}),))
             with self.assertRaises(ValueError):svc.cache_clean(selection('128'))
-            rows={r['ref']:r for r in svc.cache_list({})['products']};self.assertEqual(svc.cache_clean(selection('127'))['snapshots'],2)
+            rows={r['ref']:r for r in svc.cache_list({})['products']};self.assertEqual(svc.cache_clean(selection('127','129','1'))['snapshots'],4)
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref='127'").fetchone()[0],0)
             self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref='128'").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref IN ('129','1')").fetchone()[0],0)
             self.assertEqual(json.loads(c.execute("SELECT meta FROM album_meta WHERE album_id='local'").fetchone()[0])['copyright'],'Rights')
 
     def test_pending_qobuz_and_mora_native_product_remain_protected(self):
@@ -118,3 +120,27 @@ class PersistedAssociationTests(unittest.TestCase):
         chosen={k:result['products'][0][k] for k in ('provider','ref','signature')}
         path.write_text(json.dumps({'id':'pending','state':'paused','album':{'id':AID}}))
         with self.assertRaises(ValueError):svc.cache_clean({'products':[chosen]})
+
+    def test_missing_source_cleanup_is_blocked_if_real_reference_appears(self):
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        cache=svc.metadata.cache
+        cache.save('retired','demo-1','','',b'{}')
+        row=svc.cache_list({})['products'][0]
+        selection={'products':[{k:row[k] for k in ('provider','ref','signature')}]}
+        with self.lib.database.connect() as c:
+            c.execute("INSERT INTO album_meta(album_id,identifiers,meta,sources) VALUES(?,?,'{}','{}')",('local',json.dumps({'retired':{'id':'demo-1'}})))
+        result=svc.cache_list({});self.assertEqual(result['products'],[]);self.assertEqual(result['unverified'][0]['ref'],'demo-1')
+        with self.assertRaises(ValueError):svc.cache_clean(selection)
+        with self.lib.database.connect() as c:c.execute("UPDATE album_meta SET identifiers='{}' WHERE album_id='local'")
+        self.assertEqual(svc.cache_clean(selection)['snapshots'],1)
+
+    def test_corrupt_snapshot_does_not_hide_valid_native_evidence(self):
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close);cache=svc.metadata.cache
+        key=cache_key('mora',MORA_URL,svc.metadata.registry)
+        cache.save(*key,('moraCallback('+json.dumps({'title':'Album','artistName':'Artist','trackList':[{'distPartNo':'native-release'}]})+');').encode())
+        cache.save(key[0],key[1],'bad','',b'{}')
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET tags=? WHERE id='song'",(json.dumps([['8e90f26b-372a-5c8c-bb05-1ec0f36ee60c','native-release']]),))
+        self.assertEqual(svc.cache_list({})['products'],[])
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET tags='[]' WHERE id='song'")
+        row=svc.cache_list({})['products'][0];self.assertTrue(row['reason']);self.assertEqual(row['title'],'Album')
+        self.assertEqual(svc.cache_clean({'products':[{k:row[k] for k in ('provider','ref','signature')} ]})['snapshots'],2)

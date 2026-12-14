@@ -33,6 +33,7 @@ test('track info preserves original technical fields and meaningful missing valu
 test('info view preserves original tag rows',()=>{
  const view=readFileSync(new URL('../../../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),panel=readFileSync(new URL('../../../frontend/src/features/playback/components/TrackInfoPanel.vue',import.meta.url),'utf8')
  assert.match(panel,/v-for="\(row,i\) in details.tags" :key="i"><dt>\{\{row\[0\]\}\}<\/dt><dd>\{\{row\[1\]\}\}/)
+ assert.match(panel,/<AlbumCredit v-else-if="v&&k==='专辑'" :name="v" :to="albumTarget"\/>/)
  assert.match(view,/trackInfoFields\(t.value,l.counts\[t.value\?\.id\]\|\|0\)/)
 })
 

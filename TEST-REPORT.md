@@ -1,3 +1,35 @@
+## 0.1.0 — Development patch 317: Qobuz formatter import regression
+
+- Real ESM linking regression reproduced the missing folderSize export before the fix; the same test passed after switching to the shared byteSize formatter. Four call sites and zero, KiB, MiB, GiB and missing-value formatting checked.
+- Frontend targeted: 46/46; full discovery: 441/442, existing root-layout architecture guard sole failure. Static AST check across 213 current-layer JS/Vue files: 877 relative import bindings, no missing exports after fix (Vite JSON named imports accounted for; CSS query paths resolved).
+- Previous mobile batch and track information changes untouched. Production Vite build and live Qobuz download not run; dependencies and live credentials unavailable. No backend or database changes.
+
+## 0.1.0 — Development patch 316: batch toolbar typography
+
+- Frontend discovery: 440/441 passed; existing root-layout architecture guard remains the sole failure. Targeted metadata batch: 21/21.
+- Isolated Chromium using actual templates and global styles, simulated API and icons: computed search and source selector sizes are both 13px at 320, 390, 430, 768 and 900px. Mobile controls remain 36px tall, tabs remain single-line, both scrollbar rules hide the bar, and horizontal scrolling succeeds. Mobile touch emulation at 320/390/430px confirmed actual swipe, tab selection and focused search font size. Cache metrics, selection, bounded confirmation and cleanup preserved.
+- CSS-only production change; no backend, schema or database changes. No real iOS Safari, production Vite build or live HTTP test.
+
+## 0.1.0 — Development patch 315: compact mobile batch layout and track information actions
+
+- Frontend discovery: 439/440 passed; existing root-layout architecture guard remains the sole failure. Targeted metadata batch and playback panels/actions: 37/37.
+- Chromium isolated real templates and global styles, simulated API/icons: 900×650, 768×650, 430×800, 390×844 and 320×420. Phone tab labels/counts stay inline at 36px; input/select both 36px; cache metric borders and labels/values aligned. Selection, source filtering, bounded confirmation and cleanup retained.
+- Track information component isolated runtime: basic album link, original tag plain text, favorite toggle and offline guards passed. Production build and HTTP integration not run. No backend, schema or database changes.
+
+## 0.1.0 — Development patch 314: saved association information and flat cache rows
+
+- Frontend metadata editor and batch targeted: 89/89. Frontend discovery: 438/439 passed, existing root-layout guard sole failure. Backend metadata discovery: 174/174; supplemental and cache targeted: 13/13. Backend full discovery interrupted by execution timeout; no full-suite result claimed.
+- Chromium isolated real batch template/CSS and shared controls, simulated API and icons: 900×650, 768×650, 430×800, 390×844, 320×420. All rows remain flat, including multi-snapshot products; tab position, selection, fixed confirmation footer and cleanup preserved.
+- Uploaded database copy: OTOTOY product 1823424 resolves to milet — Anytime Anywhere, saved Description source; 73 candidates and 76 snapshots with default configuration, no raw scope details exposed. No original database writes. Cached-only association display tested with network disabled and with absent cache; manual unlink preserved.
+- No schema changes. Full production Vite/HTTP integration and formal patch script unavailable; independent overlay verified.
+
+## 0.1.0 — Development patch 313: cache maintenance corrections
+
+- Node discovery: 438/439 passed; the existing root-layout architecture guard remains the sole failure. Metadata batch targeted: 19/19. Python discovery: 526 tests, 483 passed, 43 environment skips, zero failures. Cache associations targeted: 7/7. Changed Python/JS and Vue script syntax checked.
+- Chromium isolated using real page template and CSS, common controls, simulated API/icons/cover: 900×650, 768×650, 430×800, 390×844 and 320×420. Tab top coordinate unchanged across album/cache switches; source filter below tabs, no expansion for blank single snapshot; existing meaningful detail expands, missing-provider row selectable, 28-product confirmation retains fixed footer and cleanup succeeds. Not a production Vite/HTTP test.
+- Uploaded database copy with default manifests and no live server task/config files: 73 candidates, 76 snapshots, zero unresolved references; demo_fixture selected and removed (1644 bytes); 883→882 cache records, all track, album and saved metadata counts unchanged. Integrity and foreign-key checks passed; source SHA-256 unchanged.
+- No schema or core maintenance changes. Missing provider/corrupt cache content is selectable when no protected reference is found; real unresolved associations/tasks still block removal. Prior preview signatures and active protection preserved. Formal patch script missing; independent ZIP overlay verification used.
+
 ## 0.1.0 — Development patch 312: unassociated product caches
 
 - Frontend discovery: 437/438 passed; sole failure remains the stale root-layout architecture guard. Targeted metadata batch suite: 18/18. Backend discovery: 524 cases, 481 passed, 43 environment skips, zero failures. New lifecycle tests verify shared locale grouping, saved/native/orphan references, active lookups and pending downloads, stale signatures and atomic rejection.
