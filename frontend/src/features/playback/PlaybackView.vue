@@ -1,6 +1,6 @@
 <script setup>
 import ArtistCredit from '../library/components/ArtistCredit.vue'
-import {artistCreditParts} from '../library/artist-credit.js'
+import {trackAlbumTarget,trackArtistTargets} from '../library/track-navigation.js'
 import {getWorkspace} from '../../app/workspace'
 import {trackInfoFields} from './track-info'
 import {describeSignalPath} from './audio-diagnostics'
@@ -54,13 +54,8 @@ const lyricActions=computed(()=>[{key:'translation',label:'译文',icon:Language
 const infoExtensions=useExtensions()
 const infoContext=computed(()=>({trackId:t.value?.id,track:t.value}))
 const infoPrimaryActions=computed(()=>!offline&&t.value?infoExtensions.actions(Mount.TRACK_ACTIONS,infoContext.value).filter(a=>a.placement==='primary'):[])
-const albumTarget=computed(()=>!offline&&t.value?.album_id?'/albums/'+encodeURIComponent(t.value.album_id):null)
-const artistTargets=computed(()=>{
-  if(offline||!t.value)return []
-  const parts=artistCreditParts(t.value).filter(part=>part.id)
-  const unique=[...new Map(parts.map(part=>[part.id,part])).values()]
-  return unique.map(part=>({key:'artist:'+part.id,label:unique.length===1?'转到艺术家':'转到艺术家 · '+part.text,icon:Users,to:'/artists/'+part.id}))
-})
+const albumTarget=computed(()=>trackAlbumTarget(t.value,!offline))
+const artistTargets=computed(()=>trackArtistTargets(t.value,!offline).map(part=>({...part,icon:Users})))
 const infoActions=computed(()=>[...collectionActions.value,...(albumTarget.value?[{key:'album',label:'转到专辑',icon:Disc3,to:albumTarget.value}]:[]),...artistTargets.value,...infoPrimaryActions.value.map(a=>({key:a.key,label:a.label,icon:a.icon==='file-audio'?FileAudio:Puzzle}))])
 function collectionAction(key){
   if(offline||!t.value)return

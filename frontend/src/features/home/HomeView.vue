@@ -1,4 +1,5 @@
 <script setup>
+import UiChoiceGroup from '../../shared/ui/UiChoiceGroup.vue'
 import ArtistCredit from '../library/components/ArtistCredit.vue'
 import {useRoute} from 'vue-router'
 import {ChevronLeft,ChevronRight} from 'lucide-vue-next'
@@ -26,7 +27,7 @@ const {
   </div>
   <div v-if="error" class="notice error-text">{{error}} <button class="btn" @click="load()">重试</button></div>
   <section v-if="!section||isActivity" class="panel recent" aria-label="最近活动">
-   <div v-if="!section" class="section-head"><div class="section-left"><h2>最近活动</h2><div class="tabs" role="group" aria-label="最近活动"><button v-for="a in [['added','最近添加'],['played','最近播放']]" :key="a[0]" class="tab" :aria-selected="activity===a[0]" @click="chooseActivity(a[0])">{{a[1]}}</button></div></div><div class="section-right"><IconButton class="outline" :icon="ChevronLeft" label="上一组" :disabled="!canPrev" @click="slide(-1)"/><IconButton class="outline" :icon="ChevronRight" label="下一组" :disabled="!canNext" @click="slide(1)"/><RouterLink class="text-link" :to="more(activity)">更多 <ChevronRight class="ic"/></RouterLink></div></div>
+   <div v-if="!section" class="section-head"><div class="section-left"><h2>最近活动</h2><UiChoiceGroup class="tabs" label="最近活动" variant="tab" :items="[{id:'added',label:'最近添加'},{id:'played',label:'最近播放'}]" :model-value="activity" @update:model-value="chooseActivity"/></div><div class="section-right"><IconButton class="outline" :icon="ChevronLeft" label="上一组" :disabled="!canPrev" @click="slide(-1)"/><IconButton class="outline" :icon="ChevronRight" label="下一组" :disabled="!canNext" @click="slide(1)"/><RouterLink class="text-link" :to="more(activity)">更多 <ChevronRight class="ic"/></RouterLink></div></div>
    <div v-if="recentItems.length" ref="carousel" :class="section?'activity-grid':'carousel'" tabindex="0" :aria-label="titles[section||activity]" @scroll.passive="updateArrows">
     <article v-for="t in recentItems" :key="t.id" class="music-card"><RouterLink class="artwrap" :aria-label="t.album" :to="rankTarget('albums',t)"><Cover :cover="t.cover" :alt="t.album"/><span class="quality">{{quality(t)}}</span></RouterLink><div class="card-time">{{activityTime(t)}}</div><RouterLink class="card-title" :title="t.album" :to="rankTarget('albums',t)">{{t.album}}</RouterLink><div class="card-sub" :title="t.albumartist"><ArtistCredit :track="t" primary/></div><div class="card-album">{{t.count}} 首</div></article>
    </div><div v-else class="empty-state">{{busy?'正在加载…':'暂无专辑'}}</div>
@@ -38,7 +39,7 @@ const {
    </section></div>
   </template>
   <button v-if="section&&data[section]?.more" class="btn load-more" :disabled="busy" @click="load({append:true})">{{busy?'正在加载…':'加载更多'}}</button>
-  <p v-if="!section" class="footer-note">RESONANCE · Personal Music Archive</p>
+  <p v-if="!section" class="footer-note">RESONANCE · Personal Music Library</p>
  </div>
 </section>
 </template>
@@ -46,7 +47,7 @@ const {
 <style scoped>
 .home-view{container-type:inline-size;min-width:0;max-width:1480px!important}
 .home-layout{min-width:0}
-.home-layout button:not(.btn):not(.icon-btn){border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.home-layout :deep(button:not(.btn):not(.icon-btn)){border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .home-layout h1{font-size:35px;font-weight:680;letter-spacing:-.045em;line-height:1.15}
 .home-layout h2{font-size:19px;font-weight:650;letter-spacing:-.025em}
 .home-layout h3{font-size:17px;font-weight:630;margin:0}
@@ -62,8 +63,8 @@ const {
 .home-layout .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);min-width:0}
 .recent{padding:22px 22px 20px;margin-bottom:31px}.home-layout .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;margin:0 0 19px}
 .section-left,.section-right{display:flex;align-items:center;gap:13px;min-width:0}.section-right{gap:6px}
-.tabs{display:flex;gap:4px;align-items:center;min-width:0}.home-layout .tab{height:33px;position:relative;white-space:nowrap;padding:0 10px;color:var(--muted)!important;font-size:12px!important;font-weight:530}
-.home-layout .tab[aria-selected=true]{color:var(--text)!important;font-weight:650}.tab[aria-selected=true]:after{content:'';position:absolute;bottom:0;left:10px;right:10px;height:2px;border-radius:2px;background:var(--accent)}
+.tabs{display:flex;gap:4px;align-items:center;min-width:0}.home-layout :deep(.tab){height:33px;position:relative;white-space:nowrap;padding:0 10px;color:var(--muted)!important;font-size:12px!important;font-weight:530}
+.home-layout :deep(.tab[aria-selected=true]){color:var(--text)!important;font-weight:650}.tabs :deep(.tab[aria-selected=true]):after{content:'';position:absolute;bottom:0;left:10px;right:10px;height:2px;border-radius:2px;background:var(--accent)}
 .home-layout .outline{width:34px;height:34px;border:1px solid var(--line2);background:var(--surface);border-radius:7px}.home-layout .outline:hover:not(:disabled){background:var(--surface2)}
 .text-link{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted);font-size:12px;padding:5px 1px}.text-link:hover{color:var(--accent)}.text-link .ic{width:14px;height:14px}
 .carousel{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 64px)/5);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none}.carousel::-webkit-scrollbar{display:none}
@@ -81,7 +82,7 @@ const {
 @container (max-width:1100px){.rank-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tracks-panel{grid-column:1/-1}.tracks-panel .rank-rows{grid-template-columns:repeat(2,minmax(0,1fr))}.single-rank .rank-rows{grid-template-columns:1fr}}
 @container (max-width:950px){.carousel{grid-auto-columns:calc((100% - 48px)/4)}.stat{gap:10px;padding:17px 12px}.stat-icon{width:26px;height:26px}.recent{padding:18px}.rank-panel{padding:18px 15px}.rank-row{gap:9px}.stat strong{font-size:25px}}
 @container (max-width:690px){.carousel{grid-auto-columns:calc((100% - 32px)/3)}.stats{gap:9px}.stat{min-height:86px}.stat-icon{width:22px;height:22px}.stat strong{font-size:22px}.stat .arrow{top:9px;right:7px;width:12px;height:12px}.rank-grid{grid-template-columns:1fr}.tracks-panel .rank-rows{grid-template-columns:1fr}}
-@media(max-width:740px){.page-heading{margin-bottom:20px}.home-layout h1{font-size:30px}.home-layout h2{font-size:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:22px}.stat{padding:13px 11px;min-height:79px;gap:11px}.stat-icon{width:26px;height:26px}.stat strong{font-size:25px}.stat span{margin-top:3px}.recent{padding:15px 12px;margin-bottom:25px}.recent .section-head{flex-wrap:wrap;row-gap:9px;margin-bottom:13px}.recent .section-left{gap:5px;flex-wrap:wrap}.recent .section-right{margin-left:auto}.recent .section-right .text-link{font-size:11px}.home-layout .tab{padding:0 7px;font-size:11px!important}.tab[aria-selected=true]:after{left:7px;right:7px}.carousel{grid-auto-columns:calc((100% - 22px)/2.25);gap:11px}.activity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card-title{font-size:13px}.card-sub{font-size:11px}.listening-head{align-items:flex-start;flex-wrap:wrap;gap:12px}.home-layout .period button{padding:6px 8px;font-size:11px!important}.rank-panel{padding:17px 14px}.rank-rows{gap:13px}.home-layout :deep(.rank-art){width:54px;height:54px}.home-layout .rank-row{grid-template-columns:18px 54px minmax(0,1fr)}.rank-time{font-size:11px}}
+@media(max-width:740px){.page-heading{margin-bottom:20px}.home-layout h1{font-size:30px}.home-layout h2{font-size:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:22px}.stat{padding:13px 11px;min-height:79px;gap:11px}.stat-icon{width:26px;height:26px}.stat strong{font-size:25px}.stat span{margin-top:3px}.recent{padding:15px 12px;margin-bottom:25px}.recent .section-head{flex-wrap:wrap;row-gap:9px;margin-bottom:13px}.recent .section-left{gap:5px;flex-wrap:wrap}.recent .section-right{margin-left:auto}.recent .section-right .text-link{font-size:11px}.home-layout :deep(.tab){padding:0 7px;font-size:11px!important}.tabs :deep(.tab[aria-selected=true]):after{left:7px;right:7px}.carousel{grid-auto-columns:calc((100% - 22px)/2.25);gap:11px}.activity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card-title{font-size:13px}.card-sub{font-size:11px}.listening-head{align-items:flex-start;flex-wrap:wrap;gap:12px}.home-layout .period button{padding:6px 8px;font-size:11px!important}.rank-panel{padding:17px 14px}.rank-rows{gap:13px}.home-layout :deep(.rank-art){width:54px;height:54px}.home-layout .rank-row{grid-template-columns:18px 54px minmax(0,1fr)}.rank-time{font-size:11px}}
 @container (max-width:530px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rank-grid{grid-template-columns:1fr}.tracks-panel .rank-rows{grid-template-columns:1fr}.recent .section-head,.listening-head{flex-wrap:wrap}.recent .section-right{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){.carousel{scroll-behavior:auto}.rank-meter span{transition:none}}
 </style>

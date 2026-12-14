@@ -42,7 +42,7 @@ class TrackService:
             c.execute('BEGIN')
             rows=repo.credits_rows(c,ids)
             credits=self.artists.credits(c,rows)
-            return [dict(id=row['id'],**credits[row['id']]) for row in rows]
+            return [dict(id=row['id'],album_id=row['album_id'],**credits[row['id']]) for row in rows]
 
 
     def track(self,id,raw=False):

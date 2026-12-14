@@ -1,6 +1,7 @@
 <script setup>
+import UiSearchField from '../../shared/ui/UiSearchField.vue'
 import {useRoute,useRouter} from 'vue-router'
-import {FileAudio,ChevronRight,ChevronDown,ArrowUp,Play,ListStart,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,X,FolderPlus,Pencil,FolderInput} from 'lucide-vue-next'
+import {FileAudio,ChevronRight,ChevronDown,ArrowUp,Play,ListStart,ListPlus,Plus,Ellipsis,Info,PanelLeftClose,PanelLeftOpen,Download,Puzzle,FolderX,RefreshCw,HardDrive,Search,FolderPlus,Pencil,FolderInput} from 'lucide-vue-next'
 import {useLibrary} from '../library/library'
 import {usePlayer} from '../playback/player'
 import FolderNode from './components/FolderNode.vue'
@@ -26,7 +27,7 @@ const {
 </script>
 <template>
 <section class="view runtime-view" id="folders">
-  <div class="section-head folder-heading"><div><div class="eyebrow">FILE DIRECTORY</div><div class="track-heading-line"><h1>文件目录</h1><span v-if="root&&(allSearch?(!pendingCount||count):!busy&&!err)" class="track-heading-count">{{count}} 项</span></div><p>按文件夹浏览你的音乐</p></div><form v-if="root" class="track-search-form folder-search" @submit.prevent="search"><UiSelect compact class="folder-scope-picker" aria-label="搜索范围" :model-value="scope" :options="folderSearchScopes" @update:model-value="setScope"/><button type="submit" aria-label="搜索" title="搜索"><Search class="ic"/></button><input v-model="searchInput" type="search" class="track-search-input" placeholder="搜索目录" aria-label="搜索目录"><button v-if="searchInput||searchTerm" type="button" aria-label="清除搜索" @click="exitSearch"><X class="ic"/></button></form></div>
+  <div class="section-head folder-heading"><div><div class="eyebrow">FILE DIRECTORY</div><div class="track-heading-line"><h1>文件目录</h1><span v-if="root&&(allSearch?(!pendingCount||count):!busy&&!err)" class="track-heading-count">{{count}} 项</span></div><p>按文件夹浏览你的音乐</p></div><UiSearchField v-if="root" v-model="searchInput" class="track-search-form folder-search" layout="leading" :input-attrs="{class:'track-search-input',type:'search',placeholder:'搜索目录','aria-label':'搜索目录'}" :submit-attrs="{'aria-label':'搜索',title:'搜索'}" :show-clear="!!(searchInput||searchTerm)" :clear-attrs="{'aria-label':'清除搜索'}" @submit="search" @clear="exitSearch"><template #prefix><UiSelect compact class="folder-scope-picker" aria-label="搜索范围" :model-value="scope" :options="folderSearchScopes" @update:model-value="setScope"/></template></UiSearchField></div>
   <div v-if="!root" class="panel empty-state"><RouterLink class="btn primary" to="/settings">添加音乐目录</RouterLink></div>
   <template v-else>
     <div class="pathbar compact-path" :class="{'context-target':menu?.origin==='path'}" data-context-hold @contextmenu.prevent="!searchTerm&&folderMenu($event,root.id,path,segments.at(-1)||root.name)">
@@ -110,7 +111,7 @@ const {
 .folder-group-header:hover{background:var(--surface)}
 .folder-group-error{padding:10px 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .folder-search-summary{text-align:center;padding:12px 8px}
-.folder-search .track-search-input{min-width:0;width:100%}
+.folder-search :deep(.track-search-input){min-width:0;width:100%}
 @media(max-width:740px){.folder-search{flex-basis:250px;max-width:60%}.folder-heading{gap:8px}}
 @media(max-width:460px){.folder-heading{flex-wrap:wrap}.folder-search{flex:1 1 100%;max-width:none;margin-left:0}}
 </style>
