@@ -11,7 +11,7 @@ import {FADE_MS} from '../../../frontend/src/features/playback/playback-fade.js'
 import {ListeningSession} from '../../../frontend/src/features/playback/listening.js'
 import {playbackPersistence} from '../../../frontend/src/app/session/session-state.js'
 import {webcrypto} from 'node:crypto'
-const text=(await readFile(new URL('../../../frontend/src/features/playback/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn usePlayer'
+const text=(await readFile(new URL('../../../frontend/src/features/playback/browser-player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const useBrowserPlayer=','const usePlayer=')+'\nreturn usePlayer'
 const prepareText=(await readFile(new URL('../../../frontend/src/features/playback/stream-resource.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export async function','async function')+'\nreturn prepareStream'
 const loadSource=async path=>(await readFile(new URL('../../../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const networkText=await loadSource('features/playback/playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'

@@ -1,5 +1,6 @@
 """Flask application composition root."""
 import os
+import atexit
 from pathlib import Path
 from flask import Flask
 from backend.library.service import Library
@@ -28,6 +29,8 @@ from backend.api.playlists import create_blueprint as playlists_blueprint
 from backend.api.extensions import create_blueprint as extensions_blueprint
 from backend.api.web import create_blueprint as web_blueprint
 from backend.api.http import install_http_handlers
+from backend.playback.service import NativePlayback
+from backend.api.playback import create_blueprint as playback_blueprint
 from backend.web.offline_shell import install_offline_shell
 
 BASE=Path(__file__).resolve().parents[1]
@@ -66,6 +69,9 @@ def create_app(test_config=None):
     app.register_blueprint(collections_blueprint(lib))
     app.register_blueprint(playlists_blueprint(lib.playlists))
     app.register_blueprint(extensions_blueprint(lib))
+    native=NativePlayback(lib.data, lib.tracks, lib.settings, lib.events, lib.listening); app.extensions['native_playback']=native
+    atexit.register(native.close)
+    app.register_blueprint(playback_blueprint(native))
     app.register_blueprint(web_blueprint())
     install_offline_shell(app)
     return app

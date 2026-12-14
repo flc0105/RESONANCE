@@ -27,7 +27,7 @@ import {createNavigationHistory} from './navigation-history.js'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
 const DownloadDialog=workspace.downloads?.Dialog
 const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();p.init()
-const playbackToast=computed(()=>r.path==='/signal'?describeSignalToast(p,offline):p.error)
+const playbackToast=computed(()=>r.path==='/signal'&&p.playbackTarget!=='native'?describeSignalToast(p,offline):p.error)
 const main=ref(null)
 const pageTitle=computed(()=>{
   if(r.path==='/search')return '搜索结果'

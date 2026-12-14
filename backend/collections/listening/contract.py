@@ -6,3 +6,5 @@ _POLICY = json.loads((Path(__file__).resolve().parents[3] / 'contracts/listening
 MINIMUM_HISTORY_SECONDS = _POLICY['minimumHistorySeconds']
 PLAY_COUNT_SECONDS = _POLICY['playCountSeconds']
 SHORT_TRACK_COMPLETION_RATIO = _POLICY['shortTrackCompletionRatio']
+
+REPORT_BATCH_SECONDS = _POLICY['reportBatchSeconds']

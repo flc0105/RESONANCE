@@ -157,6 +157,6 @@ test('Signal Path toast hides implementation details only for actual playback an
  player.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。';player.browser.playError=true;assert.equal(describeSignalToast(player,false),'无法播放此音频')
  player.error='';assert.equal(describeSignalToast(player,false),'')
  const app=readFileSync(new URL('../../../frontend/src/app/App.vue',import.meta.url),'utf8')
- assert.match(app,/r.path==='\/signal'\?describeSignalToast\(p,offline\):p.error/)
+ assert.match(app,/r.path==='\/signal'&&p.playbackTarget!=='native'\?describeSignalToast\(p,offline\):p.error/)
  assert.match(app,/:message="l.error\|\|playbackToast\|\|l.notice"/)
 })

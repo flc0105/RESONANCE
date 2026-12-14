@@ -1,3 +1,28 @@
+## 0.2.0 — 开发补丁 326
+
+- Native 播放设置恢复公共 SettingField 行布局，保留 mpv 自动检测保存与设备状态；Signal Path 图标颜色按已知处理事实及 Bit-perfect 结果显示，保留原面板和样式。
+
+## 0.2.0 — 开发补丁 325
+
+- Native Signal Path 恢复原有单列布局及样式，保留专属图标及音频规格文字，独占与 Bit-perfect 状态回到原输出节点。
+
+## 0.2.0 — 开发补丁 324
+
+- Native 播放设置改为紧凑的独立配置区；保存时自动检测 mpv 路径，可独立保存路径，设备失效时保留原设置并提示重新选择。
+- Native Signal Path 使用专属图标、解码及输出规格、独立硬件摘要；播放条避免重复 Native 标签，显示已确认的采样率和独占/Bit-perfect 状态。
+
+## 0.2.0 — 开发补丁 323
+
+- Native 播放设置增加服务端 mpv 路径，默认从 PATH 查找；支持手动修改、刷新设备、保存路径和重启恢复。设备探测和播放使用同一路径，无效路径不影响当前播放。
+- 合并未应用的 v322 Native Playback，保留 Browser / Offline 执行层。
+
+## 0.2.0 — 开发补丁 322
+
+- 新增 macOS Native Playback：独立服务端队列、mpv 私有 IPC、CoreAudio 设备及独占诊断、独立设置与暂停会话恢复。
+- 设置页选择 Browser / Native；PlayBar 不增加模式入口，Native 替换转码音质信息。Browser 与 Offline 的播放执行、资源、音量和存储保持独立。
+- Native Signal Path 按实际设备及增益判定 Bit-perfect；不自动选择默认设备或提高音量。
+- 本轮以 v319 为实现基线，不包含作废的 v320 SQLAlchemy 方案。
+
 ## 0.2.0 — 开发补丁 319
 
 - 完成浏览器执行与音源的职责边界，聆听统计接收实际播放采样，完整播放缓存订阅缓冲状态；保留原资源租约、预取、会话及离线行为。

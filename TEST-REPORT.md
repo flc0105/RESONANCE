@@ -1,3 +1,21 @@
+## 0.2.0 — Development patch 324: Native settings and presentation
+
+- Native frontend tests: 10/10, including direct save after editing, invalid path rejection, no-device path save, PATH reset, unavailable-device protection, and presentation of separate decoder/AO/hardware facts. Full frontend: 455/456 (existing obsolete root-layout guard). Script syntax checks: 5/5.
+- Chromium isolated rendering: actual Vue templates, project CSS, simulated native API and substitute SVG icons; light/dark, settings and signal at 1000/390/320px, no horizontal overflow. Simulated API interaction confirms direct save and invalid-path non-submission. Not a production build or actual server integration.
+- No backend or database changes. Production Vite build, actual Mac and formal patch application tool remain unverified.
+
+## 0.2.0 — Development patch 323: mpv executable settings
+
+- Backend playback discovery: 53 passed, 2 skipped (Flask unavailable), 55 total. Native tests: 14/14, including server PATH, symlink preservation, explicit path validation, path-only persistence, invalid path non-interruption, changed path pause/resume, and a fake mpv child process over inherited FD.
+- Frontend discovery: 452/453 passed; reproduced the sole obsolete root-layout guard failure on the unchanged v319 baseline. Native settings/store fixtures: 7/7, including default path, stale probe, invalid path, device selection, and path-only save. Python compileall and JS/Vue script syntax (18 files) passed.
+- Production build unavailable (vite not found); actual Flask integration and macOS/CoreAudio playback remain unverified. v323 is cumulative from v319; no schema/dependency changes, no file deletions.
+
+## 0.2.0 — Development patch 322: native playback integration
+
+- Native backend controlled fixtures: 10/10 (including real subprocess with fake mpv, private FD IPC, queue, restore, separate volume, lock failure, device loss and bit-perfect predicate). Not a real CoreAudio or mpv integration test.
+- Full frontend discovery: 450/451; the sole failure is the existing deprecated root-layout architecture guard. Added five target separation/diagnostics tests and updated tests of intentionally split seek and toast behavior. Changed JS/Vue script syntax: 18/18; Python compile check passed.
+- Production Vite build attempted: vite not found. Flask not installed; full backend HTTP integration and real browser/Vue rendering not verified. Actual Mac IPC FD transport, hot-unplug safety, Native listening end-to-end and multi-client playback still require acceptance on host. No database schema or package dependency changes.
+
 ## 0.2.0 — Development patch 319: source observation boundary
 
 - Targeted playback, output, fade, offline and listening: 86/86; full frontend discovery: 445/446, sole failure remains the existing obsolete root-layout architecture guard in the reconstructed baseline.

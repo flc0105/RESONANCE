@@ -34,8 +34,11 @@ export function createOnlineSession(ctx,onAccess){
     source.onopen=()=>{if(valid())current.delay=1000}
     source.addEventListener('snapshot',event=>{
       if(!valid())return
-      const data=JSON.parse(event.data);l.scan=data['scan.state'];sync(current)
+      const data=JSON.parse(event.data);l.scan=data['scan.state'];p.acceptNativeState?.(data['native.state']);p.acceptNativePosition?.(data['native.position']);sync(current)
     })
+    source.addEventListener('native.state',event=>{if(valid())p.acceptNativeState?.(JSON.parse(event.data))})
+    source.addEventListener('native.position',event=>{if(valid())p.acceptNativePosition?.(JSON.parse(event.data))})
+    source.addEventListener('native.listening',event=>{if(valid()){const value=JSON.parse(event.data);l.counts[value.id]=Math.max(l.counts[value.id]||0,value.count);l.listeningRevision++}})
     source.addEventListener('scan.state',event=>{if(valid())l.scan=JSON.parse(event.data)})
     source.addEventListener('library.changed',event=>{
       if(!valid())return
@@ -44,7 +47,7 @@ export function createOnlineSession(ctx,onAccess){
     source.addEventListener('collection.changed',()=>{if(valid())sync(current)})
     source.onerror=()=>{
       if(!valid())return
-      source.close();current.source=null
+      source.close();current.source=null;p.nativeDisconnected?.()
       // Reconnect only after a transport failure, never query scan status.
       const delay=current.delay;current.delay=Math.min(delay*2,30000)
       current.retry=setTimeout(async()=>{
