@@ -17,6 +17,10 @@ def snapshots(c):
     return c.execute('SELECT provider,product_ref,scope,locale,raw,context,retrieved_at FROM metadata_cache ORDER BY provider,product_ref,scope,locale')
 
 
+def product_snapshots(c, provider, ref):
+    return c.execute('SELECT raw,context FROM metadata_cache WHERE provider=? AND product_ref=? ORDER BY retrieved_at DESC,scope,locale', (provider, ref))
+
+
 def delete_product(c, provider, ref):
     return c.execute('DELETE FROM metadata_cache WHERE provider=? AND product_ref=?', (provider, ref)).rowcount
 

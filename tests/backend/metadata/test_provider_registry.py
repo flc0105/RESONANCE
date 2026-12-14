@@ -464,6 +464,24 @@ class OtotoySupplementalTests(unittest.TestCase):
         self.assertEqual(next(p for p in settings['providerDetails'] if p['id']=='ototoy')['role'],ProviderRole.SUPPLEMENTAL.value)
         self.assertEqual(next(p for p in settings['providerDetails'] if p['id']=='ototoy')['supported'],1)
 
+    def test_stored_association_details_use_cache_and_saved_field_usage_without_network(self):
+        with patch.object(ototoy,'read_album',return_value=self.og), patch.object(ototoy,'read_response',return_value=(json.dumps(self.tracks).encode(),{})):
+            result=self.svc.fetch_metadata(dict(self.base,url=self.url))
+        save_meta(self.lib,'album',result['meta'],{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':self.pid},self.registry))
+        params=dict(self.base,field='identifiers')
+        with patch.object(ototoy,'open_response',side_effect=AssertionError('network forbidden')):
+            ctx=self.svc.metadata_context(params)
+            self.assertEqual(ctx['storedOnlyDetails']['ototoy'],dict(title='Album',artist='Artist',fields=['description']))
+            self.assertNotIn('ototoy',ctx['providers'])
+            save_meta(self.lib,'album',{'description':'Manual'},{'description':'custom'})
+            self.assertEqual(self.svc.metadata_context(params)['storedOnlyDetails']['ototoy'],dict(title='Album',artist='Artist',fields=[]))
+            with self.lib.database.connect() as c:
+                c.execute('DELETE FROM metadata_cache WHERE provider=?',('ototoy',))
+            self.assertEqual(self.svc.metadata_context(params)['storedOnlyDetails']['ototoy'],dict(fields=[]))
+            self.assertEqual(self.svc.metadata_context(params)['identifiers'],{'ototoy':{'id':self.pid}})
+            self.svc.associate_metadata({'albumId':'album','links':{'ototoy':None},'expectedIdentifiers':{'ototoy':{'id':self.pid}}})
+            self.assertNotIn('ototoy',self.svc.metadata_context(params)['identifiers'])
+
     def test_cache_provenance_and_automatic_isolation(self):
         with patch.object(ototoy,'read_album',return_value=self.og), patch.object(ototoy,'read_response',return_value=(json.dumps(self.tracks).encode(),{})):
             result=self.svc.fetch_metadata(dict(self.base,url=self.url))

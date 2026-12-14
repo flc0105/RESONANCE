@@ -33,6 +33,8 @@ const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p
 const providers=ref([]),provider=ref('')
 const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
 const storedOnly=computed(()=>local.value?.storedOnlyProviders?.includes(provider.value)||false)
+const storedDetails=computed(()=>local.value?.storedOnlyDetails?.[provider.value]||{})
+const storedFields=computed(()=>albumFields.filter(f=>storedDetails.value.fields?.includes(f.key)).map(f=>f.label))
 const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=ref(null),error=ref(''),busy=ref(false)
 const copyStatus=ref('copy')
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
@@ -308,7 +310,12 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 不提供 {{fieldLabels[field]}}</p>
-    <div v-if="storedOnly" class="org-card"><span>{{savedLink(provider)}}</span><small class="muted">解除已有来源关联</small></div>
+    <div v-if="storedOnly" class="org-card">
+      <strong v-if="storedDetails.title||storedDetails.artist">{{[storedDetails.artist,storedDetails.title].filter(Boolean).join(' — ')}}</strong>
+      <strong v-else>{{providerName}}<small class="muted"> · 商品资料不可用</small></strong>
+      <small class="muted">商品标识：{{savedLink(provider)}}</small>
+      <small class="muted">已采用的专辑字段：{{storedFields.join('、')||'无'}}</small>
+    </div>
     <div v-if="metadata" class="org-card">
       <ProductFacts v-if="!descriptor.localSource" :item="metadata" :descriptor="descriptor" detail>
         <template #actions><div class="org-product-actions"><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button><button v-if="associationMode" type="button" class="icon-btn" title="取消选择" aria-label="取消选择" :disabled="busy" @click="cancelAssociationSelection"><X class="ic"/></button></div></template>

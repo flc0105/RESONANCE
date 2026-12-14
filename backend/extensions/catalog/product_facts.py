@@ -1,4 +1,6 @@
 """Shared catalog product previews, track facts and evidence comparisons."""
+import json
+import re
 from dataclasses import dataclass, field
 from typing import TypedDict
 from backend.metadata.track import name_key, isrc_value, original_isrc
@@ -213,3 +215,73 @@ def product_upc(value):
         if value.isascii() and value.isdigit():
             return value
     return None
+
+
+def cached_product_facts(metadata, cfg, ref, raw, context):
+    """Read the product summary from the same native response contract used for lookup.
+
+    Apple localized album-only responses are valid snapshots. mora keys are
+    irreversible URL digests; its native catalog evidence comes from the response.
+    """
+    from .identifiers import product_ref
+    provider = cfg['id']
+    identity = cfg['identity']
+    handler = cfg.get('handlers', {}).get('metadata')
+    if identity.get('cacheHandler'):
+        if identity['cacheHandler'] != 'mora.cache' or not re.fullmatch(r'[0-9a-f]{32}', ref):
+            raise ValueError('商品标识无法核验')
+    elif product_ref(provider, ref, metadata.registry) != ref:
+        raise ValueError('商品标识无法核验')
+    payload = raw.decode('utf-8')
+    data = decode(cfg, payload)
+    album = album_root(cfg, data)
+    catalogs = set()
+    if handler == 'apple.metadata':
+        from .apple import album_url
+        from .identifiers import apple_album_id
+        if len(data['data']) != 1 or apple_album_id(album_url(data['data'][0])) != ref:
+            raise ValueError('商品标识不一致')
+        title, artist = album.get('name'), album.get('artistName')
+    elif handler == 'qobuz.metadata':
+        from ..qobuz_provider.product import display_title, name
+        from ..qobuz_provider.catalog_cache import CatalogCache
+        CatalogCache.validate(ref, raw, json.loads(context))
+        title, artist = display_title(album), name(album, 'artist')
+    elif handler == 'mora.metadata':
+        from .mora import native_catalogs
+        if not isinstance(album.get('trackList'), list):
+            raise ValueError('商品曲目无法核验')
+        catalogs = native_catalogs(album)
+        for track in album['trackList']:
+            if isinstance(track, dict) and track.get('distPartNo'):
+                catalogs.add(str(track['distPartNo']))
+        title, artist = album.get('title'), album.get('artistName')
+    elif handler == 'ototoy.metadata':
+        from .ototoy import candidate
+        result = candidate(metadata, cfg, ref, {}, raw=payload)
+        title, artist = result.get('title'), result.get('artist')
+    elif not handler and 'api' in cfg:
+        from .metadata import HttpJsonProvider
+        result = HttpJsonProvider(cfg).candidate(ref, raw=payload)
+        title, artist = result.get('title'), result.get('artist')
+    else:
+        raise ValueError('来源商品身份无法核验')
+    return (title if isinstance(title, str) else '', artist if isinstance(artist, str) else '', catalogs)
+
+
+def cached_product_summary(metadata, c, provider, link):
+    """Return available facts for a saved association without online lookup."""
+    from .. import cache_repository
+    from .identifiers import cache_identity
+    try:
+        identity = cache_identity(provider, link, metadata.registry)
+    except (ValueError, TypeError, KeyError):
+        return {}
+    for snapshot in cache_repository.product_snapshots(c, *identity):
+        try:
+            title, artist, _ = cached_product_facts(metadata, metadata.registry.get(provider), identity[1], snapshot['raw'], snapshot['context'])
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError, OverflowError):
+            continue  # A damaged snapshot must not hide another usable one.
+        if title or artist:
+            return dict(title=title, artist=artist)
+    return {}

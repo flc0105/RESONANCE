@@ -56,7 +56,7 @@ const infoContext=computed(()=>({trackId:t.value?.id,track:t.value}))
 const infoPrimaryActions=computed(()=>!offline&&t.value?infoExtensions.actions(Mount.TRACK_ACTIONS,infoContext.value).filter(a=>a.placement==='primary'):[])
 const albumTarget=computed(()=>trackAlbumTarget(t.value,!offline))
 const artistTargets=computed(()=>trackArtistTargets(t.value,!offline).map(part=>({...part,icon:Users})))
-const infoActions=computed(()=>[...collectionActions.value,...(albumTarget.value?[{key:'album',label:'转到专辑',icon:Disc3,to:albumTarget.value}]:[]),...artistTargets.value,...infoPrimaryActions.value.map(a=>({key:a.key,label:a.label,icon:a.icon==='file-audio'?FileAudio:Puzzle}))])
+const infoActions=computed(()=>[...collectionActions.value.filter(a=>a.key!=='favorite'),...(albumTarget.value?[{key:'album',label:'转到专辑',icon:Disc3,to:albumTarget.value}]:[]),...artistTargets.value,...infoPrimaryActions.value.map(a=>({key:a.key,label:a.label,icon:a.icon==='file-audio'?FileAudio:Puzzle}))])
 function collectionAction(key){
   if(offline||!t.value)return
   if(key==='favorite'&&!l.favoriteBusy[t.value.id])l.toggleFavorite(t.value.id)

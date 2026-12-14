@@ -10,10 +10,10 @@ from backend.library.local_music import LocalRelease
 from backend.metadata.contract import TAG_SOURCE, TAG_FIELDS
 from backend.metadata.effective import album_tags, track_tags
 from backend.metadata.album import save_identifiers, save_meta, FIELDS as ALBUM_FIELDS
-from backend.metadata.repository import identifiers_for
+from backend.metadata.repository import identifiers_for, get_meta
 from backend.metadata.track import album_rows, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
-from ..catalog.product_facts import ProductFacts
+from ..catalog.product_facts import ProductFacts, cached_product_summary
 from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
 from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
@@ -106,6 +106,7 @@ class MetadataManager:
         album_id=params.get('albumId')
         if not isinstance(album_id,str) or not album_id:
             raise ValueError('请选择专辑')
+        providers=self.providers(params)
         with self.library.database.connect() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
@@ -113,12 +114,19 @@ class MetadataManager:
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
                 old=repo.stored_release(c,album_id)
             else: old=None
+            stored_details={}
+            if params.get('field') == 'identifiers' and not include_tracks:
+                saved=get_meta(c,album_id)
+                for p in identifiers:
+                    if rows and p in providers: continue
+                    fields=[k for k,v in saved['sources'].items() if v==p and k in saved['meta']]
+                    summary=cached_product_summary(self.metadata,c,p,links[p]) if p in links else {}
+                    stored_details[p]=dict(summary,fields=fields)
         if not rows and (params.get('field') != 'identifiers' or include_tracks or not identifiers): raise KeyError('专辑不存在')
         release=LocalRelease(rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),
                              rows[0]['album'] if rows else (old['album'] if old else params.get('name','')))
         for row in rows: release.add(row)
         result=release.context(include_tracks=include_tracks)
-        providers=self.providers(params)
         links={p:ref for p,ref in links.items() if not self.metadata.registry.is_supplemental(p) or p in providers}
         result.update(links=links,providers=providers,registrySignature=self.metadata.registry.signature(),identifiers=identifiers)
         if params.get('field') != 'identifiers':
@@ -132,6 +140,7 @@ class MetadataManager:
         else:
             result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
             result['storedOnlyProviders']=[p for p in identifiers if not rows or p not in providers]
+            if stored_details: result['storedOnlyDetails']=stored_details
             if not rows: result['providers']=[]
         return result
 

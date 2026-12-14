@@ -1,17 +1,15 @@
 """Manage unassociated catalog snapshots by stored product identity, without fetching online."""
 import hashlib
 import json
-import re
 from itertools import groupby
 from datetime import datetime
 
 from backend.extensions import cache_repository as repo
 from backend.library.sources import release_identities
 from backend.media.audio_info import row_tag_fields
-from ..qobuz_provider.catalog_cache import CatalogCache, pending_products
-from .identifiers import cache_identity, links_from_identifiers, product_ref
-from .mapping import decode, album_root
-from .product_facts import text
+from ..qobuz_provider.catalog_cache import pending_products
+from .identifiers import cache_identity, links_from_identifiers
+from .product_facts import text, cached_product_facts
 
 
 ERRORS = (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError, OverflowError)
@@ -62,62 +60,12 @@ def native_references(c, registry):
     return protected, catalogs
 
 
-def facts(metadata, cfg, ref, raw, context):
-    """Read the product summary from the same native response contract used for lookup.
-
-    Apple localized album-only responses are valid snapshots. mora keys are
-    irreversible URL digests; its native catalog evidence comes from the response.
-    """
-    provider = cfg['id']
-    identity = cfg['identity']
-    handler = cfg.get('handlers', {}).get('metadata')
-    if identity.get('cacheHandler'):
-        if identity['cacheHandler'] != 'mora.cache' or not re.fullmatch(r'[0-9a-f]{32}', ref):
-            raise ValueError('商品标识无法核验')
-    elif product_ref(provider, ref, metadata.registry) != ref:
-        raise ValueError('商品标识无法核验')
-    payload = raw.decode('utf-8')
-    data = decode(cfg, payload)
-    album = album_root(cfg, data)
-    catalogs = set()
-    if handler == 'apple.metadata':
-        from .apple import album_url
-        from .identifiers import apple_album_id
-        if len(data['data']) != 1 or apple_album_id(album_url(data['data'][0])) != ref:
-            raise ValueError('商品标识不一致')
-        title, artist = album.get('name'), album.get('artistName')
-    elif handler == 'qobuz.metadata':
-        from ..qobuz_provider.product import display_title, name
-        CatalogCache.validate(ref, raw, json.loads(context))
-        title, artist = display_title(album), name(album, 'artist')
-    elif handler == 'mora.metadata':
-        from .mora import native_catalogs
-        if not isinstance(album.get('trackList'), list):
-            raise ValueError('商品曲目无法核验')
-        catalogs = native_catalogs(album)
-        for track in album['trackList']:
-            if isinstance(track, dict) and track.get('distPartNo'):
-                catalogs.add(str(track['distPartNo']))
-        title, artist = album.get('title'), album.get('artistName')
-    elif handler == 'ototoy.metadata':
-        from .ototoy import candidate
-        result = candidate(metadata, cfg, ref, {}, raw=payload)
-        title, artist = result.get('title'), result.get('artist')
-    elif not handler and 'api' in cfg:
-        from .metadata import HttpJsonProvider
-        result = HttpJsonProvider(cfg).candidate(ref, raw=payload)
-        title, artist = result.get('title'), result.get('artist')
-    else:
-        raise ValueError('来源商品身份无法核验')
-    return (title if isinstance(title, str) else '', artist if isinstance(artist, str) else '', catalogs)
-
-
-def product_signature(rows):
+def product_signature(rows, reason):
     # Include raw and context digests as well as keys, so a refresh with the
     # same size/date or a newly added locale also invalidates the selection.
     evidence = [[r['scope'], r['locale'], r['retrieved_at'],
                  hashlib.sha256(r['raw']).hexdigest(), hashlib.sha256(r['context'].encode()).hexdigest()] for r in rows]
-    return hashlib.sha256(json.dumps(evidence, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([reason, evidence], ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
 
 def inspect_products(metadata, c, active):
@@ -136,23 +84,33 @@ def inspect_products(metadata, c, active):
             continue
         cfg = registry.configs.get(provider)
         label = cfg.get('label', provider) if cfg else provider
-        if not cfg or not cfg.get('enabled', True) or provider in uncertain:
-            unverified.append(dict(provider=provider, label=label, ref=ref, reason='来源或关联无法核验'))
+        # A real saved reference or pending task whose identity cannot be read
+        # is different from a missing provider or unreadable cache payload.
+        if provider in uncertain:
+            unverified.append(dict(provider=provider, label=label, ref=ref, reason='已有专辑关联或下载任务无法核验'))
             continue
-        try:
-            details = [facts(metadata, cfg, ref, r['raw'], r['context']) for r in rows]
-            if any(evidence & catalogs for _, _, evidence in details):
+        reason = '' if cfg else '来源配置不存在'
+        details = {}
+        if cfg:
+            for i, r in enumerate(rows):
+                try:
+                    details[i] = cached_product_facts(metadata, cfg, ref, r['raw'], r['context'])
+                except ERRORS:
+                    reason = '缓存内容无法读取'
+            # One damaged snapshot must not hide native evidence in a valid one.
+            if any(evidence & catalogs for _, _, evidence in details.values()):
                 continue
-            # ISO timestamps are produced by MetadataCache; parse for chronological order.
-            latest = max(range(len(rows)), key=lambda i: datetime.fromisoformat(rows[i]['retrieved_at']).timestamp())
-            title, artist, _ = details[latest]
-            snapshots = [dict(scope=r['scope'], locale=r['locale'], retrievedAt=r['retrieved_at'],
-                              bytes=len(r['raw'])+len(r['context'].encode())) for r in rows]
-            products.append(dict(provider=provider, label=label, ref=ref, title=title, artist=artist,
-                                 retrievedAt=rows[latest]['retrieved_at'], snapshots=snapshots,
-                                 bytes=sum(r['bytes'] for r in snapshots), signature=product_signature(rows)))
-        except ERRORS:
-            unverified.append(dict(provider=provider, label=label, ref=ref, reason='商品缓存无法核验'))
+        def stamp(i):
+            try:
+                return datetime.fromisoformat(rows[i]['retrieved_at']).timestamp()
+            except ERRORS:
+                return float('-inf')
+        latest = max(range(len(rows)), key=stamp)
+        title, artist, _ = details[max(details, key=stamp)] if details else ('', '', set())
+        products.append(dict(provider=provider, label=label, ref=ref, title=title, artist=artist,
+                             reason=reason, retrievedAt=rows[latest]['retrieved_at'], snapshotCount=len(rows),
+                             bytes=sum(len(r['raw'])+len(r['context'].encode()) for r in rows),
+                             signature=product_signature(rows, reason)))
     products.sort(key=lambda r: (r['label'].casefold(), r['title'].casefold(), r['ref']))
     return dict(products=products, unverified=unverified)
 

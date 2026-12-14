@@ -32,7 +32,7 @@ test('track info and lyric menus use current track and respect offline and avail
   const args={Mount,trackAlbumTarget,trackArtistTargets,Disc3:'Disc3',Users:'Users',useExtensions:()=>({actions:(mount,context)=>registeredActions(['flac_manager'],mount,context),open:(a,c)=>calls.push(['extension',a.key,a.pageContext(c)])}),Puzzle:'Puzzle',computed,t,translation,offline,l,router,Languages:'Languages',Heart:'Heart',ListStart:'ListStart',ListPlus:'ListPlus',FileAudio:'FileAudio'}
   const state=new Function(...Object.keys(args),handlers+'\nreturn {lyricActions,lyricAction,infoActions,infoAction}')(...Object.values(args))
   assert.deepEqual(state.lyricActions.value.map(x=>x.key),offline?['translation']:['translation','favorite','playlist']);state.lyricAction('translation');assert.equal(translation.value,false)
-  assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['favorite','playlist','album','artist:11','artist:12','flac_manager:track']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac_manager:track');assert.equal(calls.length,offline?0:3)
+  assert.deepEqual(state.infoActions.value.map(x=>x.key),offline?[]:['playlist','album','artist:11','artist:12','flac_manager:track']);state.lyricAction('favorite');state.infoAction('playlist');state.infoAction('flac_manager:track');assert.equal(calls.length,offline?0:3)
   if(!offline)assert.deepEqual(calls[2],['extension','flac_manager:track',{scope:'track',id:'a'}])
   l.favoriteBusy.a=true;state.lyricAction('favorite');assert.equal(calls.length,offline?0:3)
   t.value={id:'b',codec:'FLAC',available:0};assert.ok(!state.infoActions.value.some(x=>x.key==='flac_manager:track'));state.infoAction('flac_manager:track');assert.equal(calls.length,offline?0:3)
@@ -40,7 +40,7 @@ test('track info and lyric menus use current track and respect offline and avail
   t.value={id:'d',codec:'FLAC',available:1,album_id:'album/a',artist:'A & B',artist_links:[{text:'A',id:11},{text:' & '},{text:'B',id:12}]}
   state.infoAction('album');state.infoAction('artist:12');if(!offline)assert.deepEqual(calls.slice(-2),[['route','/albums/album%2Fa'],['route','/artists/12']])
  }
- const info=await src('features/playback/components/TrackInfoPanel.vue');assert.match(text,/<TrackInfoPanel[^>]*:info-actions="infoActions"[^>]*@select="infoAction"/);assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.doesNotMatch(info,/<TrackCollectionActions|管理 FLAC<\/RouterLink>/)
+ const info=await src('features/playback/components/TrackInfoPanel.vue');assert.match(text,/<TrackInfoPanel[^>]*:info-actions="infoActions"[^>]*@select="infoAction"/);assert.match(info,/<UiActionMenu v-if="infoActions.length"/);assert.match(info,/<TrackCollectionActions :track="t" compact only="favorite"\/><UiActionMenu/);assert.doesNotMatch(info,/管理 FLAC<\/RouterLink>/)
 })
 
 

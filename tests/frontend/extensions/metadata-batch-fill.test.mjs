@@ -249,8 +249,8 @@ test('original product groups separate identity, audio and unmatched, and keep a
  const row=(albumId,originalProductDifferences)=>({albumId,title:albumId,status:{},counts:{album:0,track:0},missing:{album:1,track:0},originalProductDifferences})
  vm.rows.value=[row('winter',[d('a','product','5851990','45566511')]),row('fripSide',[d('b','product','17334290','39039914'),d('b','bits',24,16),d('b','rate',96000,44100)]),row('HIKARI',[d('c','product','19632685','19557886'),d('d','unmatched','19632700',null)]),row('clean',[])]
  vm.tab.value='originalProduct'
- assert.deepEqual(vm.originalFilterOptions.value.map(o=>o.n),[3,2,1,1]);assert.equal(vm.navigationTabs.value.length,6);assert.equal(vm.navigationTabs.value[5].id,"orphanCache")
- assert.deepEqual(vm.navigationTabs.value[4].options.map(o=>o.value),['partial','isrcMismatch','originalProduct'])
+ assert.deepEqual(vm.originalFilterOptions.value.map(o=>o.n),[3,2,1,1]);assert.equal(vm.navigationTabs.value.length,6);assert.equal(vm.navigationTabs.value[4].id,"orphanCache")
+ assert.deepEqual(vm.navigationTabs.value[5].options.map(o=>o.value),['partial','isrcMismatch','originalProduct'])
  for(const [type,ids] of [['all',['winter','fripSide','HIKARI']],['identity',['winter','HIKARI']],['audio',['fripSide']],['unmatched',['HIKARI']]]){vm.originalFilter.value=type;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),ids)}
  const [group]=vm.groupOriginal(vm.rows.value[1]);assert.equal(group.type,'audio');assert.equal(group.values.length,3);assert.equal(group.values[0].linked,'39039914')
  assert.match(text,/difference.linked\?\?'—'/);assert.match(text,/groupOriginal\(p\)/)
@@ -271,8 +271,34 @@ test('shared dropdown tab focuses the dropdown without activating a non-existent
 })
 
 test('cache selection is independent of album selection, spans filters and revalidates refreshed snapshots',async()=>{
- const products=Array.from({length:27},(_,i)=>({provider:i===26?'mora':'apple',ref:String(i),title:'Album '+i,label:i===26?'mora':'Apple',artist:'Artist',bytes:100,snapshots:[{scope:'jp',locale:'ja',bytes:100}],signature:'sig'+i}));let current=products.slice(),cleaned,after=0
+ const products=Array.from({length:27},(_,i)=>({provider:i===26?'mora':'apple',ref:String(i),title:'Album '+i,label:i===26?'mora':'Apple',artist:'Artist',bytes:100,snapshotCount:1,signature:'sig'+i}));let current=products.slice(),cleaned,after=0
  const cache=useCacheMaintenance(async(action,params)=>{if(action===MetadataAction.CACHE_LIST)return {products:current,unverified:[]};assert.equal(action,MetadataAction.CACHE_CLEAN);cleaned=params.products;current=current.filter(r=>!cleaned.some(x=>productKey(x)===productKey(r)));return {products:cleaned.length,snapshots:cleaned.length,bytes:100*cleaned.length}},()=>true,async()=>after++)
- await cache.reload();assert.equal(cache.selected.length,0);assert.equal(cache.pages,2);cache.toggle(cache.shown,true);cache.page=1;cache.toggle(cache.shown,true);cache.provider='mora';assert.equal(cache.hiddenCount,26);cache.preview();assert.equal(cache.pendingTotals.products,27);cache.cancel();assert.equal(cache.pending.length,0)
+ await cache.reload();assert.equal(cache.selected.length,0);assert.equal(cache.pages,2);cache.toggle(cache.shown,true);cache.page=1;cache.toggle(cache.shown,true);cache.provider='mora';assert.equal(cache.hiddenCount,26);cache.preview();assert.equal(cache.pendingTotals.products,27);assert.equal(cache.pendingTotals.snapshots,27);cache.cancel();assert.equal(cache.pending.length,0)
  current=current.map(r=>r.ref==='0'?{...r,signature:'changed'}:r);await cache.reload();assert.equal(cache.chosen.length,26);cache.preview();await cache.clean();assert.equal(after,1);assert.equal(cleaned.length,26);assert.ok(cleaned.every(x=>Object.keys(x).sort().join(',')==='provider,ref,signature'));assert.deepEqual(cache.rows.map(r=>r.ref),['0']);assert.equal(cache.selected.length,0)
+})
+
+
+test('unknown cache source remains selectable and sends the same signed product identity',async()=>{
+ const demo={provider:'demo_fixture',ref:'demo-1',title:'',artist:'',label:'demo_fixture',reason:'来源配置不存在',bytes:100,snapshotCount:1,signature:'sig'};let current=[demo],cleaned
+ const cache=useCacheMaintenance(async(action,params)=>{if(action===MetadataAction.CACHE_LIST)return {products:current,unverified:[]};cleaned=params.products;current=[];return {products:1,snapshots:1,bytes:100}},()=>true,async()=>{})
+ await cache.reload();assert.equal(cache.selected.length,0);assert.ok(cache.providerOptions.some(p=>p.value==='demo_fixture'));cache.toggle(cache.shown,true);cache.preview();assert.equal(cache.pending[0].reason,demo.reason);await cache.clean();assert.deepEqual(cleaned,[{provider:'demo_fixture',ref:'demo-1',signature:'sig'}]);assert.equal(cache.rows.length,0)
+})
+
+test('cache navigation precedes checks without changing album progress tabs',async()=>{
+ const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'navigationTabs')
+ assert.deepEqual(vm.navigationTabs.value.map(t=>t.id),['fillable','unprocessed','processed','all','orphanCache','checks'])
+})
+
+
+test('batch toolbar control typography stays uniform on mobile and tabs scroll without a bar',async()=>{
+ const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
+ const styles=text.split('<style scoped>')[1]
+ const rules=selector=>[...styles.matchAll(/([^{}]+)\{([^{}]+)\}/g)].filter(m=>m[1].trim()===selector).map(m=>m[2])
+ for(const selector of ['.batch-search :deep(input)','.batch-query :deep(.ui-select)']){
+  const sizes=rules(selector).flatMap(rule=>[...rule.matchAll(/font-size:([^;]+)/g)].map(m=>m[1]))
+  assert.deepEqual(sizes,['13px'])
+ }
+ assert.ok(rules('.batch-tabs').some(rule=>rule.includes('flex-wrap:nowrap')&&rule.includes('overflow-x:auto')&&rule.includes('scrollbar-width:none')))
+ assert.ok(rules('.batch-tabs::-webkit-scrollbar').some(rule=>rule.includes('display:none')))
 })
