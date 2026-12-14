@@ -18,7 +18,7 @@ npm --version
 brew install ffmpeg flac
 ```
 
-启动后端的终端应能找到 `ffmpeg`、`ffprobe` 和 `flac`。各工具的用途见主文档。
+启动后端的终端应能找到所需的 `ffmpeg`、`ffprobe` 和 `flac` 可执行程序。现有静态 FFmpeg / FFprobe 也可用于音频探测和转码，无需额外安装 FFmpeg 或 WavPack 共享库。各工具的用途见主文档。
 
 ## 安装
 

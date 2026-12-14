@@ -64,20 +64,20 @@ test('browser display distinguishes genuine pause, readiness, buffering, finish 
  assert.equal(describeBrowser({...b,paused:true,ended:true},false),'Finished')
  assert.equal(describeBrowser({...b,playError:true},false),'Playback Error')
 })
-const flac={codec:'FLAC',bits:24,rate:96000,channels:2,bitrate:4677000,size:155556004}
+const flac={codec:'FLAC',lossless:true,bits:24,rate:96000,channels:2,bitrate:4677000,size:155556004}
 const r=(stream=flac,extra={})=>({mode:'transcoded',source:flac,stream,...extra})
 test('source and stream omit missing and repeated fields, display actual lossy bitrate',()=>{
  assert.equal(describeSpec(flac),'FLAC 24/96')
  assert.equal(describeStream(flac),'148.35 MiB · 2 ch · 4677 kbps')
- const aac={codec:'AAC',rate:48000,bitrate:320000,channels:2,size:1048576}
+ const aac={codec:'AAC',lossless:false,rate:48000,bitrate:320000,channels:2,size:1048576}
  assert.equal(describeSpec(aac),'AAC 320 kbps')
  assert.equal(describeStream(aac),'48 kHz · 2 ch · 1.00 MiB')
- assert.equal(describeSpec({codec:'MP3',rate:44100,bitrate:320000}),'MP3 320 kbps')
- assert.equal(describeSpec({codec:'ALAC',bits:24}),'ALAC 24 bit')
- assert.equal(describeSpec({codec:'FLAC',rate:96000}),'FLAC 96 kHz')
+ assert.equal(describeSpec({codec:'MP3',lossless:false,rate:44100,bitrate:320000}),'MP3 320 kbps')
+ assert.equal(describeSpec({codec:'ALAC',lossless:true,bits:24}),'ALAC 24 bit')
+ assert.equal(describeSpec({codec:'FLAC',lossless:true,rate:96000}),'FLAC 96 kHz')
  assert.equal(describeSpec({bits:24,rate:96000}),'24/96')
  assert.equal(describeSpec({}),'—');assert.equal(describeSpec(null),'—')
- assert.equal(describeStream({codec:'FLAC',bits:24,rate:96000,channels:0,bitrate:0}),'')
+ assert.equal(describeStream({codec:'FLAC',lossless:true,bits:24,rate:96000,channels:0,bitrate:0}),'')
  assert.equal(describeStream(null),'')
 })
 test('all four direct-play reasons share one label, retain HTTP Range and green',()=>{
@@ -85,15 +85,15 @@ test('all four direct-play reasons share one label, retain HTTP Range and green'
 })
 test('conversion names follow measured differences, not requested profile or reason',()=>{
  for(const [source,stream,title,detail] of [
-  [{...flac,codec:'ALAC'},flac,'Lossless Conversion','ALAC → FLAC'],
+  [{...flac,codec:'ALAC',lossless:true},flac,'Lossless Conversion','ALAC → FLAC'],
   [flac,{...flac,rate:48000},'Resampling','96 → 48 kHz'],
   [flac,{...flac,bits:16},'Bit Depth Reduction','24 → 16 bit'],
   [flac,{...flac,bits:16,rate:44100},'Audio Conversion','24/96 → 16/44.1'],
-  [{...flac,codec:'ALAC'}, {...flac,rate:48000},'Audio Conversion','ALAC → FLAC · 96 → 48 kHz'],
-  [flac,{...flac,codec:'AAC',bits:0,rate:48000,bitrate:320000},'AAC Encoding','320 kbps'],
-  [{codec:'AAC',bitrate:320000},{codec:'AAC',bitrate:128000},'AAC Encoding','320 → 128 kbps'],
+  [{...flac,codec:'ALAC',lossless:true}, {...flac,rate:48000},'Audio Conversion','ALAC → FLAC · 96 → 48 kHz'],
+  [flac,{...flac,codec:'AAC',lossless:false,bits:0,rate:48000,bitrate:320000},'AAC Encoding','320 kbps'],
+  [{codec:'AAC',lossless:false,bitrate:320000},{codec:'AAC',lossless:false,bitrate:128000},'AAC Encoding','320 → 128 kbps'],
   [flac,{...flac,channels:1},'Audio Conversion','2 → 1 ch'],
-  [{codec:'FLAC',rate:96000},{codec:'FLAC',rate:48000},'Audio Conversion','96 → 48 kHz'],
+  [{codec:'FLAC',lossless:true,rate:96000},{codec:'FLAC',lossless:true,rate:48000},'Audio Conversion','96 → 48 kHz'],
   [flac,flac,'Audio Conversion','']
  ]){
   const node=describeResource(r(stream,{source,quality:'original',reason:'FFmpeg',cache_hit:true}))
@@ -164,7 +164,7 @@ test('Signal Path toast hides implementation details only for actual playback an
 
 test('Browser source marks lossy even before playback, preserves actual resource and transport colors',()=>{
  const player={browser:{output:'USB DAC',ready:4,paused:false,started:true},playing:true}
- const track={codec:'MP3',rate:44100,bitrate:320000,channels:2,size:1048576}
+ const track={codec:'MP3',lossless:false,rate:44100,bitrate:320000,channels:2,size:1048576}
  const resource={mode:'direct',source:track,stream:track}
  const ctx={track,resource,player,isCurrent:true,offline:false}
  const steps=describeSignalPath(ctx);assert.equal(steps[0].title,'MP3 320 kbps');assert.equal(steps[0].detail,'Lossy · 1.00 MiB · 2 ch');assert.deepEqual(steps.map(n=>n.tone),['conversion','good','good','neutral','neutral'])

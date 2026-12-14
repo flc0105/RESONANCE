@@ -8,7 +8,7 @@ from backend.metadata.track import split_credit_names, credit_values, original_i
 
 
 def raw_values(row, field, *, vorbis=True, fields=None):
-    if vorbis and row['codec'] not in ('FLAC', 'OGG', 'OPUS'):
+    if vorbis and row['codec'] not in ('FLAC', 'VORBIS', 'OPUS'):
         return []
     fields = row_tag_fields(row) if fields is None else fields
     return [v.strip() for v in fields.get(field, ()) if isinstance(v, str) and v.strip()]

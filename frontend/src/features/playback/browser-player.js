@@ -97,7 +97,8 @@ export const useBrowserPlayer=defineStore('browser-player',{
  shuffleCandidate(){return shuffleCandidate(this)},
  async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,playback.playIntent());else this.schedulePrefetch()}catch{}},
  updateBrowser(){playback.updateBrowser()},
- refreshOutput(){playback.refreshOutput()},
+ observeOutput(){return playback.observeOutput()},
+ refreshOutput(){return playback.refreshOutput()},
  async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=playback.playIntent(true);await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false,fadeIn=true){
    if(i<0||i>=this.queue.length)return

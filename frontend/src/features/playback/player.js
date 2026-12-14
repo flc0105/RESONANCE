@@ -39,7 +39,8 @@ export function createPlayer(controllers,storage){
   init(){if(control.phase!=='idle')return;control.target=saved();active().init();control.phase='initialized'},
   refreshPreferences(){if(control.phase==='ready')return active().refreshPreferences?.()},
   dismissError(){control.error='';active().commands.dismissError()},
-  signalPath(track,isCurrent){return active().signalPath(track,isCurrent)},
+  signalPath(track,isCurrent){try{return active().signalPath(track,isCurrent)}catch{return {nodes:[],qualityPanel:control.target==='browser',transfer:null}}},
+  observeSignalPath(){try{return Promise.resolve(active().observeSignalPath?.()).catch(()=>{})}catch{}},
   toast(signal){return control.error||active().toast(signal)},
   async restoreSession(tracks){
    player.init();if(control.phase==='ready')return true
@@ -82,7 +83,7 @@ export function createPlayer(controllers,storage){
     throw e
    }
   },
-  refreshOutput(){return invoke(()=>active().output.refresh())},
+  refreshOutput(){try{return Promise.resolve(active().output.refresh()).catch(()=>{})}catch{}},
   sessionEvents(onListening){return Object.assign({},...Object.values(controllers).map(c=>c.events?.(onListening)))},
   transportConnected(){for(const c of Object.values(controllers))c.connected?.()},
   transportDisconnected(){for(const c of Object.values(controllers))c.disconnected?.()},

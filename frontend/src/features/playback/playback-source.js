@@ -6,7 +6,7 @@ import {prepareStream} from './stream-resource'
 
 export function networkQuality(state){return state.qualityOverride||state.streamSettings.default_quality}
 export function savedQuality(){try{const v=localStorage.getItem('resonance.quality');return qualityOptions.some(q=>q.value===v)?v:null}catch{return null}}
-function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index',mime:({FLAC:'audio/flac',AAC:'audio/mp4',ALAC:'audio/mp4',MP3:'audio/mpeg',WAV:'audio/wav',OGG:'audio/ogg',OPUS:'audio/ogg'})[t.codec]||''},url:'/api/stream/'+encodeURIComponent(t.id)}}
+function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index',mime:({FLAC:'audio/flac',AAC:'audio/mp4',ALAC:'audio/mp4',MP3:'audio/mpeg',WAV:'audio/wav',VORBIS:'audio/ogg',OPUS:'audio/ogg'})[t.codec]||''},url:'/api/stream/'+encodeURIComponent(t.id)}}
 
 // Owns network-only side effects for one player lifecycle.
 function listeningTracker(storage){

@@ -51,7 +51,7 @@ export function createNativeController(pinia){
   seekInput(){},seekCommit(value){return commands.seek(value)},volumeInput(){},volumeCommit(value){return commands.setVolume(value)},
   signalPath(track,isCurrent){return {nodes:nativeSignalPath(track,isCurrent?store.native.runtime:null),qualityPanel:false,transfer:null}},toast(){return store.error},
   get presentation(){return {preparation:'',notice:null}},
-  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:nativeOutputStatus(rt),title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—',refreshLabel:'刷新 Native 状态',refreshPending:false,refresh:connection.refresh}},
+  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:nativeOutputStatus(rt),title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—',refreshLabel:'刷新 Native 状态',refreshPending:false,refresh:connection.refreshDiagnostics}},
   events(onListening){return {'native.state':{receive:connection.state,snapshot:true},'native.position':{receive:connection.position,snapshot:true},'native.listening':{receive:onListening,snapshot:false}}},connected:connection.connected,disconnected:connection.disconnected
  }
 }

@@ -13,8 +13,8 @@ export async function probeOutput(env=globalThis){
  finally{if(context)try{await context.close()}catch{}}
 }
 
-// One browser-session cache, independent of the Signal Path view. Only the
-// playback startup path may call prepare(); a cache hit never delays play().
+// One browser-session cache. Only a diagnostic view/explicit refresh calls
+// prepare(); playback never waits for this context or its close.
 export function createOutputDiagnostics(env=globalThis){
  let result=null,fresh=false,attempted=false,generation=0,pending=null
  function invalidate(){generation++;fresh=false}

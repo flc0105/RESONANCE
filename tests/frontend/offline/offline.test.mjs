@@ -45,6 +45,12 @@ test('range is default: no complete file fetch or IndexedDB access',async()=>{
  globalThis.fetch=async()=>{calls++;throw Error('unexpected')}
  try{const audio=new EventTarget();const cache=temporaryCache(observation(audio));cache.start({url:'/api/stream/a'},()=>assert.fail('unexpected fallback'));audio.dispatchEvent(new Event('waiting'));audio.dispatchEvent(new Event('error'));cache.destroy();await wait(5);assert.equal(calls,0);assert.equal(dbOpened,0)}finally{globalThis.fetch=previous}
 })
+test('offline track fidelity describes downloaded stream, not the original source',()=>{
+ const source={...meta.track,lossless:true};
+ assert.equal(localTrack({...meta,track:source,stream:{...meta.stream,lossless:false}}).lossless,false)
+ assert.equal(localTrack({...meta,track:source,stream:{...meta.stream,lossless:true}}).lossless,true)
+ assert.equal(localTrack({...meta,track:source,stream:{...meta.stream,lossless:undefined}}).lossless,null)
+})
 test('download stores metadata without audio reads in list, local provider returns actual specs and original source, cover and dual-line lyrics',async()=>{
  memory.clear();access(true);await save(meta,audioBlob,picture,lyrics);reads.length=0;assert.deepEqual(await list(),[meta]);assert.deepEqual(reads,[['tracks','all']]);reads.length=0;assert.deepEqual(await listIds(),['a']);assert.deepEqual(reads,[['tracks','keys']]);assert.equal(localTrack(meta).rate,44100);assert.equal(localTrack(meta).available,1)
  setOffline(true);assert.deepEqual(await localLyrics('a'),lyrics);assert.deepEqual((await localDetails('a')).tags,meta.track.tags)

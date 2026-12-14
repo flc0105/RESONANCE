@@ -69,7 +69,8 @@ let lyricLayoutMedia
 function lyricLayoutChanged(event){isMobileLyrics.value=event.matches;if(mode.value==='lyrics')nextTick(()=>{if(panel.value)panel.value.scrollTop=0;scroller.value?.resetScroll();scroller.value?.scroll()})}
 onMounted(()=>{lyricLayoutMedia=matchMedia('(max-width:740px)');lyricLayoutMedia.addEventListener('change',lyricLayoutChanged)})
 onUnmounted(()=>{++serial;lyricLayoutMedia?.removeEventListener('change',lyricLayoutChanged)})
-const tabs=[['/now-playing','封面',Disc3],['/lyrics','同步歌词',MicVocal],['/credits','Track Credits',ContactRound],['/info','曲目信息',Info],['/signal','Signal Path',AudioLines]];const fields=computed(()=>trackInfoFields(t.value,l.counts[t.value?.id]||0));const diagnostic=computed(()=>p.signalPath(t.value,isCurrent.value));const signalIcons={SOURCE:FileAudio,SERVER:Server,LOCAL:Server,STREAM:Wifi,BROWSER:Globe,DECODER:Cpu,NATIVE:AudioWaveform,OUTPUT:Headphones,volume:Volume2,conversion:AudioWaveform}
+const tabs=[['/now-playing','封面',Disc3],['/lyrics','同步歌词',MicVocal],['/credits','Track Credits',ContactRound],['/info','曲目信息',Info],['/signal','Signal Path',AudioLines]];const fields=computed(()=>trackInfoFields(t.value,l.counts[t.value?.id]||0));const diagnostic=computed(()=>mode.value==='signal'?p.signalPath(t.value,isCurrent.value):{nodes:[],qualityPanel:false,transfer:null});
+watch([mode,isCurrent,()=>p.playbackTarget],([view,current])=>{if(view==='signal'&&current)p.observeSignalPath()},{immediate:true});const signalIcons={SOURCE:FileAudio,SERVER:Server,LOCAL:Server,STREAM:Wifi,BROWSER:Globe,DECODER:Cpu,NATIVE:AudioWaveform,OUTPUT:Headphones,volume:Volume2,conversion:AudioWaveform}
 const steps=computed(()=>diagnostic.value.nodes.map(step=>[signalIcons[step.icon||step.label],step.label,step.title,step.detail,step.tone]));
 
 function composerLink(name){return !offline&&details.value?.id===target.value?details.value.composer_links?.find(link=>link.text===name)?.id:null}

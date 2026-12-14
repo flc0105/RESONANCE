@@ -1,11 +1,40 @@
-import codecs from '../../../../contracts/audio-codecs.json' with {type:'json'}
 import {streamLabel,fileSize} from './stream-quality.js'
+import representation from '../../../../contracts/audio-representation.json' with {type:'json'}
 
 // Shared, presentation-only audio specification and source classification.
 export const knownNumber=value=>Number(value)>0&&Number.isFinite(Number(value))
 export const codec=s=>{const name=(s?.codec||'').toUpperCase();return name==='UNKNOWN'?'':name}
-export const isLossySource=s=>codecs.lossy.includes(codec(s))
-export const isLosslessSource=s=>codecs.lossless.includes(codec(s))||codecs.losslessPrefixes.some(prefix=>codec(s).startsWith(prefix))
+export function sourceLossless(s){
+ if(typeof s?.lossless==='boolean')return s.lossless
+ const name=codec(s)
+ if(representation.integerCodecs.includes(name)||representation.floatCodecs.includes(name))return true
+ if(representation.lossyCodecs.includes(name))return false
+ return null
+}
+export const isLossySource=s=>sourceLossless(s)===false
+export const isLosslessSource=s=>sourceLossless(s)===true
+export function sampleFormat(name){
+ if(typeof name!=='string')return null
+ const base=name.endsWith('p')?name.slice(0,-1):name
+ const key=base==='float'?'flt':base==='double'?'dbl':base
+ if(!Object.hasOwn(representation.sampleFormats,key))return null
+ const [bits,float]=representation.sampleFormats[key]
+ return {bits,float,precision:float?representation.floatPrecision[bits]:bits}
+}
+export function sourceSample(s){
+ if(s?.sample&&typeof s.sample.float==='boolean')return s.sample
+ if(s?.sample_fmt)return sampleFormat(s.sample_fmt)
+ const name=codec(s)
+ if(representation.integerCodecs.includes(name))return {float:false}
+ if(representation.floatCodecs.includes(name))return {float:true}
+ return null
+}
+export function sourcePrecision(s){
+ if(Number.isFinite(s?.precision)&&s.precision>0)return s.precision
+ if(!Number.isInteger(s?.bits)||s.bits<=0)return null
+ const sample=sourceSample(s)
+ return sample?.float===true?representation.floatPrecision[s.bits]??null:sample?.float===false?s.bits:null
+}
 export const join=parts=>parts.filter(Boolean).join(' · ')
 export const kbps=value=>knownNumber(value)?`${Math.round(value/1000)} kbps`:''
 export const khz=value=>knownNumber(value)?`${value/1000} kHz`:''

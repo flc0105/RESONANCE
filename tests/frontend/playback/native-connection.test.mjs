@@ -137,3 +137,8 @@ test('real Pinia/Vue public player consumers share a connection and dispatch pla
   requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await task;await nextTick();assert.equal(child.playing,true);assert.deepEqual(seen,['a']);assert.equal(timers.size,0);assert.ok(isReadonly(child.queue));assert.ok(isReadonly(child.current));assert.ok(isReadonly(child.queueView));child.queue.push({id:'forbidden'});child.current.id='forbidden';assert.equal(child.queue.length,1);assert.equal(child.current.id,'a')
  }finally{stop();root.disposeMode();disposePinia(pinia)}
 })
+
+test('optional diagnostic refresh failure never sets playback error or stops playback',async()=>{
+ const {store,connection:c,requests}=fixture();c.attach();c.seed(snapshot('one',1,{playing:true}));const read=c.refreshDiagnostics();requests[0].reject(Error('optional read failed'));assert.equal(await read,null);assert.equal(store.error,'');assert.equal(store.playing,true)
+ const core=c.refresh();requests[1].reject(Error('core read failed'));await core;assert.equal(store.error,'core read failed');c.detach()
+})

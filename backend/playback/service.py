@@ -8,7 +8,8 @@ import uuid
 import logging
 from pathlib import Path
 from backend.core.json_store import atomic_json
-from backend.playback.devices import Devices, executable, fourcc
+from backend.playback.devices import Devices, executable
+from backend.playback.audio_path import negotiate, matches_target
 from backend.playback.mpv import Mpv, MpvError
 from backend.playback.listening import NativeListening
 
@@ -27,42 +28,6 @@ def boolean(value):
     return value
 
 
-_AUDIO_CODECS = json.loads((Path(__file__).resolve().parents[2] / 'contracts/audio-codecs.json').read_text(encoding='utf-8'))
-
-
-def bit_perfect(track, facts, hardware, exclusive, pid):
-    """Known losses take precedence over missing evidence; shared output is unverified."""
-    track, facts, hardware = track or {}, facts or {}, hardware or {}
-    codec = str(track.get('codec','')).upper()
-    if codec in _AUDIO_CODECS['lossy'] or hardware.get('transport') in {fourcc('blue'), fourcc('blea')}:
-        return False
-    gain = {'volume':100,'mute':False,'speed':1,'audio-speed-correction':1}
-    if any(facts.get(k) is not None and facts[k] != expected for k,expected in gain.items()):
-        return False
-    src, out, phys = (facts.get('audio-params') or {}, facts.get('audio-out-params') or {}, hardware.get('physical') or {})
-    def known(value):
-        return type(value) in (int,float) and math.isfinite(value) and value > 0
-    rates = [track.get('rate'),src.get('samplerate'),out.get('samplerate'),hardware.get('rate'),phys.get('rate')]
-    channels = [track.get('channels'),src.get('channel-count'),out.get('channel-count'),phys.get('channels')]
-    def differs(values):
-        return len({value for value in values if known(value)}) > 1
-    if differs(rates) or differs(channels) or (src.get('channels') and out.get('channels') and src['channels'] != out['channels']):
-        return False
-    lossless = codec in _AUDIO_CODECS['lossless'] or any(codec.startswith(p) for p in _AUDIO_CODECS['losslessPrefixes'])
-    bits = track.get('bits')
-    def precision(params):
-        return {'u8':8,'s16':16,'s32':32,'float':24,'double':53}.get((params.get('format') or '').rstrip('p'))
-    capacity = phys.get('bits') if phys.get('pcm') and type(phys.get('float')) is bool else None
-    if known(capacity) and phys['float']:
-        capacity = min(24,capacity)
-    precisions = [precision(src),precision(out),capacity]
-    if lossless and known(bits) and any(known(p) and p < bits for p in precisions):
-        return False
-    if not exclusive or not pid or hardware.get('hog_pid') != pid or not phys.get('pcm') or hardware.get('transport') not in {fourcc('usb '),fourcc('bltn')}:
-        return None
-    if not lossless or not known(bits) or not all(known(v) for v in rates+channels+precisions) or not src.get('channels') or not out.get('channels') or any(facts.get(k) is None for k in gain):
-        return None
-    return True
 
 
 class NativePlayback:
@@ -84,6 +49,8 @@ class NativePlayback:
         self.playing = False
         self.error = ''
         self.runtime = None
+        self.source_spec = None
+        self.output_target = None
         self.epoch = str(uuid.uuid4())
         self.revision = 0
         self.queue_revision = 0
@@ -185,6 +152,8 @@ class NativePlayback:
         self.listening.stop()
         self.engine.close()
         self.runtime = None
+        self.source_spec = None
+        self.output_target = None
 
     def fail(self, error):
         self.halt()
@@ -192,9 +161,11 @@ class NativePlayback:
         self.save()
         self.publish()
 
-    def safe_hardware(self):
+    def safe_hardware(self, include_formats=False):
         device = self.settings['device']
-        hardware = self.devices.state(device) if isinstance(device,str) and device.startswith('coreaudio/') and device.split('/',1)[1] else None
+        hardware = None
+        if isinstance(device,str) and device.startswith('coreaudio/') and device.split('/',1)[1]:
+            hardware = self.devices.state(device, include_formats=True) if include_formats else self.devices.state(device)
         if not hardware or not hardware.get('alive'):
             raise MpvError('指定音频设备已断开或不可用')
         if self.settings['exclusive'] and self.engine.pid and hardware.get('hog_pid')!=self.engine.pid:
@@ -214,9 +185,18 @@ class NativePlayback:
             path = self.library_settings.path(track)
             if not path.is_file():
                 raise MpvError('曲目文件不可用')
-            self.safe_hardware()
-            self.engine.start(path,self.settings['device'],self.settings['exclusive'],self.volume,self.position,self.settings['mpvPath'])
-            self.safe_hardware()
+            # Only indexed facts are needed for the existing anti-downmix guard.
+            self.source_spec = {key:track.get(key) for key in ('codec','bits','rate','channels','bitrate','size','lossless','precision','layout','sample','sample_fmt','channel_layout') if key in track}
+            hw = self.safe_hardware(include_formats=self.settings['exclusive'])
+            self.output_target = negotiate(self.source_spec, hw.get('formats')) if self.settings['exclusive'] else None
+            args = (path,self.settings['device'],self.settings['exclusive'],self.volume,self.position,self.settings['mpvPath'])
+            if self.output_target:
+                self.engine.start(*args, output_options=self.output_target['options'])
+            else:
+                self.engine.start(*args)
+            hw = self.safe_hardware()
+            if self.output_target and matches_target(self.output_target, self.engine.read('audio-out-params'), hw) is False:
+                raise MpvError('指定音频设备未协商到目标输出格式')
             self.engine.set('mute',False)
             self.engine.set('pause',False)
             self.playing = True
@@ -331,7 +311,6 @@ class NativePlayback:
                     try:self.engine.set('volume',volume)
                     except (OSError,MpvError) as exc:self.fail(exc);return self.snapshot()
                 if self.runtime:
-                    self.runtime['bitPerfect']=False if volume!=100 else None
                     self.runtime['volume']=None  # refreshed from mpv on the next observation
                 self.settings['volumes'][self.settings['device']]=volume;atomic_json(self.settings_file,self.settings)
             else:raise ValueError('Unknown native playback action')
@@ -372,8 +351,17 @@ class NativePlayback:
                 self.advance(True);self.save();self.publish(True);return
             if facts['idle-active'] or facts['current-ao']!=('coreaudio_exclusive' if self.settings['exclusive'] else 'coreaudio') or facts['audio-device']!=self.settings['device']:
                 raise MpvError('Native 音频输出中断')
+            match = matches_target(self.output_target, facts, hw)
+            if match is False:
+                raise MpvError('指定音频设备输出格式异常变化')
             old_runtime=self.runtime
-            self.runtime={'device':self.settings['device'],'driver':facts['current-ao'],'source':facts['audio-params'],'output':facts['audio-out-params'],'hardware':hw,'exclusive':hw.get('hog_pid')==self.engine.pid,'volume':facts['volume'],'mute':facts['mute'],'bitPerfect':bit_perfect(self.current,facts,hw,self.settings['exclusive'],self.engine.pid)}
+            # Publish observations only. No Signal Path verdict or formatting
+            # runs in the playback lock/error boundary.
+            self.runtime={'device':self.settings['device'],'driver':facts['current-ao'],
+                'source':facts['audio-params'],'output':facts['audio-out-params'],
+                'sourceSpec':self.source_spec,'hardware':hw,'exclusive':bool(self.engine.pid) and hw.get('hog_pid')==self.engine.pid,
+                'volume':facts['volume'],'mute':facts['mute'],'speed':facts['speed'],
+                'speedCorrection':facts['audio-speed-correction'],'targetMatch':match}
             if facts['time-pos'] is not None:self.position=facts['time-pos']
             self.listening.sample(self.position,not facts['pause'] and not facts['paused-for-cache'] and not facts['seeking'])
             if time.monotonic()-self.last_save>=5:self.save()

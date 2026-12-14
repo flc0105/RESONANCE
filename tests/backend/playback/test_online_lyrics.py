@@ -185,7 +185,7 @@ class OnlineLyricsApiTests(unittest.TestCase):
                 self.assertEqual(dispatch('check-update').json['data']['state'],'current')
             local=client.get(path,headers=h).json
             self.assertTrue(any(line.get('translation') for line in local['lines']))
-            toggle='/api/extensions/manage/online-lyrics'
+            toggle='/api/extensions/manage/netease_lyrics'
             self.assertEqual(client.put(toggle,headers=h,json={'enabled':False}).status_code,200)
             self.assertNotIn('netease_lyrics',client.get('/api/extensions',headers=h).json)
             with patch.object(online,'search') as search:

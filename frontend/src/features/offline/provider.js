@@ -3,7 +3,7 @@ import {eligible} from './state.js'
 function authorize(){if(!eligible())throw new Error('请先登录音乐库')}
 export function localTrack(meta){
   const specs=Object.fromEntries(['codec','bits','rate','channels','bitrate','duration','size'].filter(k=>meta.stream[k]!=null).map(k=>[k,meta.stream[k]]))
-  return {...meta.track,...specs,available:1,cover:meta.track.cover?meta.id:null,download_quality:meta.quality}
+  return {...meta.track,...specs,lossless:meta.stream.lossless??null,available:1,cover:meta.track.cover?meta.id:null,download_quality:meta.quality}
 }
 export async function localTracks(){authorize();return (await list()).map(localTrack)}
 export async function localDetails(id){authorize();const meta=await get('tracks',id);if(!meta)throw new Error('本地曲目不存在');return localTrack(meta)}

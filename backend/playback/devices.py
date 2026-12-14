@@ -5,7 +5,9 @@ import platform
 import re
 import shutil
 import subprocess
+import struct
 from pathlib import Path
+from backend.media.audio_formats import precision
 
 
 def executable(configured=''):
@@ -44,6 +46,25 @@ class StreamFormat(C.Structure):
     _fields_ = [('rate', C.c_double), ('format', C.c_uint32), ('flags', C.c_uint32), ('bytes_packet', C.c_uint32), ('frames_packet', C.c_uint32), ('bytes_frame', C.c_uint32), ('channels', C.c_uint32), ('bits', C.c_uint32), ('reserved', C.c_uint32)]
 
 
+class RangedFormat(C.Structure):
+    _fields_ = [('format', StreamFormat), ('rates', RateRange)]
+
+
+def pcm_format(value):
+    if value is None:
+        return None
+    pcm = value.format == fourcc('lpcm')
+    floating = bool(value.flags & 1) if pcm else None
+    # ASBD valid bits and storage width are distinct (e.g. 24-in-32 PCM).
+    divisor = 1 if value.flags & (1 << 5) else value.channels
+    container_bits = value.bytes_frame * 8 // divisor if pcm and divisor and value.bytes_frame * 8 % divisor == 0 else None
+    return {'rate': value.rate, 'bits': value.bits, 'container_bits': container_bits, 'channels': value.channels,
+            'pcm': pcm, 'float': floating, 'precision': precision(value.bits, floating),
+            'format_id': value.format, 'flags': value.flags,
+            'bytes_frame': value.bytes_frame, 'bytes_packet': value.bytes_packet,
+            'frames_packet': value.frames_packet}
+
+
 class CoreAudio:
     def __init__(self):
         self.ca = C.CDLL('/System/Library/Frameworks/CoreAudio.framework/CoreAudio')
@@ -59,14 +80,27 @@ class CoreAudio:
         address = Address(fourcc(selector), fourcc(scope), 0)
         size = C.c_uint32(C.sizeof(kind))
         if array:
-            if self.ca.AudioObjectGetPropertyDataSize(obj, C.byref(address), 0, None, C.byref(size)) or not size.value:
+            if self.ca.AudioObjectGetPropertyDataSize(obj, C.byref(address), 0, None, C.byref(size)) or not size.value or size.value % C.sizeof(kind) or size.value > 1048576:
                 return []
             value = (kind * (size.value // C.sizeof(kind)))()
         else:
             value = kind()
         if self.ca.AudioObjectGetPropertyData(obj, C.byref(address), 0, None, C.byref(size), C.byref(value)):
             return [] if array else None
-        return list(value) if array else value
+        return list(value)[:size.value // C.sizeof(kind)] if array else value
+
+    def preferred_layout(self, obj):
+        raw = bytes(self.read(obj, 'srnd', C.c_uint8, 'outp', True))
+        stereo = self.read(obj, 'dch2', C.c_uint32, 'outp', True)
+        result = {'stereo': stereo if len(stereo) == 2 else None, 'layout': None}
+        # AudioChannelLayout header followed by AudioChannelDescription entries.
+        if len(raw) >= 12:
+            tag, bitmap, count = struct.unpack_from('=III', raw)
+            if count <= (len(raw)-12)//20:
+                descriptions = [struct.unpack_from('=IIfff',raw,12+i*20) for i in range(count)]
+                result['layout'] = {'tag':tag,'bitmap':bitmap,'descriptions':[
+                    {'label':d[0],'flags':d[1],'coordinates':list(d[2:])} for d in descriptions]}
+        return result
 
     def text(self, obj, selector):
         ref = self.read(obj, selector, C.c_void_p)
@@ -78,7 +112,7 @@ class CoreAudio:
         finally:
             self.cf.CFRelease(ref)
 
-    def state(self, device, include_rates=False):
+    def state(self, device, include_rates=False, include_formats=False):
         uid = device.removeprefix('coreaudio/')
         obj = next((x for x in self.read(1, 'dev#', C.c_uint32, array=True) if self.text(x, 'uid ') == uid), None)
         if obj is None:
@@ -86,13 +120,27 @@ class CoreAudio:
         def scalar(selector, kind):
             value = self.read(obj, selector, kind)
             return value.value if value is not None else None
-        streams = self.read(obj, 'stm#', C.c_uint32, 'outp', True)
-        physical = self.read(streams[0], 'pft ', StreamFormat) if len(streams) == 1 else None
-        result = {'name': self.text(obj, 'lnam'), 'rate': scalar('nsrt', C.c_double), 'hog_pid': scalar('oink', C.c_int32), 'transport': scalar('tran', C.c_uint32), 'alive': scalar('livn', C.c_uint32), 'physical': None}
-        if physical is not None:
-            result['physical'] = {'rate': physical.rate, 'bits': physical.bits, 'channels': physical.channels, 'pcm': physical.format == fourcc('lpcm'), 'float': bool(physical.flags & 1)}
+        # Alive and hog ownership are playback facts; all other property
+        # reads are best-effort observations. An unavailable ASBD cannot
+        # certify a target, but must not masquerade as a known mismatch.
+        alive, hog_pid = scalar('livn', C.c_uint32), scalar('oink', C.c_int32)
+        def optional(read, default=None):
+            try:
+                return read()
+            except Exception:
+                return default
+        streams = optional(lambda: self.read(obj, 'stm#', C.c_uint32, 'outp', True), []) or []
+        def stream_format(selector):
+            return optional(lambda: pcm_format(self.read(streams[0], selector, StreamFormat))) if len(streams) == 1 else None
+        result = {'name': optional(lambda: self.text(obj, 'lnam')), 'rate': optional(lambda: scalar('nsrt', C.c_double)),
+                  'hog_pid': hog_pid, 'transport': optional(lambda: scalar('tran', C.c_uint32)), 'alive': alive,
+                  'physical': stream_format('pft '), 'virtual': stream_format('sfmt'),
+                  'preferred_layout': optional(lambda: self.preferred_layout(obj))}
+        if include_formats:
+            result['formats'] = optional(lambda: [dict(pcm_format(r.format), min_rate=r.rates.minimum, max_rate=r.rates.maximum)
+                                 for r in self.read(streams[0], 'pfta', RangedFormat, array=True)], []) if len(streams) == 1 else []
         if include_rates:
-            result['rates'] = [{'min': r.minimum, 'max': r.maximum} for r in self.read(obj, 'nsr#', RateRange, array=True)]
+            result['rates'] = optional(lambda: [{'min': r.minimum, 'max': r.maximum} for r in self.read(obj, 'nsr#', RateRange, array=True)], [])
         return result
 
 
@@ -100,10 +148,10 @@ class Devices:
     def __init__(self):
         self.core = None
 
-    def state(self, device, include_rates=False):
+    def state(self, device, include_rates=False, include_formats=False):
         if self.core is None:
             self.core = CoreAudio()
-        return self.core.state(device, include_rates)
+        return self.core.state(device, include_rates, include_formats)
 
     def capabilities(self, mpv_path=''):
         binary = executable(mpv_path)

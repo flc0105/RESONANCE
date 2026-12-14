@@ -2,7 +2,7 @@ import {FADE_MS} from './playback-fade.js'
 
 // One resource lifetime per player: selection invalidation and attachment identity
 // are shared with transport controls, not persisted with the queue.
-export function createResourceLifecycle({audio,fade,getSource,getView,stopListening,updateBrowser,detectOutput,media,resume,onPrefetch}){
+export function createResourceLifecycle({audio,fade,getSource,getView,stopListening,updateBrowser,media,resume,onPrefetch}){
  const resourceState={generation:0,attachment:0,pendingSeek:null,preparing:false,wantPlay:false}
  function releaseResource(resource){const source=getSource();source?.cancel?.();source?.release?.(resource)}
  async function loadResource(at,play,fadeIn=false){
@@ -25,6 +25,6 @@ export function createResourceLifecycle({audio,fade,getSource,getView,stopListen
    }catch(e){if(!active())return;resourceState.preparing=false;resourceState.pendingSeek=null;view.loading=false;view.playing=false;view.preparation='';view.error=e.message||'音频准备失败';view.resourceError={message:view.error,code:e.code}}
  }
  // All audio resources use the same attachment and playback lifecycle.
- async function attachResource(data,at,play,fadeIn=false){const view=getView();resourceState.attachment++;stopListening();resourceState.preparing=true;audio.pause();fade.cancel();view.resource=data;view.position=at;resourceState.pendingSeek=at>0?at:null;resourceState.wantPlay=play;view.playing=false;view.error='';view.resourceError=null;view.browser.waiting=false;view.browser.playError=false;view.loading=true;view.preparation='';resourceState.preparing=false;audio.src=data.url;audio.load();updateBrowser();detectOutput();media();if(resourceState.wantPlay)await resume(fadeIn,FADE_MS.switchIn);else view.loading=false}
+ async function attachResource(data,at,play,fadeIn=false){const view=getView();resourceState.attachment++;stopListening();resourceState.preparing=true;audio.pause();fade.cancel();view.resource=data;view.position=at;resourceState.pendingSeek=at>0?at:null;resourceState.wantPlay=play;view.playing=false;view.error='';view.resourceError=null;view.browser.waiting=false;view.browser.playError=false;view.loading=true;view.preparation='';resourceState.preparing=false;audio.src=data.url;audio.load();updateBrowser();media();if(resourceState.wantPlay)await resume(fadeIn,FADE_MS.switchIn);else view.loading=false}
  return {state:resourceState,loadResource,release:releaseResource}
 }

@@ -24,10 +24,11 @@ export function createBrowserController(pinia,offline){
   clear(){if(store?._initialized){store.clearSession();store.disposeMode()}else playbackPersistence(browserStorage(),offline?'.offline':'').clear();store?.$reset()},
   refreshPreferences(){return get().loadStreamingSettings()},
   seekInput(value){return get().seek(value)},seekCommit(){},volumeInput(value){return get().setVolume(value)},volumeCommit(){},
+  observeSignalPath(){return get().observeOutput()},
   signalPath(track,isCurrent){const s=get();return {nodes:describeSignalPath({track,resource:isCurrent?s.resource:null,player:s,isCurrent,offline}),qualityPanel:true,transfer:isCurrent?transfer(s.resource):null}},
   toast(signal){const s=get();return signal?describeSignalToast(s,offline):s.error},
   get presentation(){const s=get();return {preparation:s.preparation,notice:s.resourceError?{message:s.resourceError.message,code:s.resourceError.code}:null}},
-  get output(){const s=get(),label=streamLabel(s.resource?.stream);return {label,status:'',title:'',sidebarTitle:s.preparation||(s.resource?.transport==='temporary'?'Playback Cache':s.resource?.mode==='transcoded'?'Transcoded · Cached':s.resource?.reason||'未播放'),sidebarDetail:label,refreshLabel:'刷新输出设备 · 下次播放前刷新',refreshPending:s.outputProbePending,refresh:()=>s.refreshOutput()}},
+  get output(){const s=get(),label=streamLabel(s.resource?.stream);return {label,status:'',title:'',sidebarTitle:s.preparation||(s.resource?.transport==='temporary'?'Playback Cache':s.resource?.mode==='transcoded'?'Transcoded · Cached':s.resource?.reason||'未播放'),sidebarDetail:label,refreshLabel:'刷新输出设备',refreshPending:s.outputProbePending,refresh:()=>s.refreshOutput()}},
   get qualityControl(){const s=get();return {id:s.qualityId,override:s.qualityOverride,capabilities:{...s.capabilities},streamLabel:streamLabel(s.resource?.stream),streamSize:s.resource?.stream?fileSize(s.resource.stream.size):null,preparation:s.preparation,errorMessage:s.resourceError?.message||'',select:value=>s.setQuality(value)}},
   get fadeControl(){return {enabled:get().fadeEnabled,set:value=>get().setFadeEnabled(value)}}
  }

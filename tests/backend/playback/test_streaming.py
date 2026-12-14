@@ -39,10 +39,42 @@ class StreamingTests(unittest.TestCase):
         self.service.close();self.service=Streaming(self.lib.data, self.lib.tracks, self.lib.settings);self.addCleanup(self.service.close)
         self.assertTrue(self.service.prepare(self.track['id'],'aac256')['cache_hit']);self.service.leases.clear();self.assertEqual(self.service.stats(clear=True)['files'],0)
     def test_no_upsampling_and_lossy_flac_passthrough(self):
-        spec=dict(codec='FLAC',bits=16,rate=44100,channels=2,bitrate=700000)
+        spec=dict(codec='FLAC',lossless=True,bits=16,rate=44100,channels=2,bitrate=700000)
         for q in ('flac96','flac48','flac44'):self.assertIsNone(plan(spec,q,self.file)[0])
-        spec.update(codec='AAC',profile='LC',bitrate=128000)
+        spec.update(codec='AAC',lossless=False,profile='LC',bitrate=128000)
         self.assertIsNone(plan(spec,'flac96',Path('test.m4a'))[0]);self.assertIsNone(plan(spec,'aac256',Path('test.m4a'))[0])
+    def test_flac_transcodes_when_auxiliary_diagnostics_unavailable(self):
+        from unittest.mock import patch
+        from backend.media.audio_formats import _probe_audio
+        _probe_audio.cache_clear()
+        self.addCleanup(_probe_audio.cache_clear)
+        sha=hashlib.sha256(self.file.read_bytes()).digest()
+        with patch('backend.media.audio_formats._capability_output',side_effect=AssertionError('no capability query for FLAC/AAC')):
+            for profile in ('original','flac96'):
+                r=self.service.prepare(self.track['id'],profile)
+                self.assertEqual(r['mode'],'direct')
+                self.assertIs(r['source']['lossless'],True)
+                self.assertEqual(r['stream']['rate'],96000)
+            for profile,rate,bits in (('flac48',48000,24),('flac44',44100,16)):
+                r=self.wait(self.service.prepare(self.track['id'],profile))
+                self.assertEqual(r['mode'],'transcoded')
+                self.assertEqual((r['stream']['codec'],r['stream']['rate'],r['stream']['bits'],r['stream']['lossless']),('FLAC',rate,bits,True))
+                self.assertTrue(self.service.prepare(self.track['id'],profile)['cache_hit'])
+            r=self.wait(self.service.prepare(self.track['id'],'aac128'))
+            self.assertEqual(r['mode'],'transcoded')
+            self.assertEqual(r['stream']['codec'],'AAC')
+        self.assertEqual(hashlib.sha256(self.file.read_bytes()).digest(),sha)
+
+    def test_original_scan_and_library_projection_do_not_probe_for_diagnostics(self):
+        from unittest.mock import patch
+        # FLAC's existing Mutagen metadata suffices, even on a new scan.
+        with patch('backend.media.audio_formats._probe_audio',side_effect=AssertionError('unexpected file probe')), patch('backend.media.audio_formats._capability_output',side_effect=AssertionError('unexpected table query')):
+            self.lib.scanner.scan(force=True)
+            item=self.lib.tracks.track(self.track['id'])
+            self.assertEqual(item['codec'],'FLAC')
+            r=self.service.prepare(item['id'],'original')
+            self.assertEqual((r['mode'],r['stream']['basis'],r['stream']['rate']),('direct','library-index',96000))
+
     def test_prefetch_dedup(self):
         a=self.service.prepare(self.track['id'],'aac128',False);b=self.service.prepare(self.track['id'],'aac128');self.assertEqual(a['key'],b['key']);self.wait(b);self.assertEqual(self.service.stats()['files'],1)
     def test_original_without_ffmpeg(self):

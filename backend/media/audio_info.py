@@ -5,7 +5,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import TypedDict
 from mutagen.flac import FLAC
-from mutagen.mp4 import MP4
+from backend.media.audio_formats import probe_audio
+import subprocess
 
 
 def _tag_key(value):
@@ -74,7 +75,15 @@ def read_audio(a, p, size):
                     val='/'.join(map(str,val)) if isinstance(val,tuple) else str(val)
                     raw.append([str(k),val]); fields.setdefault(_tag_key(aliases.get(k,k)),[]).append(val)
     info=a.info; bits=int(getattr(info,'bits_per_sample',0) or 0); rate=int(getattr(info,'sample_rate',0) or 0)
-    codec='FLAC' if isinstance(a,FLAC) else ('ALAC' if 'alac' in str(getattr(info,'codec','')).lower() else 'AAC') if isinstance(a,MP4) else p.suffix[1:].upper()
+    # Mutagen's actual FLAC parser identifies the stream even without FFprobe.
+    # No extension- or tag-name-based codec inference.
+    codec='FLAC' if isinstance(a, FLAC) else ''
+    try:
+        spec=None if isinstance(a, FLAC) else probe_audio(p)
+        if spec:
+            codec,bits,rate=spec['codec'],spec['bits'],spec['rate']
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        spec=None
     duration=float(getattr(info,'length',0) or 0); bitrate=int(getattr(info,'bitrate',0) or (size*8/duration if duration else 0))
     def get(*keys, default=''):
         return first_value(fields, *keys, default=default)
@@ -82,5 +91,5 @@ def read_audio(a, p, size):
                      artist=' / '.join(fields.get('artist', [])) or 'Unknown Artist',
                      date=get('date','year','originaldate'),disc=number(get('discnumber','disc')),
                      track=number(get('tracknumber','track')),duration=duration,codec=codec,bits=bits,
-                     rate=rate,channels=int(getattr(info,'channels',0) or 0),bitrate=bitrate,
+                     rate=rate,channels=spec['channels'] if spec else int(getattr(info,'channels',0) or 0),bitrate=spec['bitrate'] if spec else bitrate,
                      tags=json.dumps(raw,ensure_ascii=False)))

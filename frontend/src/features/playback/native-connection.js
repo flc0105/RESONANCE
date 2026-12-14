@@ -12,22 +12,23 @@ export function createNativeConnection(store,request,{interval=setInterval,clear
  }
  // A reconnect or a newly observed epoch may need a fresh read rather than
  // an older in-flight fallback request. Superseded reads cannot mutate state.
- function readState(force=false,hint=null){
+ function readState(force=false,hint=null,quiet=false){
   const s=session;if(!s)return Promise.resolve(null)
-  if(s.read&&!force)return s.read.promise
+  if(s.read&&!force){if(!quiet)s.read.quiet=false;return s.read.promise}
   s.read?.abort.abort()
-  const read={abort:new AbortController(),hint,promise:null},epoch=store.epoch;s.read=read;s.latestRead=read
+  const read={abort:new AbortController(),hint,promise:null,quiet},epoch=store.epoch;s.read=read;s.latestRead=read
   read.promise=(async()=>{
    try{
     const value=await request('/state','GET',undefined,read.abort.signal)
     if(session===s&&s.read===read&&accept(value,epoch))return value
     return null
-   }catch(e){if(session===s&&s.read===read&&!read.abort.signal.aborted)store.error=e.message;return null}
+   }catch(e){if(session===s&&s.read===read&&!read.abort.signal.aborted&&!read.quiet)store.error=e.message;return null}
    finally{if(s.read===read)s.read=null}
   })()
   return read.promise
  }
  function refresh(){return readState()}
+ function refreshDiagnostics(){return readState(false,null,true)}
  // Entry and configuration commits require the latest completed read, including
  // a read superseded by an SSE epoch change or reconnect during initialization.
  async function synchronize(force=false){
@@ -63,7 +64,7 @@ export function createNativeConnection(store,request,{interval=setInterval,clear
   }
   const task=s.tail.then(run);s.tail=task;return task
  }
- return {attach,detach,refresh,synchronize,command,connected,disconnected,seed(value){return accept(value)},state(value){
+ return {attach,detach,refresh,refreshDiagnostics,synchronize,command,connected,disconnected,seed(value){return accept(value)},state(value){
   if(!session||!value?.epoch)return
   if(store.epoch&&value.epoch!==store.epoch){if(!store.hasRetiredEpoch(value.epoch)&&session.read?.hint!==value.epoch)readState(true,value.epoch);return}
   accept(value)

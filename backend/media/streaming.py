@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import threading
 import time
+from backend.media.audio_formats import probe_audio, known_codec_lossless, source_lossless
 
 PROFILES = {
     'original': ('Original', None, None, None),
@@ -23,7 +24,6 @@ PROFILES = {
 }
 POLICY = 1
 KEY = re.compile(r'[0-9a-f]{64}\Z')
-LOSSLESS = {'flac', 'alac', 'wavpack', 'ape', 'tta'}
 
 def settings(value=None):
     v = value or {}
@@ -43,23 +43,11 @@ def fingerprint(path):
     s=path.stat(); return [s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns]
 
 def indexed_spec(t,path):
-    return {**{k:t.get(k) for k in ('codec','bits','rate','channels','bitrate','duration')}, 'size':path.stat().st_size,'mime':mime(t['codec'],path),'basis':'library-index'}
+    return {**{k:t.get(k) for k in ('codec','bits','rate','channels','bitrate','duration','lossless')}, 'size':path.stat().st_size,'mime':mime(t['codec'],path),'basis':'library-index'}
 
 def probe(path):
-    exe=shutil.which('ffprobe')
-    if not exe: raise RuntimeError('FFprobe 未安装')
-    result=subprocess.run([exe,'-v','error','-select_streams','a:0','-show_streams','-show_format','-of','json',str(path)],capture_output=True,timeout=30,check=True)
-    raw=json.loads(result.stdout); a=raw['streams'][0]; f=raw['format']
-    def integer(*vals):
-        for v in vals:
-            try:
-                n=int(v)
-                if n>0:return n
-            except (ValueError,TypeError): pass
-        return 0
-    duration=float(a.get('duration') or f.get('duration') or 0)
-    size=path.stat().st_size; codec=a['codec_name']; bits=integer(a.get('bits_per_raw_sample'),a.get('bits_per_sample'))
-    return dict(codec=codec.upper(), codec_id=codec, profile=a.get('profile',''),bits=bits,rate=integer(a.get('sample_rate')),channels=integer(a.get('channels')),bitrate=integer(a.get('bit_rate'), round(size*8/duration) if duration>0 else 0),duration=duration,size=size,mime=mime(codec.upper(),path),basis='ffprobe')
+    spec=probe_audio(path)
+    return dict(spec,lossless=known_codec_lossless(spec['codec_id']),mime=mime(spec['codec'],path),basis='ffprobe')
 
 def plan(spec,profile,path):
     _,bits,rate,bitrate=PROFILES[profile]; codec=spec.get('codec_id',spec['codec'].lower()); sr=spec['rate']; b=spec['bits']; channels=spec['channels']
@@ -72,8 +60,13 @@ def plan(spec,profile,path):
         allowed=[r for r in (96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350) if r<=min(sr,48000)]
         if not allowed:raise ValueError('音源采样率超出 AAC 编码支持范围')
         return ['-c:a','aac','-profile:a','aac_low','-b:a',str(bitrate),'-ar',str(allowed[0]),'-ac',str(min(channels,2)),'-movflags','+faststart','-f','mp4'],'AAC-LC Encoding'
-    if codec not in LOSSLESS and not codec.startswith('pcm_'):
+    # This is a transcode policy, independent of the Signal Path verdict.
+    lossless = source_lossless(codec)
+    spec['lossless'] = lossless
+    if lossless is False:
         return None,'有损音源保留原编码 · 不转换为 FLAC'
+    if lossless is not True:
+        return None,'无法确认音源无损性质 · 保留原编码'
     if not b:raise ValueError('无法确认无损音源位深')
     if b<=bits and sr<=rate and codec=='flac':return None,'FLAC 原规格已在上限内 · Direct Play'
     target_bits=min(b,bits); target_rate=min(sr,rate)
@@ -142,9 +135,6 @@ class Streaming:
         p=self.settings.path(t); fp=fingerprint(p)
         if profile=='original':
             spec=indexed_spec(t,p)
-            if shutil.which('ffprobe'):
-                try:spec=probe(p)
-                except (OSError,ValueError,KeyError,IndexError,subprocess.SubprocessError):pass
             return self.direct(t,p,profile,spec,'Original · Direct Play')
         if not all(self.capabilities()[k] for k in ('ffmpeg','ffprobe')):raise ValueError('请安装 FFmpeg 和 FFprobe 后再使用转码音质')
         # Probe original format before choosing a cap, not from filename or requested profile.

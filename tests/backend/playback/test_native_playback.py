@@ -4,7 +4,7 @@ import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from backend.playback.service import NativePlayback, bit_perfect
+from backend.playback.service import NativePlayback
 from backend.playback.devices import fourcc, executable, Devices as CoreAudioDevices
 from backend.playback.mpv import Mpv, MpvError
 
@@ -12,7 +12,7 @@ DAC='coreaudio/DAC'
 OTHER='coreaudio/other'
 class Tracks:
     def track(self,tid):
-        return dict(id=tid,available=1,duration=60,rate=96000,bits=24,channels=2,codec='FLAC')
+        return dict(id=tid,available=1,duration=60,rate=96000,bits=24,channels=2,codec='FLAC',lossless=True,precision=24,layout=['FL','FR'])
 class Library:
     def __init__(self,path):self.file=path
     def path(self,t):return self.file
@@ -36,7 +36,7 @@ class Devices:
         path=mpv_path or '/default/bin/mpv'
         if path=='/missing/mpv':return {'available':False,'error':'missing','devices':[],'exclusive':False,'mpvPath':''}
         return {'available':True,'exclusive':True,'devices':[{'id':DAC},{'id':OTHER}],'mpvPath':path,'error':''}
-    def state(self,device):return {'alive':self.alive,'hog_pid':self.engine.pid if self.lock else -1} if device in (DAC,OTHER) else None
+    def state(self,device,include_formats=False):return {'alive':self.alive,'hog_pid':self.engine.pid if self.lock else -1} if device in (DAC,OTHER) else None
 class NativeTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name);self.file=self.root/'song';self.file.touch();self.engine=Engine();self.devices=Devices(self.engine);self.events=Events();self.s=self.make();self.addCleanup(self.s.close)
@@ -59,6 +59,49 @@ class NativeTests(unittest.TestCase):
         self.config();self.play();self.cmd('volume',volume=.7);self.assertEqual(self.engine.props['volume'],70);self.config(OTHER);self.assertFalse(self.s.playing);self.assertEqual(self.s.volume,20);self.config();self.assertEqual(self.s.volume,70)
     def test_lock_required_before_unmute(self):
         self.config();self.devices.lock=False;self.play();self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid);self.assertTrue(self.engine.props['mute']);self.assertTrue(self.s.error)
+    def test_format_negotiation_before_unmute(self):
+        self.config()
+        mono={'pcm':True,'float':False,'rate':16000,'bits':16,'precision':16,'channels':1}
+        stereo={'pcm':True,'float':True,'rate':44100,'bits':32,'precision':24,'channels':2}
+        def state(device,include_formats=False):
+            return {'alive':True,'hog_pid':self.engine.pid,'physical':self.physical,'virtual':self.physical,
+                    'rate':self.physical['rate'],'transport':fourcc('bltn'),
+                    'formats':[mono,stereo] if include_formats else []}
+        start=self.engine.start
+        def output_start(*args, output_options=()):
+            start(*args)
+            self.engine.props['audio-out-params']={'samplerate':self.physical['rate'],'channel-count':self.physical['channels'],'format':self.sample_name}
+            self.assertEqual(output_options,('--audio-format=float','--audio-samplerate=44100'))
+        self.engine.start=output_start
+        self.devices.state=state
+        self.physical=mono
+        self.sample_name='float'
+        with patch('backend.media.audio_formats._probe_audio',side_effect=AssertionError('Native must not probe')):
+            self.play()
+            self.assertFalse(self.s.playing);self.assertTrue(self.engine.props['mute']);self.assertIsNone(self.engine.pid)
+            self.assertIn('目标输出格式',self.s.error)
+            self.physical=stereo
+            self.play()
+            self.assertTrue(self.s.playing);self.assertFalse(self.engine.props['mute'])
+            # Incomplete format evidence permits playback, but never certifies it.
+            self.sample_name='unrecognized'
+            self.play()
+            self.assertTrue(self.s.playing);self.assertFalse(self.engine.props['mute'])
+            self.engine.props.update({'current-ao':'coreaudio_exclusive','audio-device':DAC,
+                'audio-params':{'samplerate':44100,'channel-count':2,'channels':'stereo','format':'s16'},
+                'volume':100,'speed':1,'audio-speed-correction':1})
+            self.engine.props['audio-out-params']['channels']='stereo'
+            self.s.poll()
+            self.assertTrue(self.s.playing);self.assertIsNone(self.s.runtime['targetMatch'])
+            self.engine.props['audio-out-params']['format']='float'
+            self.s.poll()
+            self.assertTrue(self.s.playing);self.assertIs(self.s.runtime['targetMatch'],True)
+            self.engine.props['audio-out-params']['format']='unrecognized'
+            self.physical=mono
+            with self.assertLogs('backend.playback.service',level='ERROR'):self.s.poll()
+            self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid)
+            self.assertIn('输出格式异常变化',self.s.error)
+
     def test_unavailable_device(self):
         self.config();self.devices.alive=False;self.play();self.assertFalse(self.s.playing);self.assertFalse(self.engine.calls)
     def test_queue_revision(self):
@@ -153,32 +196,22 @@ class NativeTests(unittest.TestCase):
             caps=d.capabilities(path)
         resolve.assert_called_once_with(path);self.assertTrue(caps['available']);self.assertTrue(caps['exclusive']);self.assertEqual(caps['mpvPath'],path);self.assertEqual(caps['devices'][0]['id'],DAC)
         self.assertEqual([c[-1] for c in calls],['--version','--ao=help','--audio-device=help']);self.assertTrue(all(c[0]==path for c in calls))
-    def test_bit_perfect(self):
-        t=Tracks().track('a');fmt={'samplerate':96000,'channels':'stereo','channel-count':2,'format':'s32'};facts={'volume':100,'mute':False,'speed':1,'audio-speed-correction':1,'audio-params':fmt,'audio-out-params':fmt};hw={'rate':96000,'hog_pid':123,'transport':fourcc('usb '),'physical':{'rate':96000,'bits':32,'channels':2,'pcm':True,'float':False}}
-        self.assertIs(bit_perfect(t,facts,hw,True,123),True);self.assertIs(bit_perfect(t,dict(facts,volume=70),hw,True,123),False);self.assertIs(bit_perfect(t,facts,dict(hw,transport=fourcc('blue')),True,123),False);self.assertIsNone(bit_perfect(t,facts,hw,False,123));self.assertIsNone(bit_perfect(t,dict(facts,volume=None),hw,True,123))
-    def test_known_loss_precedes_exclusive_and_missing_evidence(self):
-        t=Tracks().track('a');fmt={'samplerate':96000,'channels':'stereo','channel-count':2,'format':'s32'}
-        facts={'volume':100,'mute':False,'speed':1,'audio-speed-correction':1,'audio-params':fmt,'audio-out-params':fmt}
-        phys={'rate':96000,'bits':32,'channels':2,'pcm':True,'float':False}
-        hw={'rate':96000,'hog_pid':123,'transport':fourcc('usb '),'physical':phys}
-        self.assertIsNone(bit_perfect(t,facts,hw,False,123))
-        for exclusive in (False,True):
-            self.assertIs(bit_perfect(t,facts,dict(hw,physical=dict(phys,bits=16)),exclusive,123),False)
-            self.assertIs(bit_perfect(t,dict(facts,**{'audio-out-params':dict(fmt,format='s16')}),None,exclusive,123),False)
-            self.assertIs(bit_perfect(t,dict(facts,**{'audio-params':dict(fmt,format='s16')}),hw,exclusive,123),False)
-            self.assertIs(bit_perfect(t,{'volume':70},None,exclusive,123),False)
-            self.assertIs(bit_perfect(t,{'mute':True},None,exclusive,123),False)
-            self.assertIs(bit_perfect(t,{'audio-out-params':{'samplerate':48000}},None,exclusive,123),False)
-            self.assertIs(bit_perfect(t,{'audio-out-params':{'channel-count':1}},None,exclusive,123),False)
-            self.assertIs(bit_perfect(dict(t,codec='MP3'),None,None,exclusive,123),False)
-        for codec in ('TTA','AIF','PCM','PCM_S24LE'):
-            self.assertIs(bit_perfect(dict(t,codec=codec),facts,hw,True,123),True)
-            self.assertIsNone(bit_perfect(dict(t,codec=codec),facts,hw,False,123))
-        self.assertIsNone(bit_perfect(dict(t,codec='UNKNOWN'),facts,hw,True,123))
-        self.assertIsNone(bit_perfect(t,facts,dict(hw,physical={'pcm':True}),True,123))
-        self.assertIsNone(bit_perfect(t,facts,hw,True,None))
-        self.assertIsNone(bit_perfect(t,facts,dict(hw,hog_pid=999),True,123))
-        self.assertIs(bit_perfect(t,dict(facts,**{'audio-out-params':dict(fmt,format='float')}),hw,True,123),True)
-        self.assertIs(bit_perfect(dict(t,bits=32),dict(facts,**{'audio-out-params':dict(fmt,format='float')}),hw,False,123),False)
+    def test_native_lifecycle_without_any_media_probe_or_diagnostic_verdict(self):
+        self.config()
+        with patch('backend.media.audio_formats.probe_audio',side_effect=AssertionError('no source probe')), patch('backend.media.audio_formats._capability_output',side_effect=AssertionError('no diagnostic table')):
+            self.play()
+            self.assertTrue(self.s.playing)
+            self.engine.props.update({'current-ao':'coreaudio_exclusive','audio-device':DAC,'audio-params':None,'audio-out-params':None,'speed':None,'audio-speed-correction':None})
+            self.s.poll()
+            self.assertTrue(self.s.playing);self.assertEqual(self.engine.pid,123)
+            self.assertNotIn('bitPerfect',self.s.runtime)
+            self.assertIsNone(self.s.runtime['source']);self.assertTrue(self.s.runtime['exclusive'])
+            self.cmd('seek',position=10);self.cmd('volume',volume=.5)
+            self.cmd('pause');self.assertFalse(self.s.playing)
+            self.cmd('resume');self.assertTrue(self.s.playing)
+            self.cmd('next');self.assertEqual(self.s.current['id'],'b');self.assertTrue(self.s.playing)
+            self.cmd('add',ids=['c'],next=False);self.assertEqual(len(self.s.snapshot()['queue']),4)
+            self.engine.props.update({'current-ao':'coreaudio_exclusive','audio-device':DAC,'eof-reached':True,'time-pos':60})
+            self.s.poll();self.assertTrue(self.s.playing)
 
 if __name__=='__main__':unittest.main()
