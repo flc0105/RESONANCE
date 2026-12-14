@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 from datetime import datetime
+from pathlib import Path
 from contextlib import nullcontext
 from threading import RLock
 from urllib.request import getproxies
@@ -20,6 +21,21 @@ def scope(cfg):
         return None
     proxy = cfg.get('proxy') or getproxies()
     return hashlib.sha256(json.dumps([cfg['app_id'], cfg['token'], proxy], sort_keys=True).encode()).hexdigest()
+
+
+def pending_products(data_dir):
+    """Pending downloads have independent evidence; keep their shared cache too."""
+    refs = set()
+    for path in (Path(data_dir) / 'extensions' / 'qobuz' / 'tasks').glob('*/task.json'):
+        try:
+            task = json.loads(read_raw(path, 4 * 1024 * 1024))
+            if task['id'] != path.parent.name or not isinstance(task['state'], str):
+                raise ValueError('无效下载任务')
+            if task['state'] != 'completed':
+                refs.add(('qobuz', qobuz_album_id(task['album']['id'])))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ValueError('下载任务状态无法核验') from exc
+    return refs
 
 
 class CatalogCache:

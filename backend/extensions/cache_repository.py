@@ -11,3 +11,19 @@ def load(c, provider, ref, scope, locale, limit):
 
 def scopes(c, provider, ref, locale):
     return c.execute('SELECT scope FROM metadata_cache WHERE provider=? AND product_ref=? AND locale=?', (provider,ref,locale))
+
+
+def snapshots(c):
+    return c.execute('SELECT provider,product_ref,scope,locale,raw,context,retrieved_at FROM metadata_cache ORDER BY provider,product_ref,scope,locale')
+
+
+def delete_product(c, provider, ref):
+    return c.execute('DELETE FROM metadata_cache WHERE provider=? AND product_ref=?', (provider, ref)).rowcount
+
+
+def association_rows(c):
+    return c.execute('SELECT identifiers FROM album_meta')
+
+
+def native_rows(c):
+    return c.execute('SELECT tags,source FROM tracks')

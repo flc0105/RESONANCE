@@ -3,6 +3,7 @@ import json
 import re
 from threading import RLock
 from contextvars import ContextVar
+from contextlib import nullcontext
 from inspect import signature
 from urllib.parse import urlsplit, urljoin, urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -10,7 +11,7 @@ from urllib.error import HTTPError
 from ..metadata_cache import MetadataCache
 from .registry import registry_for
 from .handlers import resolve_handler, create_adapter, metadata_capability
-from .identifiers import cache_key, product_ref
+from .identifiers import cache_identity, cache_key, product_ref
 from .mapping import album_fields, root, album_root, track_roots, resolve
 from .results import CatalogError, failure
 from .product_facts import ProductFacts, TrackMapping, product_preview
@@ -166,7 +167,9 @@ class OnlineMetadata:
 
     def resource(self,provider,name,url,refresh=False,*,cache_only=False):
         cfg=self.registry.get(provider)
-        return resolve_handler(cfg['handlers']['resources'][name])(self,url,refresh,cache_only)
+        guard=self.cache.using(*cache_identity(provider,url,self.registry)) if self.cache else nullcontext()
+        with guard:
+            return resolve_handler(cfg['handlers']['resources'][name])(self,url,refresh,cache_only)
 
     def project(self,result,params,*,cache_only=False,product=None):
         cfg=self.registry.get(params['provider'])
@@ -230,34 +233,35 @@ class OnlineMetadata:
             product.bind(result['raw'])
             return result
         try:
-            if cfg['identity'].get('managedCache'):
-                result=fetch(refresh=params.get('refresh') is True,**({'cache_only':True} if cache_only else {}))
-            elif not self.cache:
-                if cache_only: raise FileNotFoundError('没有元数据缓存')
-                result=fetch()
-            else:
-                key=cache_key(provider,url,self.registry); result=None
-                if params.get('field') and not params.get('refresh'):
-                    try:
-                        result=fetch(raw=self.cache.load(*key,limit=MAX_RESPONSE_BYTES)[0].decode('utf-8'))
-                        # Check the configured response roots before accepting cached data.
-                        product.validate_roots()
-                        result['cacheOrigin']='cache'
-                    except FileNotFoundError:
-                        if cache_only: raise
-                        result=None
-                    except CatalogError as exc:
-                        if exc.code == 'config_invalid' or cache_only: raise
-                        result=None
-                    except ERRORS as exc:
-                        if cache_only:
-                            raise CatalogError('response_invalid', f'元数据缓存读取失败：{exc}') from exc
-                        result=None
-                if result is None:
-                    if cache_only: raise FileNotFoundError('没有对应的元数据缓存')
-                    result=fetch(); product.validate_roots()
-                    self.cache.save(*key,result['raw']);result['cacheOrigin']='online'
-            return self.project(result,params,cache_only=cache_only,product=product)
+            with (self.cache.using(*cache_identity(provider,url,self.registry)) if self.cache else nullcontext()):
+                if cfg['identity'].get('managedCache'):
+                    result=fetch(refresh=params.get('refresh') is True,**({'cache_only':True} if cache_only else {}))
+                elif not self.cache:
+                    if cache_only: raise FileNotFoundError('没有元数据缓存')
+                    result=fetch()
+                else:
+                    key=cache_key(provider,url,self.registry); result=None
+                    if params.get('field') and not params.get('refresh'):
+                        try:
+                            result=fetch(raw=self.cache.load(*key,limit=MAX_RESPONSE_BYTES)[0].decode('utf-8'))
+                            # Check the configured response roots before accepting cached data.
+                            product.validate_roots()
+                            result['cacheOrigin']='cache'
+                        except FileNotFoundError:
+                            if cache_only: raise
+                            result=None
+                        except CatalogError as exc:
+                            if exc.code == 'config_invalid' or cache_only: raise
+                            result=None
+                        except ERRORS as exc:
+                            if cache_only:
+                                raise CatalogError('response_invalid', f'元数据缓存读取失败：{exc}') from exc
+                            result=None
+                    if result is None:
+                        if cache_only: raise FileNotFoundError('没有对应的元数据缓存')
+                        result=fetch(); product.validate_roots()
+                        self.cache.save(*key,result['raw']);result['cacheOrigin']='online'
+                return self.project(result,params,cache_only=cache_only,product=product)
         except CatalogError: raise
         except OSError as exc:
             status=failure(exc); raise CatalogError(status.reason,status.message) from None

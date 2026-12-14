@@ -1,5 +1,8 @@
 <script setup>
 import UiProgress from '../../shared/ui/UiProgress.vue'
+import UiSelect from '../../shared/ui/UiSelect.vue'
+import {byteSize} from '../../shared/format/media.js'
+import {useCacheMaintenance,productKey} from './cache-maintenance.js'
 import UiChoiceGroup from '../../shared/ui/UiChoiceGroup.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
 import UiPagination from '../../shared/ui/UiPagination.vue'
@@ -23,6 +26,11 @@ import {metadataFields} from '../shared/catalog/fields.js'
 const host=useExtensions(),library=useLibrary(),headerActions=inject('extensionPageActions',null)
 const controller=new AbortController(),alive=()=>!controller.signal.aborted
 const call=(action,params={})=>dispatch(ID,action,params,controller.signal)
+const CACHE_TAB='orphanCache'
+const cache=useCacheMaintenance(call,alive,()=>reload())
+const cacheDate=value=>new Date(value).toLocaleDateString()
+const cacheTitle=r=>r.title||r.ref
+const cacheScope=value=>value==='history'?'历史':value.length>32?value.slice(0,12)+'…':value||'—'
 const providerDetails=ref([]),providers=computed(()=>providerDetails.value.filter(p=>p.enabled||p.storedOnly).map(p=>p.id)),providerNames=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label])))
 const statusNames={cached:'已缓存',bound:'缺缓存',unbound:'未关联',error:'读取失败'}
 const scopes=['album','track'],scopeNames={album:'Album',track:'Track'}
@@ -34,7 +42,7 @@ const {conflicts:isrcConflicts,run:confirmIsrc,settle:finishIsrcConfirmation}=us
 const confirming=ref(false)
 const scopeExpanded=ref({album:false,track:false})
 function toggleScopeExpanded(s){scopeExpanded.value={...scopeExpanded.value,[s]:!scopeExpanded.value[s]}}
-const busy=computed(()=>loading.value||preparing.value||running.value||confirming.value||editorLoading.value||!!editing.value)
+const busy=computed(()=>loading.value||preparing.value||running.value||confirming.value||editorLoading.value||!!editing.value||cache.busy)
 const cacheFailed=a=>Object.values(a.status).includes('error')
 const cacheErrorCount=computed(()=>rows.value.filter(cacheFailed).length)
 const isrcErrorCount=computed(()=>rows.value.filter(a=>Object.keys(a.isrcErrors||{}).length>0).length)
@@ -64,7 +72,7 @@ const sum=(a,s)=>a.reduce((n,r)=>n+r.counts[s],0)
 const tabs=computed(()=>[{id:'fillable',label:'可补全',n:rows.value.filter(a=>count(a)>0).length},{id:'unprocessed',label:'未处理',n:rows.value.filter(isUnprocessed).length},{id:'processed',label:'已处理',n:rows.value.filter(isProcessed).length},{id:'all',label:'全部专辑',n:rows.value.length}])
 const hasOriginalDifference=a=>!!a.originalProductDifferences?.length
 const checks=computed(()=>[{id:'partial',label:'Partial',n:rows.value.filter(isPartial).length},{id:'isrcMismatch',label:'ISRC 不一致',n:rows.value.filter(hasIsrcMismatch).length},{id:'originalProduct',label:'原商品差异',n:rows.value.filter(hasOriginalDifference).length}])
-const navigationTabs=computed(()=>[...tabs.value,{id:'checks',label:'检查项',options:checks.value.map(item=>({value:item.id,label:`${item.label} (${item.n})`}))}])
+const navigationTabs=computed(()=>[...tabs.value,{id:'checks',label:'检查项',options:checks.value.map(item=>({value:item.id,label:`${item.label} (${item.n})`}))},{id:CACHE_TAB,label:'未关联缓存',...(cache.loaded?{n:cache.totals.products}:{})}])
 const OriginalFilter=Object.freeze({ALL:'all',IDENTITY:'identity',AUDIO:'audio',UNMATCHED:'unmatched'})
 const originalFilter=ref(OriginalFilter.ALL)
 const originalGroups=[{id:OriginalFilter.IDENTITY,label:'商品身份差异'},{id:OriginalFilter.AUDIO,label:'音频规格差异'},{id:OriginalFilter.UNMATCHED,label:'曲目未匹配'}]
@@ -97,10 +105,13 @@ const chosen=computed(()=>selectable.value.filter(a=>selected.value.includes(a.a
 const hiddenCount=computed(()=>chosen.value.filter(a=>!filtered.value.includes(a)).length)
 const pageAll=computed(()=>shownSelectable.value.length>0&&shownSelectable.value.every(a=>selected.value.includes(a.albumId)))
 const pageMixed=computed(()=>!pageAll.value&&shownSelectable.value.some(a=>selected.value.includes(a.albumId)))
-watch([tab,keyword,isrcFilter,originalFilter],()=>{page.value=0})
+let lastAlbumTab=tab.value
+watch(tab,(next,previous)=>{if(next===CACHE_TAB){cache.reload();return}if(previous!==CACHE_TAB||next!==lastAlbumTab)page.value=0;lastAlbumTab=next})
+watch([keyword,isrcFilter,originalFilter],()=>{page.value=0})
+function reloadCurrent(){return tab.value===CACHE_TAB?cache.reload():reload()}
 function showAllChecks(){tab.value='all';keyword.value='';page.value=0}
 watch(pages,n=>{page.value=Math.min(page.value,n-1)})
-watch(()=>host.active?.value,(next,previous)=>{if(!next&&previous?.action?.extensionId===ID&&previous.action.id==='settings')reload()})
+watch(()=>host.active?.value,(next,previous)=>{if(!next&&previous?.action?.extensionId===ID&&previous.action.id==='settings'){reload();if(tab.value===CACHE_TAB)cache.reload()}})
 function toggle(ids,checked){const next=new Set(selected.value.filter(id=>selectableIds.value.has(id)));for(const id of ids)if(checked){if(selectableIds.value.has(id))next.add(id)}else next.delete(id);selected.value=[...next]}
 async function reload(initial=false){
   if(loading.value||!alive())return
@@ -197,12 +208,38 @@ function groupWrites(writes){
 onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfirmation(false);controller.abort()})
 </script>
 <template>
-  <Teleport v-if="headerActions" :to="headerActions"><div class="batch-inline batch-header-actions"><button class="btn batch-settings" title="来源获取规范" aria-label="来源获取规范" :disabled="busy" @click="settings"><Settings class="ic"/><span>来源获取规范</span></button><button class="icon-btn" title="刷新列表" aria-label="刷新列表" :disabled="busy" @click="reload()"><RefreshCw class="ic"/></button></div></Teleport>
+  <Teleport v-if="headerActions" :to="headerActions"><div class="batch-inline batch-header-actions"><button class="btn batch-settings" title="来源获取规范" aria-label="来源获取规范" :disabled="busy" @click="settings"><Settings class="ic"/><span>来源获取规范</span></button><button class="icon-btn" title="刷新列表" aria-label="刷新列表" :disabled="busy" @click="reloadCurrent()"><RefreshCw class="ic"/></button></div></Teleport>
   <div class="batch-page">
+    <template v-if="tab===CACHE_TAB">
+      <p class="muted batch-intro">清理未被音乐库引用的商品缓存。</p>
+      <div class="batch-stats"><div><small>未关联商品</small><strong>{{cache.totals.products}}</strong></div><div><small>缓存记录</small><strong>{{cache.totals.snapshots}}</strong></div><div><small>可清理空间</small><strong>{{byteSize(cache.totals.bytes)}}</strong></div><div><small>无法核验</small><strong>{{cache.unverified.length}}</strong></div></div>
+      <div class="batch-filters"><UiSearchField v-model="cache.keyword" class="batch-search" :input-attrs="{class:'field search-field',placeholder:'搜索商品、艺术家或商品 ID',disabled:busy,'aria-label':'搜索商品缓存'}" :show-clear="!!cache.keyword" :clear-attrs="{class:'icon-btn batch-search-clear',title:'清除搜索','aria-label':'清除搜索',disabled:busy}" @clear="cache.keyword=''"/><UiSelect v-model="cache.provider" :options="cache.providerOptions" aria-label="来源筛选" :disabled="busy"/></div>
+    </template>
+    <template v-else>
     <p class="muted batch-intro">补全专辑和曲目信息。</p>
     <div class="batch-stats"><div><small>未处理专辑</small><strong>{{tabs[1].n}}</strong></div><div><small>可补全专辑</small><strong>{{tabs[0].n}}</strong></div><div><small>Album 可补全</small><strong>{{sum(rows,'album')}}</strong></div><div><small>Track 可补全</small><strong>{{sum(rows,'track')}}</strong></div></div>
     <div class="batch-filters"><UiSearchField v-model="keyword" class="batch-search" :input-attrs="{class:'field search-field',placeholder:'搜索专辑、艺术家',disabled:busy,'aria-label':'搜索专辑、艺术家'}" :show-clear="!!keyword" :clear-attrs="{class:'icon-btn batch-search-clear',title:'清除搜索','aria-label':'清除搜索',disabled:busy}" @clear="keyword=''"/></div>
+    </template>
     <UiTabs class="batch-tabs" :items="navigationTabs" v-model="tab" id-prefix="batch" label="专辑筛选" :disabled="busy"/>
+    <template v-if="tab===CACHE_TAB">
+      <div :id="'batch-panel-'+CACHE_TAB" role="tabpanel" :aria-labelledby="'batch-tab-'+CACHE_TAB" class="cache-panel">
+        <div class="batch-inline batch-select"><UiCheckbox :model-value="cache.pageAll" :indeterminate="cache.pageMixed" :disabled="busy||!cache.loaded||!cache.shown.length" @update:model-value="v=>cache.toggle(cache.shown,v)">选择本页</UiCheckbox><button class="btn" :disabled="busy||!cache.loaded||!cache.filtered.length" @click="cache.toggle(cache.filtered,true)">全选结果</button><button class="btn" :disabled="busy||!cache.selected.length" @click="cache.selected=[]">取消选择</button><small class="muted">已选 {{cache.chosen.length}} 个商品<span v-if="cache.hiddenCount"> · {{cache.hiddenCount}} 个不在当前筛选结果</span></small></div>
+        <p v-if="cache.loading" class="muted small" role="status">正在加载…</p>
+        <p v-if="cache.error" class="error-text" role="alert">{{cache.error}}</p>
+        <p v-if="cache.notice" class="muted small" role="status">已清理 {{cache.notice.products}} 个商品、{{cache.notice.snapshots}} 份缓存，共 {{byteSize(cache.notice.bytes)}}。</p>
+        <details v-if="cache.unverified.length" class="batch-detail cache-unverified"><summary>{{cache.unverified.length}} 个商品缓存无法核验</summary><div v-for="r in cache.unverified" :key="productKey(r)" class="cache-unverified-row"><span>{{r.label}} · {{r.ref}}</span><small class="muted">{{r.reason}}</small></div></details>
+        <div class="batch-table cache-table"><table><thead><tr><th aria-label="选择"></th><th>商品</th><th>来源</th><th>缓存</th><th>最近获取</th><th aria-label="详情"></th></tr></thead><tbody>
+          <template v-for="r in cache.shown" :key="productKey(r)">
+            <tr class="batch-list-row cache-list-row" :class="{selected:cache.selected.includes(productKey(r))}"><td class="batch-row-check"><UiCheckbox :model-value="cache.selected.includes(productKey(r))" :disabled="busy||!cache.loaded" :aria-label="'选择 '+cacheTitle(r)" @update:model-value="v=>cache.toggle([r],v)"/></td><td class="batch-row-album"><div class="batch-album"><Cover :cover="''"/><div><strong :title="cacheTitle(r)">{{cacheTitle(r)}}</strong><small :title="r.ref">{{r.artist?`${r.artist} · `:''}}{{r.ref}}</small></div></div></td><td class="batch-row-provider"><span class="batch-mobile-label muted">来源</span>{{r.label}}</td><td class="batch-row-metric"><span class="batch-mobile-label">缓存</span>{{r.snapshots.length}} 份<small class="muted cache-row-size">{{byteSize(r.bytes)}}</small></td><td class="batch-row-metric cache-row-date"><span class="batch-mobile-label">最近获取</span><span :title="r.retrievedAt">{{cacheDate(r.retrievedAt)}}</span></td><td class="batch-row-actions"><button class="icon-btn cache-expand" type="button" :aria-expanded="cache.expanded.includes(productKey(r))" :aria-label="'查看 '+cacheTitle(r)+' 缓存明细'" :disabled="busy" @click="cache.expand(r)"><ChevronDown class="ic"/><span class="batch-mobile-label">缓存明细</span></button></td></tr>
+            <tr v-if="cache.expanded.includes(productKey(r))" class="cache-details"><td colspan="6"><div v-for="s in r.snapshots" :key="JSON.stringify([s.scope,s.locale])" class="cache-snapshot"><span :title="s.scope">{{cacheScope(s.scope)}}<small v-if="s.locale" class="muted"> · {{s.locale}}</small></span><small class="muted" :title="s.retrievedAt">{{cacheDate(s.retrievedAt)}}</small><span>{{byteSize(s.bytes)}}</span></div></td></tr>
+          </template>
+          <tr v-if="!cache.shown.length&&!cache.loading&&!cache.error"><td colspan="6" class="batch-empty muted">{{cache.keyword||cache.provider?'未找到商品缓存':'暂无未关联缓存'}}</td></tr>
+        </tbody></table></div>
+        <div class="batch-inline batch-pagination"><small class="muted">{{cache.filtered.length}} 个商品<span v-if="cache.shown.length"> · {{cache.page*cache.pageSize+1}}–{{cache.page*cache.pageSize+cache.shown.length}}</span></small><UiPagination class="batch-inline" variant="icon" :page="cache.page+1" :pages="cache.pages" :disabled="busy" @change="cache.page=$event-1"/></div>
+        <div class="batch-bottom"><div><strong>已选 {{cache.chosenTotals.products}} 个商品</strong><small class="muted">{{cache.chosenTotals.snapshots}} 份缓存 · {{byteSize(cache.chosenTotals.bytes)}}</small></div><div class="batch-bottom-actions"><button class="btn primary" :disabled="busy||!cache.loaded||!cache.chosen.length" @click="cache.preview()">清理所选</button></div></div>
+      </div>
+    </template>
+    <template v-else>
     <UiChoiceGroup v-if="tab==='isrcMismatch'" class="batch-isrc-filters" label="ISRC 不一致类型" :items="isrcFilterOptions" v-model="isrcFilter" :disabled="busy"><template #default="{item}">{{item.label}} <small>{{item.n}}</small></template></UiChoiceGroup>
     <UiChoiceGroup v-if="tab==='originalProduct'" class="batch-isrc-filters" label="原商品差异类型" :items="originalFilterOptions" v-model="originalFilter" :disabled="busy"><template #default="{item}">{{item.label}} <small>{{item.n}}</small></template></UiChoiceGroup>
     <div class="batch-inline batch-select"><UiCheckbox :model-value="pageAll" :indeterminate="pageMixed" :disabled="busy||!shownSelectable.length" aria-label="选择本页" @update:model-value="v=>toggle(shownSelectable.map(a=>a.albumId),v)">选择本页</UiCheckbox><button class="btn" :disabled="busy||!filteredSelectable.length" @click="toggle(filteredSelectable.map(a=>a.albumId),true)">全选结果</button><button class="btn" :disabled="busy||!chosen.length" @click="selected=[]">取消选择</button><span class="muted">已选 {{chosen.length}} 张<span v-if="hiddenCount"> · 其他范围 {{hiddenCount}} 张</span></span></div>
@@ -213,7 +250,12 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfi
     </tbody></table></div>
     <div class="batch-inline batch-pagination"><small class="muted">{{filtered.length}} 张专辑<span v-if="shown.length"> · {{page*pageSize+1}}–{{page*pageSize+shown.length}}</span></small><UiPagination class="batch-inline" variant="icon" :page="page+1" :pages="pages" :disabled="busy" @change="page=$event-1"/></div>
     <div class="batch-bottom"><div><strong>已选 {{chosen.length}} 张专辑</strong><small class="muted">可补全 · Album {{sum(chosen,'album')}} / Track {{sum(chosen,'track')}}</small></div><div class="batch-bottom-actions"><button class="btn primary" :disabled="busy||!chosen.some(a=>count(a)>0)" @click="preview()">预览补全</button></div></div>
+    </template>
   </div>
+  <UiDialog v-if="cache.pending.length" :model-value="true" title="清理商品缓存" dialog-class="bounded-confirm-dialog" :busy="cache.cleaning" @update:model-value="cache.cancel()">
+    <div class="cache-confirm"><p>删除 {{cache.pendingTotals.products}} 个商品的 {{cache.pendingTotals.snapshots}} 份缓存（{{byteSize(cache.pendingTotals.bytes)}}）？</p><p class="muted small">再次获取时可能需要联网。</p><div class="cache-preview-list"><div v-for="r in cache.pending.slice(0,5)" :key="productKey(r)"><strong>{{cacheTitle(r)}}</strong><small class="muted">{{r.label}} · {{r.snapshots.length}} 份 · {{byteSize(r.bytes)}}</small></div></div><details v-if="cache.pending.length>5"><summary>其余 {{cache.pending.length-5}} 个商品 · 查看全部</summary><div class="cache-preview-list"><div v-for="r in cache.pending.slice(5)" :key="productKey(r)"><strong>{{cacheTitle(r)}}</strong><small class="muted">{{r.label}} · {{r.snapshots.length}} 份 · {{byteSize(r.bytes)}}</small></div></div></details></div>
+    <template #footer><button class="btn" :disabled="cache.cleaning" @click="cache.cancel()">取消</button><button class="btn primary" :disabled="cache.cleaning" @click="cache.clean()">{{cache.cleaning?'正在清理…':'确认清理'}}</button></template>
+  </UiDialog>
   <AlbumMetaDialog v-if="editing" :key="editing.album_id" :album="editing" @close="closeEditor()" @saved="closeEditor(true)"/>
   <UiDialog :model-value="dialogs" title="补全预览" description="补齐缺失字段，保留已有信息。" dialog-class="metadata-fill-dialog" :busy="preparing||running||confirming" @update:model-value="v=>{if(!v)closePreview()}">
     <div v-if="preparing||running" class="batch-progress" role="status"><strong>{{running?'正在写入':'正在预览'}} · {{progress.done}} / {{progress.total}}</strong><UiProgress :max="Math.max(1,progress.total)" :value="progress.done"/><small>{{progress.title}}</small></div>
@@ -319,5 +361,7 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfi
 @media(max-width:740px){.batch-many-providers .batch-row-provider{grid-column:1/-1!important}.batch-many-providers .batch-row-provider .batch-status{width:100%;justify-content:space-between}}
 .batch-tabs{border-bottom:1px solid var(--line)}.batch-original-category h4{margin:10px 12px 4px;font-size:12px;color:var(--muted)}.batch-original-values{width:100%;table-layout:fixed;border-collapse:collapse;margin:8px 0;font-size:12px;text-align:left}.batch-original-values th,.batch-original-values td{padding:5px 4px;overflow-wrap:anywhere;vertical-align:top}.batch-original-values th{color:var(--muted);font-weight:500}.batch-original-values td:nth-child(n+2){font-variant-numeric:tabular-nums}.batch-original-values small{display:block;color:var(--muted)}
 @media(max-width:740px){.batch-tabs :deep(.ui-tab){min-height:44px;padding:6px 8px}.batch-tabs :deep(.ui-tab:not(.ui-tab-dropdown)){display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px}.batch-tabs :deep(.ui-tab small){margin:0}}
+.cache-panel{display:flex;flex-direction:column;gap:12px;min-width:0}.cache-table table{min-width:580px}.cache-table .batch-album{max-width:340px}.cache-table .batch-album>div{min-width:0}.cache-row-size{display:block;margin-top:3px;font-size:11px}.cache-table .cache-expand[aria-expanded=true] .ic{transform:rotate(180deg)}.cache-details{background:var(--surface2)}.cache-table .cache-details td{white-space:normal;padding:8px 16px}.cache-snapshot{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:5px 0;overflow-wrap:anywhere;font-size:12px;font-variant-numeric:tabular-nums}.cache-unverified{margin:0}.cache-unverified-row,.cache-preview-list>div{display:grid;gap:3px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.cache-unverified-row:last-child,.cache-preview-list>div:last-child{border:0}.cache-confirm{display:grid;gap:10px}.cache-confirm p{margin:0}.cache-preview-list{border:1px solid var(--line);border-radius:8px;padding:0 10px}.cache-preview-list strong{font-size:13px}.cache-preview-list small{font-size:11px}.cache-confirm summary{cursor:pointer;font-size:12px;color:var(--muted);padding:6px 0}
+@media(max-width:740px){.cache-table table{min-width:0}.cache-table .batch-row-provider,.cache-table .batch-row-metric{font-size:13px;overflow-wrap:anywhere}.cache-table .batch-row-provider .batch-mobile-label{font-size:12px;margin-bottom:4px}.cache-table .cache-row-date{font-size:12px}.cache-table .cache-row-actions .cache-expand{width:100%;display:flex;align-items:center;justify-content:center}.cache-table .cache-details{display:block;border:1px solid var(--line);border-radius:8px;margin:-6px 0 12px;padding:5px 10px}.cache-table .cache-details td{display:block;padding:0}.cache-snapshot{gap:6px}.cache-table .batch-album{max-width:none}}
 </style>
 

@@ -1,3 +1,10 @@
+## 0.1.0 — Development patch 312: unassociated product caches
+
+- Frontend discovery: 437/438 passed; sole failure remains the stale root-layout architecture guard. Targeted metadata batch suite: 18/18. Backend discovery: 524 cases, 481 passed, 43 environment skips, zero failures. New lifecycle tests verify shared locale grouping, saved/native/orphan references, active lookups and pending downloads, stale signatures and atomic rejection.
+- Isolated Chromium using actual page and common controls with mocked API, cover and icons: 900×650 and 320×420, 28-product selection and bounded preview, expansion, fixed footer, confirmed cleanup and return to album tab passed. Not a production build or live HTTP integration.
+- Database copy audit with default provider manifests and without server task/config files: 72 eligible products, 75 snapshots, 773617 payload bytes; one unverified product. Deletion in the copy preserved track, album and saved metadata counts; integrity and foreign-key checks passed. Uploaded database checksum unchanged.
+- Changes are extension-only except documentation and tests; no core maintenance or schema changes. Vite unavailable; formal patch script absent. Incremental ZIP and independent overlay verification used.
+
 ## 0.1.0 — Development patch 311: maintenance interaction correction
 
 - Node: 436/437 passed; the sole failure is the existing root-layout guard on legacy source paths. Targeted track-maintenance and folder tests passed 13/13. Python discovery: 522 cases, 479 passed, 43 conditionally skipped, zero failures. The targeted library and maintenance suite passed 31/31. Added tests exercise orphan-only cleanup, selected-track isolation, stale preview and rollback, and bounded person previews preserving the full selection.
