@@ -1,3 +1,9 @@
+## 0.2.0 — Development patch 318: Browser Playback Strategy
+
+- Frontend targeted playback, output diagnostics, fade and offline: 74/74; full discovery: 442/443. The existing root-layout architecture guard remains the only failure in the reconstructed baseline, which includes deprecated root directories. The extracted browser module and its dependencies are imported using real ESM; the store and environment remain controlled test fixtures.
+- Existing queue, repeat, shuffle, resource preparation, cancellation, Blob fallback/release, listening UUID and thresholds, session restoration, output probe and fade checks retained. Added a cross-mode stale output enumeration regression.
+- Production Vite build attempted but unavailable (vite not found). Real browser audio, Safari, and server integration not verified. No backend, schema, UI or dependency changes.
+
 ## 0.1.0 — Development patch 317: Qobuz formatter import regression
 
 - Real ESM linking regression reproduced the missing folderSize export before the fix; the same test passed after switching to the shared byteSize formatter. Four call sites and zero, KiB, MiB, GiB and missing-value formatting checked.

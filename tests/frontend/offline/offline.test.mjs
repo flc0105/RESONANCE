@@ -65,8 +65,8 @@ test('full cache fetches complete current file, handles error fallback, clearing
 })
 test('same player and existing playback UI are the only playback implementations; shell builds original index',async()=>{
  const src=readFeatureSource
- const main=await src('app/router.js'),bootstrap=await src('features/offline/bootstrap.js'),view=await src('features/offline/DownloadsView.vue'),build=await src('features/offline/build.mjs'),player=await src('features/playback/player.js')
- assert.match(main,/component:PlaybackView/);assert.match(bootstrap,/createMemoryHistory/);assert.match(bootstrap,/offlinePaths.includes/);assert.doesNotMatch(player,/isOffline|features\/offline|IndexedDB/);assert.match(view,/usePlayer\(\)/);assert.match(view,/p.playList\(/);assert.doesNotMatch(view,/new Audio|<audio|timeupdate|currentTime|mediaSession/);assert.match(build,/new URL\('\.\.\/\.\.\/\.\.\/'/);assert.equal((player.match(/new Audio\(/g)||[]).length,1)
+ const main=await src('app/router.js'),bootstrap=await src('features/offline/bootstrap.js'),view=await src('features/offline/DownloadsView.vue'),build=await src('features/offline/build.mjs'),player=await src('features/playback/player.js'),browser=await src('features/playback/browser-playback.js')
+ assert.match(main,/component:PlaybackView/);assert.match(bootstrap,/createMemoryHistory/);assert.match(bootstrap,/offlinePaths.includes/);assert.doesNotMatch(player,/isOffline|features\/offline|IndexedDB/);assert.match(view,/usePlayer\(\)/);assert.match(view,/p.playList\(/);assert.doesNotMatch(view,/new Audio|<audio|timeupdate|currentTime|mediaSession/);assert.match(build,/new URL\('\.\.\/\.\.\/\.\.\/'/);assert.doesNotMatch(player,/new Audio\(|audio\.|resourceState|addEventListener\(['"](?:playing|timeupdate)/);assert.equal((browser.match(/new Audio\(/g)||[]).length,1);assert.doesNotMatch(browser,/isOffline|features\/offline|IndexedDB/)
 })
 
 // UI-independent task lifecycle tests; the same coordinator drives the dialog and manager.

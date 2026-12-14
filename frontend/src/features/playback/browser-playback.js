@@ -1,0 +1,138 @@
+import {createPlaybackFade,FADE_MS} from './playback-fade.js'
+import {createResourceLifecycle} from './resource-lifecycle.js'
+import {createOutputDiagnostics} from './audio-diagnostics.js'
+import {bindMediaSession,clearMediaSession,browserMediaSnapshot,audioOutput,publishMediaSession} from './browser-media.js'
+
+// Browser execution owns the media element and its lifetime. The view is the
+// reactive playback projection; queue decisions enter only through callbacks.
+export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav=globalThis.navigator,window:win=globalThis.window,outputDiagnostics=createOutputDiagnostics()}={}){
+ audio.preload='metadata'
+ const fade=createPlaybackFade(audio)
+ let view,host,cleanup=[],switching=false,outputStart=null,mountRevision=0
+ const source=()=>getSource()
+ function probeState(){return {outputProbe:outputDiagnostics.result,outputProbePending:outputDiagnostics.refreshPending,outputProbeAttempted:outputDiagnostics.attempted}}
+ function syncOutputProbe(){Object.assign(view,probeState())}
+ function updateBrowser(){view.browser=browserMediaSnapshot(audio,view.browser,view.resource)}
+ async function detectOutput(){const revision=mountRevision,output=await audioOutput(nav,audio);if(view&&revision===mountRevision)view.browser={...view.browser,...output}}
+ function media(){publishMediaSession(nav,view,source())}
+ function refreshOutput(){outputDiagnostics.invalidate();syncOutputProbe();detectOutput()}
+ function pauseForChange(){switching=true;try{audio.pause()}finally{fade.cancel();switching=false}}
+ const {state:resourceState,loadResource,release:releaseResource}=createResourceLifecycle({audio,fade,getSource,getView:()=>view,stopListening,updateBrowser,detectOutput,media,resume,onPrefetch:()=>host.onPrefetch()})
+ function probingOutput(){return outputStart?.generation===resourceState.generation&&outputStart.attachment===resourceState.attachment}
+ function sample(){if(!resourceState.preparing&&resourceState.pendingSeek===null)source()?.listening?.sample()}
+ function stopListening(){if(!audio.seeking)sample();source()?.listening?.stop()}
+ // The source's existing browser adapter remains internal to this strategy.
+ function createSource(factory,sourceView){return factory(audio,sourceView)}
+ function mount(state,callbacks){
+   view=state;host=callbacks;mountRevision++;syncOutputProbe()
+   const listen=(target,name,fn)=>{target?.addEventListener?.(name,fn);cleanup.push(()=>target?.removeEventListener?.(name,fn))}
+   listen(win,'pagehide',()=>{if(!audio.paused&&!audio.seeking)sample();source()?.listening?.pagehide?.();host.onCheckpoint()})
+   listen(audio,'timeupdate',()=>{
+     if(resourceState.preparing||resourceState.pendingSeek!==null||!view.resource)return
+     view.position=audio.currentTime
+     if(!audio.seeking&&!audio.paused)sample()
+   })
+   listen(audio,'durationchange',()=>{if(!resourceState.preparing&&Number.isFinite(audio.duration))view.duration=audio.duration})
+   listen(audio,'playing',()=>{
+     if(resourceState.preparing)return
+     const newSession=source()?.listening&&!source().listening.snapshot()
+     source()?.listening?.start(view.current)
+     view.browser.started=true;view.browser.waiting=false;view.browser.playError=false;view.playing=true;view.loading=false;view.error='';media();if(newSession)host.onCheckpoint()
+   })
+   listen(audio,'pause',()=>{
+     if(resourceState.preparing||!audio.paused)return
+     stopListening();view.browser.waiting=false;view.playing=false;media();host.onCheckpoint()
+   })
+   listen(audio,'waiting',()=>{if(!resourceState.preparing){stopListening();view.browser.waiting=true;view.loading=true}})
+   listen(audio,'canplay',()=>{if(!resourceState.preparing)view.loading=false})
+   listen(audio,'ended',()=>{
+     if(resourceState.preparing||!audio.ended)return
+     fade.cancel();stopListening();view.position=audio.currentTime
+     host.onEnded()
+   })
+   listen(audio,'error',()=>{
+     if(resourceState.preparing||!view.current||!audio.getAttribute('src'))return
+     resourceState.wantPlay=false;fade.cancel();source()?.listening?.stop();view.loading=false;view.playing=false
+     view.browser.playError=true;view.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
+   })
+   listen(audio,'seeking',()=>source()?.listening?.stop())
+   listen(audio,'seeked',()=>{
+     if(!resourceState.preparing&&!audio.paused&&!audio.seeking&&audio.readyState>=3)source()?.listening?.start()
+     media()
+   })
+   listen(audio,'loadedmetadata',()=>{
+     if(resourceState.preparing)return
+     if(resourceState.pendingSeek!==null){try{audio.currentTime=Math.min(audio.duration||view.duration,resourceState.pendingSeek)}catch{}resourceState.pendingSeek=null}
+     updateBrowser()
+   })
+   for(const event of ['progress','loadeddata','canplay','play','playing','waiting','pause','ended','seeking','seeked','emptied','error'])listen(audio,event,()=>updateBrowser())
+   listen(nav.mediaDevices,'devicechange',()=>{syncOutputProbe();detectOutput()})
+   bindMediaSession(nav,{resume,pause,next:()=>host.onNext(),prev:()=>host.onPrevious(),seek,get position(){return view.position}})
+ }
+ function unmount(){
+   mountRevision++;resourceState.generation++;resourceState.wantPlay=false;resourceState.preparing=false;resourceState.pendingSeek=null
+   for(const remove of cleanup)remove();cleanup=[];clearMediaSession(nav);view=null;host=null
+ }
+ function restorePaused(){resourceState.wantPlay=false}
+ function applyVolume(){fade.cancel();fade.setVolume(view.volume)}
+ function setVolume(value){fade.setVolume(value)}
+ function setFadeEnabled(value){if(!value){fade.cancel();if(!resourceState.wantPlay)audio.pause()}}
+ function playIntent(includeMissing=false){return resourceState.preparing||probingOutput()||(includeMissing&&!view.resource)?resourceState.wantPlay:!audio.paused}
+ function rewind(){audio.currentTime=0;view.position=0}
+ function cancelFade(){fade.cancel()}
+ function finishEnded(){resourceState.wantPlay=false;view.playing=false;view.loading=false}
+ function settleSwitch(){if(!resourceState.wantPlay&&!audio.paused)audio.pause();fade.cancel()}
+ function clearResource({alreadyPaused=false}={}){
+   resourceState.generation++;resourceState.wantPlay=false;resourceState.preparing=false;resourceState.pendingSeek=null
+   source()?.cancelPrefetch?.();stopListening();host.onNewListening(null);releaseResource(view.resource)
+   view.resource=null;view.preparation='';view.resourceError=null;if(!alreadyPaused)pauseForChange();audio.removeAttribute('src');audio.load();view.playing=false;view.loading=false
+ }
+ async function resume(useFade=true,duration=FADE_MS.resume){
+   const n=resourceState.generation,attached=resourceState.attachment
+   if(!view.current)return
+   if(resourceState.preparing){resourceState.wantPlay=true;return}
+   if(!view.resource||audio.error){if(source()?.listening&&!source().listening.snapshot()&&view.duration>0&&view.position>=view.duration)view.position=0;loadResource(view.position,true,useFade);return}
+   resourceState.wantPlay=true
+   if(probingOutput())return
+   fade.cancel(false)
+   let fadeToken=fade.revision
+   if(audio.ended){if(!source()?.listening?.snapshot())host.onNewListening(view.current);host.onCheckpoint()}
+   // Never construct an AudioContext over active media. Wait for its close
+   // before calling play(), but keep the cached path free of an extra await.
+   if(audio.paused){
+     const pending=outputDiagnostics.prepare()
+     if(pending){
+       const start={generation:n,attachment:attached};outputStart=start
+       try{await pending}finally{if(outputStart===start)outputStart=null}
+       if(n!==resourceState.generation||attached!==resourceState.attachment)return
+       syncOutputProbe()
+       if(!resourceState.wantPlay||!audio.paused){if(!resourceState.wantPlay)view.loading=false;return}
+       fadeToken=fade.revision
+     }else syncOutputProbe()
+   }
+   const smooth=view.fadeEnabled&&useFade
+   if(smooth&&audio.paused)fade.setGain(0);else if(!smooth)fade.setGain(1)
+   try{await audio.play();if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision&&resourceState.wantPlay&&smooth)fade.to(1,duration)}catch(e){if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision){fade.cancel();if(e.name!=='AbortError'){view.loading=false;view.browser.playError=true;view.error='播放未开始，请再次点击播放或检查文件。'}}}
+ }
+ function pause(useFade=true){
+   resourceState.wantPlay=false;fade.cancel(false)
+   if(!useFade||!view.fadeEnabled||audio.paused||resourceState.preparing){audio.pause();fade.cancel();return}
+   const n=resourceState.generation,attached=resourceState.attachment,operation=fade.to(0,FADE_MS.pause),token=fade.revision
+   return operation.then(done=>{if(done&&token===fade.revision&&n===resourceState.generation&&attached===resourceState.attachment&&!resourceState.wantPlay){audio.pause();fade.cancel()}})
+ }
+ function manualSwitch(action){
+   if(!view.fadeEnabled||audio.paused||resourceState.preparing||!view.resource)return action()
+   const n=resourceState.generation,attached=resourceState.attachment,operation=fade.to(0,FADE_MS.switchOut),token=fade.revision
+   return operation.then(done=>{
+     if(!done||token!==fade.revision||n!==resourceState.generation||attached!==resourceState.attachment)return
+     const result=action()
+     // A queue entry may disappear during the fade; do not strand the old
+     // resource at zero gain if no new resource was selected.
+     if(n===resourceState.generation&&attached===resourceState.attachment&&token===fade.revision){if(!resourceState.wantPlay&&!audio.paused)audio.pause();fade.cancel()}
+     return result
+   })
+ }
+ function toggle(){if(!view.current)return;if(resourceState.preparing||probingOutput()){resourceState.wantPlay=!resourceState.wantPlay;return}(audio.paused||view.fadeEnabled&&!resourceState.wantPlay)?resume():pause()}
+ function seek(v){if(view.current&&Number.isFinite(Number(v))){fade.cancel();if(view.fadeEnabled&&!resourceState.wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(view.duration||0,Number(v)));if(resourceState.preparing||resourceState.pendingSeek!==null)return;if(!view.resource){view.position=t;media();return}try{stopListening();audio.currentTime=t;view.position=t}catch{}}}
+ return {createSource,mount,unmount,probeState,syncOutputProbe,updateBrowser,refreshOutput,media,restorePaused,applyVolume,setVolume,setFadeEnabled,playIntent,rewind,cancelFade,finishEnded,settleSwitch,clearResource,loadResource,resume,pause,manualSwitch,toggle,seek,pauseForChange,stopListening,get generation(){return resourceState.generation},get switching(){return switching}}
+}

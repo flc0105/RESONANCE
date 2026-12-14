@@ -1,5 +1,4 @@
-import {createResourceLifecycle} from '../../../frontend/src/features/playback/resource-lifecycle.js'
-import * as browserMedia from '../../../frontend/src/features/playback/browser-media.js'
+import {createBrowserPlayback} from '../../../frontend/src/features/playback/browser-playback.js'
 import * as queueState from '../../../frontend/src/features/playback/queue-state.js'
 import * as rollingQueue from '../../../frontend/src/features/playback/rolling-queue.js'
 // Exercise the actual store action code with a controlled media element/API.
@@ -8,11 +7,11 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import * as quality from '../../../frontend/src/features/playback/stream-quality.js'
 import {createOutputDiagnostics,describeSignalPath} from '../../../frontend/src/features/playback/audio-diagnostics.js'
-import {createPlaybackFade,FADE_MS} from '../../../frontend/src/features/playback/playback-fade.js'
+import {FADE_MS} from '../../../frontend/src/features/playback/playback-fade.js'
 import {ListeningSession} from '../../../frontend/src/features/playback/listening.js'
 import {playbackPersistence} from '../../../frontend/src/app/session/session-state.js'
 import {webcrypto} from 'node:crypto'
-const text=(await readFile(new URL('../../../frontend/src/features/playback/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn {usePlayer,audio}'
+const text=(await readFile(new URL('../../../frontend/src/features/playback/player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const usePlayer=','const usePlayer=')+'\nreturn usePlayer'
 const prepareText=(await readFile(new URL('../../../frontend/src/features/playback/stream-resource.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export async function','async function')+'\nreturn prepareStream'
 const loadSource=async path=>(await readFile(new URL('../../../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const networkText=await loadSource('features/playback/playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
@@ -29,7 +28,8 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  const feature=withoutFeature?null:new Function('createNetworkPlayback','localResource','releaseLocal','temporaryCache','clearTemporary',localText)(network.createNetworkPlayback,async id=>{if(localGate)await localGate(id);if(localFail)throw new Error('missing local audio');return {track_id:id,quality:'aac256',mode:'local',source:{size:1000},stream:{size:100,mime:'audio/mp4'},url:'blob:'+id}},r=>{if(r?.mode==='local')released.push(r.url)},()=>({stop(){},destroy(){},clear:async()=>{},start:(r,fn)=>{if(temp)fallbacks.push({r,fn})}}),async()=>{})
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
- const {usePlayer,audio}=new Function('defineStore','markRaw','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),...Object.keys(browserMedia),'Audio','localStorage','navigator','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createOutputDiagnostics','createPlaybackFade','FADE_MS','createResourceLifecycle',text)(defineStore,v=>v,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),...Object.values(browserMedia),FakeAudio,local,nav,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,()=>createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)}),createPlaybackFade,FADE_MS,createResourceLifecycle)
+ const audio=new FakeAudio()
+ const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,outputDiagnostics:createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)})}))
  const p=usePlayer();p.init();return {advance(seconds){now+=seconds*1000;audio.currentTime+=seconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
@@ -248,4 +248,14 @@ test('quick skips create no listening event; resumed subthreshold session qualif
 test('subthreshold session buffer restores across page reload without sending a premature record',async()=>{
  const storage=new Map();const one=setup({stored:storage});one.p.restoreSession();one.p.playList([a]);await tick();one.advance(8);one.listeners.pagehide();assert.equal(one.requests.filter(r=>r.path==='/play-events').length,0);one.p.disposeMode()
  const two=setup({stored:storage});two.p.restoreSession();await two.p.resume();await tick();two.advance(7);await tick();const event=two.requests.find(r=>r.path==='/play-events')?.body;assert.ok(event);assert.equal(event.segments.reduce((n,s)=>n+s.seconds,0),15);two.p.disposeMode()
+})
+
+// The engine must not deliver a device enumeration from a disposed mode.
+test('pending browser output detection cannot overwrite the next mode projection',async()=>{
+ const ctx=setup({offline:true}),{p,devices}=ctx
+ let release;devices.enumerateDevices=()=>new Promise(r=>release=r)
+ p.refreshOutput();assert.equal(typeof release,'function');p.disposeMode()
+ devices.enumerateDevices=async()=>[{kind:'audiooutput',deviceId:'default',label:'New output'}]
+ const next=ctx.remount(false);next.refreshOutput();await tick();assert.equal(next.browser.output,'New output')
+ release([{kind:'audiooutput',deviceId:'default',label:'Old output'}]);await tick();assert.equal(next.browser.output,'New output');next.disposeMode()
 })
