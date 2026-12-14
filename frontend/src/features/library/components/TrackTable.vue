@@ -49,7 +49,7 @@ function openAvailableVersions(){const m=menu.value,button=trigger;if(m&&button)
 function openMerge(){const m=menu.value;if(!getWorkspace().online||m?.t.available!==0)return;mergeId.value=m.t.id;closeMenus()}
 function openRemove(){const m=menu.value;if(!getWorkspace().online||m?.t.available!==0)return;removeId.value=m.t.id;closeMenus()}
 function extensionAction(action){const m=menu.value,button=trigger;if(!m)return;closeMenus();button?.focus({preventScroll:true});extensions.open(action,{trackId:m.t.id})}
-function menuAction(kind){const m=menu.value;if(!m)return;closeMenus();if(kind==='next'||kind==='queue'){if(m.t.available!==0){p.add([m.t],kind==='next');l.notify(kind==='next'?'已添加为下一首':'已添加到队列末尾')}}else if(kind==='playlist')l.choose([m.t]);else if(kind==='up')emit('move',m.i,-1);else if(kind==='down')emit('move',m.i,1);else if(kind==='remove')emit('remove',m.t.item_id)}
+async function menuAction(kind){const m=menu.value;if(!m)return;closeMenus();if(kind==='next'||kind==='queue'){if(m.t.available!==0){if(await p.add([m.t],kind==='next'))l.notify(kind==='next'?'已添加为下一首':'已添加到队列末尾')}}else if(kind==='playlist')l.choose([m.t]);else if(kind==='up')emit('move',m.i,-1);else if(kind==='down')emit('move',m.i,1);else if(kind==='remove')emit('remove',m.t.item_id)}
 onMounted(()=>{stopDismiss=listenForMenuDismiss({outside:closeOutside,escape:closeWithEscape});window.addEventListener('scroll',closeOnScroll,true);window.addEventListener('resize',closeMenus)})
 onUnmounted(()=>{closeMenus();stopDismiss?.();window.removeEventListener('scroll',closeOnScroll,true);window.removeEventListener('resize',closeMenus)})
 watch(()=>props.items,closeMenus)

@@ -29,7 +29,7 @@ test('playlist page retains request-generation ownership and per-page filter sta
 test('settings save keeps the submitted snapshot across artist merge confirmation and defers the scan',async()=>{
  const source=factory(await read('features/settings/settings-page.js')),calls=[],events=[];let mount,requireConfirmation=true
  const initial={roots:[{path:'/music',name:'Music'}],artist_rules:{separators:[';']}}
- const l={refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>assert.fail(e.message),stats:{roots:[]},scan:{running:false}},player={loadStreamingSettings:async()=>events.push('streaming')}
+ const l={refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>assert.fail(e.message),stats:{roots:[]},scan:{running:false}},player={refreshPreferences:async()=>events.push('streaming')}
  const api=async(path,method,data)=>{calls.push([path,method,data]);if(!method)return structuredClone(initial);if(requireConfirmation){requireConfirmation=false;return {merge_plan:{signature:'sig'}}}return {roots:data.roots,artist_rules:data.artist_rules}}
  const vm=make(source,{ref,onMounted:fn=>mount=fn,api,l,player},'useSettingsPage({l,player})');await mount()
  vm.cfg.value.artist_rules.separators=['&'];await vm.save(true);assert.deepEqual(events,[]);assert.equal(vm.mergePlan.value.signature,'sig');assert.equal(vm.busy.value,false)

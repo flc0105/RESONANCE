@@ -1,0 +1,5 @@
+{
+  "lossy": ["AAC", "MP3", "OGG", "OPUS", "VORBIS", "WMA", "WMAV1", "WMAV2", "WMAPRO", "MP2", "AC3", "EAC3"],
+  "lossless": ["FLAC", "ALAC", "WAV", "AIF", "AIFF", "APE", "WAVPACK", "TTA", "PCM"],
+  "losslessPrefixes": ["PCM_"]
+}

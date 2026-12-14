@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 import logging
+from pathlib import Path
 from backend.core.json_store import atomic_json
 from backend.playback.devices import Devices, executable, fourcc
 from backend.playback.mpv import Mpv, MpvError
@@ -26,35 +27,42 @@ def boolean(value):
     return value
 
 
+_AUDIO_CODECS = json.loads((Path(__file__).resolve().parents[2] / 'contracts/audio-codecs.json').read_text(encoding='utf-8'))
+
+
 def bit_perfect(track, facts, hardware, exclusive, pid):
-    """Conservative PCM boundary classification; unknown is not a failure."""
-    if not track or not facts or not hardware:
-        return None
+    """Known losses take precedence over missing evidence; shared output is unverified."""
+    track, facts, hardware = track or {}, facts or {}, hardware or {}
     codec = str(track.get('codec','')).upper()
-    if codec in {'AAC','MP3','OGG','OPUS','VORBIS','WMA','WMAV1','WMAV2','WMAPRO','MP2','AC3','EAC3'} or hardware.get('transport') in {fourcc('blue'), fourcc('blea')}:
+    if codec in _AUDIO_CODECS['lossy'] or hardware.get('transport') in {fourcc('blue'), fourcc('blea')}:
         return False
-    if any(facts.get(k) is None for k in ('volume','mute','speed','audio-speed-correction')):
-        return None
-    if facts['volume'] != 100 or facts['mute'] or facts['speed'] != 1 or facts['audio-speed-correction'] != 1:
+    gain = {'volume':100,'mute':False,'speed':1,'audio-speed-correction':1}
+    if any(facts.get(k) is not None and facts[k] != expected for k,expected in gain.items()):
         return False
-    src, out, phys = facts.get('audio-params'), facts.get('audio-out-params'), hardware.get('physical')
-    if not src or not out or not phys or not hardware.get('rate'):
-        return None
-    if not track.get('rate') or not track.get('channels') or not src.get('samplerate') or not src.get('channel-count') or not out.get('samplerate') or not out.get('channel-count'):
-        return None
-    if src.get('samplerate') != track.get('rate') or src.get('channel-count') != track.get('channels') or src.get('samplerate') != out.get('samplerate') or src.get('samplerate') != hardware['rate'] or src.get('samplerate') != phys['rate'] or src.get('channels') != out.get('channels') or out.get('channel-count') != phys['channels']:
+    src, out, phys = (facts.get('audio-params') or {}, facts.get('audio-out-params') or {}, hardware.get('physical') or {})
+    def known(value):
+        return type(value) in (int,float) and math.isfinite(value) and value > 0
+    rates = [track.get('rate'),src.get('samplerate'),out.get('samplerate'),hardware.get('rate'),phys.get('rate')]
+    channels = [track.get('channels'),src.get('channel-count'),out.get('channel-count'),phys.get('channels')]
+    def differs(values):
+        return len({value for value in values if known(value)}) > 1
+    if differs(rates) or differs(channels) or (src.get('channels') and out.get('channels') and src['channels'] != out['channels']):
         return False
-    if not exclusive or hardware.get('hog_pid') != pid or not phys.get('pcm') or hardware.get('transport') not in {fourcc('usb '),fourcc('bltn')}:
-        return None
+    lossless = codec in _AUDIO_CODECS['lossless'] or any(codec.startswith(p) for p in _AUDIO_CODECS['losslessPrefixes'])
     bits = track.get('bits')
-    if codec not in {'FLAC','ALAC','WAV','AIFF','APE','WAVPACK'} or not isinstance(bits,(int,float)) or not bits:
+    def precision(params):
+        return {'u8':8,'s16':16,'s32':32,'float':24,'double':53}.get((params.get('format') or '').rstrip('p'))
+    capacity = phys.get('bits') if phys.get('pcm') and type(phys.get('float')) is bool else None
+    if known(capacity) and phys['float']:
+        capacity = min(24,capacity)
+    precisions = [precision(src),precision(out),capacity]
+    if lossless and known(bits) and any(known(p) and p < bits for p in precisions):
+        return False
+    if not exclusive or not pid or hardware.get('hog_pid') != pid or not phys.get('pcm') or hardware.get('transport') not in {fourcc('usb '),fourcc('bltn')}:
         return None
-    capacity = min(24,phys['bits']) if phys['float'] else phys['bits']
-    fmt = out.get('format','').rstrip('p')
-    precision = {'s16':16,'s32':32,'float':24,'double':53}.get(fmt)
-    if precision is None:
+    if not lossless or not known(bits) or not all(known(v) for v in rates+channels+precisions) or not src.get('channels') or not out.get('channels') or any(facts.get(k) is None for k in gain):
         return None
-    return bits <= min(capacity,precision)
+    return True
 
 
 class NativePlayback:

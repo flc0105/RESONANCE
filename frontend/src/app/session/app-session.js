@@ -81,7 +81,7 @@ export function createOnlineSession(ctx,onAccess){
       const current={controller:new AbortController(),source:null,retry:null,delay:1000,dirty:false,refreshing:null};active=current
       // Initial REST load keeps the library usable even if event connections are full.
       p.init();const loaded=sync(current);connect(current)
-      await Promise.all([loaded,p.loadStreamingSettings()]);if(active===current&&!signal.aborted&&auth.value&&!mustChange.value)await p.restoreSession()
+      await loaded;if(active===current&&!signal.aborted&&auth.value&&!mustChange.value)await p.restoreSession()
     }else ctx.clearLibrarySession()
   }
   return {

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {createNativeConnection} from '../../../frontend/src/features/playback/native-connection.js'
-import {createPlaybackContract} from '../../../frontend/src/features/playback/playback-contract.js'
 import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView} from '../../../frontend/src/features/playback/queue-state.js'
 const read=p=>readFileSync(new URL('../../../frontend/src/'+p,import.meta.url),'utf8')
 const load=(p,args,result)=>new Function(...Object.keys(args),read(p).replace(/^import .*$/gm,'').replace(/^export /gm,'')+'\nreturn '+result)(...Object.values(args))
+// Lightweight fixtures inject an identity view; the real Vue test below exercises deep readonly.
+const createPlaybackContract=load('features/playback/playback-contract.js',{readonly:x=>x},'createPlaybackContract')
 const snapshot=(epoch,revision,other={})=>({epoch,revision,generation:1,position:0,queue:[],index:-1,...other})
 const tick=()=>new Promise(r=>setImmediate(r))
 function fixture(){
@@ -45,7 +46,7 @@ test('actual controller input policies, public read-only contract and diagnostic
  const {store,connection:c,requests,controller:native}=fixture()
  assert.equal(browser.store,undefined);assert.equal(browser.commands.privateMethod,undefined);assert.throws(()=>{browser.state.volume=1},TypeError)
  browser.seekInput(1);browser.seekInput(2);browser.seekCommit(2);browser.volumeInput(.5);browser.volumeCommit(.5);assert.deepEqual(calls,[['browser.seek',1],['browser.seek',2],['browser.volume',.5]])
- c.attach();c.seed(snapshot('one',1));native.seekInput(1);native.seekInput(2);native.volumeInput(.5);await tick();assert.equal(requests.length,0);const seek=native.seekCommit(2);await tick();assert.equal(requests[0].data.action,'seek');requests[0].resolve(snapshot('one',2));await seek;const volume=native.volumeCommit(.5);await tick();assert.equal(requests[1].data.action,'volume');requests[1].resolve(snapshot('one',3));await volume;assert.deepEqual(native.signalPath(),['native']);assert.deepEqual(browser.signalPath(null,true),['browser',true]);c.detach()
+ c.attach();c.seed(snapshot('one',1));native.seekInput(1);native.seekInput(2);native.volumeInput(.5);await tick();assert.equal(requests.length,0);const seek=native.seekCommit(2);await tick();assert.equal(requests[0].data.action,'seek');requests[0].resolve(snapshot('one',2));await seek;const volume=native.volumeCommit(.5);await tick();assert.equal(requests[1].data.action,'volume');requests[1].resolve(snapshot('one',3));await volume;assert.deepEqual(native.signalPath().nodes,['native']);assert.deepEqual(browser.signalPath(null,true).nodes,['browser',true]);c.detach()
 })
 test('shared UI and session do not import or inspect a concrete playback target',()=>{
  for(const path of ['app/App.vue','app/session/app-session.js','app/shell/PlaybackSidebar.vue','features/playback/PlaybackView.vue','features/playback/components/PlayerBar.vue','features/playback/components/SeekBar.vue','features/settings/SettingsView.vue','features/settings/components/StreamingSettings.vue']){
@@ -93,17 +94,39 @@ test('uninitialized Native command and failed initial state read surface a visib
 })
 
 
+test('entry follows the newest read even when the superseded read returns last',async()=>{
+ const {store,connection:c,controller,requests,timers}=fixture();c.connected();c.attach();c.seed(snapshot('old',1));const entering=controller.enter();assert.equal(requests.length,1)
+ c.state(snapshot('new',1));assert.equal(requests.length,2);assert.equal(requests[0].signal.aborted,true)
+ requests[1].resolve(snapshot('new',2,{position:12}));await tick();requests[0].resolve(snapshot('old',90));await entering;assert.equal(store.epoch,'new');assert.equal(store.position,12);assert.equal(timers.size,0);c.detach()
+})
+test('Native enter rejects a failed state read and can subsequently retry',async()=>{
+ const {controller,connection:c,requests,timers}=fixture();c.connected();const failed=controller.enter();requests[0].reject(Error('offline'));await assert.rejects(failed,/offline/);c.detach()
+ const retry=controller.enter();requests[1].resolve(snapshot('one',1));await retry;assert.equal(timers.size,0);c.detach()
+})
+test('Native exit policy keeps service playing or confirms pause before detaching',async()=>{
+ const {store,controller,connection:c,requests}=fixture();c.attach();c.seed(snapshot('one',1,{playing:true}));await controller.leave({keepPlaying:true});assert.equal(requests.length,0);assert.equal(store.playing,true)
+ c.attach();c.seed(snapshot('one',2,{playing:true}));const stop=controller.leave({keepPlaying:false});await tick();assert.equal(requests[0].data.action,'pause');requests[0].resolve(snapshot('one',3,{playing:false}));await stop;assert.equal(store.playing,false);assert.equal(await controller.commands.toggle(),null);assert.equal(requests.length,1)
+})
+test('Browser diagnosis returns formatted transfer summaries without exposing the resource schema',()=>{
+ const store={resource:{mode:'transcoded',cache_hit:true,source:{size:4*1024**2},stream:{size:2*1024**2}},capabilities:{ffmpeg:true},qualityId:'aac320',resourceError:{message:'example',code:'test'},preparation:'preparing'}
+ const browser=load('features/playback/browser-controller.js',{createPlaybackContract,useBrowserPlayer:()=>store,browserStorage:()=>null,playbackPersistence:()=>({}),describeSignalPath:()=>[],describeSignalToast:()=>'',streamLabel:()=>'-',fileSize:n=>(n/1024**2).toFixed(2)+' MiB'},'createBrowserController')(null,false)
+ assert.deepEqual(browser.signalPath(null,true).transfer,{sourceSize:'4.00 MiB',streamSize:'2.00 MiB',sizeChange:'减少 50.0%',cache:'命中缓存'});assert.equal(browser.signalPath(null,false).transfer,null);assert.equal(browser.resource,undefined);assert.deepEqual(browser.presentation.notice,{message:'example',code:'test'});assert.equal(browser.qualityControl.streamSize,'2.00 MiB')
+ store.resource.mode='local';assert.equal(browser.signalPath(null,true).transfer.cache,'离线下载');store.resource.mode='direct';store.resource.transport='temporary';assert.equal(browser.signalPath(null,true).transfer.cache,'播放缓存')
+ const panel=read('features/playback/components/SignalPathPanel.vue');assert.doesNotMatch(panel,/resource\.|cache_hit|fileSize\(/);assert.match(panel,/transfer.sourceSize/)
+})
+
 // With the project's actual installed dependencies, exercise Pinia action/getter
 // binding and Vue reactivity, not only the light-weight Store fixture above.
 const requireFrontend=createRequire(new URL('../../../frontend/package.json',import.meta.url))
 let installed=true
 try{requireFrontend.resolve('vue');requireFrontend.resolve('pinia')}catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;installed=false}
 test('real Pinia/Vue public player consumers share a connection and dispatch play', {skip:installed?false:'frontend dependencies are not installed'},async()=>{
- const {defineStore,createPinia,setActivePinia,getActivePinia,disposePinia}=requireFrontend('pinia'),{reactive,watch,nextTick}=requireFrontend('vue')
+ const {defineStore,createPinia,setActivePinia,getActivePinia,disposePinia}=requireFrontend('pinia'),{reactive,readonly,watch,nextTick,isReadonly}=requireFrontend('vue')
  const requests=[],timers=new Set(),api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,method,data,signal,resolve}))
  const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
- const createNativeController=load('features/playback/native-controller.js',{createPlaybackContract,useNativePlayer,resetNative,nativeRequest,createNativeConnection:(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)}),nativeSignalPath:()=>[],nativeOutputLabel:()=>'',nativeOutputStatus:()=>''},'createNativeController')
- const contract=load('features/playback/playback-contract.js',{},'{playbackStateFields,playbackCommands}')
+ const realContract=load('features/playback/playback-contract.js',{readonly},'createPlaybackContract')
+ const createNativeController=load('features/playback/native-controller.js',{createPlaybackContract:realContract,useNativePlayer,resetNative,nativeRequest,createNativeConnection:(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)}),nativeSignalPath:()=>[],nativeOutputLabel:()=>'',nativeOutputStatus:()=>''},'createNativeController')
+ const contract=load('features/playback/playback-contract.js',{readonly},'{playbackStateFields,playbackCommands}')
  const usePlayer=load('features/playback/player.js',{reactive,getActivePinia,getWorkspace:()=>({online:true}),createBrowserController:()=>({detach(){}}),createNativeController,localStorage:{getItem:()=> 'native'},...contract},'usePlayer')
  const pinia=createPinia();setActivePinia(pinia);const root=usePlayer(),child=usePlayer();assert.equal(root,child)
  let stop=()=>{}
@@ -111,6 +134,6 @@ test('real Pinia/Vue public player consumers share a connection and dispatch pla
   root.init();root.transportConnected();const restore=root.restoreSession();requests[0].resolve(snapshot('one',1));await restore
   const seen=[];stop=watch(()=>child.current?.id,id=>seen.push(id))
   const t={id:'a',available:1},task=child.playTrack([t],0);await tick();assert.equal(requests[1].data.action,'play_list');assert.equal(requests[1].data.epoch,'one')
-  requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await task;await nextTick();assert.equal(child.playing,true);assert.deepEqual(seen,['a']);assert.equal(timers.size,0)
+  requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await task;await nextTick();assert.equal(child.playing,true);assert.deepEqual(seen,['a']);assert.equal(timers.size,0);assert.ok(isReadonly(child.queue));assert.ok(isReadonly(child.current));assert.ok(isReadonly(child.queueView));child.queue.push({id:'forbidden'});child.current.id='forbidden';assert.equal(child.queue.length,1);assert.equal(child.current.id,'a')
  }finally{stop();root.disposeMode();disposePinia(pinia)}
 })

@@ -16,7 +16,7 @@ export function createNativeConnection(store,request,{interval=setInterval,clear
   const s=session;if(!s)return Promise.resolve(null)
   if(s.read&&!force)return s.read.promise
   s.read?.abort.abort()
-  const read={abort:new AbortController(),hint,promise:null},epoch=store.epoch;s.read=read
+  const read={abort:new AbortController(),hint,promise:null},epoch=store.epoch;s.read=read;s.latestRead=read
   read.promise=(async()=>{
    try{
     const value=await request('/state','GET',undefined,read.abort.signal)
@@ -28,7 +28,19 @@ export function createNativeConnection(store,request,{interval=setInterval,clear
   return read.promise
  }
  function refresh(){return readState()}
- function attach(){if(session)return;const s={abort:new AbortController(),tail:Promise.resolve(),read:null,timer:null};session=s;if(transport==='disconnected')startFallback(s)}
+ // Entry and configuration commits require the latest completed read, including
+ // a read superseded by an SSE epoch change or reconnect during initialization.
+ async function synchronize(force=false){
+  const s=session;if(!s)return null
+  let pending=readState(force)
+  while(session===s){
+   const value=await pending;if(session!==s)return null
+   if(s.latestRead.promise===pending)return value
+   pending=s.latestRead.promise
+  }
+  return null
+ }
+ function attach(){if(session)return;const s={abort:new AbortController(),tail:Promise.resolve(),read:null,latestRead:null,timer:null};session=s;if(transport==='disconnected')startFallback(s)}
  function connected(){const reconnect=transport==='disconnected';transport='connected';if(session){stopFallback(session);if(reconnect)readState(true)}}
  function disconnected(){transport='disconnected';if(session)startFallback(session)}
  function command(action,data={}){
@@ -51,7 +63,7 @@ export function createNativeConnection(store,request,{interval=setInterval,clear
   }
   const task=s.tail.then(run);s.tail=task;return task
  }
- return {attach,detach,refresh,command,connected,disconnected,seed(value){return accept(value)},state(value){
+ return {attach,detach,refresh,synchronize,command,connected,disconnected,seed(value){return accept(value)},state(value){
   if(!session||!value?.epoch)return
   if(store.epoch&&value.epoch!==store.epoch){if(!store.hasRetiredEpoch(value.epoch)&&session.read?.hint!==value.epoch)readState(true,value.epoch);return}
   accept(value)

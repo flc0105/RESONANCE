@@ -6,7 +6,7 @@ import {useDownloads} from './downloads-store.js'
 function createLocalSession({p,l,auth,error,signal}){
   function localAccessChanged(){if(!eligible()){p.clearSession();auth.value=false;enterOnline().catch(e=>{error.value=e.message})}}
   return {
-    async bootstrap(){auth.value=eligible();if(auth.value){try{const tracks=await localTracks();if(!signal.aborted)p.restoreSession(tracks)}catch(e){if(!signal.aborted){l.fail(e);p.restoreSession([])}}}},
+    async bootstrap(){auth.value=eligible();if(auth.value){let tracks;try{tracks=await localTracks()}catch(e){if(signal.aborted)return;l.fail(e);tracks=[]}if(!signal.aborted)await p.restoreSession(tracks)}},
     accept:()=>{if(!signal.aborted)return enterOnline()},
     expire:()=>access(false),
     mount(){window.addEventListener('storage',localAccessChanged)},

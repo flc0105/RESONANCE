@@ -20,18 +20,38 @@ function createNativeCommands(store,send){
  return commands
 }
 
+// Configuration is mode-specific: the settings form only edits a draft and
+// renders probe results. The server remains authoritative for validation.
+export function createNativeConfiguration(request){
+ const probe=(mpvPath,signal)=>request('/capabilities','POST',{mpvPath},signal)
+ return {
+  read:()=>request('/settings'),probe,
+  async save(draft,signal){
+   const caps=draft.checkedPath===draft.mpvPath&&draft.capabilities?.available?draft.capabilities:await probe(draft.mpvPath,signal)
+   const fail=message=>{const error=Error(message);error.capabilities=caps;throw error}
+   if(!caps.available)fail(caps.error||'mpv 不可用')
+   if(draft.device&&!caps.devices.some(d=>d.id===draft.device))fail('所选输出设备不可用，请重新选择设备或清除选择')
+   const settings=await request('/settings','PUT',{mpvPath:caps.mpvPath||draft.mpvPath,device:draft.device||null,exclusive:!!draft.device&&!!draft.exclusive&&!!caps.exclusive},signal)
+   return {settings,capabilities:caps,canEnter:!!settings.device}
+  }
+ }
+}
+const configuration=createNativeConfiguration(nativeRequest)
+
 export function createNativeController(pinia){
  const store=useNativePlayer(pinia),connection=createNativeConnection(store,nativeRequest),commands=createNativeCommands(store,connection.command)
+ async function synchronize(force=false){const state=await connection.synchronize(force);if(!state)throw Error(store.error||'无法同步 Native 播放会话，请重试');return state}
  return {
-  ...createPlaybackContract(()=>store,()=>commands),features:{qualitySelection:false,fade:false},
-  init(){},async prepare(signal){const [caps,state]=await Promise.all([nativeRequest('/capabilities','GET',undefined,signal),nativeRequest('/state','GET',undefined,signal)]);if(!caps.available||!caps.devices.some(d=>d.id===state.native.settings.device))throw Error('请先配置可用的 Native 输出设备');return state},
-  async activate(state){connection.attach();if(state)connection.seed(state)},async enter(){connection.attach();await connection.refresh()},
+  ...createPlaybackContract(()=>store,()=>commands),
+  init(){},async prepare(signal){const [caps,state]=await Promise.all([nativeRequest('/capabilities','GET',undefined,signal),nativeRequest('/state','GET',undefined,signal)]);if(!caps.available||!caps.devices.some(d=>d.id===state.native.settings.device))throw Error('请先配置可用的 Native 输出设备');return state.native.settings},
+  async enter({prepared,signal}={}){if(signal?.aborted)return;connection.attach();await synchronize();if(prepared&&['device','mpvPath','exclusive'].some(key=>store.native.settings[key]!==prepared[key]))throw Error('Native 输出配置已变化，请重试')},
+  async leave({keepPlaying=false,signal,wasReady=true}={}){if(signal?.aborted)return;if(!wasReady&&!keepPlaying&&store.playing){connection.attach();try{await synchronize()}catch(e){connection.detach();throw e}}if(signal?.aborted)return;if(store.playing&&!keepPlaying){const stopped=await commands.pause();if(!stopped||stopped.playing!==false)throw Error(store.error||'停止 Native 失败，请重试')}if(!signal?.aborted)connection.detach()},
+  configure:configuration.save,syncConfiguration:()=>synchronize(true),
   detach:connection.detach,clear(){connection.detach();resetNative(store)},
-  // No streaming settings belong to a local-file output controller.
   seekInput(){},seekCommit(value){return commands.seek(value)},volumeInput(){},volumeCommit(value){return commands.setVolume(value)},
-  signalPath(track,isCurrent){return nativeSignalPath(track,isCurrent?store.native.runtime:null)},toast(){return store.error},
-  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:nativeOutputStatus(rt),title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—'}},
-  outputRefreshLabel:'刷新 Native 状态',refreshOutput:connection.refresh,
+  signalPath(track,isCurrent){return {nodes:nativeSignalPath(track,isCurrent?store.native.runtime:null),qualityPanel:false,transfer:null}},toast(){return store.error},
+  get presentation(){return {preparation:'',notice:null}},
+  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:nativeOutputStatus(rt),title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—',refreshLabel:'刷新 Native 状态',refreshPending:false,refresh:connection.refresh}},
   events(onListening){return {'native.state':{receive:connection.state,snapshot:true},'native.position':{receive:connection.position,snapshot:true},'native.listening':{receive:onListening,snapshot:false}}},connected:connection.connected,disconnected:connection.disconnected
  }
 }
@@ -39,5 +59,5 @@ export function createNativeController(pinia){
 // Only the mode-specific settings page uses the Native configuration view.
 export function useNativeConfiguration(){
  const store=useNativePlayer()
- return {get runtime(){return store.native.runtime}}
+ return {read:configuration.read,probe:configuration.probe,get runtime(){return store.native.runtime}}
 }

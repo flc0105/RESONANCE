@@ -36,7 +36,7 @@ watch(()=>downloads.state.revision,()=>refresh())
 async function refresh(){const n=++refreshSerial;try{const rows=await list();if(n!==refreshSerial)return;records.value=rows;readError.value='';localPage.value=Math.max(0,Math.min(localPage.value,Math.ceil(filtered.value.length/pageSize)-1));localSelected.value=localSelected.value.filter(id=>records.value.some(r=>r.id===id))}catch(e){if(n===refreshSerial)readError.value=e.message}}
 function selectLocal(id,value){localSelected.value=value?[...new Set([...localSelected.value,id])]:localSelected.value.filter(x=>x!==id)}
 function play(id){if(!offline)return;const items=filtered.value.map(localTrack);if(id&&p.current?.id===id&&p.playing){p.pause();return}p.playList(items,id?items.findIndex(t=>t.id===id):0)}
-function enqueue(next=false){if(!offline)return;p.add(filtered.value.filter(r=>localSelected.value.includes(r.id)).map(localTrack),next);l.notify(next?'已添加为下一首':'已添加到队列末尾')}
+async function enqueue(next=false){if(!offline)return;if(await p.add(filtered.value.filter(r=>localSelected.value.includes(r.id)).map(localTrack),next))l.notify(next?'已添加为下一首':'已添加到队列末尾')}
 const bulkActions=computed(()=>[...(offline?[{key:'next',label:'添加为下一首',icon:ListStart,disabled:!localSelected.value.length},{key:'queue',label:'添加到队列末尾',icon:ListPlus,disabled:!localSelected.value.length}]:[]),{key:'delete',label:`删除所选（${localSelected.value.length}）`,icon:Trash2,disabled:busy.value||!localSelected.value.length,danger:true}])
 function bulkAction(key){if(!localSelected.value.length)return;if((key==='next'||key==='queue')&&offline)enqueue(key==='next');else if(key==='delete'&&!busy.value)requestDelete(localSelected.value)}
 const lookup=inject(artistCreditLookupKey,null),liveCredits=shallowRef(new Map())

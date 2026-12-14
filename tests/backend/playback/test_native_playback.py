@@ -156,4 +156,29 @@ class NativeTests(unittest.TestCase):
     def test_bit_perfect(self):
         t=Tracks().track('a');fmt={'samplerate':96000,'channels':'stereo','channel-count':2,'format':'s32'};facts={'volume':100,'mute':False,'speed':1,'audio-speed-correction':1,'audio-params':fmt,'audio-out-params':fmt};hw={'rate':96000,'hog_pid':123,'transport':fourcc('usb '),'physical':{'rate':96000,'bits':32,'channels':2,'pcm':True,'float':False}}
         self.assertIs(bit_perfect(t,facts,hw,True,123),True);self.assertIs(bit_perfect(t,dict(facts,volume=70),hw,True,123),False);self.assertIs(bit_perfect(t,facts,dict(hw,transport=fourcc('blue')),True,123),False);self.assertIsNone(bit_perfect(t,facts,hw,False,123));self.assertIsNone(bit_perfect(t,dict(facts,volume=None),hw,True,123))
+    def test_known_loss_precedes_exclusive_and_missing_evidence(self):
+        t=Tracks().track('a');fmt={'samplerate':96000,'channels':'stereo','channel-count':2,'format':'s32'}
+        facts={'volume':100,'mute':False,'speed':1,'audio-speed-correction':1,'audio-params':fmt,'audio-out-params':fmt}
+        phys={'rate':96000,'bits':32,'channels':2,'pcm':True,'float':False}
+        hw={'rate':96000,'hog_pid':123,'transport':fourcc('usb '),'physical':phys}
+        self.assertIsNone(bit_perfect(t,facts,hw,False,123))
+        for exclusive in (False,True):
+            self.assertIs(bit_perfect(t,facts,dict(hw,physical=dict(phys,bits=16)),exclusive,123),False)
+            self.assertIs(bit_perfect(t,dict(facts,**{'audio-out-params':dict(fmt,format='s16')}),None,exclusive,123),False)
+            self.assertIs(bit_perfect(t,dict(facts,**{'audio-params':dict(fmt,format='s16')}),hw,exclusive,123),False)
+            self.assertIs(bit_perfect(t,{'volume':70},None,exclusive,123),False)
+            self.assertIs(bit_perfect(t,{'mute':True},None,exclusive,123),False)
+            self.assertIs(bit_perfect(t,{'audio-out-params':{'samplerate':48000}},None,exclusive,123),False)
+            self.assertIs(bit_perfect(t,{'audio-out-params':{'channel-count':1}},None,exclusive,123),False)
+            self.assertIs(bit_perfect(dict(t,codec='MP3'),None,None,exclusive,123),False)
+        for codec in ('TTA','AIF','PCM','PCM_S24LE'):
+            self.assertIs(bit_perfect(dict(t,codec=codec),facts,hw,True,123),True)
+            self.assertIsNone(bit_perfect(dict(t,codec=codec),facts,hw,False,123))
+        self.assertIsNone(bit_perfect(dict(t,codec='UNKNOWN'),facts,hw,True,123))
+        self.assertIsNone(bit_perfect(t,facts,dict(hw,physical={'pcm':True}),True,123))
+        self.assertIsNone(bit_perfect(t,facts,hw,True,None))
+        self.assertIsNone(bit_perfect(t,facts,dict(hw,hog_pid=999),True,123))
+        self.assertIs(bit_perfect(t,dict(facts,**{'audio-out-params':dict(fmt,format='float')}),hw,True,123),True)
+        self.assertIs(bit_perfect(dict(t,bits=32),dict(facts,**{'audio-out-params':dict(fmt,format='float')}),hw,False,123),False)
+
 if __name__=='__main__':unittest.main()

@@ -1,10 +1,11 @@
+import codecs from '../../../../contracts/audio-codecs.json' with {type:'json'}
 import {streamLabel,fileSize} from './stream-quality.js'
 
 // Shared, presentation-only audio specification and source classification.
 export const knownNumber=value=>Number(value)>0&&Number.isFinite(Number(value))
 export const codec=s=>{const name=(s?.codec||'').toUpperCase();return name==='UNKNOWN'?'':name}
-export const isLossySource=s=>['AAC','MP3','OGG','OPUS','VORBIS','WMA','WMAV1','WMAV2','WMAPRO','MP2','AC3','EAC3'].includes(codec(s))
-export const isLosslessSource=s=>['FLAC','ALAC','WAV','AIF','AIFF','APE','WAVPACK','TTA','PCM'].includes(codec(s))||codec(s).startsWith('PCM_')
+export const isLossySource=s=>codecs.lossy.includes(codec(s))
+export const isLosslessSource=s=>codecs.lossless.includes(codec(s))||codecs.losslessPrefixes.some(prefix=>codec(s).startsWith(prefix))
 export const join=parts=>parts.filter(Boolean).join(' · ')
 export const kbps=value=>knownNumber(value)?`${Math.round(value/1000)} kbps`:''
 export const khz=value=>knownNumber(value)?`${value/1000} kHz`:''

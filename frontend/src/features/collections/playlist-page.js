@@ -43,7 +43,7 @@ const actions=computed(()=>[
   {key:'delete',label:'删除歌单',icon:Trash2,danger:true,disabled:busy.value}
 ])
 async function shufflePlaylist(){const selected=String(id.value),favorite=favoriteOnly.value;try{await p.startRandom({playlist:selected,favorite},()=>String(id.value)===selected&&favoriteOnly.value===favorite,visible.value)}catch(e){l.fail(e)}}
-function chooseAction(key){if(!pl.value)return;if(key==='next'||key==='queue'){p.add(visible.value,key==='next');l.notify(key==='next'?'已添加为下一首':'已添加到队列末尾')}else if(key==='cache')requestDownload();else if(key==='batch'){if(selecting.value)endSelection();else selecting.value=true}else if(key==='import'||key==='export')exchange.value=key;else if(key==='edit')openEdit();else if(key==='delete'){dialogError.value='';deleteOpen.value=true}}
+async function chooseAction(key){if(!pl.value)return;if(key==='next'||key==='queue'){if(await p.add(visible.value,key==='next'))l.notify(key==='next'?'已添加为下一首':'已添加到队列末尾')}else if(key==='cache')requestDownload();else if(key==='batch'){if(selecting.value)endSelection();else selecting.value=true}else if(key==='import'||key==='export')exchange.value=key;else if(key==='edit')openEdit();else if(key==='delete'){dialogError.value='';deleteOpen.value=true}}
 async function requestDownload(){try{await downloads.request(visible.value)}catch(e){l.fail(e)}}
 function openEdit(){dialogError.value='';editOpen.value=true}
 async function save(name){if(busy.value)return;busy.value=true;dialogError.value='';try{if(id.value){pl.value=await api('/playlists/'+id.value,'PATCH',{name});await l.refreshPlaylists();editOpen.value=false}else{const a=await l.create(name);editOpen.value=false;await router.push('/playlists/'+a.id)}}catch(e){dialogError.value=e.message}finally{busy.value=false}}

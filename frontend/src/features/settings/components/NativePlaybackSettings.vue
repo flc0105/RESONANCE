@@ -3,7 +3,6 @@ import {computed,ref,watch} from 'vue'
 import {Monitor,AudioLines,RefreshCw,CheckCircle2,AlertCircle} from 'lucide-vue-next'
 import UiChoiceGroup from '../../../shared/ui/UiChoiceGroup.vue'
 import {usePlayer} from '../../playback/player.js'
-import {nativeRequest} from '../../playback/native-player.js'
 import {useNativeConfiguration} from '../../playback/native-controller.js'
 import {useLibrary} from '../../library/library.js'
 import SettingField from '../../../shared/ui/SettingField.vue'
@@ -19,27 +18,24 @@ const selectedRate=computed(()=>runtime.value?.hardware?.rate||selected.value?.r
 const maxRate=computed(()=>Math.max(0,...(selected.value?.rates||[]).map(r=>r.max)))
 async function probe(){
   checkedPath.value=null
-  const c=await nativeRequest('/capabilities','POST',{mpvPath:mpvPath.value});caps.value=c
+  const c=await native.probe(mpvPath.value);caps.value=c
   if(c.mpvPath&&c.available)mpvPath.value=c.mpvPath
   if(c.available&&!c.exclusive)exclusive.value=false
   checkedPath.value=mpvPath.value
   return c
 }
 async function refresh(initial=false){if(busy.value)return;busy.value=true;error.value='';try{
-  if(initial){const s=await nativeRequest('/settings');mpvPath.value=s.mpvPath;device.value=s.device;exclusive.value=s.exclusive}
+  if(initial){const s=await native.read();mpvPath.value=s.mpvPath;device.value=s.device;exclusive.value=s.exclusive}
   await probe()
 }catch(e){checkedPath.value=null;error.value=e.message}finally{busy.value=false}}
+function applyConfiguration(result){
+  const s=result.settings;caps.value=result.capabilities;mpvPath.value=s.mpvPath;checkedPath.value=s.mpvPath;device.value=s.device;exclusive.value=s.exclusive
+}
 async function save(){if(busy.value||p.switchingTarget)return;busy.value=true;error.value='';try{
-  if(mode.value==='native'){
-    if(!pathChecked.value){const c=await probe();if(!c.available)throw Error(c.error||'mpv 不可用')}
-    if(device.value&&!selected.value)throw Error('所选输出设备不可用，请重新选择设备或清除选择')
-    const s=await nativeRequest('/settings','PUT',{mpvPath:mpvPath.value,device:selected.value?device.value:null,exclusive:!!selected.value&&exclusive.value})
-    mpvPath.value=s.mpvPath;checkedPath.value=s.mpvPath;device.value=s.device;exclusive.value=s.exclusive
-    if(p.playbackTarget==='native')await p.refreshOutput()
-    if(!s.device){l.notify('mpv 路径已保存，请选择输出设备');return}
-  }else if(p.playbackTarget==='native'&&p.playing&&!keepPlaying.value){if(!await p.pause())throw Error('停止 Native 失败，请重试')}
-  await p.setPlaybackTarget(mode.value);l.notify('设置已保存')
-}catch(e){error.value=e.message}finally{busy.value=false}}
+  const result=await p.setPlaybackTarget(mode.value,{keepPlaying:keepPlaying.value,...(mode.value==='native'?{configuration:{mpvPath:mpvPath.value,device:device.value,exclusive:exclusive.value,checkedPath:checkedPath.value,capabilities:caps.value}}:{})})
+  if(result.configuration){applyConfiguration(result.configuration);if(!result.configuration.canEnter){l.notify('mpv 路径已保存，请选择输出设备');return}}
+  l.notify('设置已保存')
+}catch(e){if(e.configuration)applyConfiguration(e.configuration);if(e.capabilities){caps.value=e.capabilities;checkedPath.value=mpvPath.value;if(e.capabilities.available&&!e.capabilities.exclusive)exclusive.value=false}error.value=e.message}finally{busy.value=false}}
 watch(mpvPath,()=>{if(!busy.value)error.value=''})
 watch(()=>p.playbackTarget,v=>{mode.value=v})
 watch(mode,v=>{if(v==='native')refresh(true)},{immediate:true})
