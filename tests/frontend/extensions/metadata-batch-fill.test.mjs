@@ -14,11 +14,14 @@ import {extensionEntries} from '../fixtures/extension-fixture.mjs'
 await loadExtensions(await extensionEntries())
 
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+const reactive=object=>new Proxy(object,{get(t,k){const v=t[k];return v&&typeof v==='object'&&Object.hasOwn(v,'value')?v.value:v},set(t,k,v){if(t[k]&&typeof t[k]==='object'&&Object.hasOwn(t[k],'value'))t[k].value=v;else t[k]=v;return true}})
+const cacheSource=await readFile(new URL('../../../frontend/src/extensions/online_metadata_manager/cache-maintenance.js',import.meta.url),'utf8')
+const {useCacheMaintenance,productKey}=new Function('ref','computed','reactive','watch','MetadataAction',cacheSource.replace(/^import .*\n/gm,'').replace(/^export /gm,'')+'\nreturn {useCacheMaintenance,productKey}')(ref,computed,reactive,()=>{},MetadataAction)
 const confirmationSource=await readFile(new URL('../../../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const src=file=>readFile(new URL('../../../frontend/src/'+file,import.meta.url),'utf8')
 const script=text=>text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-function state(text,deps,names){deps={ID,Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,...editorResult,useIsrcConfirmation,albumFields,trackFields,metadataFields,...deps};if(text.includes('const send=props.request')){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('online_metadata_manager',action,params,signal)})}return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
+function state(text,deps,names){deps={ID,Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,...editorResult,useIsrcConfirmation,useCacheMaintenance,productKey,albumFields,trackFields,metadataFields,...deps};if(text.includes('const send=props.request')){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('online_metadata_manager',action,params,signal)})}return new Function(...Object.keys(deps),script(text)+'\nreturn {'+names+'}')(...Object.values(deps))}
 
 test('metadata batch page is a navigable extension page and hidden when disabled',()=>{
  const [page]=registeredPages(['online_metadata_manager']);assert.equal(page.path,'/extensions/online_metadata_manager/batch');assert.equal(page.navigation,true);assert.deepEqual(registeredPages(['organizer']),[])
@@ -246,7 +249,7 @@ test('original product groups separate identity, audio and unmatched, and keep a
  const row=(albumId,originalProductDifferences)=>({albumId,title:albumId,status:{},counts:{album:0,track:0},missing:{album:1,track:0},originalProductDifferences})
  vm.rows.value=[row('winter',[d('a','product','5851990','45566511')]),row('fripSide',[d('b','product','17334290','39039914'),d('b','bits',24,16),d('b','rate',96000,44100)]),row('HIKARI',[d('c','product','19632685','19557886'),d('d','unmatched','19632700',null)]),row('clean',[])]
  vm.tab.value='originalProduct'
- assert.deepEqual(vm.originalFilterOptions.value.map(o=>o.n),[3,2,1,1]);assert.equal(vm.navigationTabs.value.length,5)
+ assert.deepEqual(vm.originalFilterOptions.value.map(o=>o.n),[3,2,1,1]);assert.equal(vm.navigationTabs.value.length,6);assert.equal(vm.navigationTabs.value[5].id,"orphanCache")
  assert.deepEqual(vm.navigationTabs.value[4].options.map(o=>o.value),['partial','isrcMismatch','originalProduct'])
  for(const [type,ids] of [['all',['winter','fripSide','HIKARI']],['identity',['winter','HIKARI']],['audio',['fripSide']],['unmatched',['HIKARI']]]){vm.originalFilter.value=type;assert.deepEqual(vm.filtered.value.map(a=>a.albumId),ids)}
  const [group]=vm.groupOriginal(vm.rows.value[1]);assert.equal(group.type,'audio');assert.equal(group.values.length,3);assert.equal(group.values[0].linked,'39039914')
@@ -265,4 +268,11 @@ test('shared dropdown tab focuses the dropdown without activating a non-existent
  assert.equal(key('Home',1),true);assert.equal(props.modelValue,'all');assert.deepEqual(focus,['checks','all'])
  props.disabled=true;assert.equal(key('End',0),false);vm.selectTab('partial');assert.equal(props.modelValue,'all')
  assert.match(text,/<UiSelect v-if="item.options"/);assert.match(select,/selected\?\.label\|\|placeholder/);assert.match(select,/!e.defaultPrevented/)
+})
+
+test('cache selection is independent of album selection, spans filters and revalidates refreshed snapshots',async()=>{
+ const products=Array.from({length:27},(_,i)=>({provider:i===26?'mora':'apple',ref:String(i),title:'Album '+i,label:i===26?'mora':'Apple',artist:'Artist',bytes:100,snapshots:[{scope:'jp',locale:'ja',bytes:100}],signature:'sig'+i}));let current=products.slice(),cleaned,after=0
+ const cache=useCacheMaintenance(async(action,params)=>{if(action===MetadataAction.CACHE_LIST)return {products:current,unverified:[]};assert.equal(action,MetadataAction.CACHE_CLEAN);cleaned=params.products;current=current.filter(r=>!cleaned.some(x=>productKey(x)===productKey(r)));return {products:cleaned.length,snapshots:cleaned.length,bytes:100*cleaned.length}},()=>true,async()=>after++)
+ await cache.reload();assert.equal(cache.selected.length,0);assert.equal(cache.pages,2);cache.toggle(cache.shown,true);cache.page=1;cache.toggle(cache.shown,true);cache.provider='mora';assert.equal(cache.hiddenCount,26);cache.preview();assert.equal(cache.pendingTotals.products,27);cache.cancel();assert.equal(cache.pending.length,0)
+ current=current.map(r=>r.ref==='0'?{...r,signature:'changed'}:r);await cache.reload();assert.equal(cache.chosen.length,26);cache.preview();await cache.clean();assert.equal(after,1);assert.equal(cleaned.length,26);assert.ok(cleaned.every(x=>Object.keys(x).sort().join(',')==='provider,ref,signature'));assert.deepEqual(cache.rows.map(r=>r.ref),['0']);assert.equal(cache.selected.length,0)
 })

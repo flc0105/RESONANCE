@@ -2,11 +2,16 @@
 import json
 import sqlite3
 from contextlib import contextmanager
+from collections import Counter
+from threading import RLock
 from datetime import datetime, timezone
 from pathlib import Path
 from backend.extensions import cache_repository as repo
 from backend.extensions.cache_schema import initialize
 
+
+_ACTIVITY_LOCK = RLock()
+_ACTIVE = Counter()
 
 def read_raw(path, limit):
     """Bounded read of immutable task evidence."""
@@ -23,6 +28,24 @@ class MetadataCache:
         if self.path.is_file():
             with self.db():
                 pass
+
+    @contextmanager
+    def using(self, provider, ref):
+        key = (self.path, provider, ref)
+        with _ACTIVITY_LOCK:
+            _ACTIVE[key] += 1
+        try:
+            yield
+        finally:
+            with _ACTIVITY_LOCK:
+                _ACTIVE[key] -= 1
+                if not _ACTIVE[key]: del _ACTIVE[key]
+
+    @contextmanager
+    def protection(self):
+        """Keep admission of new cache users outside a cleanup commit."""
+        with _ACTIVITY_LOCK:
+            yield {(p, r) for (path, p, r) in _ACTIVE if path == self.path}
 
     @contextmanager
     def db(self):

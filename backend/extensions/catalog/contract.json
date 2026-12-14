@@ -16,6 +16,8 @@
     "FILL_LIST": "metadata.fill.list",
     "FILL_PREVIEW": "metadata.fill.preview",
     "FILL_APPLY": "metadata.fill.apply",
+    "CACHE_LIST": "metadata.cache.list",
+    "CACHE_CLEAN": "metadata.cache.clean",
     "PROVIDER_SETTINGS": "provider.settings"
   },
   "productMatch": {

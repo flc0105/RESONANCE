@@ -261,12 +261,16 @@ def search(keyword, *, local=None):
         guess=lambda item: best_guess(local, rows, item, evidence[item['url']]))[:100]
 
 
+def native_catalogs(data):
+    return {str(data[k]) for k in ('distPartNo','cdPartNo','packageId','materialNo') if data.get(k)}
+
+
 def candidate(value, local, *, raw=None, product=None):
     if raw is None:
         data, raw = metadata(value)
     else:
         data = parse_metadata(raw)
-    remote_catalogs = {str(data[k]) for k in ('distPartNo','cdPartNo','packageId','materialNo') if data.get(k)}
+    remote_catalogs = native_catalogs(data)
     tracks = [t for t in (data.get('trackList') or []) if isinstance(t, dict)]
     rows = local_evidence(local)
     pairs = native_pairs(rows, tracks, lambda row: row[1], lambda track: mora_track_identity(track.get('materialNo')))

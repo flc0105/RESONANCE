@@ -52,6 +52,7 @@ class MetadataManager:
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
                         MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
                         MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
+                        MetadataAction.CACHE_LIST: self.cache_list, MetadataAction.CACHE_CLEAN: self.cache_clean,
                         MetadataAction.PROVIDER_SETTINGS: self.metadata.settings}
 
     def close(self):
@@ -423,6 +424,15 @@ class MetadataManager:
     def fill_apply(self, params):
         from .batch_fill import apply
         return apply(self, params)
+
+    def cache_list(self, params):
+        from ..catalog.cache_maintenance import list_products
+        with self.lock: return list_products(self.metadata, self.library.database)
+
+    def cache_clean(self, params):
+        from ..catalog.cache_maintenance import clean_products
+        with self.library.lock, self.lock:
+            return clean_products(self.metadata, self.library.database, params)
 
 
 create = MetadataManager

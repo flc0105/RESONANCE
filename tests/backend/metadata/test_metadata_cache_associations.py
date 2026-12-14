@@ -73,3 +73,48 @@ class PersistedAssociationTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='new' WHERE id='song'");relocate_meta(c,{'local':{'new'}})
             self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)
+
+    def test_unassociated_cache_cleanup_protects_native_shared_and_orphan_references(self):
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        cache=svc.metadata.cache
+        def put(ref,locale='ja'):
+            raw=apple_raw().replace(b'/123',('/'+ref).encode()).replace(b'"123"',('"'+ref+'"').encode())
+            cache.save('apple',ref,'jp',locale,raw)
+        for ref in ('123','124','125','126','127','128'):put(ref)
+        put('128','en')
+        save_meta(self.lib,'local',{'copyright':'Rights'},{'copyright':'apple'},identifier_changes={'apple':{'id':'123'}})
+        with self.lib.database.connect() as c:
+            c.execute("INSERT INTO album_meta(album_id,identifiers,meta,sources) VALUES(?,?,'{}','{}')",('orphan',json.dumps({'apple':{'id':'124'}})))
+            c.execute("UPDATE tracks SET tags=?,source=?,available=0 WHERE id='song'",(json.dumps([['ALBUMID','125']]),'apple music'))
+        cache.save('apple','129','jp','ja',b'{}');cache.save('unknown','1','','',b'{}')
+        with cache.using('apple','126'):
+            result=svc.cache_list({});self.assertEqual({r['ref'] for r in result['products']},{'127','128'});self.assertEqual({r['ref'] for r in result['unverified']},{'129','1'})
+            rows={r['ref']:r for r in result['products']};self.assertEqual(len(rows['128']['snapshots']),2)
+            selection=lambda *refs: {'products':[{k:rows[r][k] for k in ('provider','ref','signature')} for r in refs]}
+            put('127','en')
+            with self.assertRaises(ValueError):svc.cache_clean(selection('127','128'))
+            self.assertEqual(cache.load('apple','128','jp','ja')[0],apple_raw().replace(b'/123',b'/128').replace(b'"123"',b'"128"'))
+            # A newly saved association invalidates a previously selected group.
+            with self.lib.database.connect() as c:c.execute("UPDATE album_meta SET identifiers=? WHERE album_id='local'",(json.dumps({'apple':{'id':'128'}}),))
+            with self.assertRaises(ValueError):svc.cache_clean(selection('128'))
+            rows={r['ref']:r for r in svc.cache_list({})['products']};self.assertEqual(svc.cache_clean(selection('127'))['snapshots'],2)
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref='127'").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref='128'").fetchone()[0],2)
+            self.assertEqual(json.loads(c.execute("SELECT meta FROM album_meta WHERE album_id='local'").fetchone()[0])['copyright'],'Rights')
+
+    def test_pending_qobuz_and_mora_native_product_remain_protected(self):
+        from metadata.test_qobuz_metadata import response, AID
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close);cache=svc.metadata.cache
+        _,raw,ctx=response();cache.save('qobuz',AID,'history','',raw,ctx)
+        path=self.data/'extensions'/'qobuz'/'tasks'/'pending'/'task.json';path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({'id':'pending','state':'paused','album':{'id':AID}}))
+        key=cache_key('mora',MORA_URL,svc.metadata.registry)
+        cache.save(*key,('moraCallback('+json.dumps({'title':'Album','artistName':'Artist','trackList':[{'distPartNo':'native-release'}]})+');').encode())
+        with self.lib.database.connect() as c:c.execute("UPDATE tracks SET tags=? WHERE id='song'",(json.dumps([['8e90f26b-372a-5c8c-bb05-1ec0f36ee60c','native-release']]),))
+        self.assertEqual(svc.cache_list({})['products'],[])
+        path.write_text(json.dumps({'id':'pending','state':'completed','album':{'id':AID}}))
+        result=svc.cache_list({});self.assertEqual([r['provider'] for r in result['products']],['qobuz'])
+        chosen={k:result['products'][0][k] for k in ('provider','ref','signature')}
+        path.write_text(json.dumps({'id':'pending','state':'paused','album':{'id':AID}}))
+        with self.assertRaises(ValueError):svc.cache_clean({'products':[chosen]})

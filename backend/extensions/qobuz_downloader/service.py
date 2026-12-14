@@ -108,23 +108,26 @@ class QobuzDownloader:
 
     def preview(self, params):
         aid=qobuz_album_id(params.get('target'))
-        cfg=self.connection.snapshot()
-        require_credentials(cfg)
-        with Client(cfg) as client: data,raw,context=client.catalog(aid)
-        album=album_view(data,context); rows=track_views(data)
-        try:
-            self.cache.save(cfg, aid, raw, context)
-        except OSError as exc:
-            # Download task snapshots do not depend on the disposable shared cache.
-            logging.getLogger(__name__).warning("Qobuz metadata cache write failed: %s", type(exc).__name__)
-        key=uuid.uuid4().hex
-        with self.lock:
-            self.previews[key]=(time.monotonic(),cfg,data,raw,context,album,rows)
-            while len(self.previews)>4: self.previews.popitem(last=False)
-        return dict(previewId=key,album=album,tracks=rows)
+        with self.cache.cache.using('qobuz', aid):
+            cfg=self.connection.snapshot()
+            require_credentials(cfg)
+            with Client(cfg) as client: data,raw,context=client.catalog(aid)
+            album=album_view(data,context); rows=track_views(data)
+            try:
+                self.cache.save(cfg, aid, raw, context)
+            except OSError as exc:
+                # Download task snapshots do not depend on the disposable shared cache.
+                logging.getLogger(__name__).warning("Qobuz metadata cache write failed: %s", type(exc).__name__)
+            key=uuid.uuid4().hex
+            with self.lock:
+                self.previews[key]=(time.monotonic(),cfg,data,raw,context,album,rows)
+                while len(self.previews)>4: self.previews.popitem(last=False)
+            return dict(previewId=key,album=album,tracks=rows)
 
     def workspace(self, job): return self.tasks_dir/job['id']
-    def save(self, job): atomic_json(self.workspace(job)/'task.json',job)
+    def save(self, job):
+        with self.cache.cache.protection():
+            atomic_json(self.workspace(job)/'task.json',job)
     def transition(self,job,**changes):
         # Persist admission/state changes before making them visible to the worker.
         self.save({**job,**changes}); job.update(changes)

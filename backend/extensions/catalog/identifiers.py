@@ -58,14 +58,21 @@ def product_ref(provider, value, registry=None):
     return value.strip()
 
 
-def cache_key(provider, value, registry=None):
+def cache_identity(provider, value, registry=None):
+    """Product identity used by all snapshot scopes and locales."""
     from .registry import preset_registry
     from .handlers import resolve_handler
     registry=registry or preset_registry(); cfg=registry.get(provider)['identity']
     ref=product_ref(provider,value,registry)
-    if cfg.get('managedCache'): raise ValueError('此来源使用独立缓存范围')
     if 'cacheHandler' in cfg: ref=resolve_handler(cfg['cacheHandler'])(ref)
-    return provider,ref,cfg.get('cacheScope',''),cfg.get('cacheLocale','')
+    return provider,ref
+
+
+def cache_key(provider, value, registry=None):
+    from .registry import preset_registry
+    registry=registry or preset_registry(); cfg=registry.get(provider)['identity']
+    if cfg.get('managedCache'): raise ValueError('此来源使用独立缓存范围')
+    return (*cache_identity(provider,value,registry),cfg.get('cacheScope',''),cfg.get('cacheLocale',''))
 
 
 def links_from_identifiers(identifiers, registry):
