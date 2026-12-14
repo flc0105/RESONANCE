@@ -130,7 +130,7 @@ test('a committed active-mode configuration with failed synchronization does not
 test('Native fidelity uses raw observations: retain all prior loss and unknown checks',()=>{
  const check=(r=rt,t=track)=>nativeFidelity(t,r)
  assert.equal(check(),true)
- assert.equal(check({...rt,sourceSpec:undefined}, {codec:'FLAC',bits:24,rate:96000,channels:2}),true)
+ assert.equal(check({...rt,sourceSpec:undefined}, {codec:'FLAC',lossless:true,bits:24,rate:96000,channels:2}),true)
  for(const patch of [{volume:70},{mute:true},{speed:.9},{speedCorrection:1.01},{output:{...pcm,format:'s16'}},{source:{...pcm,format:'s16'}},{output:{...pcm,samplerate:48000}},{output:{...pcm,'channel-count':1}},{output:{...pcm,channels:'FR+FL'}}]){
   assert.equal(check({...rt,...patch}),false);assert.equal(check({...rt,...patch,exclusive:false}),false)
  }

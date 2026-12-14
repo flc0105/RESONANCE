@@ -79,15 +79,15 @@ test('late original resource description cannot overwrite the temporary cached U
  const {p,audio,gates,fallbacks}=setup({temp:true});let resolve;gates.set('a:original',new Promise(r=>resolve=r));p.playList([a]);await tick();fallbacks[0].fn('blob:temporary');await tick();resolve();await tick();assert.equal(p.resource.url,'blob:temporary');assert.equal(p.resource.transport,'temporary');assert.equal(p.resource.key,undefined);assert.equal(audio.src,'blob:temporary');p.disposeMode()
 })
 
-test('preferred sample rate is observed on demand; no context on start, next, seek or remount',async()=>{
+test('preferred sample rate is observed before first playback; reuse on next, seek and remount',async()=>{
  const {p,devices,outputEvents,remount}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=48000}async close(){events.push(['close'])}}})
- p.playList([a,b]);await tick();assert.deepEqual(outputEvents.map(e=>e[0]),['play']);assert.equal(p.outputProbe,null)
+ p.playList([a,b]);await tick();assert.deepEqual(outputEvents.map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbe.sampleRate,48000)
  await p.observeOutput();assert.equal(p.outputProbe.sampleRate,48000);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
  p.pause();await p.resume();p.next();await tick();p.seek(12);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
  devices.dispatchEvent(new Event('devicechange'));await tick();assert.equal(p.outputProbePending,true)
- p.pause();await p.resume();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
- await p.refreshOutput();assert.equal(p.outputProbe.sampleRate,48000);assert.equal(p.outputProbePending,false);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2)
- p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);next.disposeMode()
+ p.pause();await p.resume();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2)
+ await p.refreshOutput();assert.equal(p.outputProbe.sampleRate,48000);assert.equal(p.outputProbePending,false);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3)
+ p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3);next.disposeMode()
 })
 test('pending diagnostic close never blocks play, pause, resume, seek, next or reset',async()=>{
  let release;const gate=new Promise(r=>release=r)
@@ -110,7 +110,7 @@ test('temporary resource replacement does not wait for pending diagnostic probe'
 })
 test('probe construction failure never blocks media and is not retried on ordinary next track',async()=>{
  const {p,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);throw Error('no Web Audio')}}})
- p.playList([a,b]);await tick();assert.equal(p.playing,true);assert.equal(p.outputProbe,null);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,0)
+ p.playList([a,b]);await tick();assert.equal(p.playing,true);assert.equal(p.outputProbe,null);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
  await p.observeOutput();p.next();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1);assert.equal(p.current.id,'b');assert.equal(p.playing,true);p.disposeMode()
 })
 
@@ -225,7 +225,7 @@ test('Signal Path follows actual media events, output probing and resource failu
  const {p,audio,gates}=setup({outputContext:()=>class{sampleRate=44100;async close(){}}})
  const nodes=()=>describeSignalPath({track:p.current,resource:p.resource,player:p,isCurrent:true,offline:false})
  assert.equal(p.outputProbeAttempted,false)
- p.playList([a]);await tick();assert.equal(nodes()[3].detail,'Playing');assert.equal(p.outputProbeAttempted,false);await p.observeOutput();assert.equal(p.outputProbeAttempted,true)
+ p.playList([a]);await tick();assert.equal(nodes()[3].detail,'Playing');assert.equal(p.outputProbeAttempted,true);await p.observeOutput();assert.equal(p.outputProbeAttempted,true)
  assert.equal(nodes()[4].detail,'首选 44.1 kHz')
  audio.readyState=2;audio.dispatchEvent(new Event('waiting'));assert.equal(nodes()[3].detail,'Buffering')
  audio.readyState=4;audio.dispatchEvent(new Event('canplay'));assert.equal(nodes()[3].detail,'Buffering')

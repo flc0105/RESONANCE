@@ -1,4 +1,4 @@
-"""Media facts and standard PCM representation; codec capabilities for transcoding only."""
+"""Media facts and standard PCM representation; cached FFprobe codec capabilities."""
 from functools import lru_cache
 import json
 import logging
@@ -71,34 +71,26 @@ def _codec_table(exe):
     return _capability_query(exe, '-codecs').read(_parse_codecs)
 
 
-def descriptor(name):
+def codec_capabilities():
+    """Read the shared capability cache on demand, never during indexing/Original."""
     exe = shutil.which('ffprobe')
-    if not exe or not isinstance(name, str):
-        return None
-    return _codec_table(exe).get(name.lower())
+    return _codec_table(exe) if exe else {}
 
 
-# Small public format contract, shared with the presentation layer. Unknown
-# codecs or sample representations are not inferred from filenames/prefixes.
+def codec_classifications():
+    return {name.upper(): fact['lossless'] for name, fact in codec_capabilities().items()}
+
+
+def descriptor(name):
+    return codec_capabilities().get(name.lower()) if isinstance(name, str) else None
+
+
+# Public PCM representation, not an encoding classification table.
 _REPRESENTATION = json.loads((Path(__file__).resolve().parents[2] / 'contracts/audio-representation.json').read_text(encoding='utf-8'))
 
 
-def known_codec_lossless(codec):
-    if not isinstance(codec, str):
-        return None
-    name = codec.upper()
-    if name in _REPRESENTATION['integerCodecs'] or name in _REPRESENTATION['floatCodecs']:
-        return True
-    if name in _REPRESENTATION['lossyCodecs']:
-        return False
-    return None
-
-
 def source_lossless(codec):
-    """Transcode policy only: consult FFmpeg for codecs outside the small contract."""
-    known = known_codec_lossless(codec)
-    if known is not None:
-        return known
+    """Classify every codec through the same dynamic capability table."""
     d = descriptor(codec)
     return d['lossless'] if d else None
 

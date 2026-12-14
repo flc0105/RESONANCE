@@ -13,8 +13,8 @@ export async function probeOutput(env=globalThis){
  finally{if(context)try{await context.close()}catch{}}
 }
 
-// One browser-session cache. Only a diagnostic view/explicit refresh calls
-// prepare(); playback never waits for this context or its close.
+// One browser-session cache, prepared before playback or explicit refresh.
+// Playback never waits for the context to close.
 export function createOutputDiagnostics(env=globalThis){
  let result=null,fresh=false,attempted=false,generation=0,pending=null
  function invalidate(){generation++;fresh=false}

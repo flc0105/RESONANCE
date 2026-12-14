@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import threading
 import time
-from backend.media.audio_formats import probe_audio, known_codec_lossless, source_lossless
+from backend.media.audio_formats import probe_audio, source_lossless
 
 PROFILES = {
     'original': ('Original', None, None, None),
@@ -47,7 +47,7 @@ def indexed_spec(t,path):
 
 def probe(path):
     spec=probe_audio(path)
-    return dict(spec,lossless=known_codec_lossless(spec['codec_id']),mime=mime(spec['codec'],path),basis='ffprobe')
+    return dict(spec,lossless=None,mime=mime(spec['codec'],path),basis='ffprobe')
 
 def plan(spec,profile,path):
     _,bits,rate,bitrate=PROFILES[profile]; codec=spec.get('codec_id',spec['codec'].lower()); sr=spec['rate']; b=spec['bits']; channels=spec['channels']
@@ -195,6 +195,8 @@ class Streaming:
                 _,b,r,br=PROFILES[j['quality']]
                 if br and (spec['codec']!='AAC' or spec['profile']!='LC'):raise RuntimeError('AAC 输出校验失败')
                 if b and (spec['codec']!='FLAC' or not spec['bits'] or spec['bits']>b or spec['rate']>r or spec['rate']>j['source']['rate'] or spec['bits']>j['source']['bits']):raise RuntimeError('FLAC 输出规格校验失败')
+                # Output verification checks codec/specs, not codec classification.
+                # Signal Path classifies this output on demand.
                 d={k:j[k] for k in ('key','track_id','quality','source','reason')};d.update(stream=spec,suffix=suffix,mode='transcoded',url='/api/stream/cached/'+key)
                 mt.write_text(json.dumps(d),encoding='utf-8')
                 with self.cv:

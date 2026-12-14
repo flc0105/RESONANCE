@@ -43,26 +43,24 @@ class StreamingTests(unittest.TestCase):
         for q in ('flac96','flac48','flac44'):self.assertIsNone(plan(spec,q,self.file)[0])
         spec.update(codec='AAC',lossless=False,profile='LC',bitrate=128000)
         self.assertIsNone(plan(spec,'flac96',Path('test.m4a'))[0]);self.assertIsNone(plan(spec,'aac256',Path('test.m4a'))[0])
-    def test_flac_transcodes_when_auxiliary_diagnostics_unavailable(self):
+    def test_missing_capability_preserves_original_without_flac_exception(self):
         from unittest.mock import patch
         from backend.media.audio_formats import _probe_audio
         _probe_audio.cache_clear()
         self.addCleanup(_probe_audio.cache_clear)
         sha=hashlib.sha256(self.file.read_bytes()).digest()
-        with patch('backend.media.audio_formats._capability_output',side_effect=AssertionError('no capability query for FLAC/AAC')):
-            for profile in ('original','flac96'):
+        with patch('backend.media.audio_formats.codec_capabilities',return_value={}) as query:
+            r=self.service.prepare(self.track['id'],'original')
+            self.assertIsNone(r['source']['lossless'])
+            query.assert_not_called()
+            for profile in ('flac96','flac48','flac44'):
                 r=self.service.prepare(self.track['id'],profile)
                 self.assertEqual(r['mode'],'direct')
-                self.assertIs(r['source']['lossless'],True)
+                self.assertIsNone(r['source']['lossless'])
                 self.assertEqual(r['stream']['rate'],96000)
-            for profile,rate,bits in (('flac48',48000,24),('flac44',44100,16)):
-                r=self.wait(self.service.prepare(self.track['id'],profile))
-                self.assertEqual(r['mode'],'transcoded')
-                self.assertEqual((r['stream']['codec'],r['stream']['rate'],r['stream']['bits'],r['stream']['lossless']),('FLAC',rate,bits,True))
-                self.assertTrue(self.service.prepare(self.track['id'],profile)['cache_hit'])
             r=self.wait(self.service.prepare(self.track['id'],'aac128'))
-            self.assertEqual(r['mode'],'transcoded')
             self.assertEqual(r['stream']['codec'],'AAC')
+            self.assertIsNone(r['stream']['lossless'])
         self.assertEqual(hashlib.sha256(self.file.read_bytes()).digest(),sha)
 
     def test_original_scan_and_library_projection_do_not_probe_for_diagnostics(self):

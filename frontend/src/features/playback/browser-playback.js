@@ -8,7 +8,7 @@ import {bindMediaSession,clearMediaSession,browserMediaSnapshot,audioOutput,publ
 export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav=globalThis.navigator,window:win=globalThis.window,outputDiagnostics,now=()=>performance.now()}={}){
  audio.preload='metadata'
  const fade=createPlaybackFade(audio)
- let view,host,cleanup=[],switching=false,mountRevision=0
+ let view,host,cleanup=[],switching=false,mountRevision=0,outputDetectedRevision=-1
  const source=()=>getSource()
  function probeState(){
    try{return {outputProbe:outputDiagnostics?.result??null,outputProbePending:outputDiagnostics?.refreshPending??false,outputProbeAttempted:outputDiagnostics?.attempted??false}}
@@ -18,7 +18,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
  function updateBrowser(){view.browser=browserMediaSnapshot(audio,view.browser,view.resource)}
  async function detectOutput(){const revision=mountRevision,output=await audioOutput(nav,audio);if(view&&revision===mountRevision)view.browser={...view.browser,...output}}
  function media(){publishMediaSession(nav,view,source())}
- // The diagnostic view owns this optional read. No playback transition awaits it.
+ // Start once before playback, or on explicit refresh; no route-driven probe.
  async function observeOutput(refresh=false){
    const revision=mountRevision
    try{
@@ -27,7 +27,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
      if(refresh)outputDiagnostics.invalidate()
      const pending=outputDiagnostics.prepare()
      syncOutputProbe()
-     void detectOutput().catch(()=>{})
+     if(pending||refresh||outputDetectedRevision!==revision){outputDetectedRevision=revision;void detectOutput().catch(()=>{})}
      if(pending)await pending
      if(view&&revision===mountRevision)syncOutputProbe()
    }catch{/* Diagnostics are optional and never set a playback error. */}
@@ -127,6 +127,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
    if(audio.ended){if(!source()?.listening?.snapshot())host.onNewListening(view.current);host.onCheckpoint()}
    const smooth=view.fadeEnabled&&useFade
    if(smooth&&audio.paused)fade.setGain(0);else if(!smooth)fade.setGain(1)
+   void observeOutput()
    try{await audio.play();if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision&&resourceState.wantPlay&&smooth)fade.to(1,duration)}catch(e){if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision){fade.cancel();if(e.name!=='AbortError'){view.loading=false;view.browser.playError=true;view.error='播放未开始，请再次点击播放或检查文件。'}}}
  }
  function pause(useFade=true){

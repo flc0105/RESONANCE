@@ -2,6 +2,7 @@ import {createPlaybackContract} from './playback-contract.js'
 import {useNativePlayer,resetNative,nativeRequest} from './native-player.js'
 import {createNativeConnection} from './native-connection.js'
 import {nativeSignalPath,nativeOutputLabel,nativeOutputStatus} from './native-diagnostics.js'
+import {classifySpec} from './signal-spec.js'
 
 // Commands are bound to the one connection owned by this controller. The Store
 // holds observed state only; no remote action can resolve a second connection.
@@ -41,6 +42,8 @@ const configuration=createNativeConfiguration(nativeRequest)
 export function createNativeController(pinia){
  const store=useNativePlayer(pinia),connection=createNativeConnection(store,nativeRequest),commands=createNativeCommands(store,connection.command)
  async function synchronize(force=false){const state=await connection.synchronize(force);if(!state)throw Error(store.error||'无法同步 Native 播放会话，请重试');return state}
+ function validSnapshot(diagnostic){return diagnostic?.epoch===store.epoch&&diagnostic?.generation===store.generation&&diagnostic?.trackId===store.current?.id&&diagnostic?.playing===store.playing}
+ function diagnosticRuntime(diagnostic){const rt=validSnapshot(diagnostic)?diagnostic.runtime:null;return rt?{...rt,sourceSpec:classifySpec(rt.sourceSpec,diagnostic.codecs)}:null}
  return {
   ...createPlaybackContract(()=>store,()=>commands),
   init(){},async prepare(signal){const [caps,state]=await Promise.all([nativeRequest('/capabilities','GET',undefined,signal),nativeRequest('/state','GET',undefined,signal)]);if(!caps.available||!caps.devices.some(d=>d.id===state.native.settings.device))throw Error('请先配置可用的 Native 输出设备');return state.native.settings},
@@ -49,9 +52,12 @@ export function createNativeController(pinia){
   configure:configuration.save,syncConfiguration:()=>synchronize(true),
   detach:connection.detach,clear(){connection.detach();resetNative(store)},
   seekInput(){},seekCommit(value){return commands.seek(value)},volumeInput(){},volumeCommit(value){return commands.setVolume(value)},
-  signalPath(track,isCurrent){return {nodes:nativeSignalPath(track,isCurrent?store.native.runtime:null),qualityPanel:false,transfer:null}},toast(){return store.error},
+  get signalSession(){return JSON.stringify([store.epoch,store.generation,store.current?.id,store.playing])},
+  observeSignalPath(signal){return nativeRequest('/diagnostics','GET',undefined,signal)},
+  signalPath(track,isCurrent,diagnostic){const rt=isCurrent?(diagnosticRuntime(diagnostic)||store.native.runtime):null;return {nodes:nativeSignalPath(classifySpec(track,diagnostic?.codecs),rt),qualityPanel:false,transfer:null}},toast(){return store.error},
+  signalOutput(diagnostic){const rt=diagnosticRuntime(diagnostic);return {status:rt?nativeOutputStatus(rt):store.native.runtime?.exclusive?'Exclusive':'',refreshPending:!!diagnostic&&!validSnapshot(diagnostic)}},
   get presentation(){return {preparation:'',notice:null}},
-  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:nativeOutputStatus(rt),title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—',refreshLabel:'刷新 Native 状态',refreshPending:false,refresh:connection.refreshDiagnostics}},
+  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:rt?.exclusive?'Exclusive':'',title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—',refreshLabel:'刷新 Native 状态',refreshPending:false}},
   events(onListening){return {'native.state':{receive:connection.state,snapshot:true},'native.position':{receive:connection.position,snapshot:true},'native.listening':{receive:onListening,snapshot:false}}},connected:connection.connected,disconnected:connection.disconnected
  }
 }

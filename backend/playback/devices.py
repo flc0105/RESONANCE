@@ -112,7 +112,7 @@ class CoreAudio:
         finally:
             self.cf.CFRelease(ref)
 
-    def state(self, device, include_rates=False, include_formats=False):
+    def state(self, device, include_rates=False, include_formats=False, *, include_stream=False, diagnostics=False):
         uid = device.removeprefix('coreaudio/')
         obj = next((x for x in self.read(1, 'dev#', C.c_uint32, array=True) if self.text(x, 'uid ') == uid), None)
         if obj is None:
@@ -129,13 +129,16 @@ class CoreAudio:
                 return read()
             except Exception:
                 return default
-        streams = optional(lambda: self.read(obj, 'stm#', C.c_uint32, 'outp', True), []) or []
+        streams = (optional(lambda: self.read(obj, 'stm#', C.c_uint32, 'outp', True), []) or []) if include_formats or include_stream or diagnostics else []
         def stream_format(selector):
             return optional(lambda: pcm_format(self.read(streams[0], selector, StreamFormat))) if len(streams) == 1 else None
         result = {'name': optional(lambda: self.text(obj, 'lnam')), 'rate': optional(lambda: scalar('nsrt', C.c_double)),
-                  'hog_pid': hog_pid, 'transport': optional(lambda: scalar('tran', C.c_uint32)), 'alive': alive,
-                  'physical': stream_format('pft '), 'virtual': stream_format('sfmt'),
-                  'preferred_layout': optional(lambda: self.preferred_layout(obj))}
+                  'hog_pid': hog_pid, 'alive': alive}
+        if include_stream or diagnostics:
+            result.update(physical=stream_format('pft '), virtual=stream_format('sfmt'))
+        if diagnostics:
+            result.update(transport=optional(lambda: scalar('tran', C.c_uint32)),
+                          preferred_layout=optional(lambda: self.preferred_layout(obj)))
         if include_formats:
             result['formats'] = optional(lambda: [dict(pcm_format(r.format), min_rate=r.rates.minimum, max_rate=r.rates.maximum)
                                  for r in self.read(streams[0], 'pfta', RangedFormat, array=True)], []) if len(streams) == 1 else []
@@ -148,10 +151,10 @@ class Devices:
     def __init__(self):
         self.core = None
 
-    def state(self, device, include_rates=False, include_formats=False):
+    def state(self, device, include_rates=False, include_formats=False, *, include_stream=False, diagnostics=False):
         if self.core is None:
             self.core = CoreAudio()
-        return self.core.state(device, include_rates, include_formats)
+        return self.core.state(device, include_rates, include_formats, include_stream=include_stream, diagnostics=diagnostics)
 
     def capabilities(self, mpv_path=''):
         binary = executable(mpv_path)

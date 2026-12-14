@@ -2,10 +2,17 @@
 from flask import Blueprint, request, jsonify, abort, send_file
 from backend.api.http import body
 import mimetypes
+from backend.media.audio_formats import codec_classifications
 
 
 def create_blueprint(tracks_service, settings_service, streams):
     bp = Blueprint('streaming', __name__)
+
+    @bp.get('/api/playback/codec-diagnostics')
+    def codec_diagnostics():
+        response = jsonify(codecs=codec_classifications())
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @bp.get('/api/quality-profiles')
     def quality_profiles(): return jsonify(**streams.capabilities(),settings=streams.config())

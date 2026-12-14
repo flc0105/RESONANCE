@@ -1,5 +1,5 @@
 import test from 'node:test'
-import {describeSpec,describeStream} from '../../../frontend/src/features/playback/signal-spec.js'
+import {describeSpec,describeStream,classifySpec} from '../../../frontend/src/features/playback/signal-spec.js'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../../../frontend/src/features/playback/audio-diagnostics.js'
@@ -141,11 +141,11 @@ test('five real nodes use selected resource only, color conversion and actual pl
  const preview=describeSignalPath({...ctx,isCurrent:false});assert.deepEqual(preview.slice(1).map(n=>n.title),['Not Started','—','Idle','—']);assert.equal(preview[4].detail,'')
  player.browser.playError=true;assert.equal(describeSignalPath(ctx)[3].tone,'error')
 })
-test('Signal Path retains refresh button and engine, removes debug text without probing on open',()=>{
+test('Signal Path retains refresh button and observes page-scoped audio changes without creating a Web Audio context',()=>{
  const view=readFileSync(new URL('../../../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),panel=readFileSync(new URL('../../../frontend/src/features/playback/components/SignalPathPanel.vue',import.meta.url),'utf8')
- assert.match(view,/@refresh-output="p.refreshOutput\(\)"/);assert.match(panel,/@click="emit\('refresh-output'\)"/)
+ assert.match(view,/@refresh-output="refreshSignal"/);assert.match(panel,/@click="emit\('refresh-output'\)"/)
  assert.doesNotMatch(view+panel,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
- assert.match(view,/p.signalPath\(t.value,isCurrent.value\)/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
+ assert.match(view,/p.signalPath\(t.value,isCurrent.value\)/);assert.match(view,/watch\(\[mode,\(\)=>p.playbackTarget,\(\)=>p.lifecycle,\(\)=>p.signalSession\]/);assert.doesNotMatch(view,/watch\(\[mode,isCurrent/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
  assert.match(panel,/<p v-if="step\[3\]">/)
  assert.match(panel,/<QualitySelector signal-path :current="isCurrent"\/>/)
  assert.match(panel,/step-icon.conversion/);assert.match(panel,/step-icon.error/)
@@ -170,4 +170,11 @@ test('Browser source marks lossy even before playback, preserves actual resource
  const steps=describeSignalPath(ctx);assert.equal(steps[0].title,'MP3 320 kbps');assert.equal(steps[0].detail,'Lossy · 1.00 MiB · 2 ch');assert.deepEqual(steps.map(n=>n.tone),['conversion','good','good','neutral','neutral'])
  assert.equal(describeSignalPath({...ctx,isCurrent:false})[0].tone,'conversion');assert.equal(describeSignalPath({...ctx,track:{codec:'UNKNOWN'},isCurrent:false})[0].tone,'neutral')
  assert.equal(describeSignalPath({...ctx,track:flac,isCurrent:false})[0].title,'FLAC 24/96')
+})
+
+test('dynamic unknown never inherits hardcoded or stale FLAC classification',()=>{
+ const spec={codec:'FLAC',lossless:true}
+ for(const table of [{},{FLAC:null}])assert.equal(classifySpec(spec,table).lossless,null)
+ assert.equal(classifySpec(spec,{FLAC:false}).lossless,false)
+ assert.equal(classifySpec({codec:'FUTURE'},{FUTURE:true}).lossless,true)
 })

@@ -6,10 +6,14 @@ export const knownNumber=value=>Number(value)>0&&Number.isFinite(Number(value))
 export const codec=s=>{const name=(s?.codec||'').toUpperCase();return name==='UNKNOWN'?'':name}
 export function sourceLossless(s){
  if(typeof s?.lossless==='boolean')return s.lossless
- const name=codec(s)
- if(representation.integerCodecs.includes(name)||representation.floatCodecs.includes(name))return true
- if(representation.lossyCodecs.includes(name))return false
+
  return null
+}
+// Explicit codec facts from the current diagnostic request; absent is unknown.
+export function classifySpec(s,codecs){
+ if(!s)return s
+ const name=codec(s)
+ return codecs==null?s:{...s,lossless:Object.hasOwn(codecs,name)&&typeof codecs[name]==='boolean'?codecs[name]:null}
 }
 export const isLossySource=s=>sourceLossless(s)===false
 export const isLosslessSource=s=>sourceLossless(s)===true

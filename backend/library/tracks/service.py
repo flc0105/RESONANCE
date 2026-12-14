@@ -6,7 +6,6 @@ from backend.metadata.repository import get_meta
 from backend.metadata import track as track_meta, effective as effective_metadata
 from backend.library.indexes.composers import service as composer_index
 from backend.core.text import norm
-from backend.media.audio_formats import known_codec_lossless
 from backend.library.tracks import repository as repo
 
 
@@ -19,7 +18,7 @@ class TrackService:
 
     def public(self,row, raw=False):
         d=dict(row); d.pop('search',None); d.pop('lyrics_artist',None); d.pop('index_stamp',None)
-        d['lossless']=known_codec_lossless(d.get('codec'))
+        d['lossless']=None
         t=d.pop('tags',None)
         if raw: d['tags']=json.loads(t or '[]')
         return d

@@ -8,12 +8,12 @@ import {createNativeController} from './native-controller.js'
 const instances=new WeakMap(),key='resonance.playbackTarget'
 const gestures=['seekInput','seekCommit','volumeInput','volumeCommit']
 export function createPlayer(controllers,storage){
- const control=reactive({target:'browser',phase:'idle',error:''})
+ const control=reactive({target:'browser',phase:'idle',error:'',signalSnapshot:null})
  let transition=null,commandGeneration=0,restoreTracks
  const active=()=>controllers[control.target]
  function saved(){try{const target=storage?.getItem(key);return Object.hasOwn(controllers,target)?target:'browser'}catch{return 'browser'}}
  function persist(){try{storage?.setItem(key,control.target)}catch{}}
- function invalidate(){commandGeneration++;transition?.abort();transition=null;control.phase='idle';control.error='';restoreTracks=undefined}
+ function invalidate(){control.signalSnapshot=null;commandGeneration++;transition?.abort();transition=null;control.phase='idle';control.error='';restoreTracks=undefined}
  function begin(phase){commandGeneration++;const abort=new AbortController();transition=abort;control.phase=phase;control.error='';return abort}
  function verify(abort){if(transition!==abort||abort.signal.aborted)throw Error('播放会话已结束，请重试')}
  function finish(abort,phase){if(transition===abort){transition=null;control.phase=phase;if(phase==='ready')control.error=''}}
@@ -35,12 +35,14 @@ export function createPlayer(controllers,storage){
  const player={
   get playbackTarget(){return control.target},get switchingTarget(){return control.phase==='switching'},get lifecycle(){return control.phase},
   get qualityControl(){return capability('qualityControl','select')},get fadeControl(){return capability('fadeControl','set')},
-  get presentation(){return active().presentation},get output(){const {refresh,...view}=active().output;return view},
+  get presentation(){return active().presentation},get output(){const owner=active(),{refresh,...view}=owner.output;return {...view,...owner.signalOutput?.(control.signalSnapshot)}},
   init(){if(control.phase!=='idle')return;control.target=saved();active().init();control.phase='initialized'},
   refreshPreferences(){if(control.phase==='ready')return active().refreshPreferences?.()},
   dismissError(){control.error='';active().commands.dismissError()},
-  signalPath(track,isCurrent){try{return active().signalPath(track,isCurrent)}catch{return {nodes:[],qualityPanel:control.target==='browser',transfer:null}}},
-  observeSignalPath(){try{return Promise.resolve(active().observeSignalPath?.()).catch(()=>{})}catch{}},
+  signalPath(track,isCurrent){try{return active().signalPath(track,isCurrent,control.signalSnapshot)}catch{return {nodes:[],qualityPanel:control.target==='browser',transfer:null}}},
+  async observeSignalPath(signal){const owner=active(),generation=commandGeneration;try{const value=await owner.observeSignalPath?.(signal);if(owner===active()&&generation===commandGeneration&&!signal?.aborted)control.signalSnapshot=value??null;return value}catch{return null}},
+  get signalSession(){return active().signalSession??null},
+  clearSignalPath(){control.signalSnapshot=null},
   toast(signal){return control.error||active().toast(signal)},
   async restoreSession(tracks){
    player.init();if(control.phase==='ready')return true
@@ -67,7 +69,7 @@ export function createPlayer(controllers,storage){
     // The target is ready (but does not start audio) before disturbing the old mode.
     entered=true;await next.enter({prepared,signal:abort.signal});verify(abort)
     if(changing){leaving=true;await previous.leave({keepPlaying,signal:abort.signal,wasReady:oldPhase==='ready'});verify(abort)}
-    control.target=target;persist();finish(abort,'ready');return {target,configuration:savedConfiguration,switched:changing}
+    control.signalSnapshot=null;control.target=target;persist();finish(abort,'ready');return {target,configuration:savedConfiguration,switched:changing}
    }catch(e){
     if(transition===abort){
      if(syncingConfiguration){next.detach();control.error=e.message;finish(abort,'failed')}
@@ -83,7 +85,7 @@ export function createPlayer(controllers,storage){
     throw e
    }
   },
-  refreshOutput(){try{return Promise.resolve(active().output.refresh()).catch(()=>{})}catch{}},
+  refreshOutput(){try{return Promise.resolve(active().output.refresh?.()).catch(()=>{})}catch{}},
   sessionEvents(onListening){return Object.assign({},...Object.values(controllers).map(c=>c.events?.(onListening)))},
   transportConnected(){for(const c of Object.values(controllers))c.connected?.()},
   transportDisconnected(){for(const c of Object.values(controllers))c.disconnected?.()},

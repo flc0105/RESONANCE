@@ -2,6 +2,7 @@
 from flask import Blueprint, jsonify, abort
 from backend.api.http import body
 from backend.playback.mpv import MpvError
+from backend.playback.diagnostics import snapshot as signal_snapshot
 
 
 def create_blueprint(service):
@@ -21,6 +22,12 @@ def create_blueprint(service):
 
     @bp.get('/state')
     def state(): return jsonify(service.snapshot())
+
+    @bp.get('/diagnostics')
+    def diagnostics():
+        response = jsonify(signal_snapshot(service))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @bp.post('/command')
     def command():

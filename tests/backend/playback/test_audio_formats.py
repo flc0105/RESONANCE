@@ -49,20 +49,20 @@ class AudioFormats(unittest.TestCase):
         self.assertEqual(_parse_codecs(header + rows + rows), {})
         self.assertIsNone(sample_format('future'))
 
-    def test_missing_codec_diagnostic_keeps_flac_transcoding(self):
+    def test_missing_codec_capability_never_special_cases_flac(self):
         with patch('backend.media.audio_formats._codec_table', return_value={}):
-            self.assertIs(source_lossless('flac'), True)
+            self.assertIsNone(source_lossless('flac'))
             self.assertIsNone(source_lossless('wavpack'))
             spec={'codec':'FLAC','codec_id':'flac','lossless':None,'bits':24,'rate':96000,'channels':2,'bitrate':1000000}
-            self.assertIsNone(plan(spec,'flac96',Path('a.flac'))[0])
-            for profile in ('flac48','flac44','aac128'):
-                self.assertIsNotNone(plan(spec,profile,Path('a.flac'))[0])
-            # A filename cannot turn an unclassified stream into FLAC.
-            unknown=dict(spec,codec='WAVPACK',codec_id='wavpack')
-            self.assertIsNone(plan(unknown,'flac44',Path('a.flac'))[0])
+            for profile in ('flac96','flac48','flac44'):
+                self.assertIsNone(plan(spec,profile,Path('a.flac'))[0])
+            self.assertIsNotNone(plan(spec,'aac128',Path('a.flac'))[0])
         with patch('backend.media.audio_formats.shutil.which', return_value=None):
-            self.assertIs(source_lossless('FLAC'), True)
-            self.assertIs(source_lossless('aac'),False)
+            self.assertIsNone(source_lossless('FLAC'))
+            self.assertIsNone(source_lossless('aac'))
+        with patch('backend.media.audio_formats.codec_capabilities',return_value={'flac':{'lossless':False},'future':{'lossless':True}}):
+            self.assertIs(source_lossless('FLAC'),False)
+            self.assertIs(source_lossless('FUTURE'),True)
 
     @unittest.skipUnless(shutil.which('ffprobe'), 'FFprobe required')
     def test_capabilities_queried_once_per_executable(self):
@@ -126,7 +126,9 @@ class AudioFormats(unittest.TestCase):
         core.text=text
         def fail(obj):raise OSError('layout unavailable')
         core.preferred_layout=fail
-        state=core.state('coreaudio/test-device',include_formats=True)
+        base=core.state('coreaudio/test-device')
+        self.assertNotIn('preferred_layout',base);self.assertNotIn('physical',base);self.assertNotIn('transport',base)
+        state=core.state('coreaudio/test-device',include_formats=True,diagnostics=True)
         self.assertEqual((state['alive'],state['hog_pid']),(1,123))
         self.assertIsNone(state['physical']);self.assertIsNone(state['virtual']);self.assertIsNone(state['preferred_layout']);self.assertEqual(state['formats'],[])
 

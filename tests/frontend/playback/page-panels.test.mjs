@@ -75,7 +75,7 @@ test('playback panel adapters retain a single owner for actions, data and lyric 
  assert.match(queue,/import \{[^}]*ChevronUp,ChevronDown\}/);assert.match(queue,/:disabled="position===0" @click="emit\('move',i,-1\)"/);assert.match(queue,/:disabled="position===queueLength-1" @click="emit\('move',i,1\)"/)
  assert.match(view,/<TrackCreditsPanel[^>]*:composer-link="composerLink"/);assert.match(credits,/role==='Composer'&&composerLink\(value\)/)
  assert.match(view,/<TrackInfoPanel[^>]*@play="playInspected" @select="infoAction"/);assert.match(info,/@select="emit\('select',\$event\)"/)
- assert.match(view,/<SignalPathPanel[^>]*@refresh-output="p.refreshOutput\(\)"/);assert.match(signal,/@click="emit\('refresh-output'\)"/)
+ assert.match(view,/<SignalPathPanel[^>]*@refresh-output="refreshSignal"/);assert.match(signal,/@click="emit\('refresh-output'\)"/)
  assert.equal((view.match(/<SyncedLyricLines ref="scroller"/g)||[]).length,2)
  for(const panel of [queue,credits,info,signal])assert.doesNotMatch(panel,/usePlayer\(|useLibrary\(|new Audio\(|\bwatch\(|\bapi\(/)
 })

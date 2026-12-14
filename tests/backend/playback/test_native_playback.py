@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from backend.playback.service import NativePlayback
+from backend.playback.diagnostics import snapshot as diagnostic_snapshot
 from backend.playback.devices import fourcc, executable, Devices as CoreAudioDevices
 from backend.playback.mpv import Mpv, MpvError
 
@@ -23,20 +24,21 @@ class Listening:
     def record(self,*args):return {'id':args[0],'count':1}
 class Engine:
     pid=None
-    def __init__(self):self.calls=[];self.props={}
+    def __init__(self):self.calls=[];self.props={};self.reads=[];self.diagnostic_reads=[];self.diagnostic_endpoint="test-ipc"
     def start(self,path,device,exclusive,volume,position,mpv_path):
         self.calls.append((device,exclusive,volume,position));self.mpv_path=mpv_path;self.pid=123
         self.props={'time-pos':position,'pause':True,'mute':True,'volume':volume}
     def close(self):self.pid=None
     def set(self,k,v):self.props[k]=v
-    def read(self,*keys):return {k:self.props.get(k) for k in keys}
+    def read(self,*keys):self.reads.append(keys);return {k:self.props.get(k) for k in keys}
+    def read_diagnostics(self,endpoint,*keys):self.diagnostic_reads.append(keys);return {k:self.props.get(k) for k in keys}
 class Devices:
     def __init__(self,engine):self.engine=engine;self.alive=True;self.lock=True
     def capabilities(self,mpv_path=''):
         path=mpv_path or '/default/bin/mpv'
         if path=='/missing/mpv':return {'available':False,'error':'missing','devices':[],'exclusive':False,'mpvPath':''}
         return {'available':True,'exclusive':True,'devices':[{'id':DAC},{'id':OTHER}],'mpvPath':path,'error':''}
-    def state(self,device,include_formats=False):return {'alive':self.alive,'hog_pid':self.engine.pid if self.lock else -1} if device in (DAC,OTHER) else None
+    def state(self,device,include_formats=False,*,include_stream=False,diagnostics=False):return {'alive':self.alive,'hog_pid':self.engine.pid if self.lock else -1} if device in (DAC,OTHER) else None
 class NativeTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name);self.file=self.root/'song';self.file.touch();self.engine=Engine();self.devices=Devices(self.engine);self.events=Events();self.s=self.make();self.addCleanup(self.s.close)
@@ -63,7 +65,7 @@ class NativeTests(unittest.TestCase):
         self.config()
         mono={'pcm':True,'float':False,'rate':16000,'bits':16,'precision':16,'channels':1}
         stereo={'pcm':True,'float':True,'rate':44100,'bits':32,'precision':24,'channels':2}
-        def state(device,include_formats=False):
+        def state(device,include_formats=False,*,include_stream=False,diagnostics=False):
             return {'alive':True,'hog_pid':self.engine.pid,'physical':self.physical,'virtual':self.physical,
                     'rate':self.physical['rate'],'transport':fourcc('bltn'),
                     'formats':[mono,stereo] if include_formats else []}
@@ -125,13 +127,44 @@ class NativeTests(unittest.TestCase):
         self.config();self.play();self.devices.alive=False
         with self.assertLogs('backend.playback.service',level='ERROR'):self.s.poll()
         self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid);self.assertEqual(len(self.engine.calls),1)
-    def test_runtime_observes_gain_and_mute(self):
+    def test_diagnostics_observe_gain_and_mute_only_on_request(self):
         self.config();self.play()
         self.engine.props.update({'current-ao':'coreaudio_exclusive','audio-device':DAC,'volume':70,'mute':False})
-        self.s.poll();self.assertEqual(self.s.runtime['volume'],70);self.assertIs(self.s.runtime['mute'],False)
-        self.cmd('volume',volume=1);self.assertIsNone(self.s.runtime['volume'])
-        self.engine.props.update({'volume':100,'mute':True});self.s.poll()
-        self.assertEqual(self.s.snapshot()['native']['runtime']['volume'],100);self.assertIs(self.s.runtime['mute'],True)
+        with patch('backend.playback.diagnostics.codec_classifications',return_value={'FLAC':True}) as classify:
+            self.s.poll();self.s.poll();classify.assert_not_called()
+            self.assertFalse(self.engine.diagnostic_reads)
+            self.assertNotIn('volume',self.s.runtime);self.assertNotIn('mute',self.s.runtime)
+            self.assertFalse(any('audio-params' in keys or 'speed' in keys or 'mute' in keys for keys in self.engine.reads))
+            result=diagnostic_snapshot(self.s)
+            self.assertEqual(result['runtime']['volume'],70);self.assertIs(result['runtime']['mute'],False)
+            self.assertEqual(result['codecs'],{'FLAC':True});classify.assert_called_once()
+            self.assertEqual(len(self.engine.diagnostic_reads),1)
+            self.cmd('volume',volume=1);self.engine.props.update({'volume':100,'mute':True})
+            result=diagnostic_snapshot(self.s);self.assertEqual(result['runtime']['volume'],100);self.assertIs(result['runtime']['mute'],True)
+            self.assertNotIn('volume',self.s.snapshot()['native']['runtime'])
+            with patch.object(self.engine,'read_diagnostics',side_effect=OSError('diagnostic connection failed')):
+                with self.assertLogs('backend.playback.diagnostics',level='ERROR'):
+                    self.assertIsNone(diagnostic_snapshot(self.s)['runtime'])
+                self.assertTrue(self.s.playing);self.assertEqual(self.s.error,'')
+            self.s.poll();self.assertTrue(self.s.playing)
+            self.cmd('pause');self.assertIsNone(diagnostic_snapshot(self.s)['runtime'])
+
+    def test_diagnostic_resume_is_a_new_playback_instance(self):
+        self.config();self.play()
+        props={'current-ao':'coreaudio_exclusive','audio-device':DAC,'audio-params':{'samplerate':44100},'audio-out-params':{'samplerate':44100}}
+        self.engine.props.update(props)
+        with patch('backend.playback.diagnostics.codec_classifications',return_value={'FLAC':True}) as classify:
+            first=diagnostic_snapshot(self.s)
+            self.assertEqual(first['runtime']['source']['samplerate'],44100)
+            self.cmd('pause');self.cmd('resume')
+            self.engine.props.update(props)
+            self.s.poll()
+            classify.assert_called_once()
+            self.assertEqual(len(self.engine.diagnostic_reads),1)
+            second=diagnostic_snapshot(self.s)
+            self.assertGreater(second['generation'],first['generation'])
+            self.assertEqual(second['runtime']['source']['samplerate'],44100)
+            self.assertEqual(second['trackId'],first['trackId'])
 
     def test_eof_advances_server_queue(self):
         self.config();self.play();self.engine.props.update({'eof-reached':True,'time-pos':60});self.s.poll();self.assertEqual(self.s.snapshot()['index'],1);self.assertTrue(self.s.playing)
@@ -155,6 +188,23 @@ class NativeTests(unittest.TestCase):
         resolve.assert_called_once_with(str(fake))
         mpv.set('volume',70);self.assertEqual(mpv.read('volume')['volume'],70)
         proc=mpv.process;mpv.close();self.assertIsNotNone(proc.poll())
+    def test_diagnostic_ipc_is_independent_and_read_only(self):
+        import json, socket, threading
+        endpoint=str(self.root/'diagnostic.sock')
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as listener:
+            listener.bind(endpoint);listener.listen(1)
+            commands=[]
+            def respond():
+                with listener.accept()[0] as connection, connection.makefile('rb') as reader:
+                    for _ in range(2):
+                        msg=json.loads(reader.readline());commands.append(msg['command'])
+                        connection.sendall((json.dumps({'request_id':msg['request_id'],'error':'success','data':70})+'\n').encode())
+            worker=threading.Thread(target=respond);worker.start()
+            self.assertEqual(Mpv.read_diagnostics(endpoint,'volume','speed'),{'volume':70,'speed':70})
+            worker.join(timeout=3);self.assertFalse(worker.is_alive())
+            self.assertEqual(commands,[['get_property','volume'],['get_property','speed']])
+        with self.assertRaises(OSError):Mpv.read_diagnostics(str(self.root/'missing'),'volume')
+
     def test_mpv_path_default_explicit_and_validation(self):
         default=self.root/'bin'/'mpv';default.parent.mkdir();default.touch();default.chmod(0o700)
         manual=self.root/'custom mpv'/'mpv';manual.parent.mkdir();manual.touch();manual.chmod(0o700)
@@ -205,7 +255,7 @@ class NativeTests(unittest.TestCase):
             self.s.poll()
             self.assertTrue(self.s.playing);self.assertEqual(self.engine.pid,123)
             self.assertNotIn('bitPerfect',self.s.runtime)
-            self.assertIsNone(self.s.runtime['source']);self.assertTrue(self.s.runtime['exclusive'])
+            self.assertNotIn('source',self.s.runtime);self.assertTrue(self.s.runtime['exclusive'])
             self.cmd('seek',position=10);self.cmd('volume',volume=.5)
             self.cmd('pause');self.assertFalse(self.s.playing)
             self.cmd('resume');self.assertTrue(self.s.playing)

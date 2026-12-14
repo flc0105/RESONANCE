@@ -165,7 +165,7 @@ class NativePlayback:
         device = self.settings['device']
         hardware = None
         if isinstance(device,str) and device.startswith('coreaudio/') and device.split('/',1)[1]:
-            hardware = self.devices.state(device, include_formats=True) if include_formats else self.devices.state(device)
+            hardware = self.devices.state(device, include_formats=include_formats, include_stream=bool(self.output_target))
         if not hardware or not hardware.get('alive'):
             raise MpvError('指定音频设备已断开或不可用')
         if self.settings['exclusive'] and self.engine.pid and hardware.get('hog_pid')!=self.engine.pid:
@@ -302,6 +302,7 @@ class NativePlayback:
                 elif self.current and not self.playing:
                     if self.position>=self.duration:self.position=0;self.listening.select(self.current['id'])
                     if self.listening.track!=self.current['id']:self.listening.select(self.current['id'])
+                    self.generation+=1
                     self.start()
             elif action=='seek':self.seek(number(data.get('position'),0,1e9))
             elif action=='volume':
@@ -310,8 +311,6 @@ class NativePlayback:
                 if self.engine.pid:
                     try:self.engine.set('volume',volume)
                     except (OSError,MpvError) as exc:self.fail(exc);return self.snapshot()
-                if self.runtime:
-                    self.runtime['volume']=None  # refreshed from mpv on the next observation
                 self.settings['volumes'][self.settings['device']]=volume;atomic_json(self.settings_file,self.settings)
             else:raise ValueError('Unknown native playback action')
             self.save()
@@ -345,7 +344,7 @@ class NativePlayback:
         """One observation under the service lock."""
         try:
             hw=self.safe_hardware()
-            facts=self.engine.read('time-pos','pause','eof-reached','idle-active','audio-device','current-ao','audio-params','audio-out-params','volume','mute','speed','audio-speed-correction','paused-for-cache','seeking')
+            facts=self.engine.read('time-pos','pause','eof-reached','idle-active','audio-device','current-ao','paused-for-cache','seeking', *(['audio-out-params'] if self.output_target else []))
             if facts['eof-reached']:
                 if facts['time-pos'] is not None:self.listening.sample(facts['time-pos'],True)
                 self.advance(True);self.save();self.publish(True);return
@@ -355,13 +354,11 @@ class NativePlayback:
             if match is False:
                 raise MpvError('指定音频设备输出格式异常变化')
             old_runtime=self.runtime
-            # Publish observations only. No Signal Path verdict or formatting
-            # runs in the playback lock/error boundary.
+            # Only playback/guard facts are published. Signal Path reads its own snapshot.
             self.runtime={'device':self.settings['device'],'driver':facts['current-ao'],
-                'source':facts['audio-params'],'output':facts['audio-out-params'],
-                'sourceSpec':self.source_spec,'hardware':hw,'exclusive':bool(self.engine.pid) and hw.get('hog_pid')==self.engine.pid,
-                'volume':facts['volume'],'mute':facts['mute'],'speed':facts['speed'],
-                'speedCorrection':facts['audio-speed-correction'],'targetMatch':match}
+                'hardware':{k:hw.get(k) for k in ('name','rate','alive','hog_pid')},
+                'exclusive':bool(self.engine.pid) and hw.get('hog_pid')==self.engine.pid,
+                'targetMatch':match}
             if facts['time-pos'] is not None:self.position=facts['time-pos']
             self.listening.sample(self.position,not facts['pause'] and not facts['paused-for-cache'] and not facts['seeking'])
             if time.monotonic()-self.last_save>=5:self.save()
