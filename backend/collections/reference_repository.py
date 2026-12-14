@@ -9,7 +9,7 @@ def unavailable_personal_ids_sql():
     # Album data also matters for a fully unavailable release.
     return personal_track_ids_sql()+''' UNION SELECT t.id FROM tracks t
         WHERE t.available=0 AND NOT EXISTS(SELECT 1 FROM tracks live WHERE live.album_id=t.album_id AND live.available=1)
-        AND (EXISTS(SELECT 1 FROM album_meta a WHERE a.album_id=t.album_id)
+        AND (EXISTS(SELECT 1 FROM album_meta a WHERE a.album_id=t.album_id AND EXISTS(SELECT 1 FROM json_each(a.meta)))
              OR EXISTS(SELECT 1 FROM album_favorites f WHERE f.album_id=t.album_id))'''
 
 def track_data_snapshot(c, ids):

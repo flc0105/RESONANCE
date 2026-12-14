@@ -4,7 +4,6 @@ from pathlib import Path
 from flask import Flask
 from backend.library.service import Library
 from backend.media.streaming import Streaming
-from backend.media.waveform import Waveforms
 from backend.security.auth import AuthStore
 from backend.api.auth import create_blueprint as auth_blueprint
 from backend.api.settings import create_blueprint as settings_blueprint
@@ -42,13 +41,13 @@ def create_app(test_config=None):
     if len(app.config['ADMIN_TOKEN'])<24 or len(app.config['SECRET_KEY'] or '')<32: raise RuntimeError('Set ADMIN_TOKEN (24+ characters) and SESSION_SECRET (32+ characters)')
     lib=Library(app.config['DATA_DIR'],app.config['CONFIG_FILE']); app.extensions['library']=lib
     streams=Streaming(lib.data, lib.tracks, lib.settings); app.extensions['streaming']=streams
-    waveforms=Waveforms(lib.data, lib.tracks, lib.settings)
+    waveforms=lib.waveforms
     credentials=AuthStore(lib.data); app.extensions['auth_store']=credentials
     install_http_handlers(app)
     auth, bearer = auth_blueprint(credentials)
     app.register_blueprint(auth)
     app.register_blueprint(settings_blueprint(lib.settings, lib.scanner))
-    app.register_blueprint(library_blueprint(lib.discovery, lib.scanner))
+    app.register_blueprint(library_blueprint(lib.discovery, lib.scanner, lib.library_maintenance))
     app.register_blueprint(home_blueprint(lib.home))
     app.register_blueprint(events_blueprint(lib.events, credentials, bearer))
     app.register_blueprint(search_blueprint(lib.discovery))

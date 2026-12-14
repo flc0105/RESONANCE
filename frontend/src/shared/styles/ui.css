@@ -142,3 +142,6 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 .album-credit-link{color:inherit;font:inherit;text-decoration:none;cursor:pointer}
 .album-credit-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em}
 @media(hover:hover){.album-credit-link:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;text-decoration-color:currentColor}}
+
+/* Confirmation dialogs keep their actions visible even with long previews. */
+.ui-dialog.bounded-confirm-dialog{overflow:hidden}.ui-dialog.bounded-confirm-dialog .ui-dialog-inner{display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-height:0}.ui-dialog.bounded-confirm-dialog .ui-dialog-head,.ui-dialog.bounded-confirm-dialog .ui-dialog-footer{flex:none}.ui-dialog.bounded-confirm-dialog .ui-dialog-content{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}

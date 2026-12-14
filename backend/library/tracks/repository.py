@@ -239,3 +239,10 @@ def import_location(c, track_id):
 def import_candidates(c):
     return c.execute('''SELECT id,root,rel,title,artist,album,source,codec,bits,rate
                                 FROM tracks WHERE available=1 ORDER BY root,rel,id''')
+
+
+def unavailable_composer_rows(c):
+    return c.execute('SELECT id,tags,codec FROM tracks WHERE available=0 ORDER BY id')
+
+def media_references(c):
+    return c.execute('SELECT id,cover FROM tracks')

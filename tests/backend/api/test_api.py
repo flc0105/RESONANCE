@@ -160,7 +160,7 @@ class ApiTests(unittest.TestCase):
         plan=self.c.post(path+'/preview',json={'ids':None},headers=h).json
         self.assertEqual(plan['ids'],[id]);self.assertEqual(plan['personal'],1)
         self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':0},headers=h).status_code,400)
-        self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':1,'signature':plan['signature']},headers=h).json,{'removed':1})
+        self.assertEqual(self.c.post(path,json={'ids':plan['ids'],'safe_only':True,'personal':1,'signature':plan['signature']},headers=h).json,{'removed':1,'albums_removed':0})
         self.assertEqual(self.c.get('/api/tracks/'+id,headers=h).status_code,404)
         self.assertEqual(self.lib.collections.state()['favorites'],[])
 

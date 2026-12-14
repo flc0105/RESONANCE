@@ -51,3 +51,7 @@ def transfer_track(c,id,target):
 
 def is_favorite(c, track_id):
     return bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(track_id,)).fetchone())
+
+
+def orphan_album_ids(c):
+    return {r[0] for r in c.execute('SELECT album_id FROM album_favorites WHERE NOT EXISTS(SELECT 1 FROM tracks WHERE tracks.album_id=album_favorites.album_id)')}

@@ -233,7 +233,7 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.lib.maintenance.remove_unavailable([o],True,1)
             with self.assertRaises(ValueError):self.lib.maintenance.remove_unavailable(plan['ids'],True,0)
             sub=self.lib.events.subscribe();self.addCleanup(sub.close)
-            self.assertEqual(self.lib.maintenance.remove_unavailable(plan['ids'],True,2,plan['signature']),{'removed':3})
+            self.assertEqual(self.lib.maintenance.remove_unavailable(plan['ids'],True,2,plan['signature']),{'removed':3,'albums_removed':0})
             self.assertTrue(any('collection.changed' in frame for frame in sub.wait(0)))
             self.assertEqual(set(self.lib.collections.state()['favorites']),{t,o})
             self.assertEqual([x['id'] for x in self.lib.playlists.get(playlist)['items']],[t,o])

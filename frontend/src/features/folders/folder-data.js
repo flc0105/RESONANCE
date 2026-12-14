@@ -1,4 +1,5 @@
 import {api,query} from '../../core/http/api.js'
+import {byteSize} from '../../shared/format/media.js'
 
 // One request per directory/revision, shared by the list and tree. A new
 // revision never clears the old rendered rows while the replacement loads.
@@ -26,15 +27,9 @@ export function createFolderLoader(fetchFolder=(root,path)=>api('/folders/'+enco
   }
   return {load,peek}
 }
-export function folderSize(bytes) {
-  if(!Number.isFinite(bytes)||bytes<0)return '—'
-  const units=['B','KiB','MiB','GiB','TiB'];let i=0
-  while(bytes>=1024&&i<units.length-1){bytes/=1024;i++}
-  return `${i===0?bytes:bytes.toFixed(bytes>=100?0:1)} ${units[i]}`
-}
 export function folderSummary(row) {
   if(row.music_count===undefined)return '目录'
-  return `${row.music_count} 首音乐 · ${folderSize(row.music_size)}`
+  return `${row.music_count} 首音乐 · ${byteSize(row.music_size)}`
 }
 
 export const folderSearchScopes=Object.freeze([

@@ -72,17 +72,19 @@ class ArtistArtwork:
             repo.upsert_presentation(c, artist, result, key)
         return result
 
+    def orphan_directories(self, c):
+        if self.directory.is_symlink() or not self.directory.is_dir():
+            return []
+        referenced = repo.artwork_keys(c)
+        return [path for path in self.directory.iterdir() if not path.is_symlink() and path.is_dir() and (
+            (KEY.fullmatch(path.name) and path.name not in referenced) or path.name.startswith('.upload-'))]
+
     def prune(self):
         # The same SQLite write lock guards publication and pruning, including other workers.
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            referenced = repo.artwork_keys(c)
-            for path in self.directory.iterdir():
-                if path.is_dir() and not path.is_symlink() and (
-                    (KEY.fullmatch(path.name) and path.name not in referenced)
-                    or path.name.startswith('.upload-')
-                ):
-                    shutil.rmtree(path)
+            for path in self.orphan_directories(c):
+                shutil.rmtree(path)
 
     def decorate(self, rows, hero=False):
         for row in rows:

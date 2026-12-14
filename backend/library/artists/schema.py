@@ -4,6 +4,9 @@ ARTIST_SCHEMA = '''
                     id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
                     pinned INTEGER NOT NULL DEFAULT 0,
                     artwork_key TEXT, extension TEXT, filename TEXT);
+                CREATE TABLE IF NOT EXISTS artist_identity_sequence (
+                    id INTEGER PRIMARY KEY CHECK(id=1), last_id INTEGER NOT NULL);
+                INSERT OR IGNORE INTO artist_identity_sequence(id,last_id) VALUES(1,0);
                 CREATE TABLE IF NOT EXISTS composer_pins (
                     artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE);
                 CREATE TABLE IF NOT EXISTS track_artists (
