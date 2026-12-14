@@ -1,0 +1,173 @@
+"""Library record cleanup and unreferenced media maintenance."""
+from contextlib import contextmanager
+import hashlib
+import os
+import re
+import shutil
+from pathlib import Path
+from backend.core.identity import ident
+from backend.core.text import norm
+from backend.library.artists import repository as artist_repo
+from backend.library.artists.rules import name_key, parse_artist_id
+from backend.library.indexes.composers import service as composer_index
+from backend.library.tracks import repository as tracks_repo
+from backend.metadata import track as track_meta
+
+
+class LibraryMaintenance:
+    def __init__(self,database,artists,artwork,cover_dir,waveforms,lock,events):
+        self.database=database
+        self.artists=artists
+        self.artwork=artwork
+        self.cover_dir=cover_dir
+        self.waveforms=waveforms
+        self.lock=lock
+        self.events=events
+
+    @contextmanager
+    def _exclusive(self):
+        if not self.lock.acquire(blocking=False):
+            raise ValueError('音乐库正在更新，请稍后重试')
+        try:
+            with self.database.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                yield c
+        finally:
+            self.lock.release()
+
+    def _people(self,c):
+        composer_index.refresh(c,self.artists)
+        rules=self.artists.rules
+        aliases={name_key(n) for n in (*rules.aliases,*rules.aliases.values())}
+        # Composer discovery indexes available tracks only. Offline/invalid records
+        # still protect any matching saved identity, even with ambiguous spellings.
+        offline=set()
+        cursor=tracks_repo.unavailable_composer_rows(c)
+        while rows:=cursor.fetchmany(500):
+            for row in track_meta.for_rows(c,rows,rules.protected).values():
+                for name in row['meta'].get('composer',[]):
+                    offline.update((name_key(name),name_key(rules.canonical(name))))
+        result=[]
+        for row in artist_repo.orphan_identities(c):
+            item=dict(row)
+            key=name_key(item['name'])
+            item['protected_reason']='alias' if key in aliases else 'track' if key in offline else None
+            item['personal']=bool(item['pinned'] or item['composer_pinned'] or item['artwork_key'] or item['has_presentation'])
+            result.append(item)
+        return result
+
+    def _public_people(self,rows):
+        items=[]
+        for row in rows:
+            item={key:row[key] for key in ('id','name','pinned','composer_pinned','has_presentation','personal','protected_reason','artwork_key')}
+            items.append(item)
+        return self.artwork.decorate(items)
+
+    def people(self,q='',filter='all',limit=100,offset=0):
+        if filter not in ('all','clean','personal','protected'):
+            raise ValueError('无效人物筛选')
+        with self._exclusive() as c:
+            rows=[r for r in self._people(c) if norm(q) in norm(r['name'])]
+            groups={
+                'all':rows,
+                'clean':[r for r in rows if not r['personal'] and not r['protected_reason']],
+                'personal':[r for r in rows if r['personal'] and not r['protected_reason']],
+                'protected':[r for r in rows if r['protected_reason']],
+            }
+            selected=groups[filter]
+            return dict(items=self._public_people(selected[offset:offset+limit]),total=len(selected),counts={k:len(v) for k,v in groups.items()})
+
+    def _people_plan(self,c,ids):
+        rows=self._people(c)
+        if ids is None:
+            selected=[r for r in rows if not r['personal'] and not r['protected_reason']]
+        else:
+            if not isinstance(ids,list) or not ids:
+                raise ValueError('请选择人物')
+            wanted={parse_artist_id(i) for i in ids}
+            selected=[r for r in rows if r['id'] in wanted and not r['protected_reason']]
+            if wanted!={r['id'] for r in selected}:
+                raise ValueError('人物关联已变化，请重新选择')
+        return dict(ids=[r['id'] for r in selected],items=self._public_people(selected),signature=ident(selected))
+
+    def people_preview(self,ids=None):
+        with self._exclusive() as c:
+            return self._people_plan(c,ids)
+
+    def remove_people(self,ids,signature):
+        if not isinstance(ids,list) or not ids:
+            raise ValueError('请选择人物')
+        with self._exclusive() as c:
+            plan=self._people_plan(c,ids)
+            if signature!=plan['signature']:
+                raise ValueError('人物资料已变化，请重新预览')
+            artist_repo.remove_identities(c,plan['ids'])
+        self.events.publish(**{'collection.changed':{'people_removed':len(plan['ids'])}})
+        # Files are handled only after the identity transaction commits.
+        # They may also be reclaimed from the cache tab if this cleanup fails.
+        warning=None
+        try:
+            self.artwork.prune()
+        except (OSError,ValueError) as e:
+            warning=str(e)
+        return dict(removed=len(plan['ids']),warning=warning)
+
+    @staticmethod
+    def _cache_files(root,extension,referenced):
+        if root.is_symlink() or root.parent.is_symlink():
+            raise ValueError('缓存目录不可用')
+        if not root.exists():
+            return []
+        pattern=re.compile(r'[0-9a-f]{64}\.'+extension)
+        return [p for p in root.iterdir() if pattern.fullmatch(p.name) and not p.is_symlink() and p.is_file() and p.stem not in referenced]
+
+    def _cache_paths(self,c):
+        references=list(tracks_repo.media_references(c))
+        return {
+            'artwork':self.artwork.orphan_directories(c),
+            'cover':self._cache_files(self.cover_dir,'jpg',{r['cover'] for r in references}),
+            'waveform':self._cache_files(self.waveforms.root,'json',{hashlib.sha256(r['id'].encode()).hexdigest() for r in references}),
+        }
+
+    @staticmethod
+    def _size(paths):
+        count=size=0
+        for path in paths:
+            if path.is_symlink():
+                continue
+            files=(path,) if path.is_file() else (Path(p)/f for p,dirs,names in os.walk(path,followlinks=False) for f in names)
+            for file in files:
+                if not file.is_symlink() and file.is_file():
+                    count+=1
+                    size+=file.stat().st_size
+        return dict(count=count,bytes=size)
+
+    def cache_status(self):
+        with self._exclusive() as c:
+            return {key:self._size(paths) for key,paths in self._cache_paths(c).items()}
+
+    def clean_cache(self,categories):
+        if not isinstance(categories,list) or not categories or any(k not in ('artwork','cover','waveform') for k in categories):
+            raise ValueError('请选择缓存类型')
+        wave_locked='waveform' in categories
+        if wave_locked and not self.waveforms.lock.acquire(blocking=False):
+            raise ValueError('波形正在生成，请稍后重试')
+        try:
+            with self._exclusive() as c:
+                groups=self._cache_paths(c)
+                removed={};errors=[]
+                for key in dict.fromkeys(categories):
+                    paths=groups[key]
+                    before=self._size(paths)
+                    for path in paths:
+                        try:
+                            if path.is_symlink(): continue
+                            if key=='artwork': shutil.rmtree(path)
+                            else: path.unlink(missing_ok=True)
+                        except OSError:
+                            errors.append(key)
+                    after=self._size(paths)
+                    removed[key]={k:before[k]-after[k] for k in before}
+                return dict(removed=removed,errors=sorted(set(errors)),remaining={key:self._size(paths) for key,paths in groups.items()})
+        finally:
+            if wave_locked: self.waveforms.lock.release()
