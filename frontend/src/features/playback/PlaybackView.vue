@@ -18,7 +18,7 @@ import PlaybackQueuePanel from './components/PlaybackQueuePanel.vue'
 import TrackCreditsPanel from './components/TrackCreditsPanel.vue'
 import TrackInfoPanel from './components/TrackInfoPanel.vue'
 import SignalPathPanel from './components/SignalPathPanel.vue'
-import {pollSignal} from './signal-observer.js'
+import {pollSignal,signalPath,canMeasureOutput,measureOutput} from './signal-observer.js'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath;const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();const mode=computed(()=>r.path.slice(1));const target=computed(()=>mode.value==='queue'?null:playbackTarget(r,p.current));const explicit=computed(()=>inspectedId(r));const isCurrent=computed(()=>Boolean(target.value&&target.value===p.current?.id));const details=ref(null),err=ref(''),errCode=ref(''),translation=ref(true),isMobileLyrics=ref(matchMedia('(max-width:740px)').matches),scroller=ref(null),panel=ref(null);let serial=0;const t=computed(()=>details.value?.id===target.value?details.value:target.value===p.current?.id?p.current:null)
 const notice=computed(()=>playbackNotice({error:err.value||(isCurrent.value?p.presentation.notice?.message||p.error||'':''),code:errCode.value||(isCurrent.value?p.presentation.notice?.code||'':''),unavailable:t.value?.available===0,local:offline}))
 const lyricSource=computed(()=>err.value?'歌词读取失败':lyrics.value.mode==='sidecar'?'同目录 LRC':lyrics.value.mode==='directory'?'独立目录 LRC':lyrics.value.sourceLabel||(loadedLyricId.value===target.value?'未匹配歌词':'正在加载歌词'))
@@ -72,7 +72,9 @@ onMounted(()=>{lyricLayoutMedia=matchMedia('(max-width:740px)');lyricLayoutMedia
 onUnmounted(()=>{++serial;lyricLayoutMedia?.removeEventListener('change',lyricLayoutChanged)})
 const tabs=[['/now-playing','封面',Disc3],['/lyrics','同步歌词',MicVocal],['/credits','Track Credits',ContactRound],['/info','曲目信息',Info],['/signal','Signal Path',AudioLines]];const fields=computed(()=>trackInfoFields(t.value,l.counts[t.value?.id]||0));const signalPending=ref(false),signalState=ref({}),signalVisible=ref(!document.hidden);let signalScope=null
 const webProbePending=computed(()=>p.playbackTarget==='browser'&&signalPending.value)
-const diagnostic=computed(()=>mode.value==='signal'?p.signalPath(t.value,isCurrent.value,signalState.value):{nodes:[],qualityPanel:false,transfer:null})
+const diagnostic=computed(()=>mode.value==='signal'?signalPath(p,t.value,isCurrent.value,signalState.value):{nodes:[],qualityPanel:false,transfer:null})
+const outputRefreshDisabled=computed(()=>p.playbackTarget==='browser'&&(webProbePending.value||!canMeasureOutput(p.transportSnapshot())))
+const outputRefreshLabel=computed(()=>p.playbackTarget==='browser'?(outputRefreshDisabled.value?'暂停后刷新输出设备':'刷新输出设备'):'刷新 Native 状态')
 function clearSignalSnapshot(){
  if(signalScope){signalScope.controller.abort();signalScope.removeDeviceListener?.();signalScope=null}
  signalState.value={}
@@ -108,10 +110,10 @@ async function refreshSignal(){
  const scope=signalScope;if(!scope)return
  if(!Object.keys(signalState.value.codecs||{}).length)void readCodecs(scope)
  if(scope.native){void scope.refresh();return}
- if(signalPending.value||p.output.refreshDisabled)return
+ if(signalPending.value||!canMeasureOutput(p.transportSnapshot()))return
  signalPending.value=true;signalState.value.probe=null;signalState.value.probeFailed=false
  const revision=scope.deviceRevision
- try{const value=await p.refreshOutput();if(signalScope===scope&&revision===scope.deviceRevision){if(value)signalState.value.probe=value;else signalState.value.probeFailed=true}}
+ try{const value=await measureOutput(()=>p.transportSnapshot());if(signalScope===scope&&revision===scope.deviceRevision){if(value)signalState.value.probe=value;else signalState.value.probeFailed=true}}
  finally{signalPending.value=false}
  if(signalScope===scope&&revision===scope.deviceRevision)void readWebDevice(scope)
 }
@@ -142,7 +144,7 @@ const creditRows=computed(()=>{const c=details.value?.id===target.value?details.
     <LyricTools :track="t" floating :follow="follow" :items="lyricActions" :offset="offset" :offset-disabled="loadedLyricId!==target" @apply="applyLyricResult" @toggle-follow="follow=!follow" @select="lyricAction" @adjust-offset="adjustOffset"/>
   </div>
   <div v-else class="lyrics-stage" :class="{'with-cover-blur':coverBlur&&t.cover}"><PlaybackBackdrop v-if="coverBlur&&t.cover" :cover="t.cover"/><div class="lyric-left"><Cover class="lyric-cover" :cover="t?.cover"/><h1>{{t?.title}}</h1><p><ArtistCredit :track="t" :live="isCurrent"/></p><div class="quality-line"><span class="pill">{{t?.source}}</span><span class="pill">{{quality(t)}}</span></div><button v-if="!isCurrent" class="btn primary preview-play" :disabled="t.available===0" @click="playInspected"><Play class="ic"/>播放此曲目以同步歌词</button><div class="lyric-source"><MicVocal class="ic"/>{{lyricSource}}</div></div><div class="lyric-right"><div class="lyric-header"><span>SYNCED LYRICS</span><LyricTools :track="t" :follow="follow" :items="lyricActions" :offset="offset" :offset-disabled="loadedLyricId!==target" @apply="applyLyricResult" @toggle-follow="follow=!follow" @select="lyricAction" @adjust-offset="adjustOffset"/></div><SyncedLyricLines ref="scroller" :lines="lyrics.lines" :active="active" v-model:follow="follow" :translation="translation" :seekable="isCurrent" :empty-text="lyricEmptyText" @seek="seekLine"/></div></div>
-</template><template v-else-if="mode==='credits'&&t"><TrackCreditsPanel :t="t" :credit-rows="creditRows" :details="details" :err="err" :composer-link="composerLink"/></template><template v-else-if="mode==='info'&&t"><TrackInfoPanel :t="t" :details="details" :fields="fields" :is-current="isCurrent" :info-actions="infoActions" :album-target="albumTarget" @play="playInspected" @select="infoAction"/></template><template v-else-if="mode==='signal'&&t"><SignalPathPanel :quality-panel="diagnostic.qualityPanel" :output-refresh-label="p.output.refreshLabel" :steps="steps" :is-current="isCurrent" :offline="offline" :transfer="diagnostic.transfer" :output-probe-pending="webProbePending" :output-probe-failed="!!signalState.probeFailed" :output-refresh-disabled="webProbePending||p.output.refreshDisabled" @refresh-output="refreshSignal"/></template></div></template></section></template>
+</template><template v-else-if="mode==='credits'&&t"><TrackCreditsPanel :t="t" :credit-rows="creditRows" :details="details" :err="err" :composer-link="composerLink"/></template><template v-else-if="mode==='info'&&t"><TrackInfoPanel :t="t" :details="details" :fields="fields" :is-current="isCurrent" :info-actions="infoActions" :album-target="albumTarget" @play="playInspected" @select="infoAction"/></template><template v-else-if="mode==='signal'&&t"><SignalPathPanel :quality-panel="diagnostic.qualityPanel" :output-refresh-label="outputRefreshLabel" :steps="steps" :is-current="isCurrent" :offline="offline" :transfer="diagnostic.transfer" :output-probe-pending="webProbePending" :output-probe-failed="!!signalState.probeFailed" :output-refresh-disabled="outputRefreshDisabled" @refresh-output="refreshSignal"/></template></div></template></section></template>
 
 <style scoped>
 .playback-resource-notice{display:flex;align-items:center;gap:12px;min-width:0;flex:none;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);box-sizing:border-box}

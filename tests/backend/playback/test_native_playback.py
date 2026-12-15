@@ -128,10 +128,10 @@ class NativeTests(unittest.TestCase):
                 'volume':100,'speed':1,'audio-speed-correction':1})
             self.engine.props['audio-out-params']['channels']='stereo'
             self.s.poll()
-            self.assertTrue(self.s.playing);self.assertIsNone(self.s.runtime['targetMatch'])
+            self.assertTrue(self.s.playing);self.assertNotIn('targetMatch',self.s.runtime)
             self.engine.props['audio-out-params']['format']='float'
             self.s.poll()
-            self.assertTrue(self.s.playing);self.assertIs(self.s.runtime['targetMatch'],True)
+            self.assertTrue(self.s.playing);self.assertNotIn('targetMatch',self.s.runtime)
             self.engine.props['audio-out-params']['format']='unrecognized'
             self.physical=mono
             with self.assertLogs('backend.playback.service',level='ERROR'):self.s.poll()
@@ -358,7 +358,7 @@ class NativeTests(unittest.TestCase):
             self.s.poll()
             self.assertTrue(self.s.playing);self.assertEqual(self.engine.pid,123)
             self.assertNotIn('bitPerfect',self.s.runtime)
-            self.assertNotIn('source',self.s.runtime);self.assertTrue(self.s.runtime['exclusive'])
+            self.assertNotIn('source',self.s.runtime);self.assertTrue(self.s.runtime['exclusive']);self.assertEqual(set(self.s.runtime),{'device','hardware','exclusive'});self.assertEqual(set(self.s.runtime['hardware']),{'name','rate'})
             self.cmd('seek',position=10);self.cmd('volume',volume=.5)
             self.cmd('pause');self.assertFalse(self.s.playing)
             self.cmd('resume');self.assertTrue(self.s.playing)

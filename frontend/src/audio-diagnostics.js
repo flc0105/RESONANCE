@@ -36,7 +36,7 @@ export function createOutputDiagnostics(env=globalThis){
 // requested quality profile or the backend's diagnostic reason, drive labels.
 const knownNumber=value=>Number(value)>0&&Number.isFinite(Number(value))
 const codec=s=>{const name=s?.codec?.toUpperCase()||'';return name==='UNKNOWN'?'':name}
-const lossy=s=>['AAC','MP3','OGG','OPUS','VORBIS','WMA','MP2','AC3','EAC3'].includes(codec(s))
+const lossy=s=>s?.lossless===false
 const join=parts=>parts.filter(Boolean).join(' · ')
 const kbps=value=>knownNumber(value)?`${Math.round(value/1000)} kbps`:''
 const khz=value=>knownNumber(value)?`${value/1000} kHz`:''
@@ -100,14 +100,6 @@ export function describePreparation({isCurrent,offline,track,loading,preparation
  if(!isCurrent||!loading)return result('Not Started')
  if(offline)return result('Loading…')
  return result(preparation==='等待转码…'?'Queued':preparation==='正在转码…'?'Converting…':'Preparing')
-}
-// Keep the global toast's original message outside the Signal Path route.
-export function describeSignalToast(player,offline){
- if(!player.error)return ''
- if(player.resourceError?.message===player.error)return describePreparation({isCurrent:true,offline,track:player.current,resourceError:player.resourceError}).title
- if(player.browser.playError&&player.error==='无法播放此文件，请检查文件、登录状态或浏览器格式支持。')return '无法播放此音频'
- if(player.browser.playError&&player.error==='播放未开始，请再次点击播放或检查文件。')return '播放未开始，请再次点击播放'
- return player.error
 }
 export function describeBrowser(browser,playing,loading=false){
  if(browser.playError)return 'Playback Error'

@@ -1,5 +1,4 @@
 import {describeSpec,describeSource,sourcePrecision,sourceSample,sampleFormat,khz,join} from './signal-spec.js'
-export function nativeOutputLabel(runtime){return khz(runtime?.hardware?.rate)||'—'}
 
 const known=n=>Number.isFinite(n)&&n>0
 const channels=n=>known(n)?`${n} ch`:''

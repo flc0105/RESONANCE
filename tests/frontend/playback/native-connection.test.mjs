@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {nativeSignalPath,nativeOutputLabel} from '../../../frontend/src/features/playback/native-diagnostics.js'
+import {signalPath} from '../../../frontend/src/features/playback/signal-observer.js'
+import {nativeOutputLabel} from '../../../frontend/src/features/playback/stream-quality.js'
+import {nativeSignalPath} from '../../../frontend/src/features/playback/native-diagnostics.js'
 import {classifySpec} from '../../../frontend/src/features/playback/signal-spec.js'
 import {createNativeConnection} from '../../../frontend/src/features/playback/native-connection.js'
 import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView} from '../../../frontend/src/features/playback/queue-state.js'
@@ -12,6 +14,8 @@ const load=(p,args,result)=>new Function(...Object.keys(args),read(p).replace(/^
 const createPlaybackContract=load('features/playback/playback-contract.js',{readonly:x=>x},'createPlaybackContract')
 const snapshot=(epoch,revision,other={})=>({epoch,revision,generation:1,position:0,queue:[],index:-1,...other})
 const tick=()=>new Promise(r=>setImmediate(r))
+const nativePath=(controller,...args)=>signalPath({playbackTarget:'native',diagnosticFacts:controller.diagnosticFacts},...args)
+const browserPath=(controller,...args)=>signalPath({playbackTarget:'browser',diagnosticFacts:controller.diagnosticFacts},...args)
 function fixture(realDiagnostics=false){
  const requests=[],timers=new Set(),notices=[]
  function defineStore(id,{state,actions,getters}){return()=>{const store={...state(),$patch(v){Object.assign(this,v)},$reset(){Object.assign(this,state())}};for(const [k,fn] of Object.entries(actions))store[k]=fn.bind(store);for(const [k,fn] of Object.entries(getters))Object.defineProperty(store,k,{get:()=>fn(store)});return store}}
@@ -48,7 +52,7 @@ test('actual controller input policies, public read-only contract and diagnostic
  const {store,connection:c,requests,controller:native}=fixture()
  assert.equal(browser.store,undefined);assert.equal(browser.commands.privateMethod,undefined);assert.throws(()=>{browser.state.volume=1},TypeError)
  browser.seekInput(1);browser.seekInput(2);browser.seekCommit(2);browser.volumeInput(.5);browser.volumeCommit(.5);assert.deepEqual(calls,[['browser.seek',1],['browser.seek',2],['browser.volume',.5]])
- c.attach();c.seed(snapshot('one',1));native.seekInput(1);native.seekInput(2);native.volumeInput(.5);await tick();assert.equal(requests.length,0);const seek=native.seekCommit(2);await tick();assert.equal(requests[0].data.action,'seek');requests[0].resolve(snapshot('one',2));await seek;const volume=native.volumeCommit(.5);await tick();assert.equal(requests[1].data.action,'volume');requests[1].resolve(snapshot('one',3));await volume;assert.deepEqual(native.signalPath().nodes,['native']);assert.deepEqual(browser.signalPath(null,true).nodes,['browser',true]);c.detach()
+ c.attach();c.seed(snapshot('one',1));native.seekInput(1);native.seekInput(2);native.volumeInput(.5);await tick();assert.equal(requests.length,0);const seek=native.seekCommit(2);await tick();assert.equal(requests[0].data.action,'seek');requests[0].resolve(snapshot('one',2));await seek;const volume=native.volumeCommit(.5);await tick();assert.equal(requests[1].data.action,'volume');requests[1].resolve(snapshot('one',3));await volume;assert.equal(native.diagnosticFacts().valid,false);assert.equal(browser.diagnosticFacts().offline,false);c.detach()
 })
 test('shared UI and session do not import or inspect a concrete playback target',()=>{
  for(const path of ['app/App.vue','app/session/app-session.js','app/shell/PlaybackSidebar.vue','features/playback/PlaybackView.vue','features/playback/components/PlayerBar.vue','features/playback/components/SeekBar.vue','features/settings/SettingsView.vue','features/settings/components/StreamingSettings.vue']){
@@ -110,10 +114,10 @@ test('Native exit policy keeps service playing or confirms pause before detachin
  c.attach();c.seed(snapshot('one',2,{playing:true}));const stop=controller.leave({keepPlaying:false});await tick();assert.equal(requests[0].data.action,'pause');requests[0].resolve(snapshot('one',3,{playing:false}));await stop;assert.equal(store.playing,false);assert.equal(await controller.commands.toggle(),null);assert.equal(requests.length,1)
 })
 test('Browser diagnosis returns formatted transfer summaries without exposing the resource schema',()=>{
- const store={resource:{mode:'transcoded',cache_hit:true,source:{size:4*1024**2},stream:{size:2*1024**2}},capabilities:{ffmpeg:true},qualityId:'aac320',resourceError:{message:'example',code:'test'},preparation:'preparing'}
+ const store={browser:{ready:4,paused:true},resource:{mode:'transcoded',cache_hit:true,source:{size:4*1024**2},stream:{size:2*1024**2}},capabilities:{ffmpeg:true},qualityId:'aac320',resourceError:{message:'example',code:'test'},preparation:'preparing'}
  const browser=load('features/playback/browser-controller.js',{classifySpec,createPlaybackContract,useBrowserPlayer:()=>store,browserStorage:()=>null,playbackPersistence:()=>({}),describeSignalPath:()=>[],describeSignalToast:()=>'',streamLabel:()=>'-',fileSize:n=>(n/1024**2).toFixed(2)+' MiB'},'createBrowserController')(null,false)
- assert.deepEqual(browser.signalPath(null,true).transfer,{sourceSize:'4.00 MiB',streamSize:'2.00 MiB',sizeChange:'减少 50.0%',cache:'命中缓存'});assert.equal(browser.signalPath(null,false).transfer,null);assert.equal(browser.resource,undefined);assert.deepEqual(browser.presentation.notice,{message:'example',code:'test'});assert.equal(browser.qualityControl.streamSize,'2.00 MiB')
- store.resource.mode='local';assert.equal(browser.signalPath(null,true).transfer.cache,'离线下载');store.resource.mode='direct';store.resource.transport='temporary';assert.equal(browser.signalPath(null,true).transfer.cache,'播放缓存')
+ assert.deepEqual(browserPath(browser,null,true).transfer,{sourceSize:'4.00 MiB',streamSize:'2.00 MiB',sizeChange:'减少 50.0%',cache:'命中缓存'});assert.equal(browserPath(browser,null,false).transfer,null);assert.equal(browser.resource,undefined);assert.deepEqual(browser.presentation.notice,{message:'example',code:'test'});assert.equal(browser.qualityControl.streamSize,'2.00 MiB')
+ store.resource.mode='local';assert.equal(browserPath(browser,null,true).transfer.cache,'离线下载');store.resource.mode='direct';store.resource.transport='temporary';assert.equal(browserPath(browser,null,true).transfer.cache,'播放缓存')
  const panel=read('features/playback/components/SignalPathPanel.vue');assert.doesNotMatch(panel,/resource\.|cache_hit|fileSize\(/);assert.match(panel,/transfer.sourceSize/)
 })
 
@@ -129,7 +133,7 @@ test('real Pinia/Vue public player consumers share a connection and dispatch pla
  const realContract=load('features/playback/playback-contract.js',{readonly},'createPlaybackContract')
  const createNativeController=load('features/playback/native-controller.js',{classifySpec,createPlaybackContract:realContract,useNativePlayer,resetNative,nativeRequest,createNativeConnection:(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)}),nativeSignalPath:()=>[],nativeOutputLabel:()=>''},'createNativeController')
  const contract=load('features/playback/playback-contract.js',{readonly},'{playbackStateFields,playbackCommands}')
- const usePlayer=load('features/playback/player.js',{reactive,getActivePinia,getWorkspace:()=>({online:true}),createBrowserController:()=>({detach(){}}),createNativeController,localStorage:{getItem:()=> 'native'},...contract},'usePlayer')
+ const usePlayer=load('features/playback/player.js',{reactive,readonly,getActivePinia,getWorkspace:()=>({online:true}),createBrowserController:()=>({detach(){}}),createNativeController,localStorage:{getItem:()=> 'native'},...contract},'usePlayer')
  const pinia=createPinia();setActivePinia(pinia);const root=usePlayer(),child=usePlayer();assert.equal(root,child)
  let stop=()=>{}
  try{
@@ -154,7 +158,7 @@ test('Native observations survive ordinary revisions and reject old track, devic
  const request=native.observeSignalPath();assert.equal(requests.at(-1).path,'/playback/native/diagnostics')
  const first={epoch:'one',generation:1,revision:1,playing:true,trackId:'a',device,runtime}
  requests.at(-1).resolve(first);await request
- const nodes=()=>native.signalPath(track,true,{snapshot:first,codecs:{FLAC:true}}).nodes
+ const nodes=()=>nativePath(native,track,true,{snapshot:first,codecs:{FLAC:true}}).nodes
  assert.match(nodes().find(n=>n.label==='DECODER').title,/32\/44.1/);assert.equal(nodes()[0].tone,'good')
  assert.ok(nodes().some(n=>n.title==='Resampling'))
  c.state(snapshot('one',2,base));c.position(snapshot('one',3,{position:2}))
@@ -162,8 +166,8 @@ test('Native observations survive ordinary revisions and reject old track, devic
  c.state(snapshot('one',4,{...base,playing:false}));assert.equal(nodes().find(n=>n.label==='DECODER').title,'Idle')
  c.state(snapshot('one',5,{...base,generation:2}));assert.equal(nodes().find(n=>n.label==='DECODER').title,'Updating')
  const resumed=native.observeSignalPath();requests.at(-1).resolve({...first,generation:2,revision:5});const second=await resumed
- assert.ok(native.signalPath(track,true,{snapshot:second,codecs:{FLAC:true}}).nodes.some(n=>n.title==='Resampling'))
- c.state(snapshot('one',6,{...base,generation:2,native:{settings:{device:'other'},runtime:null}}));assert.equal(native.signalPath(track,true,{snapshot:second}).nodes[1].title,'Updating')
+ assert.ok(nativePath(native,track,true,{snapshot:second,codecs:{FLAC:true}}).nodes.some(n=>n.title==='Resampling'))
+ c.state(snapshot('one',6,{...base,generation:2,native:{settings:{device:'other'},runtime:null}}));assert.equal(nativePath(native,track,true,{snapshot:second}).nodes[1].title,'Updating')
  assert.equal(requests.length,2);c.detach()
 })
 
@@ -178,12 +182,12 @@ test('Native accepts current partial observations and rejects failed or obsolete
  assert.equal(await read({...identity,generation:0,runtime:{driver:'coreaudio'}}),null)
  const partial={...identity,runtime:{device,hardware:{alive:null,name:'DAC',rate:96000}}}
  assert.deepEqual(await read(partial),partial)
- const nodes=native.signalPath(track,true,{snapshot:partial}).nodes
+ const nodes=nativePath(native,track,true,{snapshot:partial}).nodes
  assert.equal(nodes.find(n=>n.label==='DECODER').title,'Format unavailable');assert.equal(nodes.at(-1).title,'DAC');assert.equal(nodes.at(-1).tone,'neutral')
  c.state(snapshot('one',2,{...base,generation:2}))
- assert.equal(native.signalPath(track,true,{snapshot:partial,stale:true}).nodes[1].title,'Updating')
+ assert.equal(nativePath(native,track,true,{snapshot:partial,stale:true}).nodes[1].title,'Updating')
  assert.equal(await read(partial),null)
- assert.equal(native.signalPath(track,true,{stale:true}).nodes[1].title,'Format unavailable');assert.equal(store.error,'');assert.equal(store.playing,true);c.detach()
+ assert.equal(nativePath(native,track,true,{stale:true}).nodes[1].title,'Format unavailable');assert.equal(store.error,'');assert.equal(store.playing,true);c.detach()
 })
 
 test('manual next notice is local to the issuing controller and not playback state',async()=>{
@@ -197,4 +201,10 @@ test('native boundary notices are local rejected results, never successful queue
  const add=controller.commands.add([{id:'gone',available:1}]);await tick();requests[0].resolve(snapshot('one',1,{queue:[{id:'a',available:1}],index:0,playing:true,notice:'没有可加入队列的曲目'}));assert.equal(await add,false)
  const prev=controller.commands.prev();await tick();requests[1].resolve(snapshot('one',1,{queue:[{id:'a',available:1}],index:0,playing:true,notice:'已经是第一首'}));assert.equal(await prev,false)
  assert.equal(store.playing,true);assert.equal(store.notice,undefined);assert.deepEqual(notices,['没有可加入队列的曲目','曲目不可用','队列已变化，请重试','队列已变化，请重试','没有可加入队列的曲目','已经是第一首']);c.detach()
+})
+
+test('Native PlayBar reads only the published rate and actual Exclusive state without a diagnostic request',()=>{
+ const {controller,connection,requests}=fixture();connection.attach();const device='coreaudio/DAC';const runtime={device,hardware:{name:'DAC',rate:96000},exclusive:true}
+ connection.seed(snapshot('one',1,{playing:true,native:{settings:{device},runtime}}));assert.equal(controller.output.label,'96 kHz');assert.equal(controller.output.status,'Exclusive');assert.equal(controller.output.sidebarDetail,'96 kHz');assert.equal(controller.output.refresh,undefined);assert.equal(requests.length,0)
+ connection.state(snapshot('one',2,{playing:true,native:{settings:{device},runtime:{...runtime,exclusive:false}}}));assert.equal(controller.output.status,'');assert.equal(requests.length,0);connection.detach()
 })

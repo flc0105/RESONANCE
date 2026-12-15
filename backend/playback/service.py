@@ -379,10 +379,9 @@ class NativePlayback:
                 raise MpvError('指定音频设备输出格式异常变化')
             old_runtime=self.runtime
             # Only playback/guard facts are published. Signal Path reads its own snapshot.
-            self.runtime={'device':self.settings['device'],'driver':facts['current-ao'],
-                'hardware':{k:hw.get(k) for k in ('name','rate','alive','hog_pid')},
-                'exclusive':bool(self.engine.pid) and hw.get('hog_pid')==self.engine.pid,
-                'targetMatch':match}
+            self.runtime={'device':self.settings['device'],
+                'hardware':{k:hw.get(k) for k in ('name','rate')},
+                'exclusive':bool(self.engine.pid) and hw.get('hog_pid')==self.engine.pid}
             if facts['time-pos'] is not None:self.position=facts['time-pos']
             self.listening.sample(self.position,not facts['pause'] and not facts['paused-for-cache'] and not facts['seeking'])
             if time.monotonic()-self.last_save>=5:self.save()

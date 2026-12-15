@@ -1,21 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {nativeSignalPath,nativeOutputLabel} from '../../../frontend/src/features/playback/native-diagnostics.js'
+import {signalPath} from '../../../frontend/src/features/playback/signal-observer.js'
+import {nativeOutputLabel} from '../../../frontend/src/features/playback/stream-quality.js'
+import {nativeSignalPath} from '../../../frontend/src/features/playback/native-diagnostics.js'
 const read=p=>readFileSync(new URL('../../../frontend/src/'+p,import.meta.url),'utf8')
 const playerSource=read('features/playback/player.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')
 const contractSource=read('features/playback/playback-contract.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')
 const createPlayer=new Function('reactive','readonly',contractSource+'\n'+playerSource+'\nreturn createPlayer')(x=>x,x=>x)
 function fixture(initial='browser',online=true){
  const calls=[],storage=new Map([['resonance.playbackTarget',initial]])
- const controller=name=>({state:{volume:name==='native'?.2:.8,queue:[name],error:''},commands:{toggle(){calls.push(name+'.toggle')},dismissError(){}},qualityControl:name==='browser'?{id:'original',select:v=>calls.push(['quality',v])}:null,init(){calls.push(name+'.init')},async prepare(){calls.push(name+'.prepare')},async enter(){calls.push(name+'.restore')},async leave(options){calls.push([name+'.leave',options.keepPlaying]);this.detach()},detach(){calls.push(name+'.detach')},clear(){calls.push(name+'.clear')},signalPath(){return {nodes:[name],qualityPanel:name==='browser',transfer:null}},toast(){return name}})
+ const controller=name=>({state:{volume:name==='native'?.2:.8,queue:[name],error:''},commands:{toggle(){calls.push(name+'.toggle')},dismissError(){}},qualityControl:name==='browser'?{id:'original',select:v=>calls.push(['quality',v])}:null,init(){calls.push(name+'.init')},async prepare(){calls.push(name+'.prepare')},async enter(){calls.push(name+'.restore')},async leave(options){calls.push([name+'.leave',options.keepPlaying]);this.detach()},detach(){calls.push(name+'.detach')},clear(){calls.push(name+'.clear')},diagnosticFacts(){return {name}},toast(){return name}})
  const browser=controller('browser'),native=controller('native')
  const p=createPlayer(online?{browser,native}:{browser},online?{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}:null)
  return {p,calls,storage,browser,native}
 }
-test('explicit facade delegates to active controller and never exposes private methods',async()=>{const {p,calls,storage}=fixture();p.init();await p.restoreSession();assert.equal(p.volume,.8);assert.equal((await p.setPlaybackTarget('native')).switched,true);assert.equal(p.volume,.2);assert.deepEqual(p.queue,['native']);assert.ok(calls.includes('browser.detach'));assert.ok(calls.indexOf('native.restore')<calls.indexOf('browser.detach'));assert.equal(p.toggle(),true);assert.equal(calls.at(-1),'native.toggle');assert.equal(storage.get('resonance.playbackTarget'),'native');assert.equal(p.qualityControl,null);assert.deepEqual(p.signalPath().nodes,['native']);assert.equal(p.$reset,undefined);assert.equal(p.native,undefined);assert.equal(p.resource,undefined);assert.throws(()=>{p.volume=1},TypeError);await p.setPlaybackTarget('browser',{keepPlaying:true});assert.equal(p.volume,.8);p.toggle();assert.equal(calls.at(-1),'browser.toggle');assert.ok(calls.some(x=>Array.isArray(x)&&x[0]==='native.leave'&&x[1]===true));p.disposeMode()})
+test('explicit facade delegates to active controller and never exposes private methods',async()=>{const {p,calls,storage}=fixture();p.init();await p.restoreSession();assert.equal(p.volume,.8);assert.equal((await p.setPlaybackTarget('native')).switched,true);assert.equal(p.volume,.2);assert.deepEqual(p.queue,['native']);assert.ok(calls.includes('browser.detach'));assert.ok(calls.indexOf('native.restore')<calls.indexOf('browser.detach'));assert.equal(p.toggle(),true);assert.equal(calls.at(-1),'native.toggle');assert.equal(storage.get('resonance.playbackTarget'),'native');assert.equal(p.qualityControl,null);assert.deepEqual(p.diagnosticFacts().name,'native');assert.equal(p.$reset,undefined);assert.equal(p.native,undefined);assert.equal(p.resource,undefined);assert.throws(()=>{p.volume=1},TypeError);await p.setPlaybackTarget('browser',{keepPlaying:true});assert.equal(p.volume,.8);p.toggle();assert.equal(calls.at(-1),'browser.toggle');assert.ok(calls.some(x=>Array.isArray(x)&&x[0]==='native.leave'&&x[1]===true));p.disposeMode()})
 test('native startup never initializes Browser; offline rejects unavailable native target',async()=>{let f=fixture('native');f.p.init();await f.p.restoreSession();assert.equal(f.p.playbackTarget,'native');assert.ok(!f.calls.includes('browser.init'));f.p.disposeMode();f=fixture('native',false);f.p.init();await f.p.restoreSession();assert.equal(f.p.playbackTarget,'browser');await assert.rejects(f.p.setPlaybackTarget('native'),/不可用/);assert.equal(f.p.playbackTarget,'browser')})
-test('switch preflight invalidated on session clear, diagnostics remain readable while switching',async()=>{const {p,calls,native}=fixture();p.init();await p.restoreSession();let resolve,signal;native.prepare=s=>{signal=s;return new Promise(r=>resolve=r)};const switching=p.setPlaybackTarget('native');assert.deepEqual(p.signalPath().nodes,['browser']);assert.equal(p.toggle(),false);p.clearSession();assert.equal(signal.aborted,true);resolve();await assert.rejects(switching,/会话已结束/);assert.equal(p.playbackTarget,'browser');assert.ok(!calls.includes('native.restore'));p.init();await p.restoreSession();assert.equal(p.switchingTarget,false)})
+test('switch preflight invalidated on session clear, diagnostics remain readable while switching',async()=>{const {p,calls,native}=fixture();p.init();await p.restoreSession();let resolve,signal;native.prepare=s=>{signal=s;return new Promise(r=>resolve=r)};const switching=p.setPlaybackTarget('native');assert.deepEqual(p.diagnosticFacts().name,'browser');assert.equal(p.toggle(),false);p.clearSession();assert.equal(signal.aborted,true);resolve();await assert.rejects(switching,/会话已结束/);assert.equal(p.playbackTarget,'browser');assert.ok(!calls.includes('native.restore'));p.init();await p.restoreSession();assert.equal(p.switchingTarget,false)})
 test('not-ready commands are rejected visibly, failed entry can retry without dispatching early',async()=>{
  const {p,calls,browser}=fixture();p.init();assert.equal(p.lifecycle,'initialized');assert.equal(p.toggle(),false);assert.match(p.error,/尚未就绪/);assert.ok(!calls.includes('browser.toggle'));await assert.rejects(p.setPlaybackTarget('native'),/尚未就绪/)
  let reject;browser.enter=()=>new Promise((_,r)=>reject=r);const entering=p.restoreSession();assert.equal(p.lifecycle,'entering');assert.equal(p.toggle(),false);reject(Error('initial sync failed'));await assert.rejects(entering,/initial sync failed/);assert.equal(p.lifecycle,'failed');assert.match(p.error,/initial sync failed/)
@@ -78,7 +80,7 @@ const track={codec:'FLAC',lossless:true,bits:24,precision:24,layout:['FL','FR'],
 const pcm={format:'s32',samplerate:96000,channels:'stereo','channel-count':2}
 const physical={pcm:true,bits:32,precision:32,float:false,channels:2,rate:96000}
 const fourcc=value=>[...value].reduce((n,c)=>n*256+c.charCodeAt(0),0)
-const rt={device:'coreaudio/DAC',driver:'coreaudio_exclusive',source:pcm,output:pcm,hardware:{alive:true,name:'DAC',rate:96000,physical,virtual:physical,transport:fourcc('usb '),hog_pid:123},exclusive:true,targetMatch:true,volume:100,mute:false,speed:1,speedCorrection:1}
+const rt={device:'coreaudio/DAC',driver:'coreaudio_exclusive',source:pcm,output:pcm,hardware:{alive:true,name:'DAC',rate:96000,physical,virtual:physical,transport:fourcc('usb '),hog_pid:123},exclusive:true,volume:100,mute:false,speed:1,speedCorrection:1}
 const path=(r=rt,t=track)=>nativeSignalPath(t,r)
 const processing=nodes=>nodes.filter(n=>n.label==='PROCESSING')
 test('Native format path keeps green observed nodes and always displays actual PCM without certification',()=>{
@@ -149,10 +151,9 @@ test('Native precision compares capacities, not padded width; float-to-int is no
 })
 test('diagnostic failure is omitted, never sent to command error handling',async()=>{
  const {p,browser,calls}=fixture();p.init();await p.restoreSession()
- browser.signalPath=()=>{throw Error('injected diagnostic failure')}
+ browser.diagnosticFacts=()=>{throw Error('injected diagnostic failure')}
  browser.observeSignalPath=()=>Promise.reject(Error('optional probe failed'))
- Object.defineProperty(browser,'output',{get(){throw Error('optional read failed')}})
- assert.deepEqual(p.signalPath().nodes,[]);await p.observeSignalPath();await p.refreshOutput()
+ assert.deepEqual(signalPath(p).nodes,[]);assert.equal(await p.observeSignalPath(),null)
  assert.equal(p.error,'');assert.equal(p.toggle(),true);assert.equal(calls.at(-1),'browser.toggle')
 })
 

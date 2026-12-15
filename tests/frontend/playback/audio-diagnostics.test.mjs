@@ -2,7 +2,7 @@ import test from 'node:test'
 import {describeSpec,describeStream,classifySpec} from '../../../frontend/src/features/playback/signal-spec.js'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {probeOutput,describeBrowser,describeOutput,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../../../frontend/src/features/playback/audio-diagnostics.js'
+import {probeOutput,describeBrowser,describeOutput,describeResource,describePreparation,describeSignalPath} from '../../../frontend/src/features/playback/audio-diagnostics.js'
 
 function fixture(rates=[96000,44100,48000]){
  const env=new EventTarget(),devices=new EventTarget(),created=[]
@@ -128,21 +128,21 @@ test('Signal Path retains refresh button and observes page-scoped audio changes 
  const view=readFileSync(new URL('../../../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),panel=readFileSync(new URL('../../../frontend/src/features/playback/components/SignalPathPanel.vue',import.meta.url),'utf8')
  assert.match(view,/@refresh-output="refreshSignal"/);assert.match(panel,/@click="emit\('refresh-output'\)"/)
  assert.doesNotMatch(view+panel,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
- assert.match(view,/p.signalPath\(t.value,isCurrent.value,signalState.value\)/);assert.match(view,/watch\(\[mode,\(\)=>p.playbackTarget,\(\)=>p.lifecycle,signalVisible\]/);assert.match(view,/pollSignal/);assert.match(view,/signalState.value=\{\}/);assert.match(view,/refreshDisabled/);assert.doesNotMatch(view,/signalSession/);assert.doesNotMatch(view,/watch\(\[mode,isCurrent/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
+ assert.match(view,/signalPath\(p,t.value,isCurrent.value,signalState.value\)/);assert.match(view,/watch\(\[mode,\(\)=>p.playbackTarget,\(\)=>p.lifecycle,signalVisible\]/);assert.match(view,/pollSignal/);assert.match(view,/signalState.value=\{\}/);assert.match(view,/outputRefreshDisabled/);assert.doesNotMatch(view,/signalSession/);assert.doesNotMatch(view,/watch\(\[mode,isCurrent/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
  assert.match(panel,/<p v-if="step\[3\]">/)
  assert.match(panel,/<QualitySelector signal-path :current="isCurrent"\/>/)
  assert.match(panel,/step-icon.conversion/);assert.match(panel,/step-icon.error/)
 })
 
-test('Signal Path toast hides implementation details only for actual playback and preparation errors',()=>{
- const player={current:flac,browser:{playError:false},error:'请安装 FFmpeg 和 FFprobe 后再使用转码音质'}
- player.resourceError={message:player.error};assert.equal(describeSignalToast(player,false),'转码不可用，可使用 Original')
- player.error='暂无可补充的曲目，请重试下一首。';assert.equal(describeSignalToast(player,false),player.error)
- player.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。';player.browser.playError=true;assert.equal(describeSignalToast(player,false),'无法播放此音频')
- player.error='';assert.equal(describeSignalToast(player,false),'')
+test('global playback toast is route independent and controllers have no diagnostic rendering imports',()=>{
  const app=readFileSync(new URL('../../../frontend/src/app/App.vue',import.meta.url),'utf8')
- assert.match(app,/p.toast\(r.path==='\/signal'\)/);assert.doesNotMatch(app,/describeSignalToast|playbackTarget.*native/)
+ assert.match(app,/p.toast\(\)/);assert.doesNotMatch(app,/p.toast\(r\.|describeSignalToast/)
  assert.match(app,/:message="l.error\|\|playbackToast\|\|l.notice"/)
+ for(const name of ['browser-playback','browser-player','browser-controller','native-controller','player']){
+  const source=readFileSync(new URL('../../../frontend/src/features/playback/'+name+'.js',import.meta.url),'utf8')
+  assert.doesNotMatch(source,/from ['"].*(?:audio-diagnostics|native-diagnostics|signal-spec|signal-observer)|describeSignalToast|refreshOutput|measurementInterrupted/)
+ }
+ const legacy=readFileSync(new URL('../../../frontend/src/audio-diagnostics.js',import.meta.url),'utf8');assert.doesNotMatch(legacy,/const lossy=.*\[/)
 })
 
 test('Browser source marks lossy even before playback, preserves actual resource and transport colors',()=>{

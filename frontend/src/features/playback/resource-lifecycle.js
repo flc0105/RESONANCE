@@ -22,7 +22,7 @@ export function createResourceLifecycle({audio,fade,getSource,getView,stopListen
      provider.onAttach?.(data,replacement=>{if(active())attachResource(replacement,view.position,resourceState.wantPlay)})
      await attached;if(!active())return
      onPrefetch()
-     provider.describe?.(t,q,description=>{if(active()){view.resource=description;updateBrowser()}},error=>{if(active()&&(unavailable(error)||error?.status===404)){view.resourceError={message:'曲目不可用',code:'resource_unavailable'};view.error=view.resourceError.message}})
+
    }catch(e){if(!active())return;resourceState.preparing=false;resourceState.pendingSeek=null;view.loading=false;view.playing=false;view.preparation='';view.error=unavailable(e)?'曲目不可用':e.message||'音频准备失败';view.resourceError={message:view.error,code:unavailable(e)?'resource_unavailable':e.code}}
  }
  // All audio resources use the same attachment and playback lifecycle.

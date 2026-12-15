@@ -6,7 +6,7 @@ import {prepareStream} from './stream-resource'
 
 export function networkQuality(state){return state.qualityOverride||state.streamSettings.default_quality}
 export function savedQuality(){try{const v=localStorage.getItem('resonance.quality');return qualityOptions.some(q=>q.value===v)?v:null}catch{return null}}
-function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index',mime:({FLAC:'audio/flac',AAC:'audio/mp4',ALAC:'audio/mp4',MP3:'audio/mpeg',WAV:'audio/wav',VORBIS:'audio/ogg',OPUS:'audio/ogg'})[t.codec]||''},url:'/api/stream/'+encodeURIComponent(t.id)}}
+function originalResource(t){return {state:'ready',track_id:t.id,quality:'original',mode:'direct',reason:'Original · Direct Play',source:{...t,basis:'library-index'},stream:{...t,basis:'library-index'},url:'/api/stream/'+encodeURIComponent(t.id)}}
 
 // Owns network-only side effects for one player lifecycle.
 function listeningTracker(storage){
@@ -53,7 +53,7 @@ function listeningTracker(storage){
   }
 }
 
-export function createNetworkPlayback({getResource,prefetchEnabled,updateBrowser}){
+export function createNetworkPlayback({getResource,prefetchEnabled}){
   const listening=listeningTracker()
   let prefetchTimer,leaseTimer,playTimer,disposed=false
   function cancelPrefetch(){clearTimeout(prefetchTimer)}
@@ -70,11 +70,13 @@ export function createNetworkPlayback({getResource,prefetchEnabled,updateBrowser
       return true
     },
     load(track,quality,context){return quality==='original'?originalResource(track):prepareStream(track.id,quality,context)},
-    describe(track,quality,update,onError){if(quality==='original')api('/stream/prepare','POST',{track_id:track.id,quality}).then(update).catch(error=>onError?.(error))},
+    async checkResource(resource){
+      if(resource?.quality==='original'&&resource.mode==='direct'&&!resource.transport)await api('/stream/'+encodeURIComponent(resource.track_id),'HEAD')
+    },
     artwork(track){return track.cover?[{src:location.origin+'/api/artwork/'+track.cover,type:'image/jpeg'}]:[]},
     listening,
     start(){
-      leaseTimer=setInterval(()=>{if(disposed)return;const resource=getResource();if(resource?.key)api('/stream/status/'+resource.key+'?lease=1').catch(()=>{});updateBrowser()},45000)
+      leaseTimer=setInterval(()=>{if(disposed)return;const resource=getResource();if(resource?.key)api('/stream/status/'+resource.key+'?lease=1').catch(()=>{})},45000)
       window.addEventListener('online',listening.flush)
       playTimer=setInterval(listening.flush,15000)
     },

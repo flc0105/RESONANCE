@@ -1,5 +1,5 @@
 import {playbackStateFields,playbackCommands} from './playback-contract.js'
-import {reactive} from 'vue'
+import {reactive,readonly} from 'vue'
 import {getActivePinia} from 'pinia'
 import {getWorkspace} from '../../app/workspace.js'
 import {createBrowserController} from './browser-controller.js'
@@ -35,13 +35,14 @@ export function createPlayer(controllers,storage){
  const player={
   get playbackTarget(){return control.target},get switchingTarget(){return control.phase==='switching'},get lifecycle(){return control.phase},
   get qualityControl(){return capability('qualityControl','select')},get fadeControl(){return capability('fadeControl','set')},
-  get presentation(){return active().presentation},get output(){const owner=active(),{refresh,...view}=owner.output;return view},
+  get presentation(){return active().presentation},get output(){return active().output},
   init(){if(control.phase!=='idle')return;control.target=saved();active().init();control.phase='initialized'},
   refreshPreferences(){if(control.phase==='ready')return active().refreshPreferences?.()},
   dismissError(){control.error='';active().commands.dismissError()},
-  signalPath(track,isCurrent,diagnostic){try{return active().signalPath(track,isCurrent,diagnostic)}catch{return {nodes:[],qualityPanel:control.target==='browser',transfer:null}}},
+  diagnosticFacts(snapshot){return readonly(active().diagnosticFacts(snapshot))},
+  transportSnapshot(){return active().transportSnapshot?.()??null},
   async observeSignalPath(signal){const owner=active(),generation=commandGeneration;try{const value=await owner.observeSignalPath?.(signal);return owner===active()&&generation===commandGeneration&&!signal?.aborted?value:null}catch{return null}},
-  toast(signal){return control.error||active().toast(signal)},
+  toast(){return control.error||active().toast()},
   async restoreSession(tracks){
    player.init();if(control.phase==='ready')return true
    if(tracks!==undefined)restoreTracks=tracks
@@ -83,7 +84,6 @@ export function createPlayer(controllers,storage){
     throw e
    }
   },
-  refreshOutput(){try{return Promise.resolve(active().output.refresh?.()).catch(()=>{})}catch{}},
   sessionEvents(onListening){return Object.assign({},...Object.values(controllers).map(c=>c.events?.(onListening)))},
   transportConnected(){for(const c of Object.values(controllers))c.connected?.()},
   transportDisconnected(){for(const c of Object.values(controllers))c.disconnected?.()},

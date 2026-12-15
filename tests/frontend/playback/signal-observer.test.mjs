@@ -17,9 +17,9 @@ const page=readFileSync(new URL('../../../frontend/src/features/playback/Playbac
 const body=page.slice(page.indexOf('const signalPending=ref(false)'),page.indexOf('const signalIcons='))
 function pageFixture(){
  const devices=new EventTarget(),deviceReads=[],codecReads=[],probes=[],watches=[],unmounted=[]
- const p={playbackTarget:'browser',lifecycle:'ready',playing:false,output:{refreshDisabled:false},signalPath:()=>({}),observeSignalPath:()=>new Promise(resolve=>deviceReads.push(resolve)),refreshOutput:()=>new Promise(resolve=>probes.push(resolve))}
+ const p={playbackTarget:'browser',lifecycle:'ready',playing:false,output:{refreshDisabled:false},transportSnapshot:()=>({paused:!p.output.refreshDisabled}),observeSignalPath:()=>new Promise(resolve=>deviceReads.push(resolve))}
  const mode={value:'signal'},isCurrent={value:true}
- const fixture=new Function('ref','computed','p','mode','t','isCurrent','offline','api','navigator','document','onMounted','onUnmounted','watch','pollSignal',body+'\nreturn {signalState,signalPending,startSignalSnapshot,clearSignalSnapshot,refreshSignal}')(value=>({value}),fn=>({get value(){return fn()}}),p,mode,{value:{}},isCurrent,false,()=>new Promise(resolve=>codecReads.push(resolve)),{mediaDevices:devices},new EventTarget(),()=>{},fn=>unmounted.push(fn),(...args)=>watches.push(args),pollSignal)
+ const fixture=new Function('ref','computed','p','mode','t','isCurrent','offline','api','navigator','document','onMounted','onUnmounted','watch','pollSignal','signalPath','canMeasureOutput','measureOutput',body+'\nreturn {signalState,signalPending,startSignalSnapshot,clearSignalSnapshot,refreshSignal}')(value=>({value}),fn=>({get value(){return fn()}}),p,mode,{value:{}},isCurrent,false,()=>new Promise(resolve=>codecReads.push(resolve)),{mediaDevices:devices},new EventTarget(),()=>{},fn=>unmounted.push(fn),(...args)=>watches.push(args),pollSignal,()=>({}),s=>s.paused,()=>new Promise(resolve=>probes.push(resolve)))
  return {...fixture,p,devices,deviceReads,codecReads,probes,watches,unmounted}
 }
 test('Web page owns its probe result and device listener; no auto measure on entry, playback or device change',async()=>{

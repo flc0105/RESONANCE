@@ -1,9 +1,8 @@
 import {createPlaybackContract} from './playback-contract.js'
 import {useNativePlayer,resetNative,nativeRequest} from './native-player.js'
 import {createNativeConnection} from './native-connection.js'
-import {nativeSignalPath,nativeOutputLabel} from './native-diagnostics.js'
+import {nativeOutputLabel} from './stream-quality.js'
 import {useLibrary} from '../library/library.js'
-import {classifySpec} from './signal-spec.js'
 
 // Commands are bound to the one connection owned by this controller. The Store
 // holds observed state only; no remote action can resolve a second connection.
@@ -60,13 +59,10 @@ export function createNativeController(pinia){
    // Reject failed/obsolete observations; a partial observation with real facts is current.
    return validSnapshot(value)&&rt&&(rt.source||rt.output||rt.driver||rt.volume!=null||rt.mute!=null||[hw?.alive,hw?.name,hw?.rate,hw?.physical,hw?.virtual,hw?.transport].some(v=>v!=null))?value:null
   },
-  signalPath(track,isCurrent,diagnostic){
-   const snapshot=diagnostic?.snapshot,valid=isCurrent&&validSnapshot(snapshot),rt=valid?snapshot.runtime:null,codecs=diagnostic?.codecs
-   const runtime=rt?{...rt,sourceSpec:classifySpec(rt.sourceSpec,codecs)}:null
-   return {nodes:nativeSignalPath(classifySpec(track,codecs),runtime,{playing:isCurrent&&store.playing,stale:valid&&diagnostic.stale,updating:!valid&&(!diagnostic?.stale||!!snapshot)}),qualityPanel:false,transfer:null}
+  diagnosticFacts(snapshot){const valid=validSnapshot(snapshot);return {valid,runtime:valid?snapshot.runtime:null,playing:store.playing}
   },toast(){return store.error},
   get presentation(){return {preparation:'',notice:null}},
-  get output(){const rt=store.native.runtime;return {label:nativeOutputLabel(rt),status:rt?.exclusive?'Exclusive':'',title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:rt?.hardware?.rate?rt.hardware.rate/1000+' kHz':'—',refreshLabel:'刷新 Native 状态',refreshPending:false}},
+  get output(){const rt=store.native.runtime,label=nativeOutputLabel(rt);return {label,status:rt?.exclusive?'Exclusive':'',title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:label}},
   events(onListening){return {'native.state':{receive:connection.state,snapshot:true},'native.position':{receive:connection.position,snapshot:true},'native.listening':{receive:onListening,snapshot:false}}},connected:connection.connected,disconnected:connection.disconnected
  }
 }

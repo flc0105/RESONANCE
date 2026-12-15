@@ -3,3 +3,6 @@ export function selectableQualityOptions(capabilities={},compact=false){return q
 export function streamLabel(s){if(!s)return '—';if(s.codec==='AAC')return `AAC${s.bitrate?' '+Math.round(s.bitrate/1000)+' kbps':''}`;return `${s.codec||'Unknown'}${s.bits?' '+s.bits:''}${s.rate?'/'+s.rate/1000:''}`}
 export function fileSize(n){return Number.isFinite(n)&&n>=0?`${(n/1024**2).toFixed(2)} MiB`:'未知'}
 export const defaultStreaming={default_quality:'original',prefetch:true,max_cache_mib:512,ttl_hours:24,auto_clean:true}
+
+// Lightweight summary of the already-published device rate.
+export function nativeOutputLabel(runtime){const rate=runtime?.hardware?.rate;return Number.isFinite(rate)&&rate>0?`${rate/1000} kHz`:'—'}

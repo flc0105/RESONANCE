@@ -44,10 +44,10 @@ test('browser media-session controls dispatch to the same store and release ever
  assert.doesNotThrow(()=>bindMediaSession({},store));assert.doesNotThrow(()=>clearMediaSession({}));assert.doesNotThrow(()=>publishMediaSession({},store,null))
 })
 
-test('browser snapshot preserves unrelated state, buffered range and safe output detection',async()=>{
- const audio={currentTime:5,readyState:4,networkState:1,paused:false,ended:false,buffered:{length:2,start:i=>i?20:0,end:i=>i?25:9},canPlayType:m=>m==='audio/flac'?'probably':'',sinkId:'usb'}
- assert.deepEqual(browserMediaSnapshot(audio,{waiting:true,output:'old'},{stream:{mime:'audio/flac'}}),{waiting:true,output:'old',ready:4,network:1,buffered:9,paused:false,ended:false,support:'probably'})
- assert.equal(browserMediaSnapshot({...audio,currentTime:15},{},null).buffered,0)
+test('browser snapshot preserves consumed state without unused buffer/support queries; safe output detection',async()=>{
+ const audio={currentTime:5,readyState:4,networkState:1,paused:false,ended:false,get buffered(){assert.fail('unused buffer inspection')},canPlayType(){assert.fail('unused support inspection')},sinkId:'usb'}
+ assert.deepEqual(browserMediaSnapshot(audio,{waiting:true,output:'old'},{stream:{mime:'audio/flac'}}),{waiting:true,output:'old',ready:4,paused:false,ended:false})
+ assert.equal(browserMediaSnapshot(audio,{}).buffered,undefined)
  const navigator={mediaDevices:{enumerateDevices:async()=>[{kind:'audioinput',deviceId:'usb',label:'Mic'},{kind:'audiooutput',deviceId:'usb',label:'USB DAC'}]}}
  assert.deepEqual(await audioOutput(navigator,audio),{output:'USB DAC',deviceKnown:true})
  assert.deepEqual(await audioOutput({},audio),{output:'System Default',deviceKnown:false});assert.deepEqual(await audioOutput({mediaDevices:{enumerateDevices:async()=>{throw Error('denied')}}},audio),{output:'System Default',deviceKnown:false})

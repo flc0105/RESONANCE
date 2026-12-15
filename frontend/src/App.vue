@@ -12,11 +12,10 @@ import {api} from './api'
 import {createSearchCache,searchCacheKey,searchKeyword} from './global-search.js'
 import {useSyncedLyrics,createLyricSession,lyricSessionKey} from './synced-lyrics'
 import {streamLabel} from './stream-quality'
-import {describeSignalToast} from './audio-diagnostics'
 const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
 const DownloadDialog=workspace.downloads?.Dialog
 const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();p.init()
-const playbackToast=computed(()=>r.path==='/signal'?describeSignalToast(p,offline):p.error)
+const playbackToast=computed(()=>p.error)
 const search=ref(''),main=ref(null),searchInput=ref(null),searchOpen=ref(false),searchArea=ref(null)
 const searchCache=createSearchCache();provide(searchCacheKey,searchCache)
 const pageTitle=computed(()=>{
