@@ -85,18 +85,20 @@ test('page observes existing playback and has no independent audio path or timer
 test('actual page setup stops animation and releases data across its visible lifecycle',async()=>{
  const source=(await readFile(new URL('../../../frontend/src/extensions/audio_visualizer/VisualizerPage.vue',import.meta.url),'utf8')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
  const player={current:{id:'a'},position:0,playing:true,loading:false,lifecycle:'ready',playbackTarget:'browser'}
- const callbacks=[],listeners=new Map(),frames=new Map(),calls=[],painted=[];let mount,dispose,sequence=0,now=1000,disconnected=0
+ const callbacks=[],listeners=new Map(),frames=new Map(),calls=[],painted=[];let mount,dispose,resize,width=800,sequence=0,now=1000,disconnected=0
  const read=s=>s.map(item=>typeof item==='function'?item():item.value)
  const update=()=>{for(const w of callbacks){const next=read(w.sources);if(next.some((v,i)=>v!==w.prev[i])){w.prev=next;w.callback(next)}}}
  const document={hidden:false,documentElement:{},addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)}
  const deps={ref:value=>({value}),shallowRef:value=>({value}),computed:fn=>({get value(){return fn()}}),watch:(sources,callback,opts)=>{const prev=read(sources);callbacks.push({sources,callback,prev});if(opts?.immediate)callback(prev)},onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,
   ID:'audio_visualizer',usePlayer:()=>player,dispatch:(id,action,params,signal)=>{const d=deferred();calls.push({...d,id,action,params,signal});return d.promise},createSpectrumRequest,observedPosition,drawSpectrum:(ctx,w,h,data,position)=>painted.push({data,position}),
-  document,window:{devicePixelRatio:2},performance:{now:()=>now},getComputedStyle:()=>({getPropertyValue:()=> '#333'}),requestAnimationFrame:fn=>{frames.set(++sequence,fn);return sequence},cancelAnimationFrame:id=>frames.delete(id),ResizeObserver:class{observe(){}disconnect(){disconnected++}},MutationObserver:class{observe(){}disconnect(){disconnected++}}}
+  document,window:{devicePixelRatio:2},performance:{now:()=>now},getComputedStyle:()=>({getPropertyValue:()=> '#333'}),requestAnimationFrame:fn=>{frames.set(++sequence,fn);return sequence},cancelAnimationFrame:id=>frames.delete(id),ResizeObserver:class{constructor(fn){resize=fn}observe(){}disconnect(){disconnected++}},MutationObserver:class{observe(){}disconnect(){disconnected++}}}
  const setup=new Function(...Object.keys(deps),source+'\nreturn {canvas,visible,observation}')(...Object.values(deps))
- setup.canvas.value={getBoundingClientRect:()=>({width:800,height:400}),getContext:()=>({setTransform(){}})}
+ setup.canvas.value={getBoundingClientRect:()=>({width,height:400}),getContext:()=>({setTransform(){}})}
  const settle=async()=>{await Promise.resolve();await Promise.resolve();update()}
  assert.equal(calls.length,0);mount();update();assert.equal(calls.length,1)
  calls[0].resolve(response('a'));await settle();assert.ok(setup.observation.value.data);assert.equal(frames.size,1)
+ // Opening and closing the shell sidebar resizes the existing canvas, not its data lifecycle.
+ const initialData=setup.observation.value.data;for(const next of [460,800]){width=next;resize();assert.equal(setup.canvas.value.width,next*2);assert.equal(setup.observation.value.data,initialData);assert.equal(calls.length,1);assert.equal(frames.size,1)}
  // A rounded 60 Hz clock should not unintentionally skip every other frame.
  const startPaints=painted.length
  const runFrame=at=>{now=at;const [id,run]=frames.entries().next().value;frames.delete(id);run(now)}
