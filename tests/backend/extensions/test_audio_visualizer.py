@@ -74,6 +74,35 @@ class VisualizerTests(unittest.TestCase):
         with patch.object(v,'MAX_SECONDS',.001):
             with self.assertRaisesRegex(ValueError,'15 分钟'):v.spectrum([bytes(400)],2,np,time.monotonic()+1)
 
+    @unittest.skipUnless(HAS_NUMPY, 'optional NumPy not installed')
+    def test_short_window_bands_transient_and_frame_boundaries(self):
+        import numpy as np
+        self.assertEqual(v.WINDOW, 4096)
+        edges = np.geomspace(v.MIN_HZ, v.MAX_HZ, v.BANDS + 1)
+        starts = np.searchsorted(np.fft.rfftfreq(v.WINDOW, 1 / v.RATE), edges)
+        self.assertTrue(np.all(np.diff(starts) > 0))
+        # A 10 ms burst centered on a frame should not smear into the
+        # neighboring frames, whose centers are 50 ms away.
+        samples = np.zeros(v.RATE, dtype='<f4')
+        half = v.RATE // 200
+        center = v.RATE // 2
+        samples[center-half:center+half] = np.sin(2*np.pi*1000*np.arange(-half,half)/v.RATE)
+        result = v.spectrum([samples.tobytes()], 1, np, time.monotonic()+5)
+        frames = np.frombuffer(base64.b64decode(result['frames']), dtype=np.uint8).reshape(-1,v.BANDS)
+        self.assertEqual(result['frameInterval'], .05)
+        self.assertEqual(result['frameStart'], 0)
+        self.assertEqual(result['frameCount'], 20)
+        self.assertGreater(int(frames[10].max()), 200)
+        self.assertEqual(int(frames[9].max()), 0)
+        self.assertEqual(int(frames[11].max()), 0)
+        for length in (1, v.WINDOW//2, v.HOP-1, v.HOP, v.HOP+1, v.WINDOW, 2*v.HOP+1):
+            with self.subTest(samples=length):
+                result = v.spectrum([bytes(length*4)], 1, np, time.monotonic()+1)
+                count = (length + v.HOP - 1) // v.HOP
+                self.assertEqual(result['frameCount'], count)
+                self.assertEqual(result['duration'], length/v.RATE)
+                self.assertEqual(base64.b64decode(result['frames']), bytes(count*v.BANDS))
+
     @unittest.skipUnless(HAS_NUMPY and HAS_FFMPEG, 'optional NumPy and FFmpeg/FFprobe required')
     def test_real_flac_formats_source_read_only_and_repeat(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -12,7 +12,7 @@ import time
 from backend.media.streaming import fingerprint
 
 RATE = 48000
-WINDOW = 8192
+WINDOW = 4096
 HOP = 2400
 BANDS = 32
 MIN_HZ = 50

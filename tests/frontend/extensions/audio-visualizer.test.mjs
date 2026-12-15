@@ -37,13 +37,41 @@ test('switch, retry, leave and late responses are isolated to the page',async()=
  calls[3].resolve(response('c'));await fourth;assert.deepEqual(states.at(-1),{data:null,loading:false,error:''})
 })
 
-test('renderer draws 32 bars and only grid for empty or silent data',()=>{
- let bars=0
- const gradient={addColorStop(){}}
- const ctx={clearRect(){},fillText(){},setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},createLinearGradient:()=>gradient,roundRect(){bars++},fill(){},fillRect(){}}
- const palette={line:'#333',muted:'#999',high:'#fff',low:'#555',tip:'#fff'}
- drawSpectrum(ctx,900,400,decodeSpectrum(response('a'),'a'),.05,palette);assert.equal(bars,32)
- drawSpectrum(ctx,280,240,null,0,palette);assert.equal(bars,32)
+test('responsive renderer keeps 32 actual bands, fits its bounds and removes the report grid',()=>{
+ const palette={muted:'#999',high:'#fff',mid:'#5cf',low:'#555',tip:'#fff'}
+ for(const [width,height,labelCount] of [[210,132,3],[240,160,3],[320,190,5],[500,240,5],[900,340,9]]){
+  const bars=[],labels=[];let gridLines=0
+  const gradient={addColorStop(){}}
+  const ctx={clearRect(){},fillText(text,x,y){labels.push({text,x,y,align:this.textAlign})},setLineDash(){throw Error('grid must not be drawn')},beginPath(){},moveTo(){},lineTo(){gridLines++},stroke(){},createLinearGradient:()=>gradient,roundRect(x,y,w,h){bars.push({x,y,w,h})},fill(){},fillRect(){}}
+  drawSpectrum(ctx,width,height,decodeSpectrum(response('a'),'a'),.05,palette)
+  assert.equal(bars.length,32);assert.equal(labels.length,labelCount);assert.equal(gridLines,0)
+  assert.ok(bars.every(({x,y,w,h})=>x>=0&&x+w<=width&&y>=18&&y+h<=height-27))
+  assert.ok(bars.every(({y})=>Math.abs(y-Math.max(18,Math.min(30,height*.09)))<1e-9))
+  assert.ok(bars.every((bar,i)=>!i||bar.x>bars[i-1].x+bars[i-1].w))
+  assert.ok(labels.every(({x,y})=>x>=0&&x<=width&&y>=0&&y<height))
+  assert.equal(labels[0].text,'50 Hz');assert.equal(labels.at(-1).text,'16k')
+  drawSpectrum(ctx,width,height,null,0,palette);assert.equal(bars.length,32)
+  drawSpectrum(ctx,width,height,decodeSpectrum(response('a'),'a'),0,palette);assert.equal(bars.length,32)
+ }
+})
+
+test('display range is -80 to -15 dBFS without changing the decoded matrix or exceeding the plot',()=>{
+ const data=decodeSpectrum(response('a'),'a'),bars=[]
+ const ctx={clearRect(){},fillText(){},beginPath(){},createLinearGradient:()=>({addColorStop(){}}),roundRect(x,y,w,h){bars.push(h)},fill(){},fillRect(){}}
+ const palette={muted:'#999',high:'#fff',mid:'#aaa',low:'#555',tip:'#fff'},height=200,plot=height-27-18
+ drawSpectrum(ctx,600,height,data,.025,palette)
+ assert.equal(bars.length,32);assert.ok(Math.abs(bars[0]/(plot*.5)-80/65)<1e-10)
+ assert.equal(bandValue(data,.025,0),.5)
+ bars.length=0;drawSpectrum(ctx,600,height,data,.05*65/80,palette);assert.ok(Math.abs(bars[0]-plot)<1e-10)
+ bars.length=0;drawSpectrum(ctx,600,height,data,.05,palette);assert.equal(bars[0],plot)
+ bars.length=0;drawSpectrum(ctx,600,height,data,0,palette);assert.equal(bars.length,0)
+})
+
+test('visualizer layout uses actual content width and retains the fixed amplitude reference',async()=>{
+ const source=await readFile(new URL('../../../frontend/src/extensions/audio_visualizer/VisualizerPage.vue',import.meta.url),'utf8')
+ assert.match(source,/container-type:inline-size/);assert.match(source,/@container \(max-width:520px\)/)
+ assert.match(source,/grid-template-columns:auto minmax\(0,1fr\)/)
+ assert.match(source,/−80 to −15 dBFS/);assert.match(source,/32 bands · 50 Hz–16 kHz/)
 })
 
 test('page observes existing playback and has no independent audio path or timers',async()=>{
@@ -69,10 +97,19 @@ test('actual page setup stops animation and releases data across its visible lif
  const settle=async()=>{await Promise.resolve();await Promise.resolve();update()}
  assert.equal(calls.length,0);mount();update();assert.equal(calls.length,1)
  calls[0].resolve(response('a'));await settle();assert.ok(setup.observation.value.data);assert.equal(frames.size,1)
+ // A rounded 60 Hz clock should not unintentionally skip every other frame.
+ const startPaints=painted.length
+ const runFrame=at=>{now=at;const [id,run]=frames.entries().next().value;frames.delete(id);run(now)}
+ for(let i=1;i<=24;i++)runFrame(1000+Math.round(i*1000/60*10)/10)
+ assert.equal(painted.length-startPaints,24)
+ player.position=.001;update()
+ const fastStart=now,fastPaints=painted.length
+ for(let i=1;i<=48;i++)runFrame(fastStart+Math.round(i*1000/120*10)/10)
+ assert.equal(painted.length-fastPaints,24)
  player.playing=false;update();assert.equal(frames.size,0)
  player.position=.025;update();assert.equal(painted.at(-1).position,.025);assert.equal(calls.length,1)
  player.playbackTarget='native';player.playing=true;update();assert.equal(calls.length,1);assert.equal(frames.size,1)
- now=2000;const [id,run]=frames.entries().next().value;frames.delete(id);run(now);assert.equal(frames.size,0)
+ now+=600;const [id,run]=frames.entries().next().value;frames.delete(id);run(now);assert.equal(frames.size,0)
  player.position=.05;update();assert.equal(frames.size,1)
  player.current={id:'b'};update();assert.equal(calls.length,2);assert.equal(setup.observation.value.data,null)
  document.hidden=true;listeners.get('visibilitychange')();update();assert.ok(calls[1].signal.aborted);assert.equal(frames.size,0)

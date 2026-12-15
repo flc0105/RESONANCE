@@ -41,32 +41,30 @@ export function bandValue(data,position,band){
 
 export function drawSpectrum(ctx,width,height,data,position,palette){
  ctx.clearRect(0,0,width,height)
- const left=width<450?34:46,right=16,top=24,bottom=height-43,plotWidth=Math.max(1,width-left-right),plotHeight=Math.max(1,bottom-top)
- ctx.font='12px system-ui, sans-serif';ctx.fillStyle=palette.muted;ctx.strokeStyle=palette.line;ctx.lineWidth=1
- ctx.textAlign='right';ctx.textBaseline='middle'
- for(let db=0;db>=-80;db-=20){
-  const y=top+(-db/80)*plotHeight
-  ctx.setLineDash(db===-80?[]:[3,5]);ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke()
-  ctx.fillText(String(db),left-9,y)
- }
- ctx.setLineDash([])
- const step=plotWidth/32,barWidth=Math.max(1,step*.73)
+ const left=2,right=2,top=Math.max(18,Math.min(30,height*.09)),bottom=height-27,plotWidth=Math.max(1,width-left-right),plotHeight=Math.max(1,bottom-top)
+ const step=plotWidth/32,barWidth=step*.76
+ // Display -80 to -15 dBFS, with peak clipping
+ // confined to the visual scale. The decoded matrix and silence are unchanged.
  const gradient=ctx.createLinearGradient(0,top,0,bottom)
- gradient.addColorStop(0,palette.high);gradient.addColorStop(1,palette.low)
+ gradient.addColorStop(0,palette.high);gradient.addColorStop(.55,palette.mid);gradient.addColorStop(1,palette.low)
  for(let i=0;i<32;i++){
-  const v=bandValue(data,position,i),h=v*plotHeight
+  const v=bandValue(data,position,i),h=Math.min(1,v*80/65)*plotHeight
   if(h<.5)continue
-  const x=left+i*step+(step-barWidth)/2,y=bottom-h
+  const x=left+i*step+(step-barWidth)/2,y=bottom-h,r=Math.min(3,barWidth/2,h/2)
   ctx.fillStyle=gradient;ctx.beginPath()
-  if(typeof ctx.roundRect==='function')ctx.roundRect(x,y,barWidth,h,Math.min(3,barWidth/2,h/2))
+  if(typeof ctx.roundRect==='function')ctx.roundRect(x,y,barWidth,h,[r,r,Math.min(1,r),Math.min(1,r)])
   else ctx.rect(x,y,barWidth,h)
-  ctx.fill();ctx.fillStyle=palette.tip;ctx.fillRect(x+Math.min(2,barWidth/4),y,Math.max(0,barWidth-Math.min(4,barWidth/2)),Math.min(2,h))
+  ctx.fill();ctx.fillStyle=palette.tip
+  const inset=Math.min(1.5,barWidth/4)
+  ctx.fillRect(x+inset,y,Math.max(0,barWidth-2*inset),Math.min(1.5,h))
  }
- ctx.fillStyle=palette.muted;ctx.textBaseline='top';ctx.textAlign='center'
- const labels=width<450?[50,200,1000,5000,16000]:[50,100,200,500,1000,2000,5000,10000,16000]
+ // The canvas width is the actual space available, not the viewport width.
+ // Keep every band on narrow screens and reduce only the number of labels.
+ ctx.font='11px system-ui, sans-serif';ctx.fillStyle=palette.muted;ctx.textBaseline='top'
+ const labels=width<280?[50,1000,16000]:width<520?[50,200,1000,5000,16000]:[50,100,200,500,1000,2000,5000,10000,16000]
  for(const hz of labels){
   const x=left+Math.log(hz/50)/Math.log(16000/50)*plotWidth
   ctx.textAlign=hz===50?'left':hz===16000?'right':'center'
-  ctx.fillText(hz<1000?String(hz)+(hz===50?' Hz':''):String(hz/1000)+(hz===1000?' kHz':'k'),x,bottom+13)
+  ctx.fillText(hz<1000?String(hz)+(hz===50?' Hz':''):String(hz/1000)+(hz===1000?' kHz':'k'),x,bottom+10)
  }
 }

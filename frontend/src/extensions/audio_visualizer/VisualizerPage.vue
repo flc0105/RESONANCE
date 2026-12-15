@@ -12,6 +12,7 @@ const current=computed(()=>player.current),trackId=computed(()=>current.value?.i
 const running=computed(()=>player.lifecycle==='ready'&&player.playing&&!player.loading)
 const status=computed(()=>!current.value?'Idle':player.switchingTarget?'Switching':player.loading?'Buffering':player.playing?'Playing':player.error?'Unavailable':'Paused')
 const request=createSpectrumRequest((id,signal)=>dispatch(ID,'spectrum.read',{trackId:id},signal),value=>{observation.value=value;render()})
+const frameInterval=1000/60
 let anchor={position:0,at:0,running:false},raf=null,resizeObserver=null,themeObserver=null,paintAt=0,geometry=null
 function stop(){if(raf!==null)cancelAnimationFrame(raf);raf=null}
 function resize(){
@@ -21,7 +22,7 @@ function resize(){
  element.width=Math.round(width*ratio);element.height=Math.round(height*ratio)
  const ctx=element.getContext('2d');if(!ctx)return
  ctx.setTransform(ratio,0,0,ratio,0,0)
- geometry={ctx,width,height,palette:{muted:style.getPropertyValue('--muted').trim(),line:style.getPropertyValue('--line2').trim(),high:style.getPropertyValue('--spectrum-high').trim(),low:style.getPropertyValue('--spectrum-low').trim(),tip:style.getPropertyValue('--spectrum-tip').trim()}}
+ geometry={ctx,width,height,palette:{muted:style.getPropertyValue('--spectrum-muted').trim(),high:style.getPropertyValue('--spectrum-high').trim(),mid:style.getPropertyValue('--spectrum-mid').trim(),low:style.getPropertyValue('--spectrum-low').trim(),tip:style.getPropertyValue('--spectrum-tip').trim()}}
  render()
 }
 function paint(now){
@@ -32,10 +33,13 @@ function paint(now){
 function animate(now){
  raf=null
  if(!visible.value||!running.value||!observation.value.data)return
- if(now-paintAt>=1000/30){paint(now);paintAt=now}
  // A stalled or disconnected clock freezes until the next actual position.
- if(now-anchor.at<500)raf=requestAnimationFrame(animate)
- else paint(now)
+ if(now-anchor.at>=500){paint(now);return}
+ // Keep the frame deadline aligned across display refresh rates and timestamp rounding.
+ if(now-paintAt>=frameInterval-.5){
+  paint(now);paintAt+=Math.max(1,Math.floor((now-paintAt+.5)/frameInterval))*frameInterval
+ }
+ raf=requestAnimationFrame(animate)
 }
 function render(){
  stop();if(!visible.value)return
@@ -70,6 +74,7 @@ onBeforeUnmount(()=>{
    <span class="visualizer-status" :class="{running}"><i/>{{status}}</span>
   </div>
   <div class="visualizer-chart">
+   <div class="visualizer-scale">−80 to −15 dBFS</div>
    <canvas ref="canvas" role="img" aria-label="当前曲目的32频段源音频频谱"/>
    <div v-if="observation.loading||observation.error||!current" class="visualizer-overlay" role="status">
     <span v-if="observation.loading">正在分析音频…</span>
@@ -81,16 +86,26 @@ onBeforeUnmount(()=>{
  </section>
 </template>
 <style scoped>
-.view.visualizer-page{max-width:1240px;--spectrum-high:#75d9ea;--spectrum-low:#28769e;--spectrum-tip:#a4e9f4;min-width:0}
-:global(html[data-theme="light"] .visualizer-page){--spectrum-high:#36afc8;--spectrum-low:#216e99;--spectrum-tip:#7bd0df}
-.visualizer-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:26px}
-.visualizer-head h1{font-size:36px;line-height:1.15;margin:8px 0 0}.source-note{padding-bottom:4px;font-size:13px}
-.visualizer-track{display:flex;align-items:center;gap:16px;margin-bottom:24px;min-width:0}.visualizer-art{width:64px;height:64px;border-radius:9px;flex:none;object-fit:cover}
-.visualizer-title{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}.visualizer-title strong{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.visualizer-title span{font-size:13px}
-.visualizer-status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;flex:none}.visualizer-status i{width:8px;height:8px;border-radius:50%;background:var(--dim)}.visualizer-status.running i{background:var(--green)}
-.visualizer-chart{position:relative;overflow:hidden;border:1px solid var(--line2);border-radius:14px;background:color-mix(in srgb,var(--bg) 90%,var(--surface2));padding:16px 12px 8px}
-.visualizer-chart canvas{display:block;width:100%;height:clamp(240px,50vh,480px)}
-.visualizer-overlay{position:absolute;inset:20px 40px 50px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;text-align:center;color:var(--muted);pointer-events:none}.visualizer-overlay p{max-width:95%;margin:0;overflow-wrap:anywhere}.visualizer-overlay button{pointer-events:auto}
-.visualizer-foot{display:flex;justify-content:space-between;gap:10px;font-size:12px;margin-top:12px}
-@media(max-width:600px){.visualizer-head{margin-bottom:20px}.visualizer-head h1{font-size:29px}.source-note{font-size:11px}.visualizer-art{width:48px;height:48px}.visualizer-track{gap:10px;margin-bottom:16px}.visualizer-title strong{font-size:15px}.visualizer-chart{padding:8px 4px 4px}.visualizer-chart canvas{height:clamp(220px,43vh,390px)}.visualizer-status{font-size:11px}}
+.view.visualizer-page{max-width:1240px;width:100%;min-width:0;container-type:inline-size}
+.visualizer-head{display:flex;align-items:flex-end;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;margin-bottom:24px}
+.visualizer-head h1{font-size:clamp(25px,4cqw,36px);line-height:1.15;margin:6px 0 0}.source-note{font-size:13px;min-width:0;overflow-wrap:anywhere}
+.visualizer-track{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 14px;margin-bottom:20px;min-width:0}.visualizer-art{width:56px;height:56px;aspect-ratio:1;border-radius:9px;object-fit:cover}
+.visualizer-title{min-width:0;display:flex;flex-direction:column;gap:4px}.visualizer-title strong{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.visualizer-title span{font-size:13px;overflow-wrap:anywhere}
+.visualizer-status{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;white-space:nowrap}.visualizer-status i{width:7px;height:7px;flex:none;border-radius:50%;background:var(--dim)}.visualizer-status.running i{background:var(--green)}
+/* Local dark stage uses the existing light/dark theme accent colors as gradient endpoints. */
+.visualizer-chart{--spectrum-high:#c1abef;--spectrum-mid:#a17bdb;--spectrum-low:#7152a8;--spectrum-tip:#eee5ff;--spectrum-muted:#bcb3ce;position:relative;min-width:0;overflow:hidden;border-radius:16px;background:radial-gradient(ellipse at 50% 108%,#3b2b53 0%,transparent 70%),linear-gradient(145deg,#231c2d,#16131d 65%,#211b2c);padding:12px clamp(10px,2.5cqw,28px) 10px;color:#e2d9ef}
+.visualizer-scale{font-size:10px;line-height:16px;color:var(--spectrum-muted);text-align:right;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+.visualizer-chart canvas{display:block;min-width:0;width:100%;height:clamp(170px,min(36cqw,50svh),340px)}
+.visualizer-overlay{position:absolute;inset:24px 14px 32px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;text-align:center;color:var(--spectrum-muted);pointer-events:none}.visualizer-overlay p{max-width:100%;margin:0;overflow-wrap:anywhere}.visualizer-overlay button{pointer-events:auto}
+.visualizer-foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:10px;overflow-wrap:anywhere}
+@container (max-width:520px){
+ .visualizer-head{align-items:flex-start;flex-direction:column;margin-bottom:16px;gap:5px}.source-note{font-size:12px}
+ .visualizer-track{grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin-bottom:14px}.visualizer-art{width:46px;height:46px;grid-row:span 2;align-self:center}.visualizer-title strong{font-size:15px}.visualizer-title span{font-size:12px}.visualizer-status{grid-column:2;font-size:11px;white-space:normal}
+ .visualizer-chart{border-radius:12px;padding:8px 8px 6px}.visualizer-chart canvas{height:clamp(160px,min(60cqw,48svh),240px)}.visualizer-overlay{inset:20px 8px 28px;font-size:12px}.visualizer-foot{font-size:11px;margin-top:8px}
+}
+@media (max-height:650px){
+ @container (max-width:520px){
+  .visualizer-head{margin-bottom:10px}.visualizer-track{margin-bottom:9px}.visualizer-chart canvas{height:clamp(132px,min(60cqw,26svh),184px)}
+ }
+}
 </style>
