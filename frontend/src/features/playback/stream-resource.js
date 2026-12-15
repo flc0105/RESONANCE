@@ -4,7 +4,8 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 export async function prepareStream(trackId,quality,{signal,active=()=>true,onProgress=()=>{}}={}){
   const current=()=>{if(signal?.aborted)throw new DOMException('已取消','AbortError');return active()}
   if(!current())return null
-  let data=await api('/stream/prepare','POST',{track_id:trackId,quality},signal)
+  let data
+  try{data=await api('/stream/prepare','POST',{track_id:trackId,quality},signal)}catch(e){if(e.status===404&&!e.code)e.code='resource_unavailable';throw e}
   while(current()&&['queued','running'].includes(data.state)){
     onProgress(data.state==='queued'?'等待转码…':'正在转码…');await delay(700)
     if(!current())return null

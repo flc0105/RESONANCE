@@ -12,6 +12,6 @@ export default {
     {id:'batch.confirm',mount:BATCH_CONFIRM_MOUNT,label:'ISRC 不一致',component:()=>import('./BatchConfirm.vue'),ownsDialog:true},
     {id:'settings',mount:Mount.EXTENSION_SETTINGS,label:`${NAME} 设置`,component:()=>import('./MetadataSettings.vue'),ownsDialog:true},
     {id:Mount.ALBUM_META_IDENTIFIERS,mount:Mount.ALBUM_META_IDENTIFIERS,label:'平台商品关联',component:()=>import('./AssociationPanel.vue'),ownsDialog:true,dialogClass:'organizer-dialog'},
-    ...[...albumFields,...trackFields].map(field=>({id:field.mount,mount:field.mount,label:'获取在线元数据',component:()=>import('./MetadataFieldPanel.vue'),dialogClass:'organizer-dialog',customFooter:true}))
+    ...[...albumFields,...trackFields].map(field=>({id:field.mount,mount:field.mount,label:'获取在线元数据',component:()=>import('./MetadataFieldPanel.vue'),dialogClass:'organizer-dialog',ownsDialog:true}))
   ]
 }

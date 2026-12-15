@@ -34,7 +34,7 @@ const {sidebarTarget,sidebarLyricData,sidebarFollow,sidebarActive,sidebarSeekLin
     </div>
     <SidebarLyrics v-if="sidebarView==='lyrics'" :target="sidebarTarget" :lines="sidebarLyricData.lines" :active="sidebarActive" v-model:follow="sidebarFollow" @seek="sidebarSeekLine"/>
     <div v-else class="right-queue-scroll" aria-label="播放队列">
-      <div v-for="(t,i) in p.upNext" :key="i" class="mini-track plain-button" @click="p.playQueueItem(p.upNextIndices[i])"><Cover class="tiny" :cover="t.cover"/><div><button type="button" class="artist-credit-title" @click.stop="p.playQueueItem(p.upNextIndices[i])"><strong>{{t.title}}</strong></button><small><ArtistCredit :track="t" live/></small></div></div>
+      <div v-for="(t,i) in p.upNext" :key="i" class="mini-track plain-button" @click="p.playQueueItem(p.upNextIndices[i],t.id)"><Cover class="tiny" :cover="t.cover"/><div><button type="button" class="artist-credit-title" @click.stop="p.playQueueItem(p.upNextIndices[i],t.id)"><strong>{{t.title}}</strong></button><small><ArtistCredit :track="t" live/></small></div></div>
       <QueueSummary :remaining="p.upNextIndices.length-p.upNext.length" :total="p.rollingSelection?p.rollingTotal:null"/>
       <div v-if="!p.upNext.length" class="right-empty-state muted small"><ListMusic class="ic" aria-hidden="true"/><p>播放队列为空</p></div>
     </div>

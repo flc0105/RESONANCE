@@ -8,10 +8,10 @@ import {classifySpec} from './signal-spec.js'
 // Each controller owns its lifecycle, presentation and interaction policy.
 // The Browser execution strategy and store are deliberately left untouched.
 export function createBrowserController(pinia,offline){
- let store=null
+ let store=null,blockedSeek=false
  const get=()=>store??=useBrowserPlayer(pinia)
  const start=()=>{const existing=store,s=get();if(!s._initialized){if(existing)s.$reset();s.init()}}
- const detach=()=>store?.disposeMode()
+ const detach=()=>{blockedSeek=false;return store?.disposeMode()}
  const transfer=resource=>{
   if(!resource?.stream)return null
   const source=resource.source.size,stream=resource.stream.size
@@ -24,7 +24,7 @@ export function createBrowserController(pinia,offline){
   leave:detach,detach,
   clear(){if(store?._initialized){store.clearSession();store.disposeMode()}else playbackPersistence(browserStorage(),offline?'.offline':'').clear();store?.$reset()},
   refreshPreferences(){return get().loadStreamingSettings()},
-  seekInput(value){return get().seek(value)},seekCommit(){},volumeInput(value){return get().setVolume(value)},volumeCommit(){},
+  seekInput(value){const result=get().seek(value);blockedSeek=result===false;return result},seekCommit(){const blocked=blockedSeek;blockedSeek=false;return get().seekCommit(blocked)},volumeInput(value){return get().setVolume(value)},volumeCommit(){},
   observeSignalPath(){return get().readOutput()},
   signalPath(track,isCurrent,diagnostic){const s=get(),raw=isCurrent?s.resource:null,codecs=diagnostic?.codecs;const resource=raw?{...raw,source:classifySpec(raw.source,codecs),stream:classifySpec(raw.stream,codecs)}:null;return {nodes:describeSignalPath({track:classifySpec(track,codecs),resource,player:s,isCurrent,offline,output:diagnostic?.snapshot,probe:diagnostic?.probe}),qualityPanel:true,transfer:isCurrent?transfer(s.resource):null}},
   toast(signal){const s=get();return signal?describeSignalToast(s,offline):s.error},

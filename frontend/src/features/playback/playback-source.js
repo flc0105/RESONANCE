@@ -70,7 +70,7 @@ export function createNetworkPlayback({getResource,prefetchEnabled,updateBrowser
       return true
     },
     load(track,quality,context){return quality==='original'?originalResource(track):prepareStream(track.id,quality,context)},
-    describe(track,quality,update){if(quality==='original')api('/stream/prepare','POST',{track_id:track.id,quality}).then(update).catch(()=>{})},
+    describe(track,quality,update,onError){if(quality==='original')api('/stream/prepare','POST',{track_id:track.id,quality}).then(update).catch(error=>onError?.(error))},
     artwork(track){return track.cover?[{src:location.origin+'/api/artwork/'+track.cover,type:'image/jpeg'}]:[]},
     listening,
     start(){

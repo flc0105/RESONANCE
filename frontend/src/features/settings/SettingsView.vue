@@ -1,4 +1,5 @@
 <script setup>
+import {ref} from 'vue'
 import {getWorkspace} from '../../app/workspace'
 import {seekBarStyle} from '../playback/waveform'
 import TrackMergeDialog from '../library/components/TrackMergeDialog.vue'
@@ -11,7 +12,7 @@ import NativePlaybackSettings from './components/NativePlaybackSettings.vue'
 import StreamingSettings from './components/StreamingSettings.vue';import {usePlayer} from '../playback/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {theme,coverBlur} from '../../shared/styles/theme';import {useLibrary} from '../library/library';import UiSelect from '../../shared/ui/UiSelect.vue';import UiCheckbox from '../../shared/ui/UiCheckbox.vue';import SettingsPanel from '../../shared/ui/SettingsPanel.vue';import SettingField from '../../shared/ui/SettingField.vue';import IconButton from '../../shared/ui/IconButton.vue';
 import {useSettingsPage} from './settings-page.js'
 import {useAdminSettings} from './admin-settings.js'
-const l=useLibrary(),player=usePlayer()
+const l=useLibrary(),player=usePlayer(),draftMode=ref(player.playbackTarget)
 const {cfg,busy,mergePlan,mergeChoices,save,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedRoot,scanRoot,lyricOptions,coverOptions,themes}=useSettingsPage({l,player})
 const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePassword,logout}=useAdminSettings(l)
 </script>
@@ -45,8 +46,8 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
       <ExtensionSettings v-if="getWorkspace().online"/>
       <CacheSettings v-if="CacheSettings"/>
       <SettingsPanel title="播放">
-        <NativePlaybackSettings v-if="getWorkspace().online"/>
-        <SettingField v-if="player.fadeControl" label="淡入淡出" description="播放、暂停及手动切歌时平滑调整音量，仅对当前浏览器生效。"><template #default="{id}"><UiCheckbox :id="id" :model-value="player.fadeControl.enabled" @update:model-value="player.fadeControl.set">启用</UiCheckbox></template></SettingField>
+        <NativePlaybackSettings v-if="getWorkspace().online" @draft-mode="draftMode=$event"/>
+        <SettingField v-if="draftMode==='browser'&&player.fadeControl" label="淡入淡出" description="播放、暂停及手动切歌时平滑调整音量，仅对当前浏览器生效。"><template #default="{id}"><UiCheckbox :id="id" :model-value="player.fadeControl.enabled" @update:model-value="player.fadeControl.set">启用</UiCheckbox></template></SettingField>
       </SettingsPanel>
       <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField><SettingField label="播放进度条"><template #default="{id}"><UiSelect :id="id" aria-label="播放进度条" v-model="seekBarStyle" :options="[{value:'default',label:'普通'},{value:'waveform',label:'波形'}]"/></template></SettingField></SettingsPanel>
       <SettingsPanel title="管理员 · admin" description="外部 API Token 由服务端管理。">

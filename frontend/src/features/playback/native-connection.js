@@ -57,7 +57,8 @@ export function createNativeConnection(store,request,{interval=setInterval,clear
    try{
     const value=await request('/command','POST',{action,...data,epoch},s.abort.signal)
     if(session!==s)return null
-    if(!accept(value,epoch)){store.error='Native 播放会话已变化，请重试';return null}
+    const {notice,...state}=value||{}
+    if(!accept(state,epoch)){store.error='Native 播放会话已变化，请重试';return null}
     return value
    }catch(e){if(session!==s||s.abort.signal.aborted)return null;await refresh();if(session===s)store.error=e.message;return null}
   }

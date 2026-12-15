@@ -73,7 +73,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
    listen(audio,'error',()=>{
      if(resourceState.preparing||!view.current||!audio.getAttribute('src'))return
      resourceState.wantPlay=false;fade.cancel();source()?.listening?.stop();view.loading=false;view.playing=false
-     view.browser.playError=true;view.error='无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
+     view.browser.playError=true;view.error=view.resourceError?.code==='resource_unavailable'?view.resourceError.message:'无法播放此文件，请检查文件、登录状态或浏览器格式支持。'
    })
    listen(audio,'seeking',()=>source()?.listening?.stop())
    listen(audio,'seeked',()=>{
@@ -139,6 +139,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
    })
  }
  function toggle(){if(!view.current)return;if(resourceState.preparing){resourceState.wantPlay=!resourceState.wantPlay;return}(audio.paused||view.fadeEnabled&&!resourceState.wantPlay)?resume():pause()}
- function seek(v){if(view.current&&Number.isFinite(Number(v))){fade.cancel();if(view.fadeEnabled&&!resourceState.wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(view.duration||0,Number(v)));if(resourceState.preparing||resourceState.pendingSeek!==null)return;if(!view.resource){view.position=t;media();return}try{stopListening();audio.currentTime=t;view.position=t}catch{}}}
- return {createSource,mount,unmount,updateBrowser,readOutput,refreshOutput,canMeasure,media,restorePaused,applyVolume,setVolume,setFadeEnabled,playIntent,rewind,cancelFade,finishEnded,settleSwitch,clearResource,loadResource,resume,pause,manualSwitch,toggle,seek,pauseForChange,stopListening,get generation(){return resourceState.generation},get switching(){return switching}}
+ function canSeek(){return !resourceState.preparing&&resourceState.pendingSeek===null}
+ function seek(v){if(view.current&&Number.isFinite(Number(v))){if(!canSeek())return false;fade.cancel();if(view.fadeEnabled&&!resourceState.wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(view.duration||0,Number(v)));if(!view.resource){view.position=t;media();return}try{stopListening();audio.currentTime=t;view.position=t}catch{}}}
+ return {createSource,mount,unmount,updateBrowser,readOutput,refreshOutput,canMeasure,media,restorePaused,applyVolume,setVolume,setFadeEnabled,playIntent,rewind,cancelFade,finishEnded,settleSwitch,clearResource,loadResource,resume,pause,manualSwitch,toggle,seek,canSeek,pauseForChange,stopListening,get generation(){return resourceState.generation},get switching(){return switching}}
 }

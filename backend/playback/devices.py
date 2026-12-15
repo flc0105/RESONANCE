@@ -75,8 +75,8 @@ class CoreAudio:
         self.cf.CFRelease.argtypes = [C.c_void_p]
         self.cf.CFRelease.restype = None
 
-    def read(self, obj, selector, kind, scope='glob', array=False):
-        address = Address(fourcc(selector), fourcc(scope), 0)
+    def read(self, obj, selector, kind, scope='glob', array=False, element=0):
+        address = Address(fourcc(selector), fourcc(scope), element)
         size = C.c_uint32(C.sizeof(kind))
         if array:
             if self.ca.AudioObjectGetPropertyDataSize(obj, C.byref(address), 0, None, C.byref(size)) or not size.value or size.value % C.sizeof(kind) or size.value > 1048576:
@@ -98,9 +98,12 @@ class CoreAudio:
         finally:
             self.cf.CFRelease(ref)
 
-    def state(self, device, include_rates=False, include_formats=False, *, include_stream=False, diagnostics=False):
+    def object_for_device(self, device):
         uid = device.removeprefix('coreaudio/')
-        obj = next((x for x in self.read(1, 'dev#', C.c_uint32, array=True) if self.text(x, 'uid ') == uid), None)
+        return next((x for x in self.read(1, 'dev#', C.c_uint32, array=True) if self.text(x, 'uid ') == uid), None)
+
+    def state(self, device, include_rates=False, include_formats=False, *, include_stream=False, diagnostics=False):
+        obj = self.object_for_device(device)
         if obj is None:
             return None
         def scalar(selector, kind):

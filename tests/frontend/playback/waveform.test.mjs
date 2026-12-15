@@ -35,7 +35,7 @@ test('energy pooling gives rounded narrow bars and preserves dynamic contrast',(
  assert.equal(a.waveformPath([],100),'')
 })
 test('shared seekbar keeps native input, no offline request, and settings use shared preference',async()=>{
- const seek=await readFile(new URL('../../../frontend/src/features/playback/components/SeekBar.vue',import.meta.url),'utf8');const settings=await readFile(new URL('../../../frontend/src/features/settings/SettingsView.vue',import.meta.url),'utf8');assert.equal((seek.match(/type="range"/g)||[]).length,1);assert.match(seek,/getWorkspace\(\)\.online/);assert.match(seek,/@input="p\.seekInput\(\$event\.target\.value\)"/);assert.match(seek,/@change="p\.seekCommit\(\$event\.target\.value\)"/);assert.match(settings,/v-model="seekBarStyle"/)
+ const seek=await readFile(new URL('../../../frontend/src/features/playback/components/SeekBar.vue',import.meta.url),'utf8');const settings=await readFile(new URL('../../../frontend/src/features/settings/SettingsView.vue',import.meta.url),'utf8');assert.equal((seek.match(/type="range"/g)||[]).length,1);assert.match(seek,/getWorkspace\(\)\.online/);assert.match(seek,/@input="p\.seekInput\(\$event\.target\.value\)"/);assert.match(seek,/@change="commitSeek"/);assert.match(seek,/p\.seekCommit\(event\.target\.value\)===false/);assert.match(settings,/v-model="seekBarStyle"/)
 })
 
 test('compact waveform uses available pixels for thin bars and real detail',()=>{

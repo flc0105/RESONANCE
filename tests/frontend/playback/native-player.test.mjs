@@ -32,27 +32,27 @@ test('configuration success and switch success are separate results; no-device s
 })
 test('native output label uses physical rate rather than AO rate',()=>{
  const rt={hardware:{rate:44100,name:'DAC'},output:{samplerate:96000,format:'s32',channels:'stereo'},exclusive:true}
- assert.equal(nativeOutputLabel(rt),'Native · 44.1 kHz');const steps=nativeSignalPath({codec:'FLAC',bits:24,rate:96000},rt)
+ assert.equal(nativeOutputLabel(rt),'44.1 kHz');const steps=nativeSignalPath({codec:'FLAC',bits:24,rate:96000},rt)
  assert.equal(steps.at(-1).title,'DAC');assert.match(steps.at(-1).detail,/44.1 kHz/);assert.equal(steps.at(-1).tone,'neutral')
- assert.match(steps.at(-1).detail,/Nominal/);assert.equal(nativeOutputLabel(null),'Native')
+ assert.match(steps.at(-1).detail,/Nominal/);assert.equal(nativeOutputLabel(null),'—')
 })
-test('settings owns mode selection; playbar only replaces quality information',()=>{const bar=read('features/playback/components/PlayerBar.vue'),settings=read('features/settings/components/NativePlaybackSettings.vue');assert.doesNotMatch(bar,/setPlaybackTarget/);assert.match(bar,/<QualitySelector v-if="p.qualityControl" compact/);assert.match(bar,/p.output.status/);assert.match(settings,/setPlaybackTarget/);assert.match(settings,/输出设备/);assert.match(settings,/独占模式/)})
+test('playbar delegates quick output selection and keeps the original signal and quality entries',()=>{const bar=read('features/playback/components/PlayerBar.vue'),settings=read('features/settings/components/NativePlaybackSettings.vue');assert.doesNotMatch(bar,/setPlaybackTarget/);assert.match(bar,/<QualitySelector v-if="p.qualityControl" compact/);assert.match(bar,/p.output.status/);assert.match(bar,/<PlaybackOutputMenu v-if="online"/);assert.doesNotMatch(bar,/exclusive-tag|native-output-pill/);assert.match(settings,/setPlaybackTarget/);assert.match(settings,/输出设备/);assert.match(settings,/独占模式/)})
 
-function settingsFixture({initialPath='',device=null,exclusive=false,capabilities}={}){
+function settingsFixture({initialPath='',device=null,exclusive=false,exclusiveChannelWorkaround=true,capabilities}={}){
  const calls=[],messages=[],l={notify:m=>messages.push(m)}
- let stored={mpvPath:initialPath,device,exclusive}
+ let stored={mpvPath:initialPath,device,exclusive,exclusiveChannelWorkaround}
  const request=async (url,method='GET',data)=>{calls.push([url,method,data]);if(url==='/settings'&&method==='GET')return {...stored};if(url==='/capabilities')return capabilities(data.mpvPath);if(url==='/settings'&&method==='PUT'){stored={...data};return {...stored}};throw Error('unexpected request')}
  const source=read('features/playback/native-controller.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')
  const native=new Function('nativeRequest',source+'\nreturn createNativeConfiguration(nativeRequest)')(request)
  const {p,browser,native:controller}=fixture();controller.configure=native.save;controller.syncConfiguration=async()=>{};controller.prepare=async()=>calls.push(['target','native']);browser.prepare=async()=>calls.push(['target','browser']);p.init();const ready=p.restoreSession()
- const code=read('features/settings/components/NativePlaybackSettings.vue').match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm,'')+'\nreturn {mode,caps,mpvPath,checkedPath,device,exclusive,pathChecked,selected,refresh,save,error}'
- const c=new Function('computed','ref','watch','usePlayer','useNativeConfiguration','useLibrary','Monitor','AudioLines',code)(fn=>({get value(){return fn()}}),value=>({value}),()=>{},()=>p,()=>({...native,runtime:null}),()=>l,{}, {})
+ const code=read('features/settings/components/NativePlaybackSettings.vue').match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm,'')+'\nreturn {mode,caps,mpvPath,checkedPath,device,exclusive,exclusiveChannelWorkaround,pathChecked,selected,refresh,save,error}'
+ const c=new Function('computed','ref','watch','usePlayer','useNativeConfiguration','useLibrary','Globe','Server','defineEmits',code)(fn=>({get value(){return fn()}}),value=>({value}),()=>{},()=>p,()=>({...native,runtime:null}),()=>l,{}, {},()=>()=>{})
  c.mode.value='native';return {c,p,calls,messages,ready}
 }
 test('Native settings prefill server PATH and save path alone without activating Native',async()=>{
  const {c,p,calls,ready}=settingsFixture({initialPath:'/opt/homebrew/bin/mpv',capabilities:path=>({mpvPath:path,available:true,exclusive:true,devices:[]})})
  await ready;await c.refresh(true);assert.equal(c.mpvPath.value,'/opt/homebrew/bin/mpv');assert.ok(c.pathChecked.value)
- await c.save();assert.equal(p.playbackTarget,'browser');assert.deepEqual(calls.at(-1),['/settings','PUT',{mpvPath:'/opt/homebrew/bin/mpv',device:null,exclusive:false}])
+ await c.save();assert.equal(p.playbackTarget,'browser');assert.deepEqual(calls.at(-1),['/settings','PUT',{mpvPath:'/opt/homebrew/bin/mpv',device:null,exclusive:false,exclusiveChannelWorkaround:true}])
 })
 test('Native settings probe draft path, reject stale capabilities and switch only with a selected device',async()=>{
  const {c,p,calls,ready}=settingsFixture({initialPath:'/old/mpv',device:'coreaudio/DAC',exclusive:true,capabilities:path=>path==='/bad/mpv'?{mpvPath:'',available:false,exclusive:false,devices:[],error:'bad'}:{mpvPath:path,available:true,exclusive:false,devices:[{id:'coreaudio/DAC',label:'DAC'}]}})
@@ -60,12 +60,12 @@ test('Native settings probe draft path, reject stale capabilities and switch onl
  c.mpvPath.value='/bad/mpv';assert.equal(c.pathChecked.value,false);await c.refresh();assert.equal(c.pathChecked.value,false)
  const count=calls.length;await c.save();assert.equal(calls.length,count+1);assert.match(c.error.value,/bad/);assert.equal(p.playbackTarget,'browser')
  c.mpvPath.value='/custom path/mpv';assert.equal(c.pathChecked.value,false);await c.save();assert.equal(c.mpvPath.value,'/custom path/mpv');assert.equal(c.device.value,'coreaudio/DAC')
- assert.equal(p.playbackTarget,'native');assert.deepEqual(calls.at(-2),['/settings','PUT',{mpvPath:'/custom path/mpv',device:'coreaudio/DAC',exclusive:false}])
+ assert.equal(p.playbackTarget,'native');assert.deepEqual(calls.at(-2),['/settings','PUT',{mpvPath:'/custom path/mpv',device:'coreaudio/DAC',exclusive:false,exclusiveChannelWorkaround:true}])
 })
 
 test('edited mpv path saves directly even without device, including PATH reset',async()=>{
  const {c,p,calls,ready}=settingsFixture({initialPath:'/old/mpv',capabilities:path=>({mpvPath:path||'/opt/homebrew/bin/mpv',available:true,exclusive:true,devices:[]})})
- await ready;await c.refresh(true);c.mpvPath.value='/new/mpv';await c.save();assert.deepEqual(calls.slice(-2),[['/capabilities','POST',{mpvPath:'/new/mpv'}],['/settings','PUT',{mpvPath:'/new/mpv',device:null,exclusive:false}]]);assert.equal(p.playbackTarget,'browser')
+ await ready;await c.refresh(true);c.mpvPath.value='/new/mpv';await c.save();assert.deepEqual(calls.slice(-2),[['/capabilities','POST',{mpvPath:'/new/mpv'}],['/settings','PUT',{mpvPath:'/new/mpv',device:null,exclusive:false,exclusiveChannelWorkaround:true}]]);assert.equal(p.playbackTarget,'browser')
  c.mpvPath.value='';await c.save();assert.equal(c.mpvPath.value,'/opt/homebrew/bin/mpv');assert.equal(p.playbackTarget,'browser')
  const template=read('features/settings/components/NativePlaybackSettings.vue');assert.match(template,/@submit.prevent="save"/);assert.match(template,/<button type="submit" class="btn primary" :disabled="busy\|\|p.switchingTarget"/)
 })
@@ -86,10 +86,10 @@ test('Native format path keeps green observed nodes and always displays actual P
  assert.equal(steps[0].title,'FLAC 24/96');assert.equal(steps[1].title,'PCM Int 32/96');assert.equal(steps[1].detail,'mpv · 2 ch');assert.equal(steps[2].title,'CoreAudio Exclusive');assert.equal(steps[2].detail,'PCM Int 32/96 · 2 ch');assert.equal(steps[3].detail,'PCM Int 32/96 · 2 ch')
  assert.doesNotMatch(JSON.stringify(steps),/Bit-perfect/)
 })
-test('Native software gain and transport are raw details only',()=>{
+test('Native software gain stays a detail; Bluetooth restores its output warning',()=>{
  for(const volume of [70,0,100]){
   const nodes=path({...rt,volume,mute:true,hardware:{...rt.hardware,transport:fourcc('blue')}})
-  assert.equal(processing(nodes).length,0);assert.equal(nodes.at(-1).tone,'good');assert.ok(nodes.at(-1).facts.includes('Player volume: '+volume+'%'));assert.ok(nodes.at(-1).facts.includes('Muted'));assert.ok(nodes.at(-1).facts.includes('Transport: Bluetooth'))
+  assert.equal(processing(nodes).length,0);assert.equal(nodes.at(-1).tone,'conversion');assert.ok(nodes.at(-1).facts.includes('Player volume: '+volume+'%'));assert.ok(nodes.at(-1).facts.includes('Muted'));assert.ok(nodes.at(-1).facts.includes('Transport: Bluetooth'))
   assert.doesNotMatch(JSON.stringify(nodes),/Bit-perfect|Lossy|Volume Adjustment/)
  }
 })
@@ -97,7 +97,7 @@ test('Native conversion nodes distinguish both stages, include virtual format an
  const resampled={...pcm,samplerate:48000,format:'s16','channel-count':1}
  const hal={...physical,bits:16,precision:16,rate:48000,channels:1}
  const converted=path({...rt,output:resampled,hardware:{...rt.hardware,physical:hal,virtual:hal}})
- assert.deepEqual(processing(converted).map(n=>[n.title,n.detail]),[['Resampling','96 → 48 kHz'],['Channel Conversion','2 → 1 ch'],['Bit Depth Reduction','24 → 16 bit']]);assert.equal(converted.at(-1).detail,'PCM Int 16/48 · 1 ch')
+ assert.deepEqual(processing(converted).map(n=>[n.title,n.detail]),[['Resampling','96 → 48 kHz'],['Channel Conversion','2 → 1 ch'],['Bit Depth Reduction','24 → 16 bit']]);assert.equal(converted.at(-1).detail,'PCM Int 16/48 · 1 ch');assert.equal(converted.at(-1).tone,'conversion')
  const hw=path({...rt,hardware:{...rt.hardware,virtual:{...physical,rate:44100},physical:{...physical,rate:96000}}})
  assert.deepEqual(processing(hw).map(n=>n.detail),['96 → 44.1 kHz','44.1 → 96 kHz'])
  const noVirtual=path({...rt,hardware:{...rt.hardware,virtual:null,physical:{...physical,rate:44100,channels:1}}});assert.deepEqual(processing(noVirtual).map(n=>n.title),['Resampling','Channel Conversion'])
@@ -106,7 +106,7 @@ test('Native conversion nodes distinguish both stages, include virtual format an
 test('Native source classification is independent of output, preview and unavailable observations',()=>{
  for(const codec of ['AAC','MP3','OPUS','VORBIS','AC3','WMAV2']){
   const t={codec,lossless:false,rate:44100,bitrate:320000,channels:2};const nodes=path(null,t);assert.equal(nodes[0].title,`${codec} 320 kbps`);assert.equal(nodes[0].tone,'conversion');assert.match(nodes[0].detail,/Lossy/);assert.equal(nodes.at(-1).tone,'neutral')
-  const active=path(rt,{...t,rate:96000});assert.equal(active[0].tone,'conversion');assert.equal(active.at(-1).tone,'good')
+  const active=path(rt,{...t,rate:96000});assert.equal(active[0].tone,'conversion');assert.equal(active.at(-1).tone,'conversion')
  }
  assert.deepEqual(path(null).map(n=>n.tone),['good','neutral','neutral','neutral']);assert.deepEqual(path(null,null).map(n=>n.tone),Array(4).fill('neutral'))
  assert.equal(path(null,{codec:'UNKNOWN'})[0].tone,'neutral');assert.equal(path({...rt,exclusive:false,driver:'coreaudio'}).at(-1).tone,'good')
@@ -123,7 +123,7 @@ test('Native settings use shared rows rather than an inner card',()=>{
 test('Settings reports rejected mode change, and a saved path is retained after failed entry',async()=>{
  const {c,p,calls,messages,ready}=settingsFixture({initialPath:'/old/mpv',device:'coreaudio/DAC',capabilities:path=>({mpvPath:path,available:true,exclusive:true,devices:[{id:'coreaudio/DAC',label:'DAC'}]})})
  await ready;await c.refresh(true);p.setPlaybackTarget=async()=>{throw Error('entry failed')};await c.save();assert.match(c.error.value,/entry failed/);assert.deepEqual(messages,[]);assert.equal(p.playbackTarget,'browser');assert.equal(calls.filter(x=>x[1]==='PUT').length,0)
- p.setPlaybackTarget=async()=>{const e=Error('配置已保存，但模式未完成切换');e.configuration={settings:{mpvPath:'/saved/mpv',device:'coreaudio/DAC',exclusive:false},capabilities:c.caps.value,canEnter:true};throw e};await c.save();assert.equal(c.mpvPath.value,'/saved/mpv');assert.match(c.error.value,/配置已保存/);assert.deepEqual(messages,[])
+ p.setPlaybackTarget=async()=>{const e=Error('配置已保存，但模式未完成切换');e.configuration={settings:{mpvPath:'/saved/mpv',device:'coreaudio/DAC',exclusive:false,exclusiveChannelWorkaround:true},capabilities:c.caps.value,canEnter:true};throw e};await c.save();assert.equal(c.mpvPath.value,'/saved/mpv');assert.match(c.error.value,/配置已保存/);assert.deepEqual(messages,[])
 })
 
 test('a committed active-mode configuration with failed synchronization does not remain ready',async()=>{
@@ -181,4 +181,57 @@ test('Native unknown device state, unbound facts and stale observations stay dis
  const disconnected=path({...rt,hardware:{alive:false}});assert.equal(disconnected.at(-1).title,'Disconnected');assert.equal(disconnected.at(-1).tone,'neutral')
  const stale=nativeSignalPath(track,{...rt,hardware:{...hw,physical:{...physical,rate:44100}}},{playing:true,stale:true})
  assert.equal(stale[0].tone,'good');assert.ok(processing(stale).length);assert.ok(stale.slice(1).every(n=>n.tone==='neutral'&&n.detail.includes('Stale')))
+})
+
+test('output mode is an icon before lyrics and keeps the anchored non-modal popup',()=>{const bar=read('features/playback/components/PlayerBar.vue'),menu=read('features/playback/components/PlaybackOutputMenu.vue'),settings=read('features/settings/components/NativePlaybackSettings.vue');assert.match(bar,/<QualitySelector[^>]*\/><div class="player-end-actions"><PlaybackOutputMenu v-if="online"\/><RouterLink aria-label="歌词"/);assert.match(menu,/class="icon-btn output-menu-trigger"/);assert.match(menu,/:is="isNative\?Server:Globe"/);assert.match(menu,/mode==='native'\?Server:Globe/);assert.match(settings,/icon:Globe/);assert.match(settings,/icon:Server/);assert.doesNotMatch(menu,/ChevronDown|ui-select-compact|UiDialog|aria-modal="true"/);assert.match(menu,/Teleport to="body"/);assert.match(menu,/listenForMenuDismiss/)})
+test('exclusive workaround is a persistent preference, hidden in shared mode',async()=>{
+ const {c,calls,ready}=settingsFixture({device:'coreaudio/DAC',exclusive:true,exclusiveChannelWorkaround:false,capabilities:path=>({mpvPath:path,available:true,exclusive:true,devices:[{id:'coreaudio/DAC'}]})})
+ await ready;await c.refresh(true);assert.equal(c.exclusiveChannelWorkaround.value,false)
+ c.exclusive.value=false;await c.save();assert.equal(calls.filter(x=>x[1]==='PUT').at(-1)[2].exclusiveChannelWorkaround,false)
+ c.exclusive.value=true;c.exclusiveChannelWorkaround.value=true;await c.save();assert.equal(calls.filter(x=>x[1]==='PUT').at(-1)[2].exclusiveChannelWorkaround,true)
+ const template=read('features/settings/components/NativePlaybackSettings.vue');assert.match(template,/<SettingField v-if="exclusive" label="mpv 声道兼容修正"/);assert.match(template,/v-model="exclusiveChannelWorkaround"/)
+})
+test('quick output exclusive switch preserves configuration and handles stale settings',async()=>{
+ const calls=[],messages=[],capabilities={available:true,exclusive:true,devices:[{id:'coreaudio/DAC'},{id:'coreaudio/other'}]},original={mpvPath:'/bin/mpv',device:'coreaudio/DAC',exclusive:false,exclusiveChannelWorkaround:false},p={playbackTarget:'native',switchingTarget:false,async setPlaybackTarget(target,{configuration}){calls.push([target,configuration]);return {configuration:{settings:{...configuration},capabilities}}}}
+ let stored={...original};const native={read:async()=>({...stored})}
+ const script=read('features/playback/components/PlaybackOutputMenu.vue').match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm,'')+'\nreturn {settings,caps,open,error,busy,loading,toggleExclusive,chooseDevice}'
+ const c=new Function('ref','computed','onBeforeUnmount','useId','useRouter','usePlayer','useLibrary','useNativeConfiguration',script)(value=>({value}),fn=>({get value(){return fn()}}),()=>{},()=>1,()=>({}),()=>p,()=>({notify:m=>messages.push(m)}),()=>native)
+ c.settings.value={...original};c.caps.value=capabilities;c.open.value=true
+ await c.toggleExclusive();assert.equal(calls.length,1);assert.equal(calls[0][1].exclusive,true);assert.equal(calls[0][1].exclusiveChannelWorkaround,false);assert.equal(c.settings.value.exclusive,true);assert.equal(messages[0],'已启用独占模式')
+ stored={...c.settings.value};await c.toggleExclusive();assert.equal(calls.at(-1)[1].exclusive,false)
+ stored={...c.settings.value};await c.chooseDevice('coreaudio/other');assert.equal(calls.at(-1)[1].device,'coreaudio/other');assert.equal(calls.at(-1)[1].exclusiveChannelWorkaround,false)
+ stored={...c.settings.value,exclusiveChannelWorkaround:true};await c.toggleExclusive();assert.equal(calls.length,3);assert.match(c.error.value,/输出设置已变化/)
+ c.caps.value={...capabilities,exclusive:false};await c.toggleExclusive();assert.equal(calls.length,3)
+ const template=read('features/playback/components/PlaybackOutputMenu.vue');assert.match(template,/role="switch"[^>]*:aria-checked="settings.exclusive"/);assert.doesNotMatch(template,/DeviceVolumeControl|device-volume/)
+})
+test('playbar merges exclusive into the audio chip and aligns the three shortcut icons',()=>{
+ const bar=read('features/playback/components/PlayerBar.vue');assert.match(bar,/\.player-end \.audio-chip\{[^}]*height:26px/);assert.match(bar,/p\.output\.label\}\}\{\{p\.output\.status==='Exclusive'\?' · Exclusive':''\}\}/);assert.doesNotMatch(bar,/exclusive-tag|native-output-pill/);assert.match(bar,/\.player-end-actions>a\[aria-label\] \.ic,\.player-end-actions :deep\(\.output-menu-trigger \.ic\)\{width:18px;height:18px/)
+ assert.match(bar,/<PlaybackOutputMenu v-if="online"\/><RouterLink aria-label="歌词"[^]*?<RouterLink aria-label="队列"/)
+})
+test('tooltip has a selectable hover surface with delayed departure and side placement',()=>{const tooltip=read('shared/ui/UiTooltip.vue');assert.match(tooltip,/@pointerenter="cancel"/);assert.match(tooltip,/user-select:text;pointer-events:auto/);assert.match(tooltip,/right>=width/);assert.match(tooltip,/setTimeout\(/);assert.match(tooltip,/onBeforeUnmount\(dismiss\)/);assert.doesNotMatch(tooltip,/pointer-events:none/)})
+
+test('Bluetooth and Bluetooth LE warn without inventing codec or PCM processing',()=>{
+ const src={...track,bits:16,precision:16,rate:44100}
+ const decoded={...pcm,format:'s16',samplerate:44100}
+ const output={...decoded,format:'float'}
+ const fmt={...physical,bits:32,precision:24,float:true,rate:44100}
+ for(const transport of ['blue','blea','usb ','bltn']){
+  const r={...rt,source:decoded,output,hardware:{...rt.hardware,name:'Headphones',transport:fourcc(transport),rate:44100,virtual:fmt,physical:fmt}}
+  const nodes=path(r,src)
+  assert.deepEqual(nodes.map(n=>n.label),['SOURCE','DECODER','NATIVE','OUTPUT'])
+  assert.deepEqual(nodes.slice(0,3).map(n=>n.tone),['good','good','good'])
+  assert.equal(nodes.at(-1).tone,['blue','blea'].includes(transport)?'conversion':'good')
+  assert.doesNotMatch(JSON.stringify(nodes),/Bit-perfect|AAC|SBC|Lossy/)
+  assert.equal(path({...r,device:null},src).at(-1).tone,'neutral')
+  assert.equal(path({...r,hardware:{...r.hardware,alive:null}},src).at(-1).tone,'neutral')
+  assert.equal(nativeSignalPath(src,r,{playing:true,stale:true}).at(-1).tone,'neutral')
+ }
+})
+test('PlayBar reduces only the action group gap without changing icon sizes',()=>{
+ const bar=read('features/playback/components/PlayerBar.vue')
+ assert.match(bar,/\.player-end-actions\{display:inline-flex;align-items:center;gap:11\.9px;flex:none\}/)
+ assert.match(bar,/max-width:980px\)\{\.player-end-actions\{gap:9\.35px\}/)
+ assert.match(bar,/min-width:1151px\)\{\.player-end-actions\{gap:7\.65px\}/)
+ assert.match(bar,/width:27px;height:27px/)
+ assert.match(bar,/width:18px;height:18px/)
 })

@@ -5,6 +5,7 @@ import {defaultStreaming} from './stream-quality'
 import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView,retainAvailableQueue,restoreQueue,replaceQueue,selectShuffle,shuffleCandidate,nextQueueIndex,previousQueueIndex,beginShuffleCycle,materializeShuffleOrder,toggleQueueShuffle,cycleQueueRepeat,addQueueEntries,remapQueueRemoval,removeQueueEntry,moveQueueEntry} from './queue-state.js'
 import {RANDOM_BATCH,RANDOM_LOW,clearRollingQueue,rememberRandom,trimRandomHistory,rollingRequest,acceptRollingTracks} from './rolling-queue.js'
 import {createPlaybackSource,networkQuality,savedQuality} from './playback-source'
+import {useLibrary} from '../library/library.js'
 import {createBrowserPlayback} from './browser-playback.js'
 let modeCleanup=[],source,persistence
 let persistenceActive=false,checkpointTimer=null
@@ -14,6 +15,8 @@ function checkpoint(store){clearTimeout(checkpointTimer);checkpointTimer=null;if
 let playback
 function engine(){return playback??=createBrowserPlayback({getSource:()=>source})}
 function newListening(track,id,saved){source?.listening?.select(track,id,saved)}
+function notice(message){useLibrary().notify(message);return false}
+function validQueueItem(store,i,id){return Number.isInteger(i)&&!!store.queue[i]&&(id===undefined||store.queue[i].id===id)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const useBrowserPlayer=defineStore('browser-player',{
@@ -56,8 +59,8 @@ export const useBrowserPlayer=defineStore('browser-player',{
    persistenceActive=true;source?.listening?.activate();if(saved&&(availableTracks||rebuilt))saveQueue(this)
  },
  clearSession(){persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null;persistence.clear();this.reset();source?.listening?.deactivate()},
- playTrack(items,i=0){const t=items[i];if(!t)return;if(this.current?.id===t.id){this.toggle();return}if(t.available!==0)this.playList(items,i)},
- playQueueItem(i){if(i===this.index){this.toggle();return}return this.manualSwitch(()=>this.select(i,false,true))},
+ playTrack(items,i=0){const t=items[i];if(!t||t.available===0)return notice('曲目不可用');if(this.current?.id===t.id){this.toggle();return}return this.playList(items,i)},
+ playQueueItem(i,id){if(!validQueueItem(this,i,id))return notice('队列已变化，请重试');if(i===this.index){this.toggle();return}const track=this.queue[i];return this.manualSwitch(()=>this.queue[i]===track?this.select(i,false,true):notice('队列已变化，请重试'))},
  // Fixed queues (including small random selections) retain their finite repeat semantics.
  playList(items,i=0,shuffle=this.shuffle){
    if(!items.some(t=>t.available!==0)){this.error=source.emptyMessage;return}
@@ -125,15 +128,16 @@ export const useBrowserPlayer=defineStore('browser-player',{
  setFadeEnabled(value){this.fadeEnabled=!!value;try{localStorage.setItem('resonance.playbackFade',String(this.fadeEnabled))}catch{};playback.setFadeEnabled(this.fadeEnabled)},
  toggle(){return playback.toggle()},
  seek(v){return playback.seek(v)},
+ seekCommit(blocked=false){if(blocked||!playback.canSeek())return notice('音源准备中，请稍后调整播放进度')},
  schedulePrefetch(){source?.cancelPrefetch?.();const n=this.repeat==='one'?this.index:nextQueueIndex(this);const t=this.queue[n];if(this.resource&&t&&n!==this.index)source?.prefetch?.(t,this.qualityId)},
  toggleShuffle(){
    if(this.rollingSelection)materializeShuffleOrder(this)
    this.clearRandomSource();toggleQueueShuffle(this);this.schedulePrefetch();saveQueue(this)
  },
  setVolume(v){this.volume=Math.max(0,Math.min(1,Number(v)));try{playback.setVolume(this.volume);localStorage.setItem('resonance.volume',String(this.volume))}catch{}},
- add(items,next=false){if(addQueueEntries(this,items,next)){this.schedulePrefetch();saveQueue(this)}},
+ add(items,next=false){if(!addQueueEntries(this,items,next))return notice('没有可加入队列的曲目');this.schedulePrefetch();saveQueue(this)},
  next(ended=false,transition=true){
-   if(!ended&&transition)return this.manualSwitch(()=>this.next(false,false))
+   if(!ended&&transition){if(!this.rollingSelection&&nextQueueIndex(this)<0){useLibrary().notify('没有下一首曲目');return false}return this.manualSwitch(()=>this.next(false,false))}
    const n=nextQueueIndex(this)
    if(n>=0){this.select(n,beginShuffleCycle(this),!ended);return}
    if(this.rollingSelection){
@@ -146,19 +150,19 @@ export const useBrowserPlayer=defineStore('browser-player',{
        else {playback.cancelFade();if(ended){newListening(null);checkpoint(this)}this.error='暂无可补充的曲目，请重试下一首。'}
      })
    }
-   if(ended){newListening(null);playback.finishEnded();checkpoint(this)}else {playback.settleSwitch()}
+   if(ended){newListening(null);playback.finishEnded();checkpoint(this)}else {playback.settleSwitch();useLibrary().notify('没有下一首曲目');return false}
  },
- prev(transition=true){if(this.position>3){this.seek(0);return}if(transition)return this.manualSwitch(()=>this.prev(false));const i=previousQueueIndex(this);if(i>=0)this.select(i);else this.seek(0)},
+ prev(transition=true){if(this.position>3){this.seek(0);return}const i=previousQueueIndex(this);if(i<0&&this.position<=0)return notice('已经是第一首');if(transition)return this.manualSwitch(()=>this.prev(false));if(i>=0)this.select(i);else this.seek(0)},
  cycleRepeat(){cycleQueueRepeat(this);this.schedulePrefetch();checkpoint(this)},
- remove(i){
-   if(i<0||i>=this.queue.length)return
+ remove(i,id){
+   if(!validQueueItem(this,i,id))return notice('队列已变化，请重试')
    rememberRandom(this,this.queue[i].id)
    remapQueueRemoval(this,i)
    if(i===this.index){playback.clearResource();removeQueueEntry(this,i);this.position=0;this.duration=0}else removeQueueEntry(this,i)
    if(!this.queue.length)this.clearRandomSource()
    this.shuffleNext=[];saveQueue(this);this.schedulePrefetch();this.refillRandom()
  },
- move(i,d){if(moveQueueEntry(this,i,d)){this.schedulePrefetch();saveQueue(this)}},
+ move(i,d,id){if(!validQueueItem(this,i,id)||!moveQueueEntry(this,i,d))return notice('队列已变化，请重试');this.schedulePrefetch();saveQueue(this)},
  reset(){this.clearRandomSource();playback.clearResource();this.shuffleOrder=[];this.shuffleCursor=-1;this.shuffleNext=[];source?.listening?.reset();this.queue=[];this.index=-1;this.playing=false;this.position=0;this.duration=0;this.loading=false;this.error='';this.media();saveQueue(this)},
  media(){playback.media()}
  }

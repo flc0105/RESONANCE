@@ -27,10 +27,10 @@ export function createCachedNetworkPlayback(context){
         if(current?.track_id===resource.track_id)replace({...current,url,key:undefined,transport:'temporary',reason:'Playback Cache'})
       })
     },
-    describe(track,quality,update){network.describe(track,quality,data=>{
+    describe(track,quality,update,onError){network.describe(track,quality,data=>{
       const current=context.getResource()
       update(current?.transport==='temporary'?{...data,url:current.url,key:undefined,transport:'temporary',reason:'Playback Cache'}:data)
-    })},
+    },onError)},
     cancel(){cache.stop()},
     dispose(){cache.destroy?.();if(currentCache===cache)currentCache=null;network.dispose()}
   }

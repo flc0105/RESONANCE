@@ -1,5 +1,5 @@
 import {describeSpec,describeSource,sourcePrecision,sourceSample,sampleFormat,khz,join} from './signal-spec.js'
-export function nativeOutputLabel(runtime){return join(['Native',khz(runtime?.hardware?.rate)])}
+export function nativeOutputLabel(runtime){return khz(runtime?.hardware?.rate)||'—'}
 
 const known=n=>Number.isFinite(n)&&n>0
 const channels=n=>known(n)?`${n} ch`:''
@@ -55,6 +55,10 @@ export function nativeSignalPath(track,runtime,{playing=!!runtime,stale=false,up
  const bridgeIncomplete=!complete(virtual)
  const first=[...sourceChange.nodes.map(n=>({...n,detail:join([n.detail,'Source → Decoder'])})),...player.nodes]
  const system=[...systemA.nodes,...systemB.nodes]
+ // A known Bluetooth transport is a warning, not a claim about its codec.
+ // Preserve warnings from known upstream changes without a fidelity verdict.
+ const wireless=hw?.transport===fourcc('blue')||hw?.transport===fourcc('blea')
+ const outputWarning=playing&&bound&&alive&&(wireless||source.tone==='conversion'||first.length>0||system.length>0)
  const stageTone=(ready,nodes)=>!stale&&nodes.length?'conversion':!stale&&ready?'good':'neutral'
  const hardwareSpec=physical?formatDetail(physical):hw?.physical&&!hw.physical.pcm?'Non-PCM':hw?join([known(hw.rate)?`Nominal ${khz(hw.rate)}`:'','Output format unavailable']):playing&&!updating?'Output format unavailable':''
  const nodes=[source,
@@ -62,7 +66,7 @@ export function nativeSignalPath(track,runtime,{playing=!!runtime,stale=false,up
   ...first,
   {label:'NATIVE',title:driver,detail:formatDetail(out),tone:stageTone(!!runtime?.driver&&complete(decoded)&&complete(out),player.nodes)},
   ...system,
-  {label:'OUTPUT',title:disconnected?'Disconnected':hw?.name||(!playing?'Idle':updating?'Updating':'—'),detail:join([hardwareSpec,hw&&hw.alive==null?'Device status unknown':'',hw&&!bound?'Device binding unknown':'',hw&&!disconnected&&bridgeIncomplete?(virtual?'Virtual format incomplete':'Virtual format unavailable'):'',physical&&!complete(physical)?'Physical format incomplete':'']),tone:stageTone(bound&&alive&&!!runtime?.driver&&complete(decoded)&&complete(out)&&complete(virtual)&&complete(physical),system),facts:outputDetails(runtime,out,virtual,physical)}]
+  {label:'OUTPUT',title:disconnected?'Disconnected':hw?.name||(!playing?'Idle':updating?'Updating':'—'),detail:join([hardwareSpec,hw&&hw.alive==null?'Device status unknown':'',hw&&!bound?'Device binding unknown':'',hw&&!disconnected&&bridgeIncomplete?(virtual?'Virtual format incomplete':'Virtual format unavailable'):'',physical&&!complete(physical)?'Physical format incomplete':'']),tone:outputWarning?'conversion':stageTone(bound&&alive&&!!runtime?.driver&&complete(decoded)&&complete(out)&&complete(virtual)&&complete(physical),system),facts:outputDetails(runtime,out,virtual,physical)}]
  // Stale applies to the whole runtime observation, not the static SOURCE.
  return stale?nodes.map((node,i)=>i?{...node,tone:'neutral',detail:join([node.detail,'Stale'])}:node):nodes
 }

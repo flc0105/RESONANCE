@@ -6,7 +6,7 @@ const endpoint='/playback/native'
 export const nativeRequest=(path,method='GET',data,signal)=>api(endpoint+path,method,data,signal)
 const retiredEpochs=new WeakMap()
 export function resetNative(store){retiredEpochs.delete(store);store.$reset()}
-const initial=()=>({...queueState(),epoch:null,revision:-1,stateRevision:-1,queueRevision:0,generation:0,playing:false,position:0,duration:0,volume:.2,loading:false,error:'',native:{settings:{mpvPath:'',device:null,exclusive:false,volumes:{}},runtime:null}})
+const initial=()=>({...queueState(),epoch:null,revision:-1,stateRevision:-1,queueRevision:0,generation:0,playing:false,position:0,duration:0,volume:.2,loading:false,error:'',native:{settings:{mpvPath:'',device:null,exclusive:false,exclusiveChannelWorkaround:true,volumes:{}},runtime:null}})
 export const useNativePlayer=defineStore('native-player',{
  state:initial,
  getters:{current:currentTrack,upNextIndices,upNext:upNextTracks,queuePosition,queueView},

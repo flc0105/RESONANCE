@@ -13,14 +13,14 @@ const createPlaybackContract=load('features/playback/playback-contract.js',{read
 const snapshot=(epoch,revision,other={})=>({epoch,revision,generation:1,position:0,queue:[],index:-1,...other})
 const tick=()=>new Promise(r=>setImmediate(r))
 function fixture(realDiagnostics=false){
- const requests=[],timers=new Set()
+ const requests=[],timers=new Set(),notices=[]
  function defineStore(id,{state,actions,getters}){return()=>{const store={...state(),$patch(v){Object.assign(this,v)},$reset(){Object.assign(this,state())}};for(const [k,fn] of Object.entries(actions))store[k]=fn.bind(store);for(const [k,fn] of Object.entries(getters))Object.defineProperty(store,k,{get:()=>fn(store)});return store}}
  const api=(path,method,data,signal)=>new Promise((resolve,reject)=>requests.push({path,method,data,signal,resolve,reject}))
  const create=(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)})
  const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
  const store=useNativePlayer();let connection
- const controller=load('features/playback/native-controller.js',{classifySpec,createPlaybackContract,useNativePlayer:()=>store,resetNative,nativeRequest,createNativeConnection:(...args)=>connection=create(...args),nativeSignalPath:realDiagnostics?nativeSignalPath:()=>['native'],nativeOutputLabel},'createNativeController')()
- return {store,connection,controller,requests,timers,reset:()=>controller.clear()}
+ const controller=load('features/playback/native-controller.js',{useLibrary:()=>({notify:m=>notices.push(m)}),classifySpec,createPlaybackContract,useNativePlayer:()=>store,resetNative,nativeRequest,createNativeConnection:(...args)=>connection=create(...args),nativeSignalPath:realDiagnostics?nativeSignalPath:()=>['native'],nativeOutputLabel},'createNativeController')()
+ return {store,connection,controller,requests,timers,notices,reset:()=>controller.clear()}
 }
 test('logout aborts old attachment, ignores its response and drops queued commands even after reattach',async()=>{
  const {store,controller,connection:c,requests,timers,reset}=fixture();c.attach();c.seed(snapshot('one',1));const a=controller.commands.setVolume(.7),b=controller.commands.seek(22);await tick()
@@ -43,7 +43,7 @@ test('fallback polls deduplicate and detached SSE and timers do not update state
  const {store,connection:c,requests,timers}=fixture();c.attach();c.seed(snapshot('one',1));assert.equal(timers.size,0);c.disconnected();assert.equal(timers.size,1);for(const fn of timers){fn();fn()}assert.equal(requests.length,1);const old=requests[0];c.detach();c.state(snapshot('two',2));old.resolve(snapshot('two',2));await tick();assert.equal(store.epoch,'one');assert.equal(timers.size,0)
 })
 test('actual controller input policies, public read-only contract and diagnostic ownership',async()=>{
- const calls=[],base={volume:.8,position:4,queue:[],seek:v=>calls.push(['browser.seek',v]),setVolume:v=>calls.push(['browser.volume',v]),error:'',privateMethod:()=>assert.fail('private')}
+ const calls=[],base={volume:.8,position:4,queue:[],seek:v=>calls.push(['browser.seek',v]),seekCommit:()=>{},setVolume:v=>calls.push(['browser.volume',v]),error:'',privateMethod:()=>assert.fail('private')}
  const browser=load('features/playback/browser-controller.js',{classifySpec,createPlaybackContract,useBrowserPlayer:()=>base,browserStorage:()=>null,playbackPersistence:()=>({clear(){}}),describeSignalPath:ctx=>['browser',ctx.isCurrent],describeSignalToast:()=>'',streamLabel:()=>'-'},'createBrowserController')(null,false)
  const {store,connection:c,requests,controller:native}=fixture()
  assert.equal(browser.store,undefined);assert.equal(browser.commands.privateMethod,undefined);assert.throws(()=>{browser.state.volume=1},TypeError)
@@ -184,4 +184,17 @@ test('Native accepts current partial observations and rejects failed or obsolete
  assert.equal(native.signalPath(track,true,{snapshot:partial,stale:true}).nodes[1].title,'Updating')
  assert.equal(await read(partial),null)
  assert.equal(native.signalPath(track,true,{stale:true}).nodes[1].title,'Format unavailable');assert.equal(store.error,'');assert.equal(store.playing,true);c.detach()
+})
+
+test('manual next notice is local to the issuing controller and not playback state',async()=>{
+ const {store,controller,connection:c,requests,notices}=fixture();c.attach();c.seed(snapshot('one',1,{playing:true}));const task=controller.commands.next();await tick();requests[0].resolve(snapshot('one',2,{playing:true,notice:'没有下一首曲目'}));await task;assert.deepEqual(notices,['没有下一首曲目']);assert.equal(store.notice,undefined);assert.equal(store.playing,true);c.detach()
+})
+
+
+test('native boundary notices are local rejected results, never successful queue additions',async()=>{
+ const {store,controller,connection:c,requests,notices}=fixture();c.attach();c.seed(snapshot('one',1,{queue:[{id:'a',available:1}],index:0,playing:true}));
+ assert.equal(controller.commands.add([{id:'a',available:0}]),false);assert.equal(controller.commands.playTrack([{id:'a',available:0}]),false);assert.equal(controller.commands.remove(4),false);assert.equal(controller.commands.playQueueItem(0,'wrong'),false);assert.equal(requests.length,0)
+ const add=controller.commands.add([{id:'gone',available:1}]);await tick();requests[0].resolve(snapshot('one',1,{queue:[{id:'a',available:1}],index:0,playing:true,notice:'没有可加入队列的曲目'}));assert.equal(await add,false)
+ const prev=controller.commands.prev();await tick();requests[1].resolve(snapshot('one',1,{queue:[{id:'a',available:1}],index:0,playing:true,notice:'已经是第一首'}));assert.equal(await prev,false)
+ assert.equal(store.playing,true);assert.equal(store.notice,undefined);assert.deepEqual(notices,['没有可加入队列的曲目','曲目不可用','队列已变化，请重试','队列已变化，请重试','没有可加入队列的曲目','已经是第一首']);c.detach()
 })

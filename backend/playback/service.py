@@ -43,7 +43,7 @@ class NativePlayback:
         self.directory = data/'playback'
         self.settings_file = self.directory/'native-settings.json'
         self.session_file = self.directory/'native-session.json'
-        self.settings = {'mpvPath':'','device':None,'exclusive':False,'volumes':{}}
+        self.settings = {'mpvPath':'','device':None,'exclusive':False,'exclusiveChannelWorkaround':True,'volumes':{}}
         self.queue = NativeQueue()
         self.position = 0
         self.playing = False
@@ -62,7 +62,10 @@ class NativePlayback:
     def restore(self):
         try:
             data = json.loads(self.settings_file.read_text())
-            if isinstance(data,dict) and set(data)==set(self.settings) and isinstance(data['mpvPath'],str) and type(data.get('exclusive')) is bool and (data.get('device') is None or isinstance(data['device'],str)) and isinstance(data.get('volumes'),dict):
+            if isinstance(data,dict):
+                # A newly added preference defaults to the established playback strategy.
+                data.setdefault('exclusiveChannelWorkaround', self.settings['exclusiveChannelWorkaround'])
+            if isinstance(data,dict) and set(data)==set(self.settings) and isinstance(data['mpvPath'],str) and type(data.get('exclusive')) is bool and type(data.get('exclusiveChannelWorkaround')) is bool and (data.get('device') is None or isinstance(data['device'],str)) and isinstance(data.get('volumes'),dict):
                 self.settings = data
         except (OSError,ValueError):
             pass
@@ -122,12 +125,13 @@ class NativePlayback:
         return result
 
     def configure(self, data):
-        if set(data)!={'mpvPath','device','exclusive'}:
+        if set(data)!={'mpvPath','device','exclusive','exclusiveChannelWorkaround'}:
             raise ValueError('Invalid Native playback settings')
         device = data['device']
         if device is not None and (not isinstance(device,str) or not device.startswith('coreaudio/') or not device.split('/',1)[1]):
             raise ValueError('Select an explicit output device')
         exclusive = boolean(data['exclusive'])
+        workaround = boolean(data['exclusiveChannelWorkaround'])
         if device is None and exclusive:
             raise ValueError('请先选择输出设备')
         # Probe before interrupting playback. A failed edit leaves existing settings intact.
@@ -137,9 +141,10 @@ class NativePlayback:
         if device is not None and (not any(d['id']==device for d in caps['devices']) or exclusive and not caps['exclusive']):
             raise ValueError('指定音频设备或独占模式不可用')
         with self.lock:
-            updates = {'mpvPath':caps['mpvPath'],'device':device,'exclusive':exclusive}
+            updates = {'mpvPath':caps['mpvPath'],'device':device,'exclusive':exclusive,'exclusiveChannelWorkaround':workaround}
             if any(self.settings[k]!=v for k,v in updates.items()):
-                self.checkpoint_engine();self.halt()
+                if any(self.settings[k]!=updates[k] for k in ('mpvPath','device','exclusive')) or exclusive:
+                    self.checkpoint_engine();self.halt()
                 self.settings.update(updates)
                 atomic_json(self.settings_file,self.settings)
                 self.error = ''
@@ -187,8 +192,9 @@ class NativePlayback:
                 raise MpvError('曲目文件不可用')
             # Only indexed facts are needed for the existing anti-downmix guard.
             self.source_spec = {key:track.get(key) for key in ('codec','bits','rate','channels','bitrate','size','lossless','precision','layout','sample','sample_fmt','channel_layout') if key in track}
-            hw = self.safe_hardware(include_formats=self.settings['exclusive'])
-            self.output_target = negotiate(self.source_spec, hw.get('formats')) if self.settings['exclusive'] else None
+            workaround = self.settings['exclusive'] and self.settings['exclusiveChannelWorkaround']
+            hw = self.safe_hardware(include_formats=workaround)
+            self.output_target = negotiate(self.source_spec, hw.get('formats')) if workaround else None
             args = (path,self.settings['device'],self.settings['exclusive'],self.volume,self.position,self.settings['mpvPath'])
             if self.output_target:
                 self.engine.start(*args, output_options=self.output_target['options'])
@@ -233,15 +239,16 @@ class NativePlayback:
             self.halt();self.position=self.duration
         if index < 0 and self.queue.rolling:
             self.error='暂无可补充的曲目，请重试下一首。'
+        return index
 
     def tracks(self, ids):
         if not isinstance(ids,list) or len(ids)>MAX_QUEUE or any(not isinstance(i,str) or not i or len(i)>128 for i in ids):
             raise ValueError('Invalid track IDs')
         result=[]
         for tid in ids:
-            track=self.track_service.track(tid)
+            try:track=self.track_service.track(tid)
+            except KeyError:continue
             if track['available']:result.append(track)
-        if not result:raise ValueError('没有可播放的在线曲目')
         return result
 
     def command(self, data):
@@ -251,9 +258,13 @@ class NativePlayback:
         with self.lock:
             if self.closed.is_set():raise ValueError('Native playback is shutting down')
             if data.get('epoch')!=self.epoch:raise ValueError('Native 播放会话已变化，请重试')
+            previous_error=self.error
+            def no_change(message):
+                self.error=previous_error
+                return {**self.snapshot(),'notice':message}
             if action in ('play_item','remove','move') and data.get('queueRevision')!=self.queue_revision:
-                raise ValueError('队列已变化，请重试')
-            self.error=''
+                return no_change('队列已变化，请重试')
+            self.error='';notice=None
             structural=action in ('play_list','random','play_item','next','prev','add','remove','move','shuffle','repeat','reset')
             if action=='play_list':
                 ids=data.get('ids');items=self.tracks(ids);shuffle=boolean(data.get('shuffle'));i=data.get('index')
@@ -261,6 +272,8 @@ class NativePlayback:
                 selected=ids[i] if i is not None else None
                 # Preserve duplicate-track occurrences when unavailable items are filtered.
                 available={t['id'] for t in items}
+                if not items or (selected is not None and selected not in available):
+                    return no_change('曲目不可用')
                 first=sum(ids[j] in available for j in range(i or 0)) if selected in available else 0
                 self.checkpoint_engine();self.halt()
                 self.select(self.queue.replace(items,first if i is not None else -1,shuffle))
@@ -271,11 +284,18 @@ class NativePlayback:
                 rolling=data['selection'] if result['total']>len(result['items']) else None
                 self.select(self.queue.replace(result['items'],-1,True,rolling,result['total']))
             elif action=='add':
-                self.queue.add(self.tracks(data.get('ids')),boolean(data.get('next')))
+                items=self.tracks(data.get('ids'));next_item=boolean(data.get('next'))
+                if not items:return no_change('没有可加入队列的曲目')
+                self.queue.add(items,next_item)
             elif action in ('play_item','remove','move'):
                 i=data.get('index')
-                if type(i) is not int or not 0<=i<len(self.queue.items):raise ValueError('Invalid queue index')
-                if action=='play_item':self.select(i)
+                if type(i) is not int:raise ValueError('Invalid queue index')
+                if not 0<=i<len(self.queue.items):return no_change('队列已变化，请重试')
+                if action=='play_item':
+                    try:track=self.track_service.track(self.queue.items[i]['id'])
+                    except KeyError:track=None
+                    if not track or not track['available']:return no_change('曲目不可用')
+                    self.select(i)
                 elif action=='remove':
                     if i==self.queue.index:
                         self.checkpoint_engine();self.halt();self.listening.select(None);self.position=0;self.generation+=1
@@ -284,14 +304,17 @@ class NativePlayback:
                 else:
                     d=data.get('delta')
                     if type(d) is not int or d not in (-1,1):raise ValueError('Invalid move')
+                    at=self.queue.order.index(i) if self.queue.shuffle else i
+                    if not 0<=at+d<len(self.queue.items):return no_change('队列已变化，请重试')
                     self.queue.move(i,d)
-            elif action=='next':self.advance()
+            elif action=='next':
+                if self.advance()<0 and not self.queue.rolling:notice='没有下一首曲目'
             elif action=='prev':
-                if self.position>3:self.seek(0)
-                else:
-                    index=self.queue.previous_index()
-                    if index>=0:self.select(index)
-                    else:self.seek(0)
+                self.checkpoint_engine()
+                index=self.queue.previous_index()
+                if self.position>3 or (index<0 and self.position>0):self.seek(0)
+                elif index>=0:self.select(index)
+                else:return no_change('已经是第一首')
             elif action=='shuffle':self.queue.toggle_shuffle()
             elif action=='repeat':self.queue.cycle_repeat()
             elif action=='reset':
@@ -314,7 +337,8 @@ class NativePlayback:
                 self.settings['volumes'][self.settings['device']]=volume;atomic_json(self.settings_file,self.settings)
             else:raise ValueError('Unknown native playback action')
             self.save()
-            return self.publish(structural)
+            state=self.publish(structural)
+            return {**state,'notice':notice} if notice else state
 
     def checkpoint_engine(self):
         if self.playing and self.engine.pid:

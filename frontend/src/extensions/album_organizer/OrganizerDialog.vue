@@ -10,6 +10,7 @@ import UiDialog from '../../shared/ui/UiDialog.vue'
 import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
 import MusicLibraryPicker from '../../features/settings/components/MusicLibraryPicker.vue'
 import {dispatch} from '../dispatch.js'
+const metadataFooter=ref(null)
 const props=defineProps({context:{type:Object,required:true}})
 const emit=defineEmits(['close'])
 const scan=ref(null),destination=ref(null),edits=ref({}),plan=ref(null),job=ref(null),busy=ref(false),error=ref('')
@@ -77,8 +78,9 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
       <div class="org-inline"><button class="btn" :disabled="busy" @click="addRule"><Plus class="ic"/>添加规则</button></div><p v-if="settingsError" class="error-text">{{settingsError}}</p>
     </div><template #footer><button class="btn" :disabled="busy" @click="settingsOpen=false">取消</button><button class="btn primary" :disabled="busy" @click="saveRules">保存</button></template>
   </UiDialog>
-  <UiDialog :model-value="!!metadataGroup" :busy="metadataBusy" title="获取在线元数据" dialog-class="organizer-dialog" @update:model-value="closeMetadata">
-    <MetadataPanel :request="call" v-if="metadataGroup" :key="metadataGroup.id" :context="{scanId:scan.id,groupId:metadataGroup.id,source:edits[metadataGroup.id].source}" select-year @busy="metadataBusy=$event" @year="acceptYear" @close="closeMetadata"/>
+  <UiDialog :model-value="!!metadataGroup" :busy="metadataBusy" title="获取在线元数据" dialog-class="organizer-dialog bounded-confirm-dialog" @update:model-value="closeMetadata">
+    <MetadataPanel :request="call" v-if="metadataGroup" :key="metadataGroup.id" :context="{scanId:scan.id,groupId:metadataGroup.id,source:edits[metadataGroup.id].source}" select-year :footer-actions="metadataFooter" @busy="metadataBusy=$event" @year="acceptYear" @close="closeMetadata"/>
+    <template #footer><div ref="metadataFooter" style="display:contents"/></template>
   </UiDialog>
 </template>
 <style scoped src="../shared/catalog/organizer.css"></style>

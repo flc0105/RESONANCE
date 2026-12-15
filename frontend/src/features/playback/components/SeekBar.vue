@@ -22,6 +22,7 @@ const path=computed(()=>{
   const levels=waveform.value.levels
   return props.large?waveformPath(levels,96):compactWaveformPath(levels,artWidth.value)
 })
+function commitSeek(event){if(p.seekCommit(event.target.value)===false)event.target.value=p.position}
 const fill=computed(()=>(p.duration?Math.min(100,Math.max(0,p.position/p.duration*100)):0)+'%')
 </script>
 <template>
@@ -33,7 +34,7 @@ const fill=computed(()=>(p.duration?Math.min(100,Math.max(0,p.position/p.duratio
         <svg class="wave-seek-played" viewBox="0 0 1000 32" preserveAspectRatio="none"><path :d="path"/></svg>
         <i class="wave-seek-head"/>
       </div>
-      <input class="range" :class="{'wave-seek-input':path}" type="range" aria-label="播放进度" min="0" :max="p.duration||1" step="0.1" :value="p.position" :disabled="!p.current" @input="p.seekInput($event.target.value)" @change="p.seekCommit($event.target.value)">
+      <input class="range" :class="{'wave-seek-input':path}" type="range" aria-label="播放进度" min="0" :max="p.duration||1" step="0.1" :value="p.position" :disabled="!p.current" @input="p.seekInput($event.target.value)" @change="commitSeek">
     </div>
     <span>{{time(p.duration)}}</span>
   </div>

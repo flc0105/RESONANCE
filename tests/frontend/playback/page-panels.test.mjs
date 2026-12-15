@@ -71,8 +71,8 @@ test('standard editor validates extension edits without accepting unknown fields
 
 test('playback panel adapters retain a single owner for actions, data and lyric scroll references',async()=>{
  const view=await read('features/playback/PlaybackView.vue'),queue=await read('features/playback/components/PlaybackQueuePanel.vue'),credits=await read('features/playback/components/TrackCreditsPanel.vue'),info=await read('features/playback/components/TrackInfoPanel.vue'),signal=await read('features/playback/components/SignalPathPanel.vue')
- assert.match(view,/<PlaybackQueuePanel[^>]*:queue-length="p.queue.length"[^>]*:rolling-selection="!!p.rollingSelection"[^>]*@play="p.playQueueItem\(\$event\)"[^>]*@move="\(i,d\)=>p.move\(i,d\)"[^>]*@remove="p.remove\(\$event\)"/)
- assert.match(queue,/import \{[^}]*ChevronUp,ChevronDown\}/);assert.match(queue,/:disabled="position===0" @click="emit\('move',i,-1\)"/);assert.match(queue,/:disabled="position===queueLength-1" @click="emit\('move',i,1\)"/)
+ assert.match(view,/<PlaybackQueuePanel[^>]*:queue-length="p.queue.length"[^>]*:rolling-selection="!!p.rollingSelection"[^>]*@play="\(i,id\)=>p.playQueueItem\(i,id\)"[^>]*@move="\(i,d,id\)=>p.move\(i,d,id\)"[^>]*@remove="\(i,id\)=>p.remove\(i,id\)"/)
+ assert.match(queue,/import \{[^}]*ChevronUp,ChevronDown\}/);assert.match(queue,/:disabled="position===0" @click="emit\('move',i,-1,song.id\)"/);assert.match(queue,/:disabled="position===queueLength-1" @click="emit\('move',i,1,song.id\)"/)
  assert.match(view,/<TrackCreditsPanel[^>]*:composer-link="composerLink"/);assert.match(credits,/role==='Composer'&&composerLink\(value\)/)
  assert.match(view,/<TrackInfoPanel[^>]*@play="playInspected" @select="infoAction"/);assert.match(info,/@select="emit\('select',\$event\)"/)
  assert.match(view,/<SignalPathPanel[^>]*@refresh-output="refreshSignal"/);assert.match(signal,/@click="emit\('refresh-output'\)"/)

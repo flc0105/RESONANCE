@@ -17,11 +17,11 @@ const loadSource=async path=>(await readFile(new URL('../../../frontend/src/'+pa
 const networkText=await loadSource('features/playback/playback-source.js')+'\nreturn {createNetworkPlayback,createPlaybackSource,configurePlaybackSource,networkQuality,savedQuality}'
 const localText=await loadSource('features/offline/playback.js')+'\nreturn {createLocalPlayback,createCachedNetworkPlayback,clearPlaybackCache}'
 function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure,outputContext}={}){
- let state,now=0;const outputEvents=[];const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
+ let state,now=0;const outputEvents=[],notices=[];const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
  class FakeAudio extends EventTarget{constructor(){super();this.paused=true;this.currentTime=0;this.duration=120;this.readyState=4;this.networkState=1;this.buffered={length:0};this.playbackRate=1;this.ended=false;this.src=''}pause(){this.paused=true;this.dispatchEvent(new Event('pause'))}play(){outputEvents.push(['play',this.src]);this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve()}load(){this.currentTime=0;if(this.src)this.dispatchEvent(new Event('loadedmetadata'))}getAttribute(){return this.src}removeAttribute(){this.src=''}canPlayType(){return 'probably'}}
  const api=async(path,method,body)=>{requests.push({path,body});if(path==='/tracks/random')return randomTracks(body);if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
  const defineStore=(_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state}
- const lib=()=>({recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const devices=new EventTarget();const nav={mediaDevices:devices};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
+ const lib=()=>({notify:m=>notices.push(m),recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const devices=new EventTarget();const nav={mediaDevices:devices};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
  const interval=(fn,ms)=>{timers.push({fn,ms});return timers.length},clear=id=>{if(id!=null)clearedTimers.add(id)}
  const network=new Function('api','useLibrary','ListeningSession','qualityOptions','prepareStream','localStorage','window','setInterval','clearInterval',networkText)(api,lib,ListeningSession,quality.qualityOptions,new Function('api',prepareText)(api),local,win,interval,clear)
@@ -29,8 +29,8 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
  const audio=new FakeAudio()
- const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now,probe:()=>probeOutput({AudioContext:outputContext?.(outputEvents)})}))
- const p=usePlayer();p.init();return {advance(seconds,mediaSeconds=seconds){now+=seconds*1000;audio.currentTime+=mediaSeconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
+ const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback','useLibrary',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now,probe:()=>probeOutput({AudioContext:outputContext?.(outputEvents)})}),lib)
+ const p=usePlayer();p.init();return {advance(seconds,mediaSeconds=seconds){now+=seconds*1000;audio.currentTime+=mediaSeconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,notices,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
@@ -276,4 +276,33 @@ test('pending browser output detection cannot overwrite the next mode projection
 test('browser observation supplies actual media position, monotonic time and playback rate',async()=>{
  const {p,audio,requests,advance}=setup({withoutFeature:true});p.playList([a]);await tick();audio.playbackRate=2;advance(8,16);await tick();
  const event=requests.find(r=>r.path==='/play-events')?.body;assert.ok(event);assert.equal(event.segments.reduce((n,s)=>n+s.seconds,0),16);assert.ok(Math.abs(event.segments[0].end-event.segments[0].start-8)<.01);p.disposeMode()
+})
+
+test('manual next at end reports the boundary without a fade or interruption; automatic end stays quiet',async()=>{
+ const {p,audio,outputEvents,notices}=setup();p.playList([a]);await tick();p.setFadeEnabled(true);const count=outputEvents.length,volume=audio.volume;
+ assert.equal(p.next(),false);assert.deepEqual(notices,['没有下一首曲目']);assert.equal(p.error,'');assert.equal(audio.paused,false);assert.equal(audio.volume,volume);assert.equal(outputEvents.length,count);assert.equal(p.current.id,'a');
+ p.error='';p.next(true);assert.equal(p.error,'');assert.equal(notices.length,1);assert.equal(p.playing,false);p.disposeMode()
+})
+
+
+test('browser boundary notices preserve playback and suppress false queue success',async()=>{
+ const {p,audio,notices}=setup();p.playList([a,b]);await tick();const before=p.queue.slice()
+ assert.equal(p.prev(),false);assert.equal(notices.at(-1),'已经是第一首');assert.equal(audio.paused,false)
+ assert.equal(p.add([{...a,available:0}]),false);assert.equal(notices.at(-1),'没有可加入队列的曲目')
+ assert.equal(p.playTrack([{...b,available:0}]),false);assert.equal(notices.at(-1),'曲目不可用')
+ for(const action of [()=>p.remove(99),()=>p.move(0,-1),()=>p.playQueueItem(0,'other'),()=>p.remove(1,'other')]){assert.equal(action(),false);assert.equal(notices.at(-1),'队列已变化，请重试')}
+ assert.deepEqual(p.queue,before);assert.equal(p.current.id,'a');assert.equal(p.playing,true)
+ p.seek(1);const count=notices.length;p.prev();assert.equal(p.position,0);assert.equal(notices.length,count)
+ p.add([{...b,available:0},a]);assert.equal(p.queue.length,3);p.reset()
+})
+test('browser preparation rejects drag inputs without repeat notifications and notifies once on commit',async()=>{
+ const {p,gates,notices}=setup();await p.setQuality('aac256');let finish;gates.set('a:aac256',new Promise(r=>finish=r));p.playList([a]);
+ assert.equal(p.seek(20),false);assert.equal(p.seek(30),false);assert.deepEqual(notices,[])
+ assert.equal(p.seekCommit(true),false);assert.deepEqual(notices,['音源准备中，请稍后调整播放进度']);assert.equal(p.position,0)
+ finish();await tick();p.seek(40);p.seekCommit();assert.equal(p.position,40);assert.equal(notices.length,1);p.reset()
+})
+test('original metadata 404 and transcode initial prepare 404 report unavailable without an extra request',async()=>{
+ for(const qualityId of ['original','aac256']){
+  const {p,gates,requests}=setup();if(qualityId!=='original')await p.setQuality(qualityId);let reject;gates.set('a:'+qualityId,new Promise((_,r)=>reject=r));p.playTrack([a]);await tick();reject(Object.assign(Error('Track not found'),{status:404}));await tick();assert.equal(p.error,'曲目不可用');assert.equal(p.resourceError.code,'resource_unavailable');assert.equal(requests.filter(x=>x.path==='/stream/prepare'&&x.body?.track_id==='a').length,1);p.reset()
+ }
 })

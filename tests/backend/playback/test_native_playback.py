@@ -1,3 +1,4 @@
+import json
 import tempfile
 import sys
 import textwrap
@@ -45,7 +46,7 @@ class NativeTests(unittest.TestCase):
     def make(self):
         s=NativePlayback(self.root,Tracks(),Library(self.file),self.events,Listening(),self.engine,self.devices);s.ensure_worker=lambda:None;return s
     def cmd(self,action,**kwargs):return self.s.command(dict(action=action,epoch=self.s.epoch,**kwargs))
-    def config(self,device=DAC,exclusive=True,mpv_path='/default/bin/mpv'):return self.s.configure(dict(device=device,exclusive=exclusive,mpvPath=mpv_path))
+    def config(self,device=DAC,exclusive=True,mpv_path='/default/bin/mpv',workaround=True):return self.s.configure(dict(device=device,exclusive=exclusive,mpvPath=mpv_path,exclusiveChannelWorkaround=workaround))
     def play(self):return self.cmd('play_list',ids=['a','b','a'],index=0,shuffle=False)
     def test_no_auto_or_arbitrary_commands(self):
         with self.assertRaises(ValueError):self.config('auto')
@@ -59,6 +60,39 @@ class NativeTests(unittest.TestCase):
         self.cmd('pause');restored=self.make();self.assertFalse(restored.playing);self.assertEqual(restored.position,30);self.assertEqual([x['id'] for x in restored.snapshot()['queue']],['a','b','a']);restored.close()
     def test_per_device_volume_and_configuration_pause(self):
         self.config();self.play();self.cmd('volume',volume=.7);self.assertEqual(self.engine.props['volume'],70);self.config(OTHER);self.assertFalse(self.s.playing);self.assertEqual(self.s.volume,20);self.config();self.assertEqual(self.s.volume,70)
+    def test_manual_next_boundary_preserves_playback_and_automatic_end_is_quiet(self):
+        self.config();self.cmd('play_list',ids=['a'],index=0,shuffle=False)
+        generation=self.s.generation;pid=self.engine.pid;calls=list(self.engine.calls)
+        result=self.cmd('next')
+        self.assertEqual(result['notice'],'没有下一首曲目');self.assertEqual(result['error'],'');self.assertNotIn('notice',self.s.snapshot());self.assertTrue(self.s.playing)
+        self.assertEqual(self.s.generation,generation);self.assertEqual(self.engine.pid,pid);self.assertEqual(self.engine.calls,calls)
+        self.s.error='';self.s.advance(ended=True);self.assertFalse(self.s.playing);self.assertEqual(self.s.error,'')
+
+    def test_expected_no_ops_do_not_replace_current_native_playback(self):
+        self.config();self.play()
+        original=self.s.track_service.track
+        def track(tid):
+            if tid=='gone':raise KeyError('Track not found')
+            result=original(tid)
+            if tid in ('b','offline'):result['available']=0
+            return result
+        self.s.track_service.track=track
+        before=self.s.snapshot();events=len(self.events.items);calls=list(self.engine.calls)
+        for action,args,message in [
+            ('prev',{},'已经是第一首'),
+            ('add',{'ids':['gone','offline'],'next':False},'没有可加入队列的曲目'),
+            ('play_list',{'ids':['a','gone'],'index':1,'shuffle':False},'曲目不可用'),
+            ('play_item',{'index':1,'queueRevision':self.s.queue_revision},'曲目不可用'),
+            ('remove',{'index':99,'queueRevision':self.s.queue_revision},'队列已变化，请重试'),
+            ('move',{'index':0,'delta':-1,'queueRevision':self.s.queue_revision},'队列已变化，请重试'),
+        ]:
+            with self.subTest(action=action):
+                self.assertEqual(self.cmd(action,**args)['notice'],message)
+                self.assertEqual(self.s.snapshot(),before);self.assertEqual(len(self.events.items),events);self.assertEqual(self.engine.calls,calls)
+        # Legitimate rewind and a partially available add remain usable.
+        self.engine.props['time-pos']=1;self.assertNotIn('notice',self.cmd('prev'));self.assertEqual(self.s.position,0)
+        self.cmd('add',ids=['gone','a'],next=False);self.assertEqual(len(self.s.queue.items),4)
+
     def test_lock_required_before_unmute(self):
         self.config();self.devices.lock=False;self.play();self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid);self.assertTrue(self.engine.props['mute']);self.assertTrue(self.s.error)
     def test_format_negotiation_before_unmute(self):
@@ -104,12 +138,55 @@ class NativeTests(unittest.TestCase):
             self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid)
             self.assertIn('输出格式异常变化',self.s.error)
 
+    def test_channel_workaround_disabled_and_shared_use_native_selection(self):
+        calls=[]
+        original_state=self.devices.state
+        def state(device,include_formats=False,*,include_stream=False,diagnostics=False):
+            calls.append((include_formats,include_stream))
+            result=original_state(device,include_formats,include_stream=include_stream,diagnostics=diagnostics)
+            if include_formats:raise AssertionError('Do not enumerate workaround candidates')
+            return result
+        self.devices.state=state
+        for exclusive,workaround in ((True,False),(False,True),(False,False)):
+            with self.subTest(exclusive=exclusive,workaround=workaround):
+                self.config(exclusive=exclusive,workaround=workaround)
+                calls.clear();self.engine.reads.clear()
+                with patch('backend.playback.service.negotiate',side_effect=AssertionError('mpv selects output')):
+                    self.play()
+                    self.assertTrue(self.s.playing);self.assertIsNone(self.s.output_target)
+                    self.assertEqual(self.engine.calls[-1][1],exclusive)
+                    self.engine.props.update({'current-ao':'coreaudio_exclusive' if exclusive else 'coreaudio','audio-device':DAC,'audio-out-params':{'channel-count':1,'samplerate':16000,'format':'s16'}})
+                    self.s.poll()
+                self.assertTrue(self.s.playing)
+                self.assertTrue(calls);self.assertTrue(all(c==(False,False) for c in calls))
+                self.assertFalse(any('audio-out-params' in read for read in self.engine.reads))
+                if exclusive:
+                    self.devices.lock=False
+                    with self.assertLogs('backend.playback.service',level='ERROR'):self.s.poll()
+                    self.assertFalse(self.s.playing);self.assertIn('独占锁',self.s.error);self.devices.lock=True
+                else:
+                    self.cmd('pause')
+
+    def test_channel_workaround_preference_default_and_persistence(self):
+        self.assertIs(self.s.get_settings()['exclusiveChannelWorkaround'],True)
+        self.config();self.play();self.cmd('volume',volume=.37)
+        self.config(workaround=False)
+        self.assertFalse(self.s.playing);self.assertEqual(self.s.volume,37)
+        restored=self.make();self.assertIs(restored.get_settings()['exclusiveChannelWorkaround'],False);self.assertEqual(restored.get_settings()['device'],DAC);self.assertEqual(restored.volume,37);restored.close()
+        previous=json.loads(self.s.settings_file.read_text());previous.pop('exclusiveChannelWorkaround');self.s.settings_file.write_text(json.dumps(previous))
+        restored=self.make();self.assertIs(restored.get_settings()['exclusiveChannelWorkaround'],True);self.assertEqual(restored.get_settings()['device'],DAC);self.assertEqual(restored.volume,37);restored.close()
+        with self.assertRaises(ValueError):self.config(workaround=1)
+        self.config(exclusive=False,workaround=False);self.play();self.config(exclusive=False,workaround=True)
+        self.assertTrue(self.s.playing);self.assertEqual(self.s.volume,37)
+
     def test_unavailable_device(self):
         self.config();self.devices.alive=False;self.play();self.assertFalse(self.s.playing);self.assertFalse(self.engine.calls)
     def test_queue_revision(self):
         self.config();self.play();rev=self.s.queue_revision;self.cmd('move',index=2,delta=-1,queueRevision=rev)
         self.assertEqual([x['id'] for x in self.s.snapshot()['queue']],['a','a','b'])
-        with self.assertRaises(ValueError):self.cmd('remove',index=1,queueRevision=rev)
+        before=self.s.snapshot();events=len(self.events.items)
+        self.assertEqual(self.cmd('remove',index=1,queueRevision=rev)['notice'],'队列已变化，请重试')
+        self.assertEqual(self.s.snapshot(),before);self.assertEqual(len(self.events.items),events)
         self.cmd('next');self.assertEqual(self.s.snapshot()['index'],1);self.cmd('reset');self.assertEqual(self.s.snapshot()['queue'],[])
     def test_stale_epoch_rejected_before_any_mutation(self):
         self.config();self.play();before=self.s.snapshot()
