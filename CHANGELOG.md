@@ -1,3 +1,7 @@
+## 0.2.0 — 开发补丁 346
+
+- 新增 Audio Visualizer 独立扩展页，使用源文件频谱分析与当前播放进度同步，支持在线 Browser 和 Native。
+
 ## 0.2.0 — 开发补丁 345
 
 - Signal Path 独立管理手动测量、节点生成和传输详情；播放控制只提供只读事实，PlayBar 使用普通 Native 状态显示采样率和 Exclusive。

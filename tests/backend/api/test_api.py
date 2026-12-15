@@ -241,7 +241,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','audio_integrity','mora_tag_validator','apple_artist_artwork','qobuz_downloader','album_organizer','online_metadata_manager','netease_lyrics','flac_manager'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','audio_integrity','mora_tag_validator','apple_artist_artwork','qobuz_downloader','album_organizer','online_metadata_manager','netease_lyrics','flac_manager','audio_visualizer'])
         with patch.object(self.lib.tracks,'track',wraps=self.lib.tracks.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])

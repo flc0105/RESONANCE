@@ -366,6 +366,19 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 | Online Metadata Manager | `online_metadata_manager` | 在线商品关联、元数据获取、补全 |
 | NetEase Cloud Music Lyrics | `netease_lyrics` | 在线歌词搜索、预览及保存 |
 | FLAC Manager | `flac_manager` | FLAC Metadata Block 查看、编辑及验证 |
+| Audio Visualizer | `audio_visualizer` | 随当前曲目播放进度显示源音频频谱 |
+
+### Audio Visualizer
+
+在 EXTENSIONS 导航中打开 Audio Visualizer，观看当前曲目的32频段柱状频谱。支持在线 Browser 和 Native 播放，共享源文件分析结果；频谱反映源音频，而非设备实际输出。进入页面及切换曲目时按需分析，暂停时停止动画，离开页面或隐藏标签页后释放页面数据。底部沿用正常 PlayBar。
+
+频谱分析使用 macOS / Linux 服务端的 FFmpeg、FFprobe 及 NumPy。NumPy 仅为该扩展的可选依赖，在项目 Python 环境中安装：
+
+```bash
+.venv/bin/python -m pip install 'numpy>=1.24,<3'
+```
+
+支持最长15分钟、最多8声道的音频，每次最多执行一个分析任务；分析超时或忙时可在页面重试。频谱以固定参考的 RMS dBFS 表达，数据只保留在本次页面中。
 
 ### 音频检查
 
