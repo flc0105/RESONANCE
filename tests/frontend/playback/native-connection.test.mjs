@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {nativeSignalPath,nativeOutputLabel,nativeOutputStatus} from '../../../frontend/src/features/playback/native-diagnostics.js'
+import {nativeSignalPath,nativeOutputLabel} from '../../../frontend/src/features/playback/native-diagnostics.js'
 import {classifySpec} from '../../../frontend/src/features/playback/signal-spec.js'
 import {createNativeConnection} from '../../../frontend/src/features/playback/native-connection.js'
 import {queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView} from '../../../frontend/src/features/playback/queue-state.js'
@@ -19,7 +19,7 @@ function fixture(realDiagnostics=false){
  const create=(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)})
  const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
  const store=useNativePlayer();let connection
- const controller=load('features/playback/native-controller.js',{classifySpec,createPlaybackContract,useNativePlayer:()=>store,resetNative,nativeRequest,createNativeConnection:(...args)=>connection=create(...args),nativeSignalPath:realDiagnostics?nativeSignalPath:()=>['native'],nativeOutputLabel,nativeOutputStatus},'createNativeController')()
+ const controller=load('features/playback/native-controller.js',{classifySpec,createPlaybackContract,useNativePlayer:()=>store,resetNative,nativeRequest,createNativeConnection:(...args)=>connection=create(...args),nativeSignalPath:realDiagnostics?nativeSignalPath:()=>['native'],nativeOutputLabel},'createNativeController')()
  return {store,connection,controller,requests,timers,reset:()=>controller.clear()}
 }
 test('logout aborts old attachment, ignores its response and drops queued commands even after reattach',async()=>{
@@ -127,7 +127,7 @@ test('real Pinia/Vue public player consumers share a connection and dispatch pla
  const requests=[],timers=new Set(),api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,method,data,signal,resolve}))
  const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
  const realContract=load('features/playback/playback-contract.js',{readonly},'createPlaybackContract')
- const createNativeController=load('features/playback/native-controller.js',{classifySpec,createPlaybackContract:realContract,useNativePlayer,resetNative,nativeRequest,createNativeConnection:(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)}),nativeSignalPath:()=>[],nativeOutputLabel:()=>'',nativeOutputStatus:()=>''},'createNativeController')
+ const createNativeController=load('features/playback/native-controller.js',{classifySpec,createPlaybackContract:realContract,useNativePlayer,resetNative,nativeRequest,createNativeConnection:(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)}),nativeSignalPath:()=>[],nativeOutputLabel:()=>''},'createNativeController')
  const contract=load('features/playback/playback-contract.js',{readonly},'{playbackStateFields,playbackCommands}')
  const usePlayer=load('features/playback/player.js',{reactive,getActivePinia,getWorkspace:()=>({online:true}),createBrowserController:()=>({detach(){}}),createNativeController,localStorage:{getItem:()=> 'native'},...contract},'usePlayer')
  const pinia=createPinia();setActivePinia(pinia);const root=usePlayer(),child=usePlayer();assert.equal(root,child)
@@ -145,24 +145,43 @@ test('optional diagnostic refresh failure never sets playback error or stops pla
  const core=c.refresh();requests[1].reject(Error('core read failed'));await core;assert.equal(store.error,'core read failed');c.detach()
 })
 
-test('Native diagnostics survive ordinary revisions and refresh on actual resume identity',async()=>{
+test('Native observations survive ordinary revisions and reject old track, device or playback instances',async()=>{
  const {store,controller:native,connection:c,requests}=fixture(true)
  const track={id:'a',codec:'FLAC',bits:24,rate:44100,channels:2,lossless:null}
- const base={queue:[track],index:0,playing:true,generation:1}
- const runtime={source:{format:'s32',samplerate:44100,channels:'stereo','channel-count':2},output:{format:'s32',samplerate:44100,channels:'stereo','channel-count':2},sourceSpec:track,driver:'coreaudio',hardware:{name:'Headphones',physical:{pcm:true,float:true,bits:32,precision:24,rate:96000,channels:2}}}
- c.attach();c.seed(snapshot('one',1,base));const session=native.signalSession
+ const device='coreaudio/DAC',base={queue:[track],index:0,playing:true,generation:1,native:{settings:{device},runtime:null}}
+ const runtime={device,source:{format:'s32',samplerate:44100,channels:'stereo','channel-count':2},output:{format:'s32',samplerate:44100,channels:'stereo','channel-count':2},sourceSpec:track,driver:'coreaudio',hardware:{name:'Headphones',physical:{pcm:true,float:true,bits:32,precision:24,rate:96000,channels:2}}}
+ c.attach();c.seed(snapshot('one',1,base))
  const request=native.observeSignalPath();assert.equal(requests.at(-1).path,'/playback/native/diagnostics')
- const first={epoch:'one',generation:1,revision:1,playing:true,trackId:'a',runtime,codecs:{FLAC:true}}
+ const first={epoch:'one',generation:1,revision:1,playing:true,trackId:'a',device,runtime}
  requests.at(-1).resolve(first);await request
- const nodes=()=>native.signalPath(track,true,first).nodes
- assert.match(nodes().find(n=>n.label==='DECODER').title,/32\/44.1/)
+ const nodes=()=>native.signalPath(track,true,{snapshot:first,codecs:{FLAC:true}}).nodes
+ assert.match(nodes().find(n=>n.label==='DECODER').title,/32\/44.1/);assert.equal(nodes()[0].tone,'good')
  assert.ok(nodes().some(n=>n.title==='Resampling'))
- c.state(snapshot('one',2,base));c.position(snapshot('one',3,{position:2}));assert.equal(native.signalSession,session)
+ c.state(snapshot('one',2,base));c.position(snapshot('one',3,{position:2}))
  assert.match(nodes().find(n=>n.label==='DECODER').title,/32\/44.1/)
- c.state(snapshot('one',4,{...base,playing:false}));assert.notEqual(native.signalSession,session)
- assert.equal(nodes().find(n=>n.label==='DECODER').title,'Idle')
- c.state(snapshot('one',5,{...base,generation:2}));assert.notEqual(native.signalSession,session)
+ c.state(snapshot('one',4,{...base,playing:false}));assert.equal(nodes().find(n=>n.label==='DECODER').title,'Idle')
+ c.state(snapshot('one',5,{...base,generation:2}));assert.equal(nodes().find(n=>n.label==='DECODER').title,'Updating')
  const resumed=native.observeSignalPath();requests.at(-1).resolve({...first,generation:2,revision:5});const second=await resumed
- assert.ok(native.signalPath(track,true,second).nodes.some(n=>n.title==='Resampling'))
+ assert.ok(native.signalPath(track,true,{snapshot:second,codecs:{FLAC:true}}).nodes.some(n=>n.title==='Resampling'))
+ c.state(snapshot('one',6,{...base,generation:2,native:{settings:{device:'other'},runtime:null}}));assert.equal(native.signalPath(track,true,{snapshot:second}).nodes[1].title,'Updating')
  assert.equal(requests.length,2);c.detach()
+})
+
+test('Native accepts current partial observations and rejects failed or obsolete snapshots',async()=>{
+ const {store,controller:native,connection:c,requests}=fixture(true)
+ const track={id:'a',codec:'FLAC',bits:24,rate:44100,channels:2},device='coreaudio/DAC',base={queue:[track],index:0,playing:true,generation:1,native:{settings:{device},runtime:null}}
+ c.attach();c.seed(snapshot('one',1,base))
+ const identity={epoch:'one',generation:1,trackId:'a',device,playing:true}
+ const read=async value=>{const pending=native.observeSignalPath();requests.at(-1).resolve(value);return pending}
+ assert.equal(await read({...identity,runtime:null}),null)
+ assert.equal(await read({...identity,runtime:{hardware:{alive:null,name:null,rate:null}}}),null)
+ assert.equal(await read({...identity,generation:0,runtime:{driver:'coreaudio'}}),null)
+ const partial={...identity,runtime:{device,hardware:{alive:null,name:'DAC',rate:96000}}}
+ assert.deepEqual(await read(partial),partial)
+ const nodes=native.signalPath(track,true,{snapshot:partial}).nodes
+ assert.equal(nodes.find(n=>n.label==='DECODER').title,'Format unavailable');assert.equal(nodes.at(-1).title,'DAC');assert.equal(nodes.at(-1).tone,'neutral')
+ c.state(snapshot('one',2,{...base,generation:2}))
+ assert.equal(native.signalPath(track,true,{snapshot:partial,stale:true}).nodes[1].title,'Updating')
+ assert.equal(await read(partial),null)
+ assert.equal(native.signalPath(track,true,{stale:true}).nodes[1].title,'Format unavailable');assert.equal(store.error,'');assert.equal(store.playing,true);c.detach()
 })

@@ -27,7 +27,6 @@ export function sampleFormat(name){
 }
 export function sourceSample(s){
  if(s?.sample&&typeof s.sample.float==='boolean')return s.sample
- if(s?.sample_fmt)return sampleFormat(s.sample_fmt)
  const name=codec(s)
  if(representation.integerCodecs.includes(name))return {float:false}
  if(representation.floatCodecs.includes(name))return {float:true}
@@ -45,7 +44,7 @@ export const khz=value=>knownNumber(value)?`${value/1000} kHz`:''
 const size=s=>Number.isFinite(s?.size)&&s.size>=0?fileSize(s.size):''
 export function describeSpec(s){
  if(!s)return '—'
- const code=codec(s),name=code==='PCM FLOAT'?'PCM Float':code,bits=knownNumber(s.bits),rate=knownNumber(s.rate)
+ const code=codec(s),name=code==='PCM FLOAT'?'PCM Float':code==='PCM INT'?'PCM Int':code,bits=knownNumber(s.bits),rate=knownNumber(s.rate)
  if(isLossySource(s))return [name,kbps(s.bitrate)].filter(Boolean).join(' ')
  if(bits&&rate&&name)return streamLabel({...s,codec:name})
  if(bits&&rate)return `${s.bits}/${s.rate/1000}`
@@ -53,7 +52,7 @@ export function describeSpec(s){
 }
 export function describeSource(s){
  const title=describeSpec(s),lossy=isLossySource(s)
- return {label:'SOURCE',title,detail:join([lossy?'Lossy':'',size(s),knownNumber(s?.channels)?`${s.channels} ch`:'']),tone:lossy?'conversion':isLosslessSource(s)?'good':'neutral'}
+ return {label:'SOURCE',title,detail:join([lossy?'Lossy':isLosslessSource(s)?'Lossless':codec(s)?'Lossless unknown':'',lossy?khz(s?.rate):'',size(s),knownNumber(s?.channels)?`${s.channels} ch`:'']),tone:lossy?'conversion':isLosslessSource(s)?'good':'neutral'}
 }
 export function describeStream(s){
  if(!s)return ''

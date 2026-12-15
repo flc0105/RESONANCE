@@ -5,7 +5,6 @@ import platform
 import re
 import shutil
 import subprocess
-import struct
 from pathlib import Path
 from backend.media.audio_formats import precision
 
@@ -89,19 +88,6 @@ class CoreAudio:
             return [] if array else None
         return list(value)[:size.value // C.sizeof(kind)] if array else value
 
-    def preferred_layout(self, obj):
-        raw = bytes(self.read(obj, 'srnd', C.c_uint8, 'outp', True))
-        stereo = self.read(obj, 'dch2', C.c_uint32, 'outp', True)
-        result = {'stereo': stereo if len(stereo) == 2 else None, 'layout': None}
-        # AudioChannelLayout header followed by AudioChannelDescription entries.
-        if len(raw) >= 12:
-            tag, bitmap, count = struct.unpack_from('=III', raw)
-            if count <= (len(raw)-12)//20:
-                descriptions = [struct.unpack_from('=IIfff',raw,12+i*20) for i in range(count)]
-                result['layout'] = {'tag':tag,'bitmap':bitmap,'descriptions':[
-                    {'label':d[0],'flags':d[1],'coordinates':list(d[2:])} for d in descriptions]}
-        return result
-
     def text(self, obj, selector):
         ref = self.read(obj, selector, C.c_void_p)
         if not ref or not ref.value:
@@ -137,8 +123,7 @@ class CoreAudio:
         if include_stream or diagnostics:
             result.update(physical=stream_format('pft '), virtual=stream_format('sfmt'))
         if diagnostics:
-            result.update(transport=optional(lambda: scalar('tran', C.c_uint32)),
-                          preferred_layout=optional(lambda: self.preferred_layout(obj)))
+            result['transport'] = optional(lambda: scalar('tran', C.c_uint32))
         if include_formats:
             result['formats'] = optional(lambda: [dict(pcm_format(r.format), min_rate=r.rates.minimum, max_rate=r.rates.maximum)
                                  for r in self.read(streams[0], 'pfta', RangedFormat, array=True)], []) if len(streams) == 1 else []

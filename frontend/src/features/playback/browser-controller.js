@@ -4,7 +4,6 @@ import {browserStorage,playbackPersistence} from '../../app/session/session-stat
 import {describeSignalPath,describeSignalToast} from './audio-diagnostics.js'
 import {streamLabel,fileSize} from './stream-quality.js'
 import {classifySpec} from './signal-spec.js'
-import {api} from '../../core/http/api.js'
 
 // Each controller owns its lifecycle, presentation and interaction policy.
 // The Browser execution strategy and store are deliberately left untouched.
@@ -26,11 +25,11 @@ export function createBrowserController(pinia,offline){
   clear(){if(store?._initialized){store.clearSession();store.disposeMode()}else playbackPersistence(browserStorage(),offline?'.offline':'').clear();store?.$reset()},
   refreshPreferences(){return get().loadStreamingSettings()},
   seekInput(value){return get().seek(value)},seekCommit(){},volumeInput(value){return get().setVolume(value)},volumeCommit(){},
-  observeSignalPath(signal){return offline?null:api('/playback/codec-diagnostics','GET',undefined,signal)},
-  signalPath(track,isCurrent,diagnostic){const s=get(),raw=isCurrent?s.resource:null,codecs=diagnostic?.codecs;const resource=raw?{...raw,source:classifySpec(raw.source,codecs),stream:classifySpec(raw.stream,codecs)}:null;return {nodes:describeSignalPath({track:classifySpec(track,codecs),resource,player:s,isCurrent,offline}),qualityPanel:true,transfer:isCurrent?transfer(s.resource):null}},
+  observeSignalPath(){return get().readOutput()},
+  signalPath(track,isCurrent,diagnostic){const s=get(),raw=isCurrent?s.resource:null,codecs=diagnostic?.codecs;const resource=raw?{...raw,source:classifySpec(raw.source,codecs),stream:classifySpec(raw.stream,codecs)}:null;return {nodes:describeSignalPath({track:classifySpec(track,codecs),resource,player:s,isCurrent,offline,output:diagnostic?.snapshot,probe:diagnostic?.probe}),qualityPanel:true,transfer:isCurrent?transfer(s.resource):null}},
   toast(signal){const s=get();return signal?describeSignalToast(s,offline):s.error},
   get presentation(){const s=get();return {preparation:s.preparation,notice:s.resourceError?{message:s.resourceError.message,code:s.resourceError.code}:null}},
-  get output(){const s=get(),label=streamLabel(s.resource?.stream);return {label,status:'',title:'',sidebarTitle:s.preparation||(s.resource?.transport==='temporary'?'Playback Cache':s.resource?.mode==='transcoded'?'Transcoded · Cached':s.resource?.reason||'未播放'),sidebarDetail:label,refreshLabel:'刷新输出设备',refreshPending:s.outputProbePending,refresh:()=>s.refreshOutput()}},
+  get output(){const s=get(),label=streamLabel(s.resource?.stream),disabled=!s.canMeasureOutput();return {label,status:'',title:'',sidebarTitle:s.preparation||(s.resource?.transport==='temporary'?'Playback Cache':s.resource?.mode==='transcoded'?'Transcoded · Cached':s.resource?.reason||'未播放'),sidebarDetail:label,refreshLabel:disabled?'暂停后刷新输出设备':'刷新输出设备',refreshPending:false,refreshDisabled:disabled,refresh:()=>s.refreshOutput()}},
   get qualityControl(){const s=get();return {id:s.qualityId,override:s.qualityOverride,capabilities:{...s.capabilities},streamLabel:streamLabel(s.resource?.stream),streamSize:s.resource?.stream?fileSize(s.resource.stream.size):null,preparation:s.preparation,errorMessage:s.resourceError?.message||'',select:value=>s.setQuality(value)}},
   get fadeControl(){return {enabled:get().fadeEnabled,set:value=>get().setFadeEnabled(value)}}
  }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {nativeSignalPath,nativeOutputLabel,nativeOutputStatus,nativeFidelity,channelLayout} from '../../../frontend/src/features/playback/native-diagnostics.js'
+import {nativeSignalPath,nativeOutputLabel} from '../../../frontend/src/features/playback/native-diagnostics.js'
 const read=p=>readFileSync(new URL('../../../frontend/src/'+p,import.meta.url),'utf8')
 const playerSource=read('features/playback/player.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')
 const contractSource=read('features/playback/playback-contract.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')
@@ -33,8 +33,8 @@ test('configuration success and switch success are separate results; no-device s
 test('native output label uses physical rate rather than AO rate',()=>{
  const rt={hardware:{rate:44100,name:'DAC'},output:{samplerate:96000,format:'s32',channels:'stereo'},exclusive:true}
  assert.equal(nativeOutputLabel(rt),'Native · 44.1 kHz');const steps=nativeSignalPath({codec:'FLAC',bits:24,rate:96000},rt)
- assert.equal(steps.at(-1).title,'DAC');assert.match(steps.at(-1).detail,/44.1 kHz/);assert.equal(steps.at(-1).tone,'conversion')
- assert.equal(nativeOutputStatus({...transparent,sourceSpec:track}),'Bit-perfect');assert.equal(nativeOutputStatus(rt),'Exclusive');assert.equal(nativeOutputStatus(null),'');assert.equal(nativeOutputLabel(null),'Native')
+ assert.equal(steps.at(-1).title,'DAC');assert.match(steps.at(-1).detail,/44.1 kHz/);assert.equal(steps.at(-1).tone,'neutral')
+ assert.match(steps.at(-1).detail,/Nominal/);assert.equal(nativeOutputLabel(null),'Native')
 })
 test('settings owns mode selection; playbar only replaces quality information',()=>{const bar=read('features/playback/components/PlayerBar.vue'),settings=read('features/settings/components/NativePlaybackSettings.vue');assert.doesNotMatch(bar,/setPlaybackTarget/);assert.match(bar,/<QualitySelector v-if="p.qualityControl" compact/);assert.match(bar,/p.output.status/);assert.match(settings,/setPlaybackTarget/);assert.match(settings,/输出设备/);assert.match(settings,/独占模式/)})
 
@@ -78,34 +78,39 @@ const track={codec:'FLAC',lossless:true,bits:24,precision:24,layout:['FL','FR'],
 const pcm={format:'s32',samplerate:96000,channels:'stereo','channel-count':2}
 const physical={pcm:true,bits:32,precision:32,float:false,channels:2,rate:96000}
 const fourcc=value=>[...value].reduce((n,c)=>n*256+c.charCodeAt(0),0)
-const rt={driver:'coreaudio_exclusive',source:pcm,output:pcm,hardware:{name:'DAC',rate:96000,physical,virtual:physical,transport:fourcc('usb '),hog_pid:123},exclusive:true,targetMatch:true,volume:100,mute:false,speed:1,speedCorrection:1}
-const transparent=rt
+const rt={device:'coreaudio/DAC',driver:'coreaudio_exclusive',source:pcm,output:pcm,hardware:{alive:true,name:'DAC',rate:96000,physical,virtual:physical,transport:fourcc('usb '),hog_pid:123},exclusive:true,targetMatch:true,volume:100,mute:false,speed:1,speedCorrection:1}
 const path=(r=rt,t=track)=>nativeSignalPath(t,r)
 const processing=nodes=>nodes.filter(n=>n.label==='PROCESSING')
-test('Native unity gain uses four nodes, consistent compact specs and no redundant driver detail',()=>{
+test('Native format path keeps green observed nodes and always displays actual PCM without certification',()=>{
  const steps=path();assert.deepEqual(steps.map(n=>n.label),['SOURCE','DECODER','NATIVE','OUTPUT']);assert.deepEqual(steps.map(n=>n.tone),Array(4).fill('good'))
- assert.equal(steps[0].title,'FLAC 24/96');assert.equal(steps[1].title,'PCM 32/96');assert.equal(steps[1].detail,'mpv');assert.equal(steps[2].title,'CoreAudio Exclusive');assert.equal(steps[2].detail,'');assert.equal(steps[3].detail,'PCM 32/96 · 2 ch · Bit-perfect')
- const differentContainer=path({...rt,source:{...pcm,format:'float',sample:{bits:32,precision:24,float:true}}});assert.equal(differentContainer[1].title,'PCM Float 32/96');assert.equal(differentContainer[2].detail,'PCM 32/96 · 2 ch');assert.equal(processing(differentContainer).length,0)
+ assert.equal(steps[0].title,'FLAC 24/96');assert.equal(steps[1].title,'PCM Int 32/96');assert.equal(steps[1].detail,'mpv · 2 ch');assert.equal(steps[2].title,'CoreAudio Exclusive');assert.equal(steps[2].detail,'PCM Int 32/96 · 2 ch');assert.equal(steps[3].detail,'PCM Int 32/96 · 2 ch')
+ assert.doesNotMatch(JSON.stringify(steps),/Bit-perfect/)
 })
-test('Native observed gain inserts processing only for nonunity or mute',()=>{
- const adjusted=path({...rt,volume:70});assert.deepEqual(adjusted.map(n=>n.label),['SOURCE','DECODER','PROCESSING','NATIVE','OUTPUT']);assert.equal(adjusted[2].title,'Volume Adjustment');assert.equal(adjusted[2].detail,'≈ -9.3 dB');assert.equal(adjusted[2].icon,'volume');assert.equal(adjusted[2].tone,'conversion');assert.equal(adjusted.at(-1).tone,'conversion');assert.doesNotMatch(adjusted.at(-1).detail,/Bit-perfect/)
- for(const r of [{...rt,volume:0},{...rt,mute:true}])assert.equal(processing(path(r))[0].detail,'Muted')
- assert.equal(processing(path({...rt,volume:null,mute:null})).length,0)
+test('Native software gain and transport are raw details only',()=>{
+ for(const volume of [70,0,100]){
+  const nodes=path({...rt,volume,mute:true,hardware:{...rt.hardware,transport:fourcc('blue')}})
+  assert.equal(processing(nodes).length,0);assert.equal(nodes.at(-1).tone,'good');assert.ok(nodes.at(-1).facts.includes('Player volume: '+volume+'%'));assert.ok(nodes.at(-1).facts.includes('Muted'));assert.ok(nodes.at(-1).facts.includes('Transport: Bluetooth'))
+  assert.doesNotMatch(JSON.stringify(nodes),/Bit-perfect|Lossy|Volume Adjustment/)
+ }
 })
-test('Native conversion nodes distinguish AO and physical changes without treating padding as loss',()=>{
- const converted=path({...rt,output:{...pcm,samplerate:48000,format:'s16',sample:{bits:16,precision:16,float:false}},hardware:{...rt.hardware,rate:48000,physical:{...rt.hardware.physical,bits:24,rate:48000}}})
- assert.deepEqual(processing(converted).map(n=>[n.title,n.detail]),[['Resampling','96 → 48 kHz'],['Bit Depth Reduction','24 → 16 bit']]);assert.equal(converted.at(-1).detail,'PCM 24/48 · 2 ch')
- const hw=path({...rt,hardware:{...rt.hardware,rate:44100,physical:{...rt.hardware.physical,bits:16,precision:16,rate:44100}}});assert.deepEqual(processing(hw).map(n=>n.title),['Resampling','Bit Depth Reduction']);assert.equal(hw.at(-1).detail,'PCM 16/44.1 · 2 ch')
- const channels=path({...rt,output:{...pcm,channels:'mono',layout:[2],'channel-count':1},hardware:{...rt.hardware,physical:{...rt.hardware.physical,channels:1}}});assert.equal(processing(channels)[0].detail,'2 → 1 ch')
+test('Native conversion nodes distinguish both stages, include virtual format and preserve source precision',()=>{
+ const resampled={...pcm,samplerate:48000,format:'s16','channel-count':1}
+ const hal={...physical,bits:16,precision:16,rate:48000,channels:1}
+ const converted=path({...rt,output:resampled,hardware:{...rt.hardware,physical:hal,virtual:hal}})
+ assert.deepEqual(processing(converted).map(n=>[n.title,n.detail]),[['Resampling','96 → 48 kHz'],['Channel Conversion','2 → 1 ch'],['Bit Depth Reduction','24 → 16 bit']]);assert.equal(converted.at(-1).detail,'PCM Int 16/48 · 1 ch')
+ const hw=path({...rt,hardware:{...rt.hardware,virtual:{...physical,rate:44100},physical:{...physical,rate:96000}}})
+ assert.deepEqual(processing(hw).map(n=>n.detail),['96 → 44.1 kHz','44.1 → 96 kHz'])
+ const noVirtual=path({...rt,hardware:{...rt.hardware,virtual:null,physical:{...physical,rate:44100,channels:1}}});assert.deepEqual(processing(noVirtual).map(n=>n.title),['Resampling','Channel Conversion'])
+ const sourceDifference=path({...rt,source:{...pcm,samplerate:44100}});assert.match(processing(sourceDifference)[0].detail,/Source → Decoder/)
 })
-test('Native source lossy is yellow independently of playback, unknown and preview are not confirmed',()=>{
+test('Native source classification is independent of output, preview and unavailable observations',()=>{
  for(const codec of ['AAC','MP3','OPUS','VORBIS','AC3','WMAV2']){
   const t={codec,lossless:false,rate:44100,bitrate:320000,channels:2};const nodes=path(null,t);assert.equal(nodes[0].title,`${codec} 320 kbps`);assert.equal(nodes[0].tone,'conversion');assert.match(nodes[0].detail,/Lossy/);assert.equal(nodes.at(-1).tone,'neutral')
-  const active=path({...rt},t);assert.equal(active[0].tone,'conversion');assert.equal(active.at(-1).tone,'conversion')
+  const active=path(rt,{...t,rate:96000});assert.equal(active[0].tone,'conversion');assert.equal(active.at(-1).tone,'good')
  }
  assert.deepEqual(path(null).map(n=>n.tone),['good','neutral','neutral','neutral']);assert.deepEqual(path(null,null).map(n=>n.tone),Array(4).fill('neutral'))
- assert.equal(path(null,{codec:'UNKNOWN'})[0].tone,'neutral');assert.equal(path({...rt,exclusive:false,driver:'coreaudio'}).at(-1).tone,'neutral')
- assert.equal(path({...rt,source:null,output:null,hardware:null}).at(-1).detail,'')
+ assert.equal(path(null,{codec:'UNKNOWN'})[0].tone,'neutral');assert.equal(path({...rt,exclusive:false,driver:'coreaudio'}).at(-1).tone,'good')
+ const partial=path({...rt,source:null,output:null,hardware:null});assert.equal(partial[1].title,'Format unavailable');assert.equal(partial.at(-1).detail,'Output format unavailable')
  const view=read('features/playback/PlaybackView.vue');assert.match(view,/signalIcons\[step.icon\|\|step.label\]/);assert.doesNotMatch(view,/nativeIcons/)
 })
 test('Native settings use shared rows rather than an inner card',()=>{
@@ -127,30 +132,20 @@ test('a committed active-mode configuration with failed synchronization does not
  assert.equal(await p.toggle(),true);assert.equal(p.lifecycle,'ready');assert.equal(calls.at(-1),'native.toggle')
 })
 
-test('Native fidelity uses raw observations: retain all prior loss and unknown checks',()=>{
- const check=(r=rt,t=track)=>nativeFidelity(t,r)
- assert.equal(check(),true)
- assert.equal(check({...rt,sourceSpec:undefined}, {codec:'FLAC',lossless:true,bits:24,rate:96000,channels:2}),true)
- for(const patch of [{volume:70},{mute:true},{speed:.9},{speedCorrection:1.01},{output:{...pcm,format:'s16'}},{source:{...pcm,format:'s16'}},{output:{...pcm,samplerate:48000}},{output:{...pcm,'channel-count':1}},{output:{...pcm,channels:'FR+FL'}}]){
-  assert.equal(check({...rt,...patch}),false);assert.equal(check({...rt,...patch,exclusive:false}),false)
- }
- assert.equal(check({...rt,hardware:{...rt.hardware,transport:fourcc('blue')}}),false)
- assert.equal(check({...rt,hardware:{...rt.hardware,transport:fourcc('blea')}}),false)
- assert.equal(check({...rt,hardware:{...rt.hardware,physical:{...physical,bits:16,precision:16}}}),false)
- assert.equal(check({...rt,hardware:{...rt.hardware,virtual:{...physical,rate:16000,channels:1,precision:16}}}),false)
- for(const patch of [{exclusive:false},{driver:'coreaudio'},{volume:null},{speedCorrection:null},{targetMatch:null},{source:null},{output:{...pcm,format:'unknown'}},{hardware:{...rt.hardware,virtual:null}},{hardware:{...rt.hardware,physical:null}},{hardware:{...rt.hardware,transport:0}}])assert.equal(check({...rt,...patch}),null)
- assert.equal(check({...rt,output:{...pcm,format:'float'}}),true)
- assert.equal(check({...rt,output:{...pcm,format:'float'}},{...track,bits:32,precision:32}),false)
- assert.equal(check(rt,{...track,codec:'UNKNOWN',lossless:null}),null)
- assert.equal(check(rt,{...track,codec:'MP3',lossless:false}),false)
- assert.equal(check(rt,{...track,codec:'PCM_F32LE',bits:32,precision:24,sample:{float:true}}),null)
- assert.deepEqual(channelLayout('stereo'),channelLayout('fl-fr'))
- assert.notDeepEqual(channelLayout('stereo'),channelLayout('FR+FL'))
- assert.notDeepEqual(channelLayout('5.1'),channelLayout('5.1(side)'))
- assert.equal(channelLayout('2 channels'),null)
- assert.equal(channelLayout('unrecognized'),null)
- assert.equal(path({...rt,output:{...pcm,format:'future-pcm'}}).at(-1).tone,'neutral')
- assert.match(path({...rt,output:{...pcm,format:'future-pcm'}})[2].detail,/future-pcm/)
+test('Native precision compares capacities, not padded width; float-to-int is not certified',()=>{
+ const float={...pcm,format:'float'},floatHal={...physical,float:true,precision:24}
+ const r={...rt,output:float,hardware:{...rt.hardware,virtual:floatHal,physical:floatHal}}
+ assert.equal(processing(path(r)).length,0)
+ assert.deepEqual(processing(path(r,{...track,bits:32,precision:32})).map(n=>n.title),['Precision Reduction'])
+ assert.deepEqual(processing(path(r,{codec:'UNKNOWN',rate:96000,channels:2})).map(n=>n.title),['Sample Format Conversion'])
+ assert.deepEqual(processing(path({...rt,source:float})).map(n=>n.title),['Sample Format Conversion'])
+ const double={...pcm,format:'double'}
+ const narrowed=path({...r,source:double}, {...track,codec:'PCM_F64LE',bits:64,precision:53,sample:{float:true}})
+ assert.ok(processing(narrowed).some(n=>n.title==='Precision Reduction'&&n.detail==='53 → 24 effective bits'))
+ assert.equal(processing(path({...rt,source:{...pcm,format:'s16'},output:pcm})).filter(n=>n.title==='Bit Depth Reduction').length,1)
+ assert.doesNotMatch(JSON.stringify(path({...rt,output:{...pcm,format:'future-pcm'}})),/Bit-perfect/)
+ assert.match(path({...rt,output:{...pcm,format:'future-pcm'}}).find(n=>n.label==='NATIVE').detail,/future-pcm/)
+ const stale=nativeSignalPath(track,rt,{playing:true,stale:true});assert.equal(stale.at(-1).tone,'neutral');assert.match(stale.at(-1).detail,/Stale/)
 })
 test('diagnostic failure is omitted, never sent to command error handling',async()=>{
  const {p,browser,calls}=fixture();p.init();await p.restoreSession()
@@ -159,4 +154,31 @@ test('diagnostic failure is omitted, never sent to command error handling',async
  Object.defineProperty(browser,'output',{get(){throw Error('optional read failed')}})
  assert.deepEqual(p.signalPath().nodes,[]);await p.observeSignalPath();await p.refreshOutput()
  assert.equal(p.error,'');assert.equal(p.toggle(),true);assert.equal(calls.at(-1),'browser.toggle')
+})
+
+test('partial HAL virtual dimensions preserve known endpoint differences without green false positives',()=>{
+ const hw=rt.hardware
+ const missingRate=path({...rt,hardware:{...hw,virtual:{...physical,rate:null},physical:{...physical,rate:44100}}})
+ assert.deepEqual(processing(missingRate).map(n=>n.detail),['96 → 44.1 kHz'])
+ assert.match(processing(missingRate)[0].facts[0],/mpv output → Physical/)
+ const missingPrecision=path({...rt,hardware:{...hw,virtual:{...physical,precision:null},physical:{...physical,bits:16,precision:16}}})
+ assert.deepEqual(processing(missingPrecision).map(n=>n.title),['Bit Depth Reduction'])
+ const missingChannels=path({...rt,hardware:{...hw,virtual:{...physical,channels:null},physical:{...physical,channels:1}}})
+ assert.deepEqual(processing(missingChannels).map(n=>n.title),['Channel Conversion'])
+ const mixed=path({...rt,hardware:{...hw,virtual:{...physical,rate:null,channels:1},physical:{...physical,rate:44100}}})
+ assert.deepEqual(processing(mixed).map(n=>n.detail),['2 → 1 ch','96 → 44.1 kHz','1 → 2 ch'])
+ assert.match(processing(mixed)[2].facts[0],/^Virtual → Physical$/)
+ const incomplete=path({...rt,hardware:{...hw,virtual:{...physical,rate:null}}})
+ assert.equal(incomplete.at(-1).tone,'neutral');assert.match(incomplete.at(-1).detail,/Virtual format incomplete/)
+ assert.equal(path({...rt,driver:null}).find(n=>n.label==='NATIVE').tone,'neutral')
+ assert.equal(path({...rt,source:null}).find(n=>n.label==='NATIVE').tone,'neutral')
+ assert.equal(path({...rt,hardware:{...hw,physical:{...physical,channels:null}}}).at(-1).tone,'neutral')
+})
+test('Native unknown device state, unbound facts and stale observations stay distinct',()=>{
+ const hw=rt.hardware
+ const unknown=path({...rt,hardware:{...hw,alive:null}});assert.equal(unknown.at(-1).title,'DAC');assert.match(unknown.at(-1).detail,/Device status unknown/);assert.equal(unknown.at(-1).tone,'neutral')
+ const unbound=path({...rt,device:null,hardware:{...hw,physical:{...physical,rate:44100}}});assert.equal(processing(unbound).length,0);assert.equal(unbound.at(-1).tone,'neutral');assert.match(unbound.at(-1).detail,/Device binding unknown/)
+ const disconnected=path({...rt,hardware:{alive:false}});assert.equal(disconnected.at(-1).title,'Disconnected');assert.equal(disconnected.at(-1).tone,'neutral')
+ const stale=nativeSignalPath(track,{...rt,hardware:{...hw,physical:{...physical,rate:44100}}},{playing:true,stale:true})
+ assert.equal(stale[0].tone,'good');assert.ok(processing(stale).length);assert.ok(stale.slice(1).every(n=>n.tone==='neutral'&&n.detail.includes('Stale')))
 })

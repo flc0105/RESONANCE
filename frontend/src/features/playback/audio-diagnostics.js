@@ -8,28 +8,9 @@ export async function probeOutput(env=globalThis){
  let context
  try{
   context=new Context()
-  return {sampleRate:positive(context.sampleRate),maxChannels:positive(context.destination?.maxChannelCount),baseLatency:positive(context.baseLatency),outputLatency:positive(context.outputLatency)}
+  return positive(context.sampleRate)?{sampleRate:context.sampleRate}:null
  }catch{return null}
  finally{if(context)try{await context.close()}catch{}}
-}
-
-// One browser-session cache, prepared before playback or explicit refresh.
-// Playback never waits for the context to close.
-export function createOutputDiagnostics(env=globalThis){
- let result=null,fresh=false,attempted=false,generation=0,pending=null
- function invalidate(){generation++;fresh=false}
- env.navigator?.mediaDevices?.addEventListener?.('devicechange',invalidate)
- function prepare(){
-  if(fresh)return null
-  if(!pending){
-   const current=generation
-   pending=probeOutput(env).then(value=>{
-    if(current===generation){result=value;fresh=true;attempted=true}
-   }).finally(()=>{pending=null})
-  }
-  return pending
- }
- return {get result(){return result},get attempted(){return attempted},get refreshPending(){return generation>0&&!fresh},prepare,invalidate}
 }
 
 // Presentation only. Resource mode and measured specs, rather than the
@@ -47,7 +28,7 @@ function conversion(source,stream){
  // Use a specific label only when the other dimensions are known unchanged.
  const complete=codec(a)&&codec(b)&&['bits','rate','channels'].every(k=>knownNumber(a[k])&&knownNumber(b[k]))
  const count=[format,rate,bits,channels].filter(Boolean).length
- const title=complete&&count===1?(format?'Lossless Conversion':rate?'Resampling':bits&&b.bits<a.bits?'Bit Depth Reduction':'Audio Conversion'):'Audio Conversion'
+ const title=complete&&count===1?(format?(b.lossless===true?'Lossless Conversion':'Audio Conversion'):rate?'Resampling':bits&&b.bits<a.bits?'Bit Depth Reduction':'Audio Conversion'):'Audio Conversion'
  return {title,detail:join(detail)}
 }
 function localConversion(x){
@@ -99,17 +80,13 @@ export function describeBrowser(browser,playing,loading=false){
  if(loading||browser.waiting||browser.ready<3)return 'Buffering'
  return playing?'Playing':'Preparing'
 }
-export function describeOutput(probe,streamRate,refreshPending=false,attempted=false){
- const parts=[]
- if(knownNumber(probe?.sampleRate))parts.push(`${refreshPending?'上次首选':'首选'} ${khz(probe.sampleRate)}`)
- else if(attempted&&!refreshPending)parts.push('采样率未知')
- if(refreshPending)parts.push('待刷新')
- else if(knownNumber(probe?.sampleRate)&&knownNumber(streamRate)&&Number(probe.sampleRate)!==Number(streamRate))parts.push('可能重采样')
- return join(parts)
+export function describeOutput(probe,streamRate){
+ if(!knownNumber(probe?.sampleRate))return ''
+ return join([`首选 ${khz(probe.sampleRate)}`,knownNumber(streamRate)&&Number(probe.sampleRate)!==Number(streamRate)?'可能重采样':''])
 }
 // Build the five presentation nodes from one inspected-track context. Never
 // borrow a playing resource or the output state for a different track.
-export function describeSignalPath({track,resource,player,isCurrent,offline}){
+export function describeSignalPath({track,resource,player,isCurrent,offline,output,probe}){
  const x=isCurrent?resource:null,b=player.browser,ss=x?.stream,source=x?.source||track
  const server=x?describeResource(x):describePreparation({isCurrent,offline,track,loading:player.loading,preparation:player.preparation,resourceError:player.resourceError})
  const status=isCurrent&&ss?describeBrowser(b,player.playing,player.loading):'Idle'
@@ -118,6 +95,6 @@ export function describeSignalPath({track,resource,player,isCurrent,offline}){
   server,
   {label:'STREAM',title:describeSpec(ss),detail:describeStream(ss),tone:ss?server.tone:'neutral'},
   {label:'BROWSER',title:isCurrent&&ss?'HTMLAudioElement':'Idle',detail:isCurrent&&ss?status:'',tone:status==='Playback Error'?'error':'neutral'},
-  {label:'OUTPUT',title:isCurrent?b.output:'—',detail:isCurrent?describeOutput(player.outputProbe,ss?.rate,player.outputProbePending,player.outputProbeAttempted):'',tone:'neutral'}
+  {label:'OUTPUT',title:isCurrent?output?.output||'System Default':'—',detail:isCurrent?describeOutput(probe,ss?.rate):'',tone:'neutral'}
  ]
 }

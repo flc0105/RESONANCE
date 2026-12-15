@@ -1,38 +1,29 @@
 import {createPlaybackFade,FADE_MS} from './playback-fade.js'
 import {createResourceLifecycle} from './resource-lifecycle.js'
-import {createOutputDiagnostics} from './audio-diagnostics.js'
+import {probeOutput} from './audio-diagnostics.js'
 import {bindMediaSession,clearMediaSession,browserMediaSnapshot,audioOutput,publishMediaSession} from './browser-media.js'
 
 // Browser execution owns the media element and its lifetime. The view is the
 // reactive playback projection; queue decisions enter only through callbacks.
-export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav=globalThis.navigator,window:win=globalThis.window,outputDiagnostics,now=()=>performance.now()}={}){
+export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav=globalThis.navigator,window:win=globalThis.window,probe=probeOutput,now=()=>performance.now()}={}){
  audio.preload='metadata'
  const fade=createPlaybackFade(audio)
- let view,host,cleanup=[],switching=false,mountRevision=0,outputDetectedRevision=-1
+ let view,host,cleanup=[],switching=false,mountRevision=0,measuring=false,measurementInterrupted=false
  const source=()=>getSource()
- function probeState(){
-   try{return {outputProbe:outputDiagnostics?.result??null,outputProbePending:outputDiagnostics?.refreshPending??false,outputProbeAttempted:outputDiagnostics?.attempted??false}}
-   catch{return {outputProbe:null,outputProbePending:false,outputProbeAttempted:false}}
- }
- function syncOutputProbe(){Object.assign(view,probeState())}
  function updateBrowser(){view.browser=browserMediaSnapshot(audio,view.browser,view.resource)}
- async function detectOutput(){const revision=mountRevision,output=await audioOutput(nav,audio);if(view&&revision===mountRevision)view.browser={...view.browser,...output}}
  function media(){publishMediaSession(nav,view,source())}
- // Start once before playback, or on explicit refresh; no route-driven probe.
- async function observeOutput(refresh=false){
-   const revision=mountRevision
+ async function readOutput(){const revision=mountRevision,output=await audioOutput(nav,audio);return view&&revision===mountRevision?output:null}
+ function canMeasure(){return !!view&&view.browser.paused&&!view.playing&&!view.loading&&audio.paused&&!resourceState.preparing&&!resourceState.wantPlay}
+ // Only the visible Signal Path page can request this one-shot measurement.
+ async function refreshOutput(){
+   if(measuring||!canMeasure())return null
+   measuring=true;measurementInterrupted=false
+   const revision=mountRevision,generation=resourceState.generation,attachment=resourceState.attachment
    try{
-     if(!view)return
-     outputDiagnostics??=createOutputDiagnostics()
-     if(refresh)outputDiagnostics.invalidate()
-     const pending=outputDiagnostics.prepare()
-     syncOutputProbe()
-     if(pending||refresh||outputDetectedRevision!==revision){outputDetectedRevision=revision;void detectOutput().catch(()=>{})}
-     if(pending)await pending
-     if(view&&revision===mountRevision)syncOutputProbe()
-   }catch{/* Diagnostics are optional and never set a playback error. */}
+     const result=await probe()
+     return !measurementInterrupted&&revision===mountRevision&&generation===resourceState.generation&&attachment===resourceState.attachment&&canMeasure()?result:null
+   }finally{measuring=false}
  }
- function refreshOutput(){return observeOutput(true)}
  function pauseForChange(){switching=true;try{audio.pause()}finally{fade.cancel();switching=false}}
  const {state:resourceState,loadResource,release:releaseResource}=createResourceLifecycle({audio,fade,getSource,getView:()=>view,stopListening,updateBrowser,media,resume,onPrefetch:()=>host.onPrefetch()})
  function listeningObservation(){return {position:audio.currentTime,now:now(),rate:audio.playbackRate}}
@@ -53,7 +44,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
  }
  function createSource(factory,sourceView){return factory({getResource:()=>sourceView.resource,prefetchEnabled:()=>sourceView.streamSettings.prefetch,updateBrowser,mediaObservation})}
  function mount(state,callbacks){
-   view=state;host=callbacks;mountRevision++;syncOutputProbe()
+   view=state;host=callbacks;mountRevision++
    const listen=(target,name,fn)=>{target?.addEventListener?.(name,fn);cleanup.push(()=>target?.removeEventListener?.(name,fn))}
    listen(win,'pagehide',()=>{if(!audio.paused&&!audio.seeking)sample();source()?.listening?.pagehide?.();host.onCheckpoint()})
    listen(audio,'timeupdate',()=>{
@@ -95,7 +86,6 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
      updateBrowser()
    })
    for(const event of ['progress','loadeddata','canplay','play','playing','waiting','pause','ended','seeking','seeked','emptied','error'])listen(audio,event,()=>updateBrowser())
-   listen(nav.mediaDevices,'devicechange',()=>{queueMicrotask(()=>{if(view)syncOutputProbe()})})
    bindMediaSession(nav,{resume,pause,next:()=>host.onNext(),prev:()=>host.onPrevious(),seek,get position(){return view.position}})
  }
  function unmount(){
@@ -119,6 +109,7 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
  async function resume(useFade=true,duration=FADE_MS.resume){
    const n=resourceState.generation,attached=resourceState.attachment
    if(!view.current)return
+   if(measuring)measurementInterrupted=true
    if(resourceState.preparing){resourceState.wantPlay=true;return}
    if(!view.resource||audio.error){if(source()?.listening&&!source().listening.snapshot()&&view.duration>0&&view.position>=view.duration)view.position=0;loadResource(view.position,true,useFade);return}
    resourceState.wantPlay=true
@@ -127,7 +118,6 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
    if(audio.ended){if(!source()?.listening?.snapshot())host.onNewListening(view.current);host.onCheckpoint()}
    const smooth=view.fadeEnabled&&useFade
    if(smooth&&audio.paused)fade.setGain(0);else if(!smooth)fade.setGain(1)
-   void observeOutput()
    try{await audio.play();if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision&&resourceState.wantPlay&&smooth)fade.to(1,duration)}catch(e){if(n===resourceState.generation&&attached===resourceState.attachment&&fadeToken===fade.revision){fade.cancel();if(e.name!=='AbortError'){view.loading=false;view.browser.playError=true;view.error='播放未开始，请再次点击播放或检查文件。'}}}
  }
  function pause(useFade=true){
@@ -150,5 +140,5 @@ export function createBrowserPlayback({getSource,audio=new Audio(),navigator:nav
  }
  function toggle(){if(!view.current)return;if(resourceState.preparing){resourceState.wantPlay=!resourceState.wantPlay;return}(audio.paused||view.fadeEnabled&&!resourceState.wantPlay)?resume():pause()}
  function seek(v){if(view.current&&Number.isFinite(Number(v))){fade.cancel();if(view.fadeEnabled&&!resourceState.wantPlay&&!audio.paused)audio.pause();const t=Math.max(0,Math.min(view.duration||0,Number(v)));if(resourceState.preparing||resourceState.pendingSeek!==null)return;if(!view.resource){view.position=t;media();return}try{stopListening();audio.currentTime=t;view.position=t}catch{}}}
- return {createSource,mount,unmount,probeState,syncOutputProbe,updateBrowser,observeOutput,refreshOutput,media,restorePaused,applyVolume,setVolume,setFadeEnabled,playIntent,rewind,cancelFade,finishEnded,settleSwitch,clearResource,loadResource,resume,pause,manualSwitch,toggle,seek,pauseForChange,stopListening,get generation(){return resourceState.generation},get switching(){return switching}}
+ return {createSource,mount,unmount,updateBrowser,readOutput,refreshOutput,canMeasure,media,restorePaused,applyVolume,setVolume,setFadeEnabled,playIntent,rewind,cancelFade,finishEnded,settleSwitch,clearResource,loadResource,resume,pause,manualSwitch,toggle,seek,pauseForChange,stopListening,get generation(){return resourceState.generation},get switching(){return switching}}
 }

@@ -1,102 +1,68 @@
-import {describeSpec,describeSource,isLosslessSource,isLossySource,sourceLossless,sourceSample,sourcePrecision,sampleFormat,codec,khz,join} from './signal-spec.js'
+import {describeSpec,describeSource,sourcePrecision,sourceSample,sampleFormat,khz,join} from './signal-spec.js'
 export function nativeOutputLabel(runtime){return join(['Native',khz(runtime?.hardware?.rate)])}
-export function nativeOutputStatus(runtime){try{if(nativeFidelity(runtime?.sourceSpec,runtime)===true)return 'Bit-perfect'}catch{/* An unavailable diagnostic cannot affect playback. */}return runtime?.exclusive?'Exclusive':''}
-// PCM container width is not the source's effective precision.
+
 const known=n=>Number.isFinite(n)&&n>0
-const compare=(a,b)=>known(a)&&known(b)?a===b:null
-const precision=params=>params?.sample?.precision
-const sameLayout=(a,b)=>Array.isArray(a)&&a.length&&Array.isArray(b)&&b.length?a.length===b.length&&a.every((v,i)=>v===b[i]):null
-const sufficient=(bits,capacity)=>known(bits)&&known(capacity)?capacity>=bits:null
-const tone=checks=>checks.includes(false)?'conversion':checks.every(x=>x===true)?'good':'neutral'
-const pcm=params=>params?.sample?describeSpec({codec:params.sample.float?'PCM Float':'PCM',bits:params.sample.bits,rate:params.samplerate}):join([params?.format,khz(params?.samplerate)])||'—'
 const channels=n=>known(n)?`${n} ch`:''
-const processing=(title,detail,icon='conversion')=>({label:'PROCESSING',title,detail,icon,tone:'conversion'})
-function changes(a,b,bits,capacity){
+const pcm=p=>p?.sample?describeSpec({codec:p.sample.float?'PCM Float':'PCM Int',bits:p.sample.bits,rate:p.rate}):join([p?.format,khz(p?.rate)])||'—'
+const mpvFormat=p=>p?{rate:p.samplerate,channels:p['channel-count'],format:p.format,sample:sampleFormat(p.format)}:null
+const halFormat=p=>p?.pcm?{rate:p.rate,channels:p.channels,sample:typeof p.float==='boolean'&&known(p.bits)?{bits:p.bits,float:p.float,precision:p.precision}:null}:null
+const processing=(title,detail)=>({label:'PROCESSING',title,detail,icon:'conversion',tone:'conversion'})
+const complete=p=>known(p?.rate)&&known(p?.channels)&&known(p?.sample?.precision)
+
+// Compare observed formats and carry the narrowest known precision capacity
+// through wider containers. This describes format capacity, not sample values.
+function changes(a,b,required,location){
  const nodes=[]
- if(compare(a?.samplerate,b?.samplerate)===false)nodes.push(processing('Resampling',`${a.samplerate/1000} → ${khz(b.samplerate)}`))
- if(sufficient(bits,capacity)===false)nodes.push(processing('Bit Depth Reduction',`${bits} → ${capacity} bit`))
- if(compare(a?.['channel-count'],b?.['channel-count'])===false)nodes.push(processing('Channel Conversion',`${a['channel-count']} → ${b['channel-count']} ch`))
- else if(sameLayout(a?.layout,b?.layout)===false)nodes.push(processing('Channel Conversion',`${a.channels} → ${b.channels}`))
- return nodes
+ const add=(title,detail,dimension)=>{const node=processing(title,detail);if(location)node.facts=[location(dimension)];nodes.push(node)}
+ if(!a||!b)return {nodes,required:null}
+ if(known(a.rate)&&known(b.rate)&&a.rate!==b.rate)add('Resampling',`${a.rate/1000} → ${khz(b.rate)}`,'rate')
+ if(known(a.channels)&&known(b.channels)&&a.channels!==b.channels)add('Channel Conversion',`${a.channels} → ${b.channels} ch`,'channels')
+ const x=a.sample,y=b.sample
+ if(!known(x?.precision)||!known(y?.precision))return {nodes,required:null}
+ // Float-to-float capacity is explicit; float-to-integer is a representation
+ // change even when the integer width is large enough for the significand.
+ const bits=known(required)?Math.min(required,x.precision):null
+ const different=x.float!==y.float
+ if(x.float&&y.float&&y.precision<x.precision)add('Precision Reduction',`${x.precision} → ${y.precision} effective bits`,'sample')
+ else if(known(bits)&&bits>y.precision)add(different||x.float?'Precision Reduction':'Bit Depth Reduction',different||x.float?`${bits} → ${y.precision} effective bits`:`${bits} → ${y.precision} bit`,'sample')
+ else if(different&&(x.float||!known(bits)))add('Sample Format Conversion',`${x.float?'Float':'Int'}${x.bits} → ${y.float?'Float':'Int'}${y.bits}`,'sample')
+ else if(!known(bits)&&!different&&!x.float&&y.precision<x.precision)add('Sample Format Conversion',`Int${x.bits} → Int${y.bits} · precision unknown`,'sample')
+ return {nodes,required:known(bits)?Math.min(bits,y.precision):null}
 }
-// mpv's public channel representation; only normalize the common named
-// layouts and explicit standard speaker sequences. Unknown stays unknown.
-const layouts={mono:['FC'],stereo:['FL','FR'],'2.1':['FL','FR','LFE'],'5.1':['FL','FR','FC','LFE','BL','BR'],'5.1(side)':['FL','FR','FC','LFE','SL','SR'],'7.1':['FL','FR','FC','LFE','BL','BR','SL','SR']}
-const speakerIds=new Set('FL FR FC LFE BL BR FLC FRC BC SL SR TC TFL TFC TFR TBL TBC TBR DL DR WL WR SDL SDR LFE2 TSL TSR BFC BFL BFR'.split(' '))
-export function channelLayout(value){
- if(typeof value==='string'&&Object.hasOwn(layouts,value))return layouts[value]
- const ids=Array.isArray(value)?value:typeof value==='string'?value.toUpperCase().split(/[-+]/):[]
- return ids.length&&ids.every(id=>speakerIds.has(id))&&new Set(ids).size===ids.length?ids:null
-}
-function sourceLayout(track,decoded){
- const raw=track?.layout??track?.channel_layout
- if(raw!=null&&raw!=='')return channelLayout(raw)
- // FLAC defines mono/stereo channel assignments. Only use the conventional
- // assignment if the decoder reports it too; never infer arbitrary layouts
- // from channel count alone. This is a host-path inference, not a measurement.
- if(codec(track)==='FLAC'){
-  const conventional=track.channels===1?layouts.mono:track.channels===2?layouts.stereo:null
-  if(sameLayout(conventional,decoded?.layout)===true)return conventional
- }
- return null
-}
-const observed=params=>params?{...params,sample:sampleFormat(params.format),layout:channelLayout(params.channels)}:null
 const fourcc=value=>[...value].reduce((n,c)=>n*256+c.charCodeAt(0),0)
-const lossyTransport=new Set([fourcc('blue'),fourcc('blea')])
-const hostTransport=new Set([fourcc('usb '),fourcc('bltn')])
-function sourceFacts(track,runtime){
+const transportNames=new Map([['usb ','USB'],['blue','Bluetooth'],['blea','Bluetooth LE'],['bltn','Built-in'],['hdmi','HDMI'],['dprt','DisplayPort'],['airp','AirPlay']].map(([key,label])=>[fourcc(key),label]))
+const formatDetail=p=>p?join([pcm(p),channels(p.channels)]):''
+function outputDetails(runtime,out,virtual,physical){
+ const hw=runtime?.hardware
+ const transport=transportNames.get(hw?.transport)||(hw?.transport!=null?'Other':null)
+ return [transport?`Transport: ${transport}`:'',out?`mpv output: ${formatDetail(out)}`:'',virtual?`Virtual: ${formatDetail(virtual)}`:'',physical?`Physical: ${formatDetail(physical)}`:'',known(hw?.rate)?`Nominal: ${khz(hw.rate)}`:'',runtime?.device&&!known(physical?.rate)&&known(hw?.rate)&&known(out?.rate)&&hw.rate!==out.rate?'Possible resampling · nominal rate':'',Number.isFinite(runtime?.volume)?`Player volume: ${runtime.volume}%`:'',runtime?.mute===true?'Muted':''].filter(Boolean)
+}
+export function nativeSignalPath(track,runtime,{playing=!!runtime,stale=false,updating=false}={}){
  const indexed=runtime?.sourceSpec?{...track,...runtime.sourceSpec}:track
- const decoded=observed(runtime?.source)
- return {...indexed,lossless:sourceLossless(indexed),precision:sourcePrecision(indexed),sample:sourceSample(indexed),layout:sourceLayout(indexed,decoded)}
-}
-// Preserve every v334 fidelity check, but run only in presentation. This
-// verdict is never sent back to the playback engine or used to accept output.
-export function nativeFidelity(track,runtime){
- if(!runtime)return null
- track=sourceFacts(track,runtime)
- const hw=runtime.hardware||{},src=observed(runtime.source)||{},out=observed(runtime.output)||{},phys=hw.physical||{},virtual=hw.virtual||{}
- if(track.lossless===false||lossyTransport.has(hw.transport))return false
- const gain=[[runtime.volume,100],[runtime.mute,false],[runtime.speed,1],[runtime.speedCorrection,1]]
- if(gain.some(([v,w])=>v!=null&&v!==w))return false
- const rates=[track.rate,src.samplerate,out.samplerate,hw.rate,phys.rate,virtual.rate]
- const counts=[track.channels,src['channel-count'],out['channel-count'],phys.channels,virtual.channels]
- const ls=[track.layout,src.layout,out.layout],knownLayouts=ls.filter(Boolean)
- const widths=[precision(src),precision(out),phys.precision,virtual.precision]
- if(new Set(rates.filter(known)).size>1||new Set(counts.filter(known)).size>1||knownLayouts.some(v=>sameLayout(v,knownLayouts[0])===false))return false
- if(track.lossless===true&&known(track.precision)&&widths.some(v=>known(v)&&v<track.precision))return false
- if(runtime.driver!=='coreaudio_exclusive'||!runtime.exclusive||runtime.targetMatch!==true||!phys.pcm||!virtual.pcm||!hostTransport.has(hw.transport))return null
- if(track.lossless!==true||!known(track.precision)||![...rates,...counts,...widths].every(known)||ls.some((v,i)=>!v||v.length!==counts[i])||gain.some(([v])=>v==null))return null
- if(track.sample?.float&&[src.sample,out.sample,virtual,phys].some(f=>f?.float!==true))return null
- return true
-}
-export function nativeSignalPath(track,runtime){
- const fidelity=nativeFidelity(track,runtime)
- track=sourceFacts(track,runtime)
- const decoded=observed(runtime?.source),out=observed(runtime?.output),hw=runtime?.hardware,phys=hw?.physical
- const driver=runtime?.driver==='coreaudio_exclusive'?'CoreAudio Exclusive':runtime?.driver==='coreaudio'?'CoreAudio Shared':runtime?.driver||'Idle'
- const lossy=isLossySource(track),lossless=isLosslessSource(track),confirmed=fidelity===true&&!lossy
- const decoderTone=confirmed?'good':tone([compare(track?.rate,decoded?.samplerate),compare(track?.channels,decoded?.['channel-count']),sameLayout(track?.layout,decoded?.layout),lossless?sufficient(track?.precision,precision(decoded)):null])
- const outputPrecision=lossless?track?.precision:precision(decoded)
- const nativeTone=confirmed?'good':tone([compare(decoded?.samplerate,out?.samplerate),compare(decoded?.['channel-count'],out?.['channel-count']),sameLayout(decoded?.layout,out?.layout),sufficient(outputPrecision,precision(out))])
- const source=describeSource(track)
- const nodes=[source,{label:'DECODER',title:decoded?pcm(decoded):runtime?'—':'Idle',detail:runtime?'mpv':'',tone:decoderTone}]
- // Only observed mpv gain is evidence; no slider percentage or unity-gain node.
- if(runtime?.mute===true||runtime?.volume===0)nodes.push(processing('Volume Adjustment','Muted','volume'))
- else if(known(runtime?.volume)&&runtime.volume!==100)nodes.push(processing('Volume Adjustment',`≈ ${(60*Math.log10(runtime.volume/100)).toFixed(1)} dB`,'volume'))
- if(decoded&&out)nodes.push(...changes(decoded,out,outputPrecision,precision(out)))
- const sameFormat=decoded&&out&&decoded.sample?.bits===out.sample?.bits&&decoded.sample?.float===out.sample?.float&&compare(decoded.samplerate,out.samplerate)===true&&compare(decoded['channel-count'],out['channel-count'])===true&&sameLayout(decoded.layout,out.layout)===true
- const outDetail=out&&(!sameFormat||nativeTone!=='good')?join([pcm(out),channels(out['channel-count'])]):''
- nodes.push({label:'NATIVE',title:driver,detail:outDetail,tone:nativeTone})
- const hardwareRate=known(phys?.rate)?phys.rate:hw?.rate
- const hardwareSpec=phys?.pcm?describeSpec({codec:phys.float?'PCM Float':'PCM',bits:phys.bits,rate:phys.rate}):khz(hardwareRate)
- if(out&&phys?.pcm){
-  const physical={samplerate:phys.rate,'channel-count':phys.channels}
-  const bits=known(outputPrecision)&&known(precision(out))?Math.min(outputPrecision,precision(out)):undefined
-  nodes.push(...changes(out,physical,bits,phys.precision))
- }
- const converted=nodes.some(n=>n.tone==='conversion'&&n.label!=='SOURCE')
- nodes.push({label:'OUTPUT',title:hw?.name||'—',detail:join([hardwareSpec==='—'?'':hardwareSpec,channels(phys?.channels),phys?.pcm&&!known(phys.rate)&&known(hw?.rate)?`Nominal ${khz(hw.rate)}`:'',confirmed&&!converted?'Bit-perfect':'']),tone:lossy||converted||fidelity===false?'conversion':confirmed?'good':'neutral'})
- // A preview track has no running output; do not propagate its source verdict.
- if(!runtime)nodes.at(-1).tone='neutral'
- return nodes
+ const source=describeSource(indexed),decoded=mpvFormat(runtime?.source),out=mpvFormat(runtime?.output),hw=runtime?.hardware,physical=halFormat(hw?.physical),virtual=halFormat(hw?.virtual)
+ const idle=!playing?'Idle':updating?'Updating':'Format unavailable'
+ const driver=runtime?.driver==='coreaudio_exclusive'?'CoreAudio Exclusive':runtime?.driver==='coreaudio'?'CoreAudio Shared':runtime?.driver||(!playing?'Idle':updating?'Updating':'Driver unknown')
+ const srcBits=sourcePrecision(indexed),srcSample=sourceSample(indexed)
+ const srcFormat={rate:indexed?.rate,channels:indexed?.channels,sample:known(srcBits)&&srcSample?{...srcSample,bits:indexed.bits,precision:srcBits}:null}
+ const sourceChange=decoded?changes(srcFormat,decoded,srcBits):{nodes:[],required:null}
+ const player=changes(decoded,out,sourceChange.required)
+ // Only compare mpv and HAL when IPC confirmed the selected device. For a
+ // partial virtual format, compare known endpoints per dimension, not per object.
+ const bound=!!runtime?.device,alive=hw?.alive===true||hw?.alive===1,disconnected=hw?.alive===false||hw?.alive===0
+ const bridge=virtual&&out?{rate:known(virtual.rate)?virtual.rate:out.rate,channels:known(virtual.channels)?virtual.channels:out.channels,sample:known(virtual.sample?.precision)?virtual.sample:out.sample}:virtual
+ const systemA=bound&&!disconnected?changes(out,virtual||physical,player.required,()=>virtual?'mpv output → Virtual':'mpv output → Physical · virtual unavailable'):{nodes:[],required:null}
+ const systemB=bound&&!disconnected&&virtual?changes(bridge,physical,known(virtual.sample?.precision)?systemA.required:player.required,dimension=>known(dimension==='sample'?virtual.sample?.precision:virtual[dimension])?'Virtual → Physical':'mpv output → Physical · intermediate field unavailable'):{nodes:[]}
+ const bridgeIncomplete=!complete(virtual)
+ const first=[...sourceChange.nodes.map(n=>({...n,detail:join([n.detail,'Source → Decoder'])})),...player.nodes]
+ const system=[...systemA.nodes,...systemB.nodes]
+ const stageTone=(ready,nodes)=>!stale&&nodes.length?'conversion':!stale&&ready?'good':'neutral'
+ const hardwareSpec=physical?formatDetail(physical):hw?.physical&&!hw.physical.pcm?'Non-PCM':hw?join([known(hw.rate)?`Nominal ${khz(hw.rate)}`:'','Output format unavailable']):playing&&!updating?'Output format unavailable':''
+ const nodes=[source,
+  {label:'DECODER',title:decoded?pcm(decoded):idle,detail:decoded?join(['mpv',channels(decoded.channels)]):'',tone:stageTone(complete(decoded)&&complete(srcFormat),sourceChange.nodes)},
+  ...first,
+  {label:'NATIVE',title:driver,detail:formatDetail(out),tone:stageTone(!!runtime?.driver&&complete(decoded)&&complete(out),player.nodes)},
+  ...system,
+  {label:'OUTPUT',title:disconnected?'Disconnected':hw?.name||(!playing?'Idle':updating?'Updating':'—'),detail:join([hardwareSpec,hw&&hw.alive==null?'Device status unknown':'',hw&&!bound?'Device binding unknown':'',hw&&!disconnected&&bridgeIncomplete?(virtual?'Virtual format incomplete':'Virtual format unavailable'):'',physical&&!complete(physical)?'Physical format incomplete':'']),tone:stageTone(bound&&alive&&!!runtime?.driver&&complete(decoded)&&complete(out)&&complete(virtual)&&complete(physical),system),facts:outputDetails(runtime,out,virtual,physical)}]
+ // Stale applies to the whole runtime observation, not the static SOURCE.
+ return stale?nodes.map((node,i)=>i?{...node,tone:'neutral',detail:join([node.detail,'Stale'])}:node):nodes
 }

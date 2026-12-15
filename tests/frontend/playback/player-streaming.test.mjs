@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import * as quality from '../../../frontend/src/features/playback/stream-quality.js'
-import {createOutputDiagnostics,describeSignalPath} from '../../../frontend/src/features/playback/audio-diagnostics.js'
+import {probeOutput,describeSignalPath} from '../../../frontend/src/features/playback/audio-diagnostics.js'
 import {FADE_MS} from '../../../frontend/src/features/playback/playback-fade.js'
 import {ListeningSession} from '../../../frontend/src/features/playback/listening.js'
 import {playbackPersistence} from '../../../frontend/src/app/session/session-state.js'
@@ -29,7 +29,7 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
  const audio=new FakeAudio()
- const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now,outputDiagnostics:createOutputDiagnostics({navigator:nav,AudioContext:outputContext?.(outputEvents)})}))
+ const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now,probe:()=>probeOutput({AudioContext:outputContext?.(outputEvents)})}))
  const p=usePlayer();p.init();return {advance(seconds,mediaSeconds=seconds){now+=seconds*1000;audio.currentTime+=mediaSeconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;const next=usePlayer();next.init();return next}}
 }
 const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
@@ -79,41 +79,52 @@ test('late original resource description cannot overwrite the temporary cached U
  const {p,audio,gates,fallbacks}=setup({temp:true});let resolve;gates.set('a:original',new Promise(r=>resolve=r));p.playList([a]);await tick();fallbacks[0].fn('blob:temporary');await tick();resolve();await tick();assert.equal(p.resource.url,'blob:temporary');assert.equal(p.resource.transport,'temporary');assert.equal(p.resource.key,undefined);assert.equal(audio.src,'blob:temporary');p.disposeMode()
 })
 
-test('preferred sample rate is observed before first playback; reuse on next, seek and remount',async()=>{
+test('Web never probes automatically; only explicit paused measurements construct a context',async()=>{
  const {p,devices,outputEvents,remount}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=48000}async close(){events.push(['close'])}}})
- p.playList([a,b]);await tick();assert.deepEqual(outputEvents.map(e=>e[0]),['construct','close','play']);assert.equal(p.outputProbe.sampleRate,48000)
- await p.observeOutput();assert.equal(p.outputProbe.sampleRate,48000);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
- p.pause();await p.resume();p.next();await tick();p.seek(12);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
- devices.dispatchEvent(new Event('devicechange'));await tick();assert.equal(p.outputProbePending,true)
- p.pause();await p.resume();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2)
- await p.refreshOutput();assert.equal(p.outputProbe.sampleRate,48000);assert.equal(p.outputProbePending,false);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3)
- p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,3);next.disposeMode()
+ p.playList([a,b]);await tick();assert.deepEqual(outputEvents.map(e=>e[0]),['play']);assert.equal(await p.refreshOutput(),null)
+ p.pause();assert.deepEqual(await p.refreshOutput(),{sampleRate:48000});assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ await p.resume();p.next();await tick();p.seek(12);devices.dispatchEvent(new Event('devicechange'));await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ p.pause();assert.deepEqual(await p.refreshOutput(),{sampleRate:48000});assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);assert.equal(p.outputProbe,undefined)
+ p.disposeMode();const next=remount(false);next.playList([a]);await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);next.disposeMode()
 })
-test('pending diagnostic close never blocks play, pause, resume, seek, next or reset',async()=>{
+test('pending manual diagnostic never blocks play, pause, resume, seek, next or reset',async()=>{
  let release;const gate=new Promise(r=>release=r)
- const {p,audio,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=44100}async close(){await gate;events.push(['close'])}}})
- const probe=p.observeOutput();p.playList([a,b]);await tick();assert.equal(audio.paused,false)
+ const {p,audio}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=44100}async close(){await gate;events.push(['close'])}}})
+ const probe=p.refreshOutput();p.playList([a,b]);await tick();assert.equal(audio.paused,false)
  p.pause();assert.equal(audio.paused,true);await p.resume();assert.equal(audio.paused,false)
  p.select(1);await tick();assert.equal(audio.paused,false);assert.equal(p.current.id,'b');p.seek(10);assert.equal(p.position,10)
- p.pause();release();await probe;assert.equal(audio.paused,true);assert.equal(p.outputProbe.sampleRate,44100)
- p.reset();assert.equal(audio.paused,true);p.disposeMode()
+ release();assert.equal(await probe,null);p.reset();assert.equal(audio.paused,true);p.disposeMode()
 })
-test('quality change during diagnostic probe does not wait for it',async()=>{
+test('manual output measurement is single-flight and discards a result interrupted by rapid resume/pause',async()=>{
+ let finish;const gate=new Promise(r=>finish=r)
+ const {p,outputEvents,remount}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=96000}async close(){await gate;events.push(['close'])}}})
+ p.playList([a]);await tick();p.pause();assert.equal(p.canMeasureOutput(),true)
+ const probe=p.refreshOutput();assert.equal(await p.refreshOutput(),null)
+ await p.resume();p.pause();assert.equal(p.canMeasureOutput(),true)
+ p.disposeMode();const next=remount(false);assert.equal(await next.refreshOutput(),null)
+ assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ finish();assert.equal(await probe,null);assert.deepEqual(await next.refreshOutput(),{sampleRate:96000});assert.equal(outputEvents.filter(e=>e[0]==='construct').length,2);next.disposeMode()
+})
+test('manual probe interrupted by a resume and pause on the same resource is discarded',async()=>{
+ let finish;const gate=new Promise(r=>finish=r)
+ const {p,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=48000}async close(){await gate}}})
+ p.playList([a]);await tick();p.pause();const pending=p.refreshOutput();await p.resume();p.pause();finish();assert.equal(await pending,null);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1);p.disposeMode()
+})
+test('quality change during paused manual probe does not wait for it',async()=>{
  let finish;const gate=new Promise(r=>finish=r)
  const {p,audio,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=96000}async close(){await gate;events.push(['close'])}}})
- p.playList([a]);await tick();const probe=p.observeOutput();await p.setQuality('aac256');await tick();assert.equal(audio.paused,false);assert.equal(p.resource.quality,'aac256');assert.match(outputEvents.at(-1)[1],/aac256/);finish();await probe;p.disposeMode()
+ p.playList([a]);await tick();p.pause();const probe=p.refreshOutput();await p.setQuality('aac256');await p.resume();await tick();assert.equal(audio.paused,false);assert.equal(p.resource.quality,'aac256');assert.match(outputEvents.at(-1)[1],/aac256/);finish();assert.equal(await probe,null);p.disposeMode()
 })
-test('temporary resource replacement does not wait for pending diagnostic probe',async()=>{
+test('temporary resource replacement does not wait for pending manual probe',async()=>{
  let finish;const gate=new Promise(r=>finish=r)
  const {p,audio,fallbacks,outputEvents}=setup({temp:true,outputContext:events=>class{constructor(){events.push(['construct']);this.sampleRate=48000}async close(){await gate;events.push(['close'])}}})
- p.playList([a]);await tick();const probe=p.observeOutput();assert.equal(fallbacks.length,1);fallbacks[0].fn('blob:temporary');await tick();assert.equal(audio.paused,false);assert.deepEqual(outputEvents.at(-1),['play','blob:temporary']);finish();await probe;p.disposeMode()
+ const probe=p.refreshOutput();p.playList([a]);await tick();assert.equal(fallbacks.length,1);fallbacks[0].fn('blob:temporary');await tick();assert.equal(audio.paused,false);assert.deepEqual(outputEvents.at(-1),['play','blob:temporary']);finish();assert.equal(await probe,null);p.disposeMode()
 })
-test('probe construction failure never blocks media and is not retried on ordinary next track',async()=>{
+test('probe construction failure never blocks media and ordinary next does not retry',async()=>{
  const {p,outputEvents}=setup({outputContext:events=>class{constructor(){events.push(['construct']);throw Error('no Web Audio')}}})
- p.playList([a,b]);await tick();assert.equal(p.playing,true);assert.equal(p.outputProbe,null);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
- await p.observeOutput();p.next();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1);assert.equal(p.current.id,'b');assert.equal(p.playing,true);p.disposeMode()
+ assert.equal(await p.refreshOutput(),null);p.playList([a,b]);await tick();assert.equal(p.playing,true);assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1)
+ assert.equal(await p.refreshOutput(),null);p.next();await tick();assert.equal(outputEvents.filter(e=>e[0]==='construct').length,1);assert.equal(p.current.id,'b');assert.equal(p.playing,true);p.disposeMode()
 })
-
 test('row, queue and reload preserve the same listening UUID, explicit new queue and completed replay create new UUIDs',async()=>{
  const storage=new Map(),one=setup({stored:storage});one.p.restoreSession();one.p.playList([a,b]);await tick();one.advance(20);one.p.pause();await tick()
  const first=one.requests.find(r=>r.path==='/play-events').body;assert.equal(first.segments[0].seconds,20)
@@ -223,10 +234,9 @@ test('rolling shuffle manual next and tail survive a pending refill and are not 
 // Real store events feed the Signal Path without changing playback actions.
 test('Signal Path follows actual media events, output probing and resource failures',async()=>{
  const {p,audio,gates}=setup({outputContext:()=>class{sampleRate=44100;async close(){}}})
- const nodes=()=>describeSignalPath({track:p.current,resource:p.resource,player:p,isCurrent:true,offline:false})
- assert.equal(p.outputProbeAttempted,false)
- p.playList([a]);await tick();assert.equal(nodes()[3].detail,'Playing');assert.equal(p.outputProbeAttempted,true);await p.observeOutput();assert.equal(p.outputProbeAttempted,true)
- assert.equal(nodes()[4].detail,'首选 44.1 kHz')
+ let probe=null;const nodes=()=>describeSignalPath({track:p.current,resource:p.resource,player:p,isCurrent:true,offline:false,probe})
+ p.playList([a]);await tick();assert.equal(nodes()[3].detail,'Playing');assert.equal(nodes()[4].detail,'');assert.equal(await p.refreshOutput(),null)
+ p.pause();probe=await p.refreshOutput();assert.equal(nodes()[4].detail,'首选 44.1 kHz');await p.resume()
  audio.readyState=2;audio.dispatchEvent(new Event('waiting'));assert.equal(nodes()[3].detail,'Buffering')
  audio.readyState=4;audio.dispatchEvent(new Event('canplay'));assert.equal(nodes()[3].detail,'Buffering')
  audio.dispatchEvent(new Event('playing'));assert.equal(nodes()[3].detail,'Playing')
@@ -256,10 +266,10 @@ test('subthreshold session buffer restores across page reload without sending a 
 test('pending browser output detection cannot overwrite the next mode projection',async()=>{
  const ctx=setup({offline:true}),{p,devices}=ctx
  let release;devices.enumerateDevices=()=>new Promise(r=>release=r)
- p.refreshOutput();assert.equal(typeof release,'function');p.disposeMode()
+ const old=p.readOutput();assert.equal(typeof release,'function');p.disposeMode()
  devices.enumerateDevices=async()=>[{kind:'audiooutput',deviceId:'default',label:'New output'}]
- const next=ctx.remount(false);next.refreshOutput();await tick();assert.equal(next.browser.output,'New output')
- release([{kind:'audiooutput',deviceId:'default',label:'Old output'}]);await tick();assert.equal(next.browser.output,'New output');next.disposeMode()
+ const next=ctx.remount(false);assert.equal((await next.readOutput()).output,'New output')
+ release([{kind:'audiooutput',deviceId:'default',label:'Old output'}]);assert.equal(await old,null);assert.equal(next.browser.output,undefined);assert.equal((await next.readOutput()).output,'New output');next.disposeMode()
 })
 
 

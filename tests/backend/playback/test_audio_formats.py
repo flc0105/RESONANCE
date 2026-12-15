@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from pathlib import Path
 from unittest.mock import patch
 
@@ -94,6 +96,31 @@ class AudioFormats(unittest.TestCase):
             self.assertEqual(_codec_table('other-ffprobe'),{})
             self.assertEqual(len(calls),3)
 
+    def test_cold_diagnostic_query_does_not_block_transcode_or_overwrite_success(self):
+        _capability_query.cache_clear()
+        self.addCleanup(_capability_query.cache_clear)
+        started, release = Event(), Event()
+        header = ' ..A... = Audio codec\n ....L. = Lossy compression\n .....S = Lossless compression\n'
+        table = header + ' DEA..S flac FLAC\n'
+        def query(exe, option):
+            if not started.is_set():
+                started.set()
+                release.wait(5)
+                return ''
+            return table
+        with patch('backend.media.audio_formats._capability_output',side_effect=query):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first=pool.submit(_codec_table,'concurrent-ffprobe')
+                try:
+                    self.assertTrue(started.wait(2))
+                    second=pool.submit(_codec_table,'concurrent-ffprobe')
+                    good=second.result(timeout=2)
+                    self.assertIs(good['flac']['lossless'],True)
+                finally:
+                    release.set()
+                self.assertEqual(first.result(timeout=2),good)
+                self.assertEqual(_codec_table('concurrent-ffprobe'),good)
+
     def test_raw_probe_retries_without_querying_capabilities(self):
         _probe_audio.cache_clear();self.addCleanup(_probe_audio.cache_clear)
         with tempfile.TemporaryDirectory() as tmp:
@@ -124,13 +151,11 @@ class AudioFormats(unittest.TestCase):
             if selector=='uid ':return 'test-device'
             raise OSError('optional name unavailable')
         core.text=text
-        def fail(obj):raise OSError('layout unavailable')
-        core.preferred_layout=fail
         base=core.state('coreaudio/test-device')
         self.assertNotIn('preferred_layout',base);self.assertNotIn('physical',base);self.assertNotIn('transport',base)
         state=core.state('coreaudio/test-device',include_formats=True,diagnostics=True)
         self.assertEqual((state['alive'],state['hog_pid']),(1,123))
-        self.assertIsNone(state['physical']);self.assertIsNone(state['virtual']);self.assertIsNone(state['preferred_layout']);self.assertEqual(state['formats'],[])
+        self.assertIsNone(state['physical']);self.assertIsNone(state['virtual']);self.assertNotIn('preferred_layout',state);self.assertEqual(state['formats'],[])
 
     def test_measured_xm4_candidates_without_device_identity(self):
         candidates=[fmt(16000,16,1),fmt(44100,32,2,True)]

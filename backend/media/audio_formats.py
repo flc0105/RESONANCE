@@ -55,8 +55,14 @@ class _CapabilityQuery:
         with self.lock:
             if self.value is not None and (self.retry_at is None or time.monotonic() < self.retry_at):
                 return self.value
-            self.value = parse(_capability_output(self.exe, self.option))
-            self.retry_at = None if valid(self.value) else time.monotonic() + _CAPABILITY_RETRY_SECONDS
+        # A cold diagnostic query must not hold the shared lock while FFprobe
+        # runs: a simultaneous transcode can query independently.
+        value = parse(_capability_output(self.exe, self.option))
+        with self.lock:
+            if self.value is not None and self.retry_at is None:
+                return self.value
+            self.value = value
+            self.retry_at = None if valid(value) else time.monotonic() + _CAPABILITY_RETRY_SECONDS
             if self.retry_at is not None:
                 logging.getLogger(__name__).warning('FFprobe returned no recognized capability table: %s', self.option)
             return self.value

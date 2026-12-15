@@ -17,13 +17,13 @@ function newListening(track,id,saved){source?.listening?.select(track,id,saved)}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const useBrowserPlayer=defineStore('browser-player',{
- state:()=>({...queueState(),playing:false,position:0,duration:0,volume:1,fadeEnabled:false,error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,...engine().probeState(),browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:'',output:'System Default',deviceKnown:false}}),
+ state:()=>({...queueState(),playing:false,position:0,duration:0,volume:1,fadeEnabled:false,error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,browser:{ready:0,network:0,buffered:0,paused:true,ended:false,started:false,waiting:false,playError:false,support:''}}),
  getters:{current:currentTrack,upNextIndices,upNext:upNextTracks,queuePosition,queueView,qualityId:s=>source?source.qualityId(s):networkQuality(s)},
  actions:{
  init(){
    if(this._initialized)return
    this._initialized=true
-   source=playback.createSource(createPlaybackSource,this)
+   source=engine().createSource(createPlaybackSource,this)
    persistence=playbackPersistence(browserStorage(),source.persistenceSuffix||'')
    const store=this
    const listen=(target,name,fn)=>{
@@ -97,8 +97,9 @@ export const useBrowserPlayer=defineStore('browser-player',{
  shuffleCandidate(){return shuffleCandidate(this)},
  async loadStreamingSettings(){const provider=source;if(!provider?.settings)return;try{const prev=this.qualityId;const data=await provider.settings();if(source!==provider)return;this.streamSettings=data.settings;this.capabilities={ffmpeg:data.ffmpeg,ffprobe:data.ffprobe};if(this.current&&prev!==this.qualityId)this.loadResource(this.position,playback.playIntent());else this.schedulePrefetch()}catch{}},
  updateBrowser(){playback.updateBrowser()},
- observeOutput(){return playback.observeOutput()},
+ readOutput(){return playback.readOutput()},
  refreshOutput(){return playback.refreshOutput()},
+ canMeasureOutput(){return playback?.canMeasure()??false},
  async setQuality(value){const previous=this.qualityId;if(!source?.changeQuality?.(this,value)||previous===this.qualityId)return;if(this.current){const at=this.position,play=playback.playIntent(true);await this.loadResource(at,play)}else this.schedulePrefetch()},
  select(i,structural=false,fadeIn=true){
    if(i<0||i>=this.queue.length)return

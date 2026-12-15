@@ -2,7 +2,7 @@ import test from 'node:test'
 import {describeSpec,describeStream,classifySpec} from '../../../frontend/src/features/playback/signal-spec.js'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {probeOutput,createOutputDiagnostics,describeBrowser,describeOutput,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../../../frontend/src/features/playback/audio-diagnostics.js'
+import {probeOutput,describeBrowser,describeOutput,describeResource,describePreparation,describeSignalPath,describeSignalToast} from '../../../frontend/src/features/playback/audio-diagnostics.js'
 
 function fixture(rates=[96000,44100,48000]){
  const env=new EventTarget(),devices=new EventTarget(),created=[]
@@ -18,7 +18,7 @@ function fixture(rates=[96000,44100,48000]){
 const tick=()=>new Promise(r=>setTimeout(r,0))
 test('default device probe reads native preferences and releases its context',async()=>{
  const {env,created}=fixture();const a=await probeOutput(env),b=await probeOutput(env)
- assert.deepEqual(a,{sampleRate:96000,maxChannels:2,baseLatency:256/96000,outputLatency:null})
+ assert.deepEqual(a,{sampleRate:96000})
  assert.equal(b.sampleRate,44100);assert.ok(created.every(c=>c.closed))
  assert.equal(describeOutput(b,88200), '首选 44.1 kHz · 可能重采样')
  assert.equal(describeOutput(b,44100), '首选 44.1 kHz')
@@ -29,30 +29,14 @@ test('unsupported and failing Web Audio remain unknown; WebKit fallback works',a
  assert.equal(await probeOutput({AudioContext:class{constructor(){throw Error('unavailable')}}}),null)
  let closed=false
  const result=await probeOutput({webkitAudioContext:class{sampleRate=48000;destination={maxChannelCount:0};baseLatency=NaN;outputLatency=.01;async close(){closed=true}}})
- assert.deepEqual(result,{sampleRate:48000,maxChannels:null,baseLatency:null,outputLatency:.01});assert.ok(closed)
+ assert.deepEqual(result,{sampleRate:48000});assert.ok(closed)
  assert.equal(describeOutput(result,48000), '首选 48 kHz')
- assert.equal(describeOutput(null,88200,false,true),'采样率未知')
+ assert.equal(describeOutput(null,88200),'')
 })
-test('cache is passive until playback startup; device changes only invalidate',async()=>{
- const {env,devices,created}=fixture(),cache=createOutputDiagnostics(env)
- assert.equal(cache.result,null);assert.equal(cache.attempted,false);env.dispatchEvent(new Event('focus'));devices.dispatchEvent(new Event('devicechange'));cache.invalidate();await tick();assert.equal(created.length,0)
- await cache.prepare();assert.equal(cache.attempted,true);assert.equal(cache.result.sampleRate,96000);assert.ok(created[0].closed)
- assert.equal(cache.prepare(),null);env.dispatchEvent(new Event('focus'));assert.equal(cache.prepare(),null);assert.equal(created.length,1)
- devices.dispatchEvent(new Event('devicechange'));assert.equal(cache.result.sampleRate,96000);assert.equal(cache.refreshPending,true);assert.equal(describeOutput(cache.result,44100,true,true),'上次首选 96 kHz · 待刷新');await tick();assert.equal(created.length,1)
- await cache.prepare();assert.equal(cache.result.sampleRate,44100);cache.invalidate();assert.equal(cache.result.sampleRate,44100);assert.equal(cache.refreshPending,true);await cache.prepare();assert.equal(cache.result.sampleRate,48000);assert.equal(cache.refreshPending,false)
- assert.ok(created.every(c=>c.closed));assert.equal(created.length,3)
-})
-test('in-flight probe is shared and invalidated device results are discarded',async()=>{
- let finish;const gate=new Promise(r=>finish=r);let count=0
- const env=new EventTarget(),devices=new EventTarget();env.navigator={mediaDevices:devices}
- env.AudioContext=class{constructor(){this.sampleRate=++count*44100}close(){return count===1?gate:Promise.resolve()}}
- const cache=createOutputDiagnostics(env),first=cache.prepare(),second=cache.prepare();assert.equal(first,second);assert.equal(count,1)
- devices.dispatchEvent(new Event('devicechange'));finish();await first;assert.equal(cache.result,null);assert.equal(count,1)
- await cache.prepare();assert.equal(cache.result.sampleRate,88200);assert.equal(cache.prepare(),null)
-})
-test('unsupported or failing probes are cached until invalidated',async()=>{
- let attempts=0;const cache=createOutputDiagnostics({AudioContext:class{constructor(){attempts++;throw Error('no device')}}})
- await cache.prepare();assert.equal(cache.result,null);assert.equal(cache.attempted,true);assert.equal(cache.prepare(),null);assert.equal(attempts,1);cache.invalidate();await cache.prepare();assert.equal(attempts,2)
+test('each explicit measurement constructs and closes one context without retaining values',async()=>{
+ const {env,devices,created}=fixture();devices.dispatchEvent(new Event('devicechange'));await tick();assert.equal(created.length,0)
+ assert.equal((await probeOutput(env)).sampleRate,96000);assert.equal((await probeOutput(env)).sampleRate,44100)
+ assert.ok(created.every(c=>c.closed));assert.equal(created.length,2)
 })
 test('browser display distinguishes genuine pause, readiness, buffering, finish and errors',()=>{
  const b={ready:4,paused:false,started:true,ended:false,playError:false}
@@ -86,6 +70,7 @@ test('all four direct-play reasons share one label, retain HTTP Range and green'
 test('conversion names follow measured differences, not requested profile or reason',()=>{
  for(const [source,stream,title,detail] of [
   [{...flac,codec:'ALAC',lossless:true},flac,'Lossless Conversion','ALAC → FLAC'],
+  [{...flac,codec:'ALAC',lossless:true},{...flac,lossless:null},'Audio Conversion','ALAC → FLAC'],
   [flac,{...flac,rate:48000},'Resampling','96 → 48 kHz'],
   [flac,{...flac,bits:16},'Bit Depth Reduction','24 → 16 bit'],
   [flac,{...flac,bits:16,rate:44100},'Audio Conversion','24/96 → 16/44.1'],
@@ -121,19 +106,17 @@ test('preparation and failure are confined to actual selected resource',()=>{
  assert.equal(describePreparation({...ctx,resourceError:{message:'other',code:'resource_unavailable'}}).title,'音源不可用')
  assert.equal(describePreparation({...ctx,track:{available:0}}).title,'音源不可用')
 })
-test('output initial, failure, stale, matching and mismatching sample rates remain distinct',()=>{
+test('output shows only successful manual preference and possible resampling',()=>{
  assert.equal(describeOutput(null,96000),'')
- assert.equal(describeOutput(null,96000,false,true),'采样率未知')
- assert.equal(describeOutput(null,96000,true,false),'待刷新')
- assert.equal(describeOutput({sampleRate:44100,maxChannels:2,baseLatency:.0058,outputLatency:.02},96000),'首选 44.1 kHz · 可能重采样')
+ assert.equal(describeOutput({sampleRate:0},96000),'')
+ assert.equal(describeOutput({sampleRate:44100},96000),'首选 44.1 kHz · 可能重采样')
  assert.equal(describeOutput({sampleRate:44100},44100),'首选 44.1 kHz')
- assert.equal(describeOutput({sampleRate:44100},96000,true,true),'上次首选 44.1 kHz · 待刷新')
  assert.equal(describeOutput({sampleRate:44100},null),'首选 44.1 kHz')
 })
 test('five real nodes use selected resource only, color conversion and actual playback error',()=>{
  const player={browser:{output:'USB DAC',ready:4,paused:false,started:true},playing:true,outputProbe:{sampleRate:44100},outputProbeAttempted:true}
  const resource=r({...flac,bits:16,rate:44100})
- const ctx={track:flac,resource,player,isCurrent:true,offline:false}
+ const ctx={track:flac,resource,player,isCurrent:true,offline:false,output:{output:'USB DAC'},probe:{sampleRate:44100}}
  const nodes=describeSignalPath(ctx)
  assert.deepEqual(nodes.map(n=>n.label),['SOURCE','SERVER','STREAM','BROWSER','OUTPUT'])
  assert.deepEqual(nodes.map(n=>n.tone),['good','conversion','conversion','neutral','neutral'])
@@ -145,7 +128,7 @@ test('Signal Path retains refresh button and observes page-scoped audio changes 
  const view=readFileSync(new URL('../../../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8'),panel=readFileSync(new URL('../../../frontend/src/features/playback/components/SignalPathPanel.vue',import.meta.url),'utf8')
  assert.match(view,/@refresh-output="refreshSignal"/);assert.match(panel,/@click="emit\('refresh-output'\)"/)
  assert.doesNotMatch(view+panel,/observeOutput|canProbeOutput|probeOutput|AudioContext|outputObserver|ReadyState|Bit-perfect：未验证/)
- assert.match(view,/p.signalPath\(t.value,isCurrent.value\)/);assert.match(view,/watch\(\[mode,\(\)=>p.playbackTarget,\(\)=>p.lifecycle,\(\)=>p.signalSession\]/);assert.doesNotMatch(view,/watch\(\[mode,isCurrent/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
+ assert.match(view,/p.signalPath\(t.value,isCurrent.value,signalState.value\)/);assert.match(view,/watch\(\[mode,\(\)=>p.playbackTarget,\(\)=>p.lifecycle,signalVisible\]/);assert.match(view,/pollSignal/);assert.match(view,/signalState.value=\{\}/);assert.match(view,/refreshDisabled/);assert.doesNotMatch(view,/signalSession/);assert.doesNotMatch(view,/watch\(\[mode,isCurrent/);assert.doesNotMatch(view,/nativeSignalPath|describeSignalPath/)
  assert.match(panel,/<p v-if="step\[3\]">/)
  assert.match(panel,/<QualitySelector signal-path :current="isCurrent"\/>/)
  assert.match(panel,/step-icon.conversion/);assert.match(panel,/step-icon.error/)
@@ -167,7 +150,7 @@ test('Browser source marks lossy even before playback, preserves actual resource
  const track={codec:'MP3',lossless:false,rate:44100,bitrate:320000,channels:2,size:1048576}
  const resource={mode:'direct',source:track,stream:track}
  const ctx={track,resource,player,isCurrent:true,offline:false}
- const steps=describeSignalPath(ctx);assert.equal(steps[0].title,'MP3 320 kbps');assert.equal(steps[0].detail,'Lossy · 1.00 MiB · 2 ch');assert.deepEqual(steps.map(n=>n.tone),['conversion','good','good','neutral','neutral'])
+ const steps=describeSignalPath(ctx);assert.equal(steps[0].title,'MP3 320 kbps');assert.equal(steps[0].detail,'Lossy · 44.1 kHz · 1.00 MiB · 2 ch');assert.deepEqual(steps.map(n=>n.tone),['conversion','good','good','neutral','neutral'])
  assert.equal(describeSignalPath({...ctx,isCurrent:false})[0].tone,'conversion');assert.equal(describeSignalPath({...ctx,track:{codec:'UNKNOWN'},isCurrent:false})[0].tone,'neutral')
  assert.equal(describeSignalPath({...ctx,track:flac,isCurrent:false})[0].title,'FLAC 24/96')
 })

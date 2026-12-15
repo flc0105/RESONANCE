@@ -130,21 +130,22 @@ class NativeTests(unittest.TestCase):
     def test_diagnostics_observe_gain_and_mute_only_on_request(self):
         self.config();self.play()
         self.engine.props.update({'current-ao':'coreaudio_exclusive','audio-device':DAC,'volume':70,'mute':False})
-        with patch('backend.playback.diagnostics.codec_classifications',return_value={'FLAC':True}) as classify:
+        with patch('backend.media.audio_formats.codec_classifications',side_effect=AssertionError('format snapshot must not classify codecs')) as classify:
             self.s.poll();self.s.poll();classify.assert_not_called()
             self.assertFalse(self.engine.diagnostic_reads)
             self.assertNotIn('volume',self.s.runtime);self.assertNotIn('mute',self.s.runtime)
             self.assertFalse(any('audio-params' in keys or 'speed' in keys or 'mute' in keys for keys in self.engine.reads))
             result=diagnostic_snapshot(self.s)
             self.assertEqual(result['runtime']['volume'],70);self.assertIs(result['runtime']['mute'],False)
-            self.assertEqual(result['codecs'],{'FLAC':True});classify.assert_called_once()
+            self.assertNotIn('codecs',result);self.assertNotIn('targetMatch',result['runtime']);classify.assert_not_called()
+            self.assertEqual(self.engine.diagnostic_reads[-1],('current-ao','audio-device','audio-params','audio-out-params','volume','mute'))
             self.assertEqual(len(self.engine.diagnostic_reads),1)
             self.cmd('volume',volume=1);self.engine.props.update({'volume':100,'mute':True})
             result=diagnostic_snapshot(self.s);self.assertEqual(result['runtime']['volume'],100);self.assertIs(result['runtime']['mute'],True)
             self.assertNotIn('volume',self.s.snapshot()['native']['runtime'])
             with patch.object(self.engine,'read_diagnostics',side_effect=OSError('diagnostic connection failed')):
                 with self.assertLogs('backend.playback.diagnostics',level='ERROR'):
-                    self.assertIsNone(diagnostic_snapshot(self.s)['runtime'])
+                    partial=diagnostic_snapshot(self.s)['runtime'];self.assertIsNone(partial['source']);self.assertTrue(partial['hardware']['alive'])
                 self.assertTrue(self.s.playing);self.assertEqual(self.s.error,'')
             self.s.poll();self.assertTrue(self.s.playing)
             self.cmd('pause');self.assertIsNone(diagnostic_snapshot(self.s)['runtime'])
@@ -153,18 +154,43 @@ class NativeTests(unittest.TestCase):
         self.config();self.play()
         props={'current-ao':'coreaudio_exclusive','audio-device':DAC,'audio-params':{'samplerate':44100},'audio-out-params':{'samplerate':44100}}
         self.engine.props.update(props)
-        with patch('backend.playback.diagnostics.codec_classifications',return_value={'FLAC':True}) as classify:
+        with patch('backend.media.audio_formats.codec_classifications',side_effect=AssertionError('format snapshot must not classify codecs')) as classify:
             first=diagnostic_snapshot(self.s)
             self.assertEqual(first['runtime']['source']['samplerate'],44100)
             self.cmd('pause');self.cmd('resume')
             self.engine.props.update(props)
             self.s.poll()
-            classify.assert_called_once()
+            classify.assert_not_called()
             self.assertEqual(len(self.engine.diagnostic_reads),1)
             second=diagnostic_snapshot(self.s)
             self.assertGreater(second['generation'],first['generation'])
             self.assertEqual(second['runtime']['source']['samplerate'],44100)
             self.assertEqual(second['trackId'],first['trackId'])
+
+    def test_diagnostic_partial_hal_failure_retains_mpv_and_never_changes_playback(self):
+        self.config();self.play()
+        self.engine.props.update({'audio-device':DAC,'current-ao':'coreaudio_exclusive','audio-params':{'samplerate':44100}})
+        with patch.object(self.devices,'state',side_effect=OSError('HAL unavailable')):
+            with self.assertLogs('backend.playback.diagnostics',level='ERROR'):
+                result=diagnostic_snapshot(self.s)
+        self.assertEqual(result['device'],DAC);self.assertIsNone(result['runtime']['hardware'])
+        self.assertEqual(result['runtime']['source']['samplerate'],44100)
+        self.assertTrue(self.s.playing);self.assertEqual(self.s.error,'')
+        self.engine.props['audio-device']=OTHER
+        self.assertIsNone(diagnostic_snapshot(self.s)['runtime']);self.assertTrue(self.s.playing)
+
+    def test_diagnostic_unknown_alive_retains_facts_and_unbound_device_is_explicit(self):
+        self.config();self.play()
+        self.engine.props.update({'audio-device':DAC,'current-ao':'coreaudio_exclusive'})
+        for alive in (None, True, False, 0, 1):
+            hw={'alive':alive,'name':'DAC','rate':96000}
+            with patch.object(self.devices,'state',return_value=hw):
+                result=diagnostic_snapshot(self.s)['runtime']
+                self.assertEqual(result['hardware'],{'alive':False} if alive == 0 else hw)
+                self.assertEqual(result['device'],DAC)
+        self.engine.props['audio-device']=None
+        self.assertIsNone(diagnostic_snapshot(self.s)['runtime']['device'])
+        self.assertTrue(self.s.playing);self.assertEqual(self.s.error,'')
 
     def test_eof_advances_server_queue(self):
         self.config();self.play();self.engine.props.update({'eof-reached':True,'time-pos':60});self.s.poll();self.assertEqual(self.s.snapshot()['index'],1);self.assertTrue(self.s.playing)
