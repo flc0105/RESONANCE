@@ -22,6 +22,13 @@ onMounted(()=>refresh())
   <SettingField label="缓存有效期" description="最后访问时间"><UiSelect v-model="config.ttl_hours" :options="ttls" aria-label="缓存有效期"/></SettingField>
   <SettingField label="下一首预转码"><UiCheckbox v-model="config.prefetch">启用</UiCheckbox></SettingField>
   <SettingField label="自动清理过期缓存"><UiCheckbox v-model="config.auto_clean">启用</UiCheckbox></SettingField>
-  <div v-if="stats" class="stream-cache-status"><div><strong>{{fileSize(stats.bytes)}} · {{stats.files}} 个缓存</strong><p class="note-small">{{stats.running}} 转码中 · {{stats.queued}} 等待 · {{stats.protected}} 受保护</p></div><span class="pill">{{stats.ffmpeg&&stats.ffprobe?'FFmpeg Ready':'FFmpeg / FFprobe 未就绪'}}</span></div>
+  <template v-if="stats">
+    <SettingField label="转码缓存"><div class="cache-summary"><span>{{fileSize(stats.bytes)}} · {{stats.files}} 个缓存</span><small class="muted">{{stats.running}} 转码中 · {{stats.queued}} 等待 · {{stats.protected}} 受保护</small></div></SettingField>
+    <SettingField label="转码环境"><span :class="stats.ffmpeg&&stats.ffprobe?'muted':'error-text'">{{stats.ffmpeg&&stats.ffprobe?'FFmpeg Ready':'FFmpeg / FFprobe 未就绪'}}</span></SettingField>
+  </template>
   <template #footer><button class="btn" :disabled="working" @click="refresh()">刷新缓存统计</button><button class="btn" :disabled="working" @click="refresh(true)">清理未使用缓存</button><button class="btn primary" :disabled="busy" @click="emit('save')">保存设置</button></template>
 </SettingsPanel></template>
+
+<style scoped>
+.cache-summary{display:grid;gap:3px;line-height:1.5;overflow-wrap:anywhere}
+</style>

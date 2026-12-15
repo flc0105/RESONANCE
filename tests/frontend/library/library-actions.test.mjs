@@ -80,6 +80,37 @@ test('artist rule settings preserve literal separators and use the shared save f
  assert.match(view,/params.artist_id=route.query.artist_id/);assert.match(view,/artistName.value=page.composer_name\|\|page.artist_name/);assert.match(menu,/choose\('artist_id',''\)/)
 })
 
+test('separator and protected-name dialogs share a draft editor and preserve save and cancel semantics',async()=>{
+ const text=await src('features/settings/components/ArtistRulesSettings.vue'),events=[],errors=[]
+ const config={separators:[' & ','、'],protected_names:['A & B'],aliases:{One:'Target'}}
+ const props={config,busy:false};let updateConfig
+ const state=instantiate(text,{ref,watch:(get,fn)=>{updateConfig=()=>fn(get());updateConfig()},defineProps:()=>props,defineEmits:()=> (...a)=>events.push(a),useLibrary:()=>({fail:e=>errors.push(e.message)})},'{separators,protectedNames,aliases,listOpen,listKind,listDraft,openList,saveList}')
+ state.openList('separators');assert.equal(state.listOpen.value,true);state.listDraft.value.splice(0,1);state.listOpen.value=false
+ assert.deepEqual(state.separators.value,[' & ','、']);assert.equal(events.length,0)
+ state.openList('protected_names');assert.deepEqual(state.listDraft.value,['A & B']);state.listDraft.value.push('  New & Name  ',' ')
+ props.busy=true;state.saveList();assert.equal(events.length,0);assert.equal(state.listOpen.value,true);props.busy=false
+ state.saveList();assert.equal(state.listOpen.value,false);assert.deepEqual(events[0],['save',{separators:[' & ','、'],protected_names:['A & B','New & Name'],aliases:{One:'Target'}}])
+ state.openList('separators');state.listDraft.value.splice(1,1,' / ','');state.saveList();assert.deepEqual(events[1],['save',{separators:[' & ',' / '],protected_names:['A & B','New & Name'],aliases:{One:'Target'}}])
+ props.config=structuredClone(config);updateConfig();state.openList('separators');assert.deepEqual(state.listDraft.value,config.separators)
+ assert.equal(errors.length,0);assert.match(text,/<UiDialog v-model="listOpen"/);assert.match(text,/@click="openList\('separators'\)"/);assert.match(text,/@click="openList\('protected_names'\)"/)
+ const panel=text.split('</SettingsPanel>')[0];assert.doesNotMatch(panel,/<input|class="artist-rule-list"/);assert.equal((panel.match(/class="rule-entry"/g)||[]).length,3)
+})
+
+test('global merge dialog edits a separate draft and retains the existing explicit merge save',async()=>{
+ const text=await src('features/settings/components/ArtistRulesSettings.vue'),events=[],errors=[]
+ const config={separators:[' & '],protected_names:['A & B'],aliases:{One:'Target',Two:'Other'}}
+ const props={config,busy:false}
+ const state=instantiate(text,{ref,watch:(get,fn)=>fn(get()),defineProps:()=>props,defineEmits:()=> (...a)=>events.push(a),useLibrary:()=>({fail:e=>errors.push(e.message)})},'{aliases,mergeOpen,mergeDraft,mergeSearch,mergeMatches,openMerge,filterMerge,addMerge,save}')
+ state.openMerge();assert.equal(state.mergeOpen.value,true);state.mergeDraft.value[0].target='Discard';state.mergeOpen.value=false;assert.equal(state.aliases.value[0].target,'Target');assert.equal(events.length,0)
+ state.openMerge();state.mergeSearch.value='target';state.filterMerge();assert.equal(state.mergeMatches.value.length,1);state.mergeDraft.value[0].target='Renamed';assert.ok(state.mergeMatches.value.includes(state.mergeDraft.value[0]));state.addMerge();assert.equal(state.mergeSearch.value,'');assert.equal(state.mergeMatches.value,null)
+ state.mergeDraft.value.at(-1).source='Third';state.save(state.mergeDraft.value,true);assert.equal(events.length,0);assert.equal(state.mergeOpen.value,true);assert.equal(errors.length,1)
+ state.mergeDraft.value.at(-1).target='Target';props.busy=true;state.save(state.mergeDraft.value,true);assert.equal(events.length,0);props.busy=false
+ state.save(state.mergeDraft.value,true);assert.equal(state.mergeOpen.value,false);assert.deepEqual(events[0],['save',{separators:[' & '],protected_names:['A & B'],aliases:{One:'Renamed',Two:'Other',Third:'Target'}}])
+ assert.match(text,/<UiDialog v-model="mergeOpen" title="归并艺术家"/);assert.doesNotMatch(text,/ArtistAliasDialog|useArtistAliases/)
+ assert.match(await src('features/library/components/ArtistAliasDialog.vue'),/title="管理别名"/)
+})
+
+
 
 test('track navigation uses actual album and distinct artist IDs, preserves existing table columns and never targets offline',async()=>{
  const track={album_id:'album/a',artist:'A & B & A',artist_links:[{text:'A',id:7},{text:' & '},{text:'B',id:8},{text:' & '},{text:'A',id:7}]}

@@ -1,5 +1,5 @@
 <script setup>
-import {ref} from 'vue'
+import {computed,ref} from 'vue'
 import {getWorkspace} from '../../app/workspace'
 import {seekBarStyle} from '../playback/waveform'
 import TrackMergeDialog from '../library/components/TrackMergeDialog.vue'
@@ -7,49 +7,65 @@ import ArtistRulesSettings from './components/ArtistRulesSettings.vue'
 import ArtistMergePreview from '../library/components/ArtistMergePreview.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import ExtensionSettings from '../../extensions/ExtensionSettings.vue'
-const CacheSettings=getWorkspace().downloads?.Settings
+import UiTabs from '../../shared/ui/UiTabs.vue'
 import NativePlaybackSettings from './components/NativePlaybackSettings.vue'
 import StreamingSettings from './components/StreamingSettings.vue';import {usePlayer} from '../playback/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {theme,coverBlur} from '../../shared/styles/theme';import {useLibrary} from '../library/library';import UiSelect from '../../shared/ui/UiSelect.vue';import UiCheckbox from '../../shared/ui/UiCheckbox.vue';import SettingsPanel from '../../shared/ui/SettingsPanel.vue';import SettingField from '../../shared/ui/SettingField.vue';import IconButton from '../../shared/ui/IconButton.vue';
 import {useSettingsPage} from './settings-page.js'
 import {useAdminSettings} from './admin-settings.js'
+const workspace=getWorkspace(),CacheSettings=workspace.downloads?.Settings
 const l=useLibrary(),player=usePlayer(),draftMode=ref(player.playbackTarget)
 const {cfg,busy,mergePlan,mergeChoices,save,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedRoot,scanRoot,lyricOptions,coverOptions,themes}=useSettingsPage({l,player})
+// Keep panels mounted across tab changes so local drafts and in-flight operations survive.
+const activeTab=ref('playback')
+const tabs=[{id:'playback',label:'播放'},...(workspace.online?[{id:'library',label:'音乐库'}]:[]),{id:'appearance',label:'外观'},...(workspace.online?[{id:'extensions',label:'插件'}]:[]),{id:'account',label:'账户'}]
+const settingsBusy=computed(()=>busy.value||l.scan.running)
 const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePassword,logout}=useAdminSettings(l)
 </script>
 <template>
   <section class="view runtime-view settings-view" id="settings">
     <div class="section-head"><div><div class="eyebrow">SETTINGS</div><h1>设置</h1><p>按你的喜好调整播放器</p></div></div>
-    <div class="settings-stack">
+    <UiTabs v-model="activeTab" :items="tabs" id-prefix="settings" label="设置分区" class="settings-tabs"/>
+    <div v-show="activeTab==='playback'" id="settings-panel-playback" role="tabpanel" aria-labelledby="settings-tab-playback" class="settings-stack settings-tab-panel">
+      <SettingsPanel title="播放">
+        <NativePlaybackSettings v-if="workspace.online" @draft-mode="draftMode=$event"/>
+        <SettingField v-if="draftMode==='browser'&&player.fadeControl" label="淡入淡出" description="播放、暂停及手动切歌时平滑调整音量，仅对当前浏览器生效。"><template #default="{id}"><UiCheckbox :id="id" :model-value="player.fadeControl.enabled" @update:model-value="player.fadeControl.set">启用</UiCheckbox></template></SettingField>
+      </SettingsPanel>
+      <template v-if="cfg">
+        <StreamingSettings v-if="cfg.streaming" :config="cfg.streaming" :busy="settingsBusy" @save="save()"/>
+      </template>
+      <CacheSettings v-if="CacheSettings"/>
+    </div>
+    <div v-if="workspace.online" v-show="activeTab==='library'" id="settings-panel-library" role="tabpanel" aria-labelledby="settings-tab-library" class="settings-stack settings-tab-panel">
       <template v-if="cfg">
         <SettingsPanel title="音乐库" description="填写服务端实际可访问的绝对路径。">
-          <div v-for="(root,i) in cfg.roots" :key="i" class="root-form"><FolderOpen class="ic"/><input v-model="root.name" class="field" placeholder="名称" aria-label="目录名称"><input v-model="root.path" class="field path-field" placeholder="/mnt/music" aria-label="绝对路径"><div class="root-actions"><IconButton :icon="RefreshCw" :label="savedRoot(root)?'扫描该音乐库':'请先保存音乐库'" :disabled="busy||l.scan.running||!savedRoot(root)" @click="scanRoot(root)"/><button class="btn" :disabled="l.scan.running" @click="cfg.roots.splice(i,1)"><Trash2 class="ic"/>移除</button></div></div>
-          <template #footer><button class="btn" @click="cfg.roots.push({name:'Music',path:''})"><Plus class="ic"/>添加音乐目录</button><button class="btn primary" :disabled="busy||l.scan.running" @click="save(true)">保存并扫描</button></template>
+          <div v-for="(root,i) in cfg.roots" :key="i" class="root-form"><FolderOpen class="ic"/><input v-model="root.name" class="field" placeholder="名称" aria-label="目录名称"><input v-model="root.path" class="field path-field" placeholder="/mnt/music" aria-label="绝对路径"><div class="root-actions"><IconButton :icon="RefreshCw" :label="savedRoot(root)?'扫描该音乐库':'请先保存音乐库'" :disabled="settingsBusy||!savedRoot(root)" @click="scanRoot(root)"/><button class="btn" :disabled="l.scan.running" @click="cfg.roots.splice(i,1)"><Trash2 class="ic"/>移除</button></div></div>
+          <template #footer><button class="btn" @click="cfg.roots.push({name:'Music',path:''})"><Plus class="ic"/>添加音乐目录</button><button class="btn primary" :disabled="settingsBusy" @click="save(true)">保存并扫描</button></template>
         </SettingsPanel>
-        <SettingsPanel title="同步歌词" description="同一 LRC 文件内相邻相同时间戳的两行识别为原文和译文。">
-          <SettingField label="同目录同名 LRC"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.sidecar">启用</UiCheckbox></template></SettingField>
-          <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" class="field" placeholder="/mnt/lyrics"></template></SettingField>
-          <SettingField label="匹配优先级"><template #default="{id}"><UiSelect :id="id" aria-label="匹配优先级" v-model="cfg.lyrics.priority" :options="lyricOptions"/></template></SettingField>
-          <template #footer><button class="btn primary" :disabled="busy||l.scan.running" @click="save()">保存设置</button></template>
-        </SettingsPanel>
-        <SettingsPanel title="专辑封面" description="首选来源不可用时自动尝试另一种来源。">
-          <SettingField label="封面读取优先级" description="目录封面：cover.jpg 等"><template #default="{id}"><UiSelect :id="id" aria-label="封面读取优先级" v-model="cfg.artwork.priority" :options="coverOptions"/></template></SettingField>
-          <template #footer><button class="btn primary" :disabled="busy||l.scan.running" @click="save(true)">保存并更新封面</button></template>
-        </SettingsPanel>
-        <ArtistRulesSettings :config="cfg.artist_rules" :busy="busy||l.scan.running" @save="rules=>{cfg.artist_rules=rules;save()}"/>
-        <StreamingSettings v-if="cfg.streaming" :config="cfg.streaming" :busy="busy||l.scan.running" @save="save()"/>
         <SettingsPanel title="音乐库索引">
           <div class="settings-scan"><div><strong>{{l.scan.message||'Ready'}}</strong><small>已处理 {{l.scan.processed||0}} · 新读取 {{l.scan.indexed||0}} · 错误 {{l.scan.error_count||0}}</small></div><span class="pill">{{l.scan.running?'Scanning':'Idle'}}</span></div>
           <details v-if="l.scan.errors?.length"><summary>扫描日志</summary><div v-for="(e,i) in l.scan.errors" :key="i" class="note-small">{{e}}</div></details>
           <template #footer><button class="btn" :disabled="l.scan.running" @click="l.start().catch(l.fail)"><RefreshCw class="ic"/>增量扫描</button><button class="btn" :disabled="l.scan.running" @click="l.start(true).catch(l.fail)">完整重扫</button><button class="btn" @click="invalidOpen=true">音乐库维护</button></template>
         </SettingsPanel>
+        <SettingsPanel title="同步歌词" description="同一 LRC 文件内相邻相同时间戳的两行识别为原文和译文。">
+          <SettingField label="同目录同名 LRC"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.sidecar">启用</UiCheckbox></template></SettingField>
+          <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" class="field" placeholder="/mnt/lyrics"></template></SettingField>
+          <SettingField label="匹配优先级"><template #default="{id}"><UiSelect :id="id" aria-label="匹配优先级" v-model="cfg.lyrics.priority" :options="lyricOptions"/></template></SettingField>
+          <template #footer><button class="btn primary" :disabled="settingsBusy" @click="save()">保存设置</button></template>
+        </SettingsPanel>
+        <SettingsPanel title="专辑封面" description="首选来源不可用时自动尝试另一种来源。">
+          <SettingField label="封面读取优先级" description="目录封面：cover.jpg 等"><template #default="{id}"><UiSelect :id="id" aria-label="封面读取优先级" v-model="cfg.artwork.priority" :options="coverOptions"/></template></SettingField>
+          <template #footer><button class="btn primary" :disabled="settingsBusy" @click="save(true)">保存并更新封面</button></template>
+        </SettingsPanel>
+        <ArtistRulesSettings :config="cfg.artist_rules" :busy="settingsBusy" @save="rules=>{cfg.artist_rules=rules;save()}"/>
       </template>
-      <ExtensionSettings v-if="getWorkspace().online"/>
-      <CacheSettings v-if="CacheSettings"/>
-      <SettingsPanel title="播放">
-        <NativePlaybackSettings v-if="getWorkspace().online" @draft-mode="draftMode=$event"/>
-        <SettingField v-if="draftMode==='browser'&&player.fadeControl" label="淡入淡出" description="播放、暂停及手动切歌时平滑调整音量，仅对当前浏览器生效。"><template #default="{id}"><UiCheckbox :id="id" :model-value="player.fadeControl.enabled" @update:model-value="player.fadeControl.set">启用</UiCheckbox></template></SettingField>
-      </SettingsPanel>
+    </div>
+    <div v-show="activeTab==='appearance'" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" class="settings-stack settings-tab-panel">
       <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField><SettingField label="播放进度条"><template #default="{id}"><UiSelect :id="id" aria-label="播放进度条" v-model="seekBarStyle" :options="[{value:'default',label:'普通'},{value:'waveform',label:'波形'}]"/></template></SettingField></SettingsPanel>
+    </div>
+    <div v-if="workspace.online" v-show="activeTab==='extensions'" id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" class="settings-stack settings-tab-panel">
+      <ExtensionSettings/>
+    </div>
+    <div v-show="activeTab==='account'" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" class="settings-stack settings-tab-panel">
       <SettingsPanel title="管理员 · admin" description="外部 API Token 由服务端管理。">
         <form v-if="changing" @submit.prevent="updatePassword" class="settings-password">
           <SettingField label="当前密码"><template #default="{id}"><input :id="id" type="password" class="field" v-model="currentPassword" autocomplete="current-password" required></template></SettingField>
@@ -60,7 +76,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
         <template #footer><button class="btn" @click="changing=!changing;currentPassword='';newPassword='';confirmation=''" :disabled="passwordBusy">{{changing?'取消修改':'修改密码'}}</button><button class="btn" @click="logout"><LogOut class="ic"/>退出登录</button></template>
       </SettingsPanel>
     </div>
-    <TrackMergeDialog v-if="invalidOpen&&getWorkspace().online" @close="invalidOpen=false"/>
+    <TrackMergeDialog v-if="invalidOpen&&workspace.online" @close="invalidOpen=false"/>
   <UiDialog v-if="mergePlan" :model-value="true" title="确认归并艺术家" :busy="busy" @update:model-value="cancelArtistMerge">
     <ArtistMergePreview :plan="mergePlan" v-model:choices="mergeChoices" :busy="busy"/>
     <template #footer><button class="btn" :disabled="busy" @click="cancelArtistMerge">取消</button><button class="btn primary" :disabled="busy" @click="confirmArtistMerge">确认归并</button></template>
@@ -69,5 +85,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
 </template>
 
 <style scoped>
+.settings-tabs{margin-bottom:16px;border-bottom:1px solid var(--line)}
+.settings-tab-panel{min-width:0}
 .root-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
 </style>

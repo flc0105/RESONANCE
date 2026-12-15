@@ -338,7 +338,7 @@ test('management labels describe the actual lifecycle states, and management rem
   const label=new Function(...Object.keys(deps),source+'\nreturn stateLabel')(...Object.values(deps))
   assert.deepEqual(['enabled','disabled','stopping'].map(state=>label({state})),['已启用','已停用','停用中'])
   assert.equal(extensionName('mora_tag_validator'),'mora Tag Validator');assert.equal(extensionName('other'),'other')
-  assert.match(await readFile(new URL('../../../frontend/src/features/settings/SettingsView.vue',import.meta.url),'utf8'),/<ExtensionSettings v-if="getWorkspace\(\).online"\/>/)
+  assert.match(await readFile(new URL('../../../frontend/src/features/settings/SettingsView.vue',import.meta.url),'utf8'),/<div v-if="workspace\.online" v-show="activeTab==='extensions'"[^>]*>\s*<ExtensionSettings\/>/)
   assert.match(await src('ExtensionSettings.vue'),/role="switch" :aria-checked="item.enabled"/)
   assert.match(await src('ExtensionPage.vue'),/watch\(\[\(\)=>host.status.value,\(\)=>route.fullPath,\(\)=>!!page.value,retry\]/)
 })

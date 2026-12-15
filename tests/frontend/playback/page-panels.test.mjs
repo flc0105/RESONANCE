@@ -38,6 +38,32 @@ test('settings save keeps the submitted snapshot across artist merge confirmatio
  requireConfirmation=true;vm.cfg.value.artist_rules.separators=['/'];await vm.save();vm.cancelArtistMerge();assert.deepEqual(vm.cfg.value.artist_rules.separators,['&']);assert.equal(vm.mergePlan.value,null);assert.deepEqual(vm.mergeChoices.value,{})
 })
 
+test('settings tabs preserve mounted drafts and keep server-only sections in the online workspace',async()=>{
+ const source=await read('features/settings/SettingsView.vue'),setup=featureScript(source)
+ // Use the actual tab declaration, independent of the mounted child components.
+ const declaration=setup.slice(setup.indexOf("const activeTab="),setup.indexOf("const settingsBusy="))
+ for(const online of [true,false]){
+   const vm=make(declaration,{ref,workspace:{online}},'{activeTab,tabs}')
+   assert.equal(vm.activeTab.value,'playback');assert.deepEqual(vm.tabs.map(t=>t.id),online?['playback','library','appearance','extensions','account']:['playback','appearance','account'])
+   for(const tab of vm.tabs){assert.ok(source.includes(`v-show="activeTab==='${tab.id}'" id="settings-panel-${tab.id}" role="tabpanel" aria-labelledby="settings-tab-${tab.id}"`))}
+ }
+ assert.match(source,/<UiTabs v-model="activeTab" :items="tabs" id-prefix="settings"/)
+ assert.match(source,/<NativePlaybackSettings v-if="workspace.online"/)
+ assert.match(source,/<CacheSettings v-if="CacheSettings"/)
+ assert.match(source,/title="音乐库索引"[\s\S]*title="同步歌词"[\s\S]*title="专辑封面"[\s\S]*<ArtistRulesSettings/)
+ assert.match(source,/@click="confirmArtistMerge"/);assert.match(source,/@click="save\(true\)"/);assert.match(source,/@click="scanRoot\(root\)"/)
+})
+
+test('transcoding status uses common setting rows without changing cache actions',async()=>{
+ const source=await read('features/settings/components/StreamingSettings.vue'),calls=[],events=[];let mount
+ const response={bytes:0,files:0,running:0,queued:0,protected:0,ffmpeg:true,ffprobe:true}
+ const vm=make(featureScript(source),{ref,onMounted:fn=>mount=fn,defineProps:()=>({config:{}}),defineEmits:()=>()=>{},usePlayer:()=>({}),useLibrary:()=>({notify:m=>events.push(m),fail:e=>assert.fail(e.message)}),qualityOptions:[],api:async(...a)=>{calls.push(a);return response}},'{stats,working,refresh}')
+ await mount();assert.equal(vm.stats.value,response);assert.equal(vm.working.value,false);await vm.refresh(true)
+ assert.deepEqual(calls,[['/cache/audio','GET'],['/cache/audio','DELETE']]);assert.deepEqual(events,['未使用缓存已清理'])
+ assert.match(source,/<SettingField label="转码缓存">[\s\S]*stats.running[\s\S]*stats.queued[\s\S]*stats.protected/)
+ assert.match(source,/<SettingField label="转码环境">[\s\S]*FFmpeg Ready[\s\S]*FFmpeg \/ FFprobe 未就绪/);assert.doesNotMatch(source,/class="stream-cache-status"/)
+})
+
 test('administrator settings keep credentials local, validate confirmation and clear only after successful save',async()=>{
  const source=factory(await read('features/settings/admin-settings.js')),calls=[],errors=[],notices=[],events=[];let fail=true
  const l={fail:e=>errors.push(e.message),notify:m=>notices.push(m)},api=async(...args)=>{calls.push(args);if(fail)throw Error('denied')}
