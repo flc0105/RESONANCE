@@ -29,3 +29,14 @@ test('native progress distinguishes zero from indeterminate progress',()=>{
   const text=shared('UiProgress');assert.match(text,/<progress :value="value==null\?undefined:value" :max="max"\/>/)
 })
 
+
+test('shared field and select focus indicators stay within scrollable content bounds',()=>{
+  const runtime=source('shared/styles/runtime.css'),ui=source('shared/styles/ui.css')
+  assert.match(runtime,/\.field:focus-visible\{outline:1px solid var\(--accent\);outline-offset:-1px\}/)
+  assert.match(ui,/\.ui-select:focus-visible\{outline:1px solid var\(--accent\);outline-offset:-1px\}/)
+  for(const selector of ['.live-app .field.search-field:focus,.live-app .live-search:focus-within','.track-search-form:focus-within']){
+    const rule=ui.split(selector+'{')[1]?.split('}')[0]||''
+    assert.match(rule,/border-color:var\(--accent\)/)
+    assert.match(rule,/box-shadow:inset 0 0 0 1px/)
+  }
+})
