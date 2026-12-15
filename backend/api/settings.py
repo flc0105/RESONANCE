@@ -9,9 +9,10 @@ def create_blueprint(settings_service, scanner_service):
     @bp.get('/api/settings')
     def settings(): return jsonify(settings_service.config())
 
-    @bp.put('/api/settings')
+    @bp.route('/api/settings', methods=['PUT','PATCH'])
     def save_settings():
         if scanner_service.scan_status()['running']: abort(409,description='Wait for current scan')
-        return jsonify(settings_service.set_config(body()))
+        save=settings_service.patch_config if request.method=='PATCH' else settings_service.set_config
+        return jsonify(save(body()))
 
     return bp

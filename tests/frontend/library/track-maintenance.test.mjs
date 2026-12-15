@@ -5,7 +5,7 @@ import {src,script,instantiate,ref,computed} from '../fixtures/ui-action-fixture
 test('manual merge is isolated from the existing related menu and requires explicit selection',async()=>{
  const text=await src('features/library/components/TrackMergeDialog.vue'),table=await src('features/library/components/TrackTable.vue'),settings=await src('features/settings/SettingsView.vue')
  assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openMerge"/);assert.match(table,/function openAvailableVersions\(\)\{const m=menu.value,button=trigger;if\(m&&button\)openMenu/)
- assert.match(settings,/TrackMergeDialog v-if="invalidOpen&&workspace\.online"/)
+ assert.match(settings,/TrackMergeDialog v-if="invalidOpen&&visible\.server"/)
  const calls=[],a={id:'old',album:'A',disc:1,track:1,offset_ms:12,saved_track_meta:{meta:{},sources:{}}},b={id:'new',album:'A',disc:1,track:1,offset_ms:24,saved_track_meta:{meta:{},sources:{}}};let closed=false
  const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>closed=true,useLibrary:()=>({refresh:async()=>calls.push('refresh'),notify:()=>{},fail:()=>{}}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{calls.push([path,method,data]);if(method==='POST')return b;if(path.endsWith('/related'))return [{id:'other'},b];return {source:a,target:path.includes('target=')?b:null,signature:'merge-token'}}},'{openSource,select,merge,rows,target,choice,conflict,error}')
  await state.openSource('old');assert.equal(state.rows.value[0].id,'new');assert.equal(state.target.value,null);await state.merge();assert.ok(!calls.some(c=>c[1]==='POST'))

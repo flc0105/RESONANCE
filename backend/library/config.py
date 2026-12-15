@@ -32,10 +32,10 @@ class LibrarySettings:
     def roots(self):
         return [dict(r, id=ident(r['path']), online=Path(r['path']).is_dir()) for r in self.config().get('roots',[])]
 
-    def set_config(self, v):
-        if not isinstance(v,dict) or not isinstance(v.get('roots'),list): raise ValueError('roots must be a list')
+    def _normalize_roots(self, value):
+        if not isinstance(value,list): raise ValueError('roots must be a list')
         roots=[]; seen=set()
-        for r in v['roots']:
+        for r in value:
             if not isinstance(r,dict) or not isinstance(r.get('path'),str) or not r['path'].strip(): raise ValueError('Invalid root')
             p=Path(r['path']).expanduser()
             if not p.is_absolute(): raise ValueError('Use absolute paths')
@@ -44,29 +44,73 @@ class LibrarySettings:
             if Path(p)==self.data or self.data.is_relative_to(Path(p)) or Path(p).is_relative_to(self.data) or self.config_file.is_relative_to(Path(p)): raise ValueError('Library and application data must be separate')
             if any(Path(p).is_relative_to(Path(q)) or Path(q).is_relative_to(Path(p)) for q in seen): raise ValueError('Music roots must not overlap')
             roots.append({'name':name,'path':p}); seen.add(p)
-        l=v.get('lyrics',{}); directory=str(l.get('directory','')).strip()
+        return roots
+
+    def _normalize_lyrics(self, value):
+        if not isinstance(value,dict): raise ValueError('Invalid lyrics settings')
+        l=value; directory=str(l.get('directory','')).strip()
         if directory:
             p=Path(directory).expanduser()
             if not p.is_absolute(): raise ValueError('Lyrics directory must be absolute')
             directory=str(p.resolve())
-        artwork=v.get('artwork',self.config()['artwork'])
-        if not isinstance(artwork,dict) or artwork.get('priority') not in ('directory','embedded'): raise ValueError('Invalid artwork priority')
-        out={'streaming':streaming_settings(v.get('streaming',self.config()['streaming'])),'artwork':{'priority':artwork['priority']},'roots':roots,'lyrics':{'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}}
-        rules=ArtistRules(v.get('artist_rules',self.config()['artist_rules']))
-        out['artist_rules']=rules.config
+        return {'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}
+
+    def _normalize_artwork(self, value):
+        if not isinstance(value,dict) or value.get('priority') not in ('directory','embedded'): raise ValueError('Invalid artwork priority')
+        return {'priority':value['priority']}
+
+    def set_config(self, v):
+        if not isinstance(v,dict) or not isinstance(v.get('roots'),list): raise ValueError('roots must be a list')
         with self.lock:
-            ids=[ident(r['path']) for r in roots]
-            with self.database.connect() as c:
-                c.execute('BEGIN IMMEDIATE')
-                if rules.config != self.artists.rules.config:
-                    plan, pending = self.artists.confirm_plan(c,rules,v.get('artist_merge'))
-                    if pending:
-                        c.rollback()
-                        return pending
-                    self.artists.apply_rules(c,rules,plan)
-                tracks_repo.apply_configured_roots(c, ids)
-                self._commit_config(c,out)
-            self.artists.rules=rules
+            current=self.config()
+            out={'roots':self._normalize_roots(v['roots']), 'lyrics':self._normalize_lyrics(v.get('lyrics',{})),
+                 'artwork':self._normalize_artwork(v.get('artwork',current['artwork'])),
+                 'streaming':streaming_settings(v.get('streaming',current['streaming'])),
+                 'artist_rules':ArtistRules(v.get('artist_rules',current['artist_rules'])).config}
+            return self._save_config(out,v.get('artist_merge'),update_roots=True,update_artists=True)
+
+    def patch_config(self, v):
+        """Update one business section against the latest committed config under the library lock."""
+        sections={'roots','lyrics','artwork','streaming','artist_rules'}
+        if not isinstance(v,dict) or len(sections.intersection(v))!=1 or set(v)-sections-{'artist_merge'}:
+            raise ValueError('Specify exactly one settings section')
+        section=next(iter(sections.intersection(v)))
+        if 'artist_merge' in v and section!='artist_rules': raise ValueError('Invalid artist merge confirmation')
+        if not self.lock.acquire(blocking=False): raise ValueError('Wait for current library operation')
+        try:
+            current=self.config(); out=dict(current); value=v[section]
+            if section=='roots': out[section]=self._normalize_roots(value)
+            elif section in ('lyrics','artwork','streaming'):
+                if not isinstance(value,dict) or not value or set(value)-set(current[section]):
+                    raise ValueError('Invalid '+section+' settings')
+                merged={**current[section],**value}
+                normalize={'lyrics':self._normalize_lyrics,'artwork':self._normalize_artwork,'streaming':streaming_settings}[section]
+                out[section]=normalize(merged)
+            else:
+                if not isinstance(value,dict) or len(value)!=1 or set(value)-{'separators','protected_names','aliases'}:
+                    raise ValueError('Specify exactly one artist rule field')
+                out[section]=ArtistRules({**current[section],**value}).config
+            return self._save_config(out,v.get('artist_merge'),update_roots=section=='roots',update_artists=section=='artist_rules')
+        finally:
+            self.lock.release()
+
+    def _save_config(self,out,confirmation,*,update_roots,update_artists):
+        rules_changed=update_artists and out['artist_rules']!=self.artists.rules.config
+        if not update_roots and not rules_changed:
+            atomic_json(self.config_file,out)
+            return out
+        rules=ArtistRules(out['artist_rules'])
+        with self.database.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if rules_changed:
+                plan,pending=self.artists.confirm_plan(c,rules,confirmation)
+                if pending:
+                    c.rollback()
+                    return pending
+                self.artists.apply_rules(c,rules,plan)
+            if update_roots: tracks_repo.apply_configured_roots(c,[ident(r['path']) for r in out['roots']])
+            self._commit_config(c,out)
+        if rules_changed: self.artists.rules=rules
         return out
 
     def _commit_config(self, c, config):

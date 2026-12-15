@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {readFeatureSource,featureScript} from '../fixtures/feature-page-fixture.mjs'
+import {settingsTabs,settingsSection,settingsLocation,openSettingsSection} from '../../../frontend/src/app/settings-navigation.js'
 import {playlistTracks,trackSortOptions,favoriteSortOption} from '../../../frontend/src/features/library/track-sort.js'
 import {trackFields} from '../../../frontend/src/features/metadata/metadata-fields.js'
 import {acceptedMetadataEdits} from '../../../frontend/src/features/metadata/accepted-edits.js'
@@ -26,32 +27,54 @@ test('playlist page retains request-generation ownership and per-page filter sta
  vm.setFilter('sort','title');const next=make(featureScript(view),args,'{sort,pl}');assert.equal(next.sort.value,'');assert.equal(next.pl.value,null)
 })
 
-test('settings save keeps the submitted snapshot across artist merge confirmation and defers the scan',async()=>{
- const source=factory(await read('features/settings/settings-page.js')),calls=[],events=[];let mount,requireConfirmation=true
- const initial={roots:[{path:'/music',name:'Music'}],artist_rules:{separators:[';']}}
- const l={refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>assert.fail(e.message),stats:{roots:[]},scan:{running:false}},player={refreshPreferences:async()=>events.push('streaming')}
- const api=async(path,method,data)=>{calls.push([path,method,data]);if(!method)return structuredClone(initial);if(requireConfirmation){requireConfirmation=false;return {merge_plan:{signature:'sig'}}}return {roots:data.roots,artist_rules:data.artist_rules}}
- const vm=make(source,{ref,onMounted:fn=>mount=fn,api,l,player},'useSettingsPage({l,player})');await mount()
- vm.cfg.value.artist_rules.separators=['&'];await vm.save(true);assert.deepEqual(events,[]);assert.equal(vm.mergePlan.value.signature,'sig');assert.equal(vm.busy.value,false)
- vm.cfg.value.roots[0].name='Changed after preview';vm.mergeChoices.value={one:2};await vm.confirmArtistMerge()
- assert.deepEqual(calls[2][2],{roots:initial.roots,artist_rules:{separators:['&']},artist_merge:{signature:'sig',choices:{one:2}}});assert.deepEqual(events,['refresh','streaming','notify','scan']);assert.equal(vm.mergePlan.value,null)
- requireConfirmation=true;vm.cfg.value.artist_rules.separators=['/'];await vm.save();vm.cancelArtistMerge();assert.deepEqual(vm.cfg.value.artist_rules.separators,['&']);assert.equal(vm.mergePlan.value,null);assert.deepEqual(vm.mergeChoices.value,{})
+test('settings saves scoped drafts and keeps independent post-save effects',async()=>{
+ const source=factory(await read('features/settings/settings-page.js')),calls=[],events=[];let mount,requireConfirmation=true,fail=false
+ let current={roots:[{path:'/music',name:'Music'}],lyrics:{directory:'',sidecar:true},artwork:{priority:'directory'},streaming:{default_quality:'original'},artist_rules:{separators:[';'],protected_names:[],aliases:{}}}
+ const l={refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>events.push(e.message),stats:{roots:[]},scan:{running:false}},player={refreshPreferences:async()=>events.push('streaming')}
+ const api=async(path,method,data)=>{calls.push([path,method,structuredClone(data)]);if(!method)return structuredClone(current);if(fail)throw Error('failed');const key=Object.keys(data)[0];if(key==='artist_rules'&&requireConfirmation){requireConfirmation=false;return {merge_plan:{signature:'sig'}}}current[key]=key==='artist_rules'?{...current[key],...data[key]}:data[key];return structuredClone(current)}
+ const vm=make(source,{ref,computed,onMounted:fn=>mount=fn,api,l,player},'useSettingsPage({l,player,online:true})');await mount()
+ assert.equal(vm.canSave('roots'),false);vm.cfg.value.roots[0].name='Unsaved root';vm.cfg.value.lyrics.directory='/lyrics';assert.equal(vm.canSave('lyrics'),true)
+ await vm.save('lyrics');assert.deepEqual(calls.at(-1),['/settings','PATCH',{lyrics:{directory:'/lyrics',sidecar:true}}]);assert.equal(current.roots[0].name,'Music');assert.equal(vm.cfg.value.roots[0].name,'Unsaved root');assert.deepEqual(events,['notify']);assert.equal(vm.canSave('roots'),true);assert.equal(vm.canSave('lyrics'),false)
+ events.length=0;await vm.saveArtistRules({aliases:{A:'B'}});assert.equal(vm.mergePlan.value.signature,'sig');assert.deepEqual(events,[]);assert.equal(vm.canSave('roots'),false)
+ vm.mergeChoices.value={one:2};await vm.confirmArtistMerge();assert.deepEqual(calls.at(-1)[2],{artist_rules:{aliases:{A:'B'}},artist_merge:{signature:'sig',choices:{one:2}}});assert.deepEqual(events,['notify','refresh']);assert.equal(vm.cfg.value.roots[0].name,'Unsaved root');assert.equal(vm.mergePlan.value,null)
+ requireConfirmation=true;await vm.saveArtistRules({separators:['/']});vm.cancelArtistMerge();assert.deepEqual(vm.cfg.value.artist_rules.separators,[';']);assert.equal(vm.mergePlan.value,null)
+ l.scan.running=true;assert.equal(vm.canSave('roots'),false);const count=calls.length;await vm.save('roots');assert.equal(calls.length,count);l.scan.running=false
+ events.length=0;await vm.save('roots');assert.deepEqual(events,['notify','refresh','scan']);assert.equal(vm.canSave('roots'),false)
+ events.length=0;vm.cfg.value.streaming.default_quality='aac320';await vm.save('streaming');assert.deepEqual(events,['notify','streaming'])
+ events.length=0;vm.cfg.value.artwork.priority='embedded';await vm.save('artwork');assert.deepEqual(events,['notify','scan'])
+ fail=true;vm.cfg.value.lyrics.directory='/failed';assert.equal(await vm.save('lyrics'),false);assert.equal(vm.canSave('lyrics'),true);assert.equal(current.lyrics.directory,'/lyrics')
 })
 
-test('settings tabs preserve mounted drafts and keep server-only sections in the online workspace',async()=>{
- const source=await read('features/settings/SettingsView.vue'),setup=featureScript(source)
- // Use the actual tab declaration, independent of the mounted child components.
- const declaration=setup.slice(setup.indexOf("const activeTab="),setup.indexOf("const settingsBusy="))
+test('settings navigation resolves supported sections and preserves mounted panels',async()=>{
+ const source=await read('features/settings/SettingsView.vue')
  for(const online of [true,false]){
-   const vm=make(declaration,{ref,workspace:{online}},'{activeTab,tabs}')
-   assert.equal(vm.activeTab.value,'playback');assert.deepEqual(vm.tabs.map(t=>t.id),online?['playback','library','appearance','extensions','account']:['playback','appearance','account'])
-   for(const tab of vm.tabs){assert.ok(source.includes(`v-show="activeTab==='${tab.id}'" id="settings-panel-${tab.id}" role="tabpanel" aria-labelledby="settings-tab-${tab.id}"`))}
+   const tabs=settingsTabs(online);assert.deepEqual(tabs.map(t=>t.id),online?['playback','library','appearance','extensions','account']:['playback','appearance','account'])
+   for(const tab of tabs){assert.equal(settingsSection(tab.id,online),tab.id);assert.deepEqual(settingsLocation(tab.id),{path:'/settings',query:{section:tab.id}});assert.ok(source.includes(`v-show="activeTab==='${tab.id}'" id="settings-panel-${tab.id}" role="tabpanel" aria-labelledby="settings-tab-${tab.id}"`))}
+   assert.equal(settingsSection(undefined,online),'playback');assert.equal(settingsSection(['library'],online),'playback');assert.equal(settingsSection('unknown',online),'playback')
  }
- assert.match(source,/<UiTabs v-model="activeTab" :items="tabs" id-prefix="settings"/)
- assert.match(source,/<NativePlaybackSettings v-if="workspace.online"/)
- assert.match(source,/<CacheSettings v-if="CacheSettings"/)
+ assert.equal(settingsSection('library',false),'playback');assert.throws(()=>settingsLocation('unknown'))
+ assert.match(source,/route.query.section/);assert.match(source,/router.push\(settingsLocation\(section\)\)/);assert.match(source,/<UiTabs v-model="activeTab" :items="tabs" id-prefix="settings"/)
+ assert.match(source,/<NativePlaybackSettings v-if="visible.server"/);assert.match(source,/<CacheSettings v-if="visible.cache"/)
  assert.match(source,/title="音乐库索引"[\s\S]*title="同步歌词"[\s\S]*title="专辑封面"[\s\S]*<ArtistRulesSettings/)
- assert.match(source,/@click="confirmArtistMerge"/);assert.match(source,/@click="save\(true\)"/);assert.match(source,/@click="scanRoot\(root\)"/)
+ assert.match(source,/@click="confirmArtistMerge"/);assert.match(source,/@click="save\('roots'\)"/);assert.match(source,/@click="scanRoot\(root\)"/)
+ assert.match(await read('features/playback/components/PlaybackOutputMenu.vue'),/openSettingsSection\(router,'playback'\)/)
+})
+
+test('settings shortcuts open the exact tab and repeated shortcut returns to the header',()=>{
+ const calls=[],router={currentRoute:{value:{path:'/settings',query:{section:'library'}}},push:target=>calls.push(target)}
+ openSettingsSection(router,'playback',()=>calls.push('scroll'));assert.deepEqual(calls,[settingsLocation('playback')])
+ router.currentRoute.value.query.section='playback';openSettingsSection(router,'playback',()=>calls.push('scroll'));assert.equal(calls.at(-1),'scroll')
+ router.currentRoute.value={path:'/albums',query:{section:'playback'}};openSettingsSection(router,'playback',()=>calls.push('scroll'));assert.deepEqual(calls.at(-1),settingsLocation('playback'))
+})
+
+test('settings controls follow draft mode, real player capabilities and workspace',async()=>{
+ const source=factory(await read('features/settings/settings-page.js')),visibility=make(source,{ref,computed,onMounted:()=>{},api:()=>{}},'settingsVisibility')
+ const player={playbackTarget:'browser',fadeControl:{},qualityControl:{}}
+ const context={online:true,draftMode:'browser',player,cacheSettings:{}}
+ assert.deepEqual(visibility(context),{server:true,fade:true,quality:true,cache:true})
+ assert.deepEqual(visibility({...context,draftMode:'native'}),{server:true,fade:false,quality:false,cache:true})
+ player.playbackTarget='native';assert.deepEqual(visibility(context),{server:true,fade:false,quality:false,cache:true})
+ player.playbackTarget='browser';player.qualityControl=null;assert.deepEqual(visibility({...context,online:false,cacheSettings:null}),{server:false,fade:true,quality:false,cache:false})
 })
 
 test('transcoding status uses common setting rows without changing cache actions',async()=>{

@@ -5,8 +5,7 @@ import SettingsPanel from '../../../shared/ui/SettingsPanel.vue'
 import SettingField from '../../../shared/ui/SettingField.vue'
 import UiDialog from '../../../shared/ui/UiDialog.vue'
 import {useLibrary} from '../../library/library'
-const props=defineProps({config:{type:Object,required:true},busy:Boolean})
-const emit=defineEmits(['save'])
+const props=defineProps({config:{type:Object,required:true},busy:Boolean,saveRules:{type:Function,required:true}})
 const library=useLibrary(),separators=ref([]),protectedNames=ref([]),aliases=ref([]),mergeOpen=ref(false),mergeDraft=ref([]),mergeSearch=ref(''),mergeMatches=ref(null)
 const listOpen=ref(false),listKind=ref('separators'),listDraft=ref([])
 const listRules={
@@ -17,9 +16,10 @@ function openList(kind){
   if(props.busy)return
   listKind.value=kind;listDraft.value=[...listRules[kind].values.value];listOpen.value=true
 }
-function saveList(){
-  const lists={separators:separators.value,protected_names:protectedNames.value,[listKind.value]:listDraft.value}
-  if(save(aliases.value,false,lists))listOpen.value=false
+async function saveList(){
+  if(props.busy)return
+  const kind=listKind.value,values=kind==='separators'?listDraft.value.filter(Boolean):listDraft.value.map(n=>n.trim()).filter(Boolean)
+  if(await props.saveRules({[kind]:values}))listOpen.value=false
 }
 watch(()=>props.config,config=>{
   separators.value=[...config.separators]
@@ -27,6 +27,7 @@ watch(()=>props.config,config=>{
   aliases.value=Object.entries(config.aliases).map(([source,target])=>({source,target}))
 },{immediate:true})
 function openMerge(){
+  if(props.busy)return
   mergeDraft.value=aliases.value.map(row=>({...row}));mergeSearch.value='';mergeMatches.value=null;mergeOpen.value=true
 }
 // Freeze the filter until the next search so editing a matching row cannot hide its input.
@@ -35,20 +36,16 @@ function filterMerge(value=mergeSearch.value){
   mergeMatches.value=q?mergeDraft.value.filter(row=>[row.source,row.target].some(value=>value.toLocaleLowerCase().includes(q))):null
 }
 function addMerge(){mergeSearch.value='';mergeMatches.value=null;mergeDraft.value.push({source:'',target:''})}
-function save(rows=aliases.value,fromMerge=false,lists={separators:separators.value,protected_names:protectedNames.value}){
+async function save(rows=mergeDraft.value){
   if(props.busy)return
-  if(fromMerge&&rows.some(({source,target})=>Boolean(source.trim())!==Boolean(target.trim()))){library.fail(new Error('请填写原名称及归并目标'));return}
+  if(rows.some(({source,target})=>Boolean(source.trim())!==Boolean(target.trim()))){library.fail(new Error('请填写原名称及归并目标'));return}
   const entries=rows.map(({source,target})=>[source.trim(),target.trim()]).filter(([source,target])=>source&&target)
   const mapping=new Map()
   for(const [source,target] of entries){
     if(mapping.has(source)&&mapping.get(source)!==target){library.fail(new Error('同一别名只能归并到一个艺术家'));return}
     mapping.set(source,target)
   }
-  if(fromMerge){aliases.value=rows.map(row=>({...row}));mergeOpen.value=false}
-  const rules={separators:lists.separators.filter(Boolean),protected_names:lists.protected_names.map(n=>n.trim()).filter(Boolean),aliases:Object.fromEntries(mapping)}
-  separators.value=rules.separators;protectedNames.value=rules.protected_names
-  emit('save',rules)
-  return true
+  if(await props.saveRules({aliases:Object.fromEntries(mapping)}))mergeOpen.value=false
 }
 </script>
 <template>
@@ -77,7 +74,7 @@ function save(rows=aliases.value,fromMerge=false,lists={separators:separators.va
       <div v-for="(alias,i) in mergeDraft" v-show="mergeMatches===null||mergeMatches.includes(alias)" :key="i" class="artist-rule-row"><input v-model="alias.source" class="field" aria-label="原名称" placeholder="原名称" :disabled="busy"><span aria-hidden="true">→</span><input v-model="alias.target" class="field" aria-label="归并目标" placeholder="目标名称" :disabled="busy"><button type="button" class="btn" aria-label="移除归并规则" :disabled="busy" @click="mergeDraft.splice(i,1)"><Trash2 class="ic"/></button></div>
       <button type="button" class="btn" :disabled="busy" @click="addMerge"><Plus class="ic"/>添加归并规则</button>
     </div>
-    <template #footer><button type="button" class="btn" :disabled="busy" @click="mergeOpen=false">取消</button><button type="button" class="btn primary" :disabled="busy" @click="save(mergeDraft,true)">保存并归并</button></template>
+    <template #footer><button type="button" class="btn" :disabled="busy" @click="mergeOpen=false">取消</button><button type="button" class="btn primary" :disabled="busy" @click="save(mergeDraft)">保存并归并</button></template>
   </UiDialog>
 </template>
 <style scoped>

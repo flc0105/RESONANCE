@@ -34,6 +34,31 @@ class DatabaseTests(unittest.TestCase):
 
 
 class LibraryDomainTests(unittest.TestCase):
+    def test_scoped_settings_preserve_other_domains_and_reject_invalid_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); music=base/'music'; music.mkdir()
+            lib=Library(base/'data',base/'config.json')
+            settings=lib.settings
+            initial=settings.set_config({'roots':[{'path':str(music),'name':'Music'}],
+                'lyrics':{'directory':'','sidecar':False},'streaming':{'ttl_hours':48},
+                'artist_rules':{'separators':[' & '],'aliases':{'A':'B'}}})
+            out=settings.patch_config({'streaming':{'default_quality':'aac320'}})
+            self.assertEqual(out['streaming']['ttl_hours'],48)
+            self.assertEqual(out['streaming']['default_quality'],'aac320')
+            for key in ('roots','lyrics','artwork','artist_rules'): self.assertEqual(out[key],initial[key])
+            out=settings.patch_config({'artist_rules':{'protected_names':['A & B']}})
+            self.assertEqual(out['artist_rules']['aliases'],{'A':'B'})
+            self.assertEqual(out['artist_rules']['separators'],[' & '])
+            self.assertEqual(out['artist_rules']['protected_names'],['A & B'])
+            out=settings.patch_config({'lyrics':{'directory':str(base/'lyrics')}})
+            self.assertFalse(out['lyrics']['sidecar']); self.assertEqual(out['roots'],initial['roots'])
+            for invalid in ({},{'roots':[],'lyrics':{}},{'streaming':{'typo':True}},{'artist_rules':{'aliases':{},'separators':[]}}, {'lyrics':{},'artist_merge':{}}, {'roots':[{'path':'relative'}]}):
+                with self.assertRaises(ValueError): settings.patch_config(invalid)
+                self.assertEqual(settings.config(),out)
+            with lib.lock:
+                with self.assertRaisesRegex(ValueError,'Wait for current library operation'): settings.patch_config({'artwork':{'priority':'embedded'}})
+            self.assertEqual(settings.config(),out)
+
     def test_shared_transaction_and_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

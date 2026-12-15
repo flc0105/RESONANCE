@@ -1,6 +1,7 @@
 <script setup>
 import {ref,computed,onBeforeUnmount,nextTick,useId} from 'vue'
 import {useRouter} from 'vue-router'
+import {openSettingsSection} from '../../../app/settings-navigation.js'
 import {Globe,Server,Check,Speaker,Settings2} from 'lucide-vue-next'
 import {usePlayer} from '../player.js'
 import {useNativeConfiguration} from '../native-controller.js'
@@ -22,7 +23,7 @@ const isNative=computed(()=>p.playbackTarget==='native'),devices=computed(()=>ca
 const currentDevice=computed(()=>devices.value.find(d=>d.id===settings.value?.device))
 async function load(){const token=++generation;loading.value=true;error.value='';try{const s=await native.read();if(token!==generation)return;settings.value=s;const c=await native.probe(s.mpvPath);if(token===generation)caps.value=c}catch(e){if(token===generation)error.value=e.message}finally{if(token===generation)loading.value=false}}
 async function show(){if(open.value){close();return}if(busy.value||p.switchingTarget)return;keepPlaying.value=false;place();open.value=true;dismiss=listenForMenuDismiss({outside,escape:e=>{e.preventDefault();close(true)}});window.addEventListener('resize',place);window.addEventListener('scroll',scroll,true);if(isNative.value)load();await nextTick();if(open.value)popup.value?.focus({preventScroll:true})}
-function openSettings(){if(busy.value||p.switchingTarget)return;close();router.push('/settings')}
+function openSettings(){if(busy.value||p.switchingTarget)return;close();openSettingsSection(router,'playback')}
 function close(restore=false){open.value=false;generation++;loading.value=false;unlisten();caps.value=null;settings.value=null;error.value='';if(restore)trigger.value?.focus({preventScroll:true})}
 async function switchMode(target){if(target===p.playbackTarget||busy.value||loading.value||p.switchingTarget)return;error.value='';busy.value=true;try{await p.setPlaybackTarget(target,{keepPlaying:target==='browser'&&keepPlaying.value});l.notify('已切换至 '+(target==='native'?'Native':'Browser'));if(target==='native'){if(open.value)await load()}else close()}catch(e){error.value=e.message}finally{busy.value=false}}
 async function saveOutput(changes,message){

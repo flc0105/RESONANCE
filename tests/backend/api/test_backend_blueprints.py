@@ -128,6 +128,7 @@ class BackendBlueprintTests(unittest.TestCase):
             ('/api/settings', 'GET'): 'settings',
             ('/api/settings', 'HEAD'): 'settings',
             ('/api/settings', 'PUT'): 'settings',
+            ('/api/settings', 'PATCH'): 'settings',
             ('/api/sources', 'GET'): 'library',
             ('/api/sources', 'HEAD'): 'library',
             ('/api/stats', 'GET'): 'library',
@@ -202,6 +203,7 @@ class BackendBlueprintTests(unittest.TestCase):
 
         for method, path, payload in (
             ('PUT', '/api/settings', []),
+            ('PATCH', '/api/settings', []),
             ('PUT', '/api/extensions/manage/demo', []),
             ('POST', '/api/extensions/dispatch', []),
             ('POST', '/api/artists/1/avatar', {}),

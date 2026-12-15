@@ -1,21 +1,54 @@
-import {ref,onMounted} from 'vue'
+import {ref,computed,onMounted} from 'vue'
 import {api} from '../../core/http/api'
 
-// Save and confirm use the same snapshot, including a pending scan request.
-export function useSettingsPage({l,player}){
-const cfg=ref(null),busy=ref(false);const savedArtistRules=ref(null);onMounted(async()=>{try{cfg.value=await api('/settings');savedArtistRules.value=JSON.parse(JSON.stringify(cfg.value.artist_rules))}catch(e){l.fail(e)}});const mergePlan=ref(null),mergeChoices=ref({}),pendingSettings=ref(null),pendingScan=ref(false);
-async function save(scan=false,confirmation=null){busy.value=true;try{const data=confirmation?{...pendingSettings.value,artist_merge:confirmation}:JSON.parse(JSON.stringify(cfg.value));const result=await api('/settings','PUT',data);if(result.merge_plan){pendingSettings.value=data;pendingScan.value=scan;mergePlan.value=result.merge_plan;mergeChoices.value={};return}cfg.value=result;savedArtistRules.value=JSON.parse(JSON.stringify(result.artist_rules));mergePlan.value=null;pendingSettings.value=null;await l.refresh();await player.refreshPreferences();l.notify('设置已保存');if(scan)await l.start()}catch(e){l.fail(e)}finally{busy.value=false}}
-function confirmArtistMerge(){return save(pendingScan.value,{signature:mergePlan.value.signature,choices:mergeChoices.value})}
-function cancelArtistMerge(){if(savedArtistRules.value)cfg.value.artist_rules=JSON.parse(JSON.stringify(savedArtistRules.value));mergePlan.value=null;pendingSettings.value=null;mergeChoices.value={}}
+const sections=['roots','lyrics','artwork','streaming','artist_rules']
+const copy=value=>JSON.parse(JSON.stringify(value))
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 
+export function settingsVisibility({online,draftMode,player,cacheSettings}){
+  const browser=draftMode==='browser'&&player.playbackTarget==='browser'
+  return {server:online,fade:browser&&!!player.fadeControl,quality:browser&&!!player.qualityControl,cache:!!cacheSettings}
+}
 
-const invalidOpen=ref(false)
-function savedRoot(root){return l.stats.roots.find(r=>r.path===root.path)}
-async function scanRoot(root){const saved=savedRoot(root);if(!saved||busy.value||l.scan.running)return;try{await l.start(false,{root:saved.id})}catch(e){l.fail(e)}}
-
-const lyricOptions=[{value:'sidecar',label:'同目录优先'},{value:'directory',label:'独立目录优先'}]
-const coverOptions=[{value:'directory',label:'目录封面优先（默认）'},{value:'embedded',label:'音频内嵌封面优先'}]
-const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'system',label:'System'}]
-
-return {cfg,busy,mergePlan,mergeChoices,save,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedRoot,scanRoot,lyricOptions,coverOptions,themes}
+export function useSettingsPage({l,player,online}){
+  const cfg=ref(null),saved=ref(null),busy=ref(false),mergePlan=ref(null),mergeChoices=ref({})
+  let pending=null
+  const serverLocked=computed(()=>!online||!cfg.value||busy.value||!!mergePlan.value||l.scan.running)
+  const dirty=section=>!!saved.value&&!equal(cfg.value[section],saved.value[section])
+  const canSave=section=>!serverLocked.value&&dirty(section)
+  onMounted(async()=>{if(!online)return;try{const result=await api('/settings');cfg.value=copy(result);saved.value=copy(result)}catch(e){l.fail(e)}})
+  function clearMerge(){pending=null;mergePlan.value=null;mergeChoices.value={}}
+  async function submit(section,value,confirmation=null){
+    busy.value=true
+    try{
+      const result=await api('/settings','PATCH',{[section]:value,...(confirmation?{artist_merge:confirmation}:{})})
+      if(result.merge_plan){pending={section,value};mergePlan.value=result.merge_plan;mergeChoices.value={};return true}
+      // Preserve unrelated drafts, including changes made while this request was in flight.
+      for(const key of sections){
+        if(key===section||!dirty(key))cfg.value[key]=copy(result[key])
+        saved.value[key]=copy(result[key])
+      }
+      clearMerge();l.notify('设置已保存')
+      try{
+        if(section==='roots'||section==='artist_rules')await l.refresh()
+        if(section==='streaming')await player.refreshPreferences()
+        if(section==='roots'||section==='artwork')await l.start()
+      }catch(e){l.fail(e)}
+      return true
+    }catch(e){l.fail(e);return false}finally{busy.value=false}
+  }
+  function save(section){if(!sections.includes(section)||section==='artist_rules'||!canSave(section))return false;return submit(section,copy(cfg.value[section]))}
+  function saveArtistRules(rules){if(serverLocked.value)return false;return submit('artist_rules',copy(rules))}
+  function confirmArtistMerge(){if(!pending||busy.value||l.scan.running)return false;return submit(pending.section,pending.value,{signature:mergePlan.value.signature,choices:copy(mergeChoices.value)})}
+  function cancelArtistMerge(){if(!busy.value)clearMerge()}
+  const invalidOpen=ref(false)
+  function savedRoot(root){return l.stats.roots.find(r=>r.path===root.path)}
+  function canScanRoot(root){return !serverLocked.value&&!!savedRoot(root)}
+  async function runScan(force,scope){if(serverLocked.value)return;busy.value=true;try{await l.start(force,scope)}catch(e){l.fail(e)}finally{busy.value=false}}
+  function scanRoot(root){if(canScanRoot(root))return runScan(false,{root:savedRoot(root).id})}
+  function scanAll(force=false){return runScan(force,{})}
+  const lyricOptions=[{value:'sidecar',label:'同目录优先'},{value:'directory',label:'独立目录优先'}]
+  const coverOptions=[{value:'directory',label:'目录封面优先（默认）'},{value:'embedded',label:'音频内嵌封面优先'}]
+  const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'system',label:'System'}]
+  return {cfg,busy,serverLocked,canSave,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedRoot,canScanRoot,scanRoot,scanAll,lyricOptions,coverOptions,themes}
 }

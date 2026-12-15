@@ -69,7 +69,7 @@ test('edited mpv path saves directly even without device, including PATH reset',
  const {c,p,calls,ready}=settingsFixture({initialPath:'/old/mpv',capabilities:path=>({mpvPath:path||'/opt/homebrew/bin/mpv',available:true,exclusive:true,devices:[]})})
  await ready;await c.refresh(true);c.mpvPath.value='/new/mpv';await c.save();assert.deepEqual(calls.slice(-2),[['/capabilities','POST',{mpvPath:'/new/mpv'}],['/settings','PUT',{mpvPath:'/new/mpv',device:null,exclusive:false,exclusiveChannelWorkaround:true}]]);assert.equal(p.playbackTarget,'browser')
  c.mpvPath.value='';await c.save();assert.equal(c.mpvPath.value,'/opt/homebrew/bin/mpv');assert.equal(p.playbackTarget,'browser')
- const template=read('features/settings/components/NativePlaybackSettings.vue');assert.match(template,/@submit.prevent="save"/);assert.match(template,/<button type="submit" class="btn primary" :disabled="busy\|\|p.switchingTarget"/)
+ const template=read('features/settings/components/NativePlaybackSettings.vue');assert.match(template,/@submit.prevent="save"/);assert.match(template,/<button type="submit" class="btn primary" :disabled="locked"/)
 })
 test('a missing device after path change is not silently cleared',async()=>{
  const {c,calls,ready}=settingsFixture({initialPath:'/old/mpv',device:'coreaudio/DAC',exclusive:true,capabilities:path=>({mpvPath:path,available:true,exclusive:true,devices:path==='/old/mpv'?[{id:'coreaudio/DAC',label:'DAC'}]:[]})})
