@@ -1,3 +1,8 @@
+## 0.2.0 — Development patch 388: same-product refresh confirmation
+
+- Regression test first failed on v387 (same linked ID, successful explicit refresh, save disabled), then passed with the fix. Failed refresh does not enable save; ordinary cache reads stay disabled, pending refresh survives same-product reread and platform switching, cancellation clears it, and successful confirmation uses the existing association endpoint. The refreshed Credits preview is adopted through the existing field action.
+- Backend integration uses an old Apple cache without Credits, refreshes the linked product, confirms the same identifier, reads the newly available Credits without another request, and saves through MetadataManager.save_metadata; stored field and source are read back. Frontend full discovery: 554 passed, 2 skipped. Metadata backend: 182 passed. Modified JS and Python syntax checks passed. Live Mac/UI and Apple network not exercised.
+
 ## 0.2.0 — Development patch 387: Apple track Credits and manual scrolling
 
 - Actual uploaded v383 baseline (574 files); merge the v384 rollback, the approved manual scrollbar styling and the Apple resource repair. Metadata backend discovery: 182 passed. Frontend full discovery: 554 passed, 2 skipped. Genre/Composer index tests: 4 + 3 passed; backend boundary tests: 14 passed. Python compileall passed. The uploaded preset lacked managedCache; restoring the existing Apple acquisition contract fixes cache-first reads. Two older single-request assertions updated to verify two locale requests per acquisition and no network on reuse.

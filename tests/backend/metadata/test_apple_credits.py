@@ -136,8 +136,16 @@ class AppleCreditsTests(unittest.TestCase):
                 self.assertEqual(fetch.call_count,0)
                 with lib.database.connect() as c:
                     self.assertEqual([tuple(r) for r in c.execute("SELECT * FROM metadata_cache ORDER BY locale")], initial)
-                result=svc.fetch_metadata(dict(params,refresh=True))
+                # Refresh the already-linked product through the association dialog, then confirm the same ID.
+                refreshed=svc.fetch_metadata(dict(params,field='identifiers',refresh=True))
+                self.assertEqual(refreshed['cacheOrigin'],'online')
+                self.assertEqual(refreshed['productRef'],'123')
+                snapshot=svc.metadata_context(params)['identifiers']
+                saved=svc.associate_metadata({'albumId':'album','links':{'apple':'123'},'expectedIdentifiers':snapshot})
+                self.assertTrue(saved['association'])
+                self.assertEqual(saved['identifiers'],snapshot)
                 self.assertEqual(fetch.call_count,2)
+                result=svc.fetch_metadata(params)
                 second=svc.fetch_metadata(params)
                 svc.fetch_metadata(dict(params,field='genre'))
                 svc.fetch_metadata(dict(params,field='track_genre'))
@@ -162,9 +170,12 @@ class AppleCreditsTests(unittest.TestCase):
                 self.assertEqual(json.loads(raw),localized(locale))
             self.assertNotIn('credits',lib.tracks.track('a')['track_meta']['meta'])
             row={'id':'a','meta':{'composer':['Independent'],'credits':EXPECTED},'sources':{'composer':'mora','credits':'apple'}}
-            save_meta(lib,'album',{}, {},[row])
+            # Use the actual online field-save endpoint, not just the lower-level storage helper.
+            svc.save_metadata({'albumId':'album','meta':{},'sources':{},'track_changes':[row],
+                               'links':{'apple':'123'},'expected_identifiers':{'apple':snapshot['apple']}})
             self.assertEqual(lib.tracks.track('a',True)['track_meta']['meta'],row['meta'])
             self.assertEqual(lib.tracks.track('a',True)['credits']['composer'],['Independent'])
+            self.assertEqual(lib.tracks.track('a')['track_meta']['sources'],row['sources'])
             with self.assertRaises(ValueError): save_meta(lib,'album',{}, {},[dict(row,sources={'composer':'mora','credits':['apple','mora']})])
             self.assertEqual(lib.tracks.track('a')['track_meta']['meta'],row['meta'])
             save_meta(lib,'album',{}, {},identifier_changes=normalize_links({'apple':'123'},registry))

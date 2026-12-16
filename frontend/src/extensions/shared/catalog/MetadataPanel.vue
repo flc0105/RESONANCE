@@ -25,7 +25,7 @@ const sessionCandidates=fieldMode&&!associationMode?session.candidates:{}
 const associationCandidates=ref({})
 const cancelledAssociations=new Set()
 const associationChanges=computed(()=>Object.fromEntries(Object.entries(associationCandidates.value)
-  .filter(([p,data])=>data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
+  .filter(([p,data])=>data.refreshed||data.productRef!==local.value?.links?.[p]||(pendingLinks&&Object.hasOwn(pendingLinks,p)))
   .map(([p,data])=>[p,data.productRef])))
 const {editorSession,pendingLinks:preflightLinks,preflightMissing,...requestContext}=props.context
 const pendingLinks=preflightLinks??session.links
@@ -245,7 +245,10 @@ async function fetchMetadata(value,refresh=false){
     if(associationMode){
       // A refreshed product invalidates field previews from the same editing session.
       if(refresh)delete session.candidates[p]
-      cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:data}
+      // Explicit online refresh is a confirmable selection even when the product ID is unchanged.
+      const previous=associationCandidates.value[p]
+      const refreshed=(refresh&&data.cacheOrigin==='online')||(previous?.productRef===data.productRef&&previous?.refreshed===true)
+      cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:{...data,refreshed}}
     }
     else if(fieldMode)sessionCandidates[p]={...data,requestedRef:value}
     if(provider.value===p)await showNotice(refresh&&data.cacheOrigin==='online'?`已刷新 ${nameOf(p)} 元数据`:`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)

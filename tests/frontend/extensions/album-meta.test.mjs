@@ -1002,19 +1002,37 @@ test('structured Credits are adopted whole, never clear missing candidates, and 
  assert.deepEqual(batch.edits[0].value,credits)
 })
 
-test('refreshing an already linked product persists cache independently and invalidates only its session preview',async()=>{
- const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose
- const session={},state=catalogSession(session),old={url:'123',meta:{description:'old'}},other={url:'m',meta:{description:'keep'}}
+test('refreshing a linked product enables explicit save, invalidates old Credits preview and preserves other platforms',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue'),calls=[],events=[];let mount,dispose,fresh=false,fail=false
+ const session={},state=catalogSession(session),old={url:'123',trackField:'credits',trackCredits:[]},other={url:'m',meta:{description:'keep'}}
+ const identifiers={apple:{id:'123'}}
  Object.assign(state.candidates,{apple:old,mora:other})
- const vm=make(text,{ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',editorSession:session,initialProvider:'apple'}}),defineEmits:()=> (...args)=>events.push(args),dispatch:async(ext,action,p)=>{
-  calls.push({action,p});if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['apple','mora'],links:{apple:'123'},identifiers:{apple:{id:'123'}}}
-  if(action===MetadataAction.FETCH)return {url:'https://music.apple.com/jp/album/a/123',productRef:'123',cacheOrigin:p.refresh?'online':'cache',meta:{description:p.refresh?'fresh':'old'}}
-  throw Error('unexpected save')
- }},'canAccept,canUnlink,actionStatus,fetchMetadata,acceptField,notice,metadata')
- try{await mount();assert.equal(vm.canAccept.value,false);assert.equal(vm.canUnlink.value,true);assert.match(vm.actionStatus.value,/商品已关联/);assert.equal(state.candidates.apple,old)
- await vm.fetchMetadata('123',true);assert.equal(vm.canAccept.value,false);assert.equal(vm.metadata.value.meta.description,'fresh');assert.match(vm.notice.value,/已刷新/);assert.match(vm.actionStatus.value,/无需再次保存/);assert.equal(state.candidates.apple,undefined);assert.equal(state.candidates.mora,other)
- await vm.acceptField();assert.equal(calls.filter(c=>c.action===MetadataAction.ASSOCIATE).length,0);assert.equal(events.filter(e=>e[0]==='result').length,0)
- }finally{dispose()}
+ const credits={Composer:['鎖那'],Lyrics:['鎖那']}
+ const dispatch=async(ext,action,p)=>{
+  calls.push({action,p});if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['apple','mora'],links:{apple:'123'},identifiers}
+  if(action===MetadataAction.FETCH){
+   if(p.refresh){if(fail)throw Error('refresh failed');fresh=true}
+   return {url:'https://music.apple.com/jp/album/a/123',productRef:'123',cacheOrigin:p.refresh?'online':'cache',meta:{description:fresh?'fresh':'old'},...(p.field==='credits'?{trackField:'credits',trackFieldSupported:true,trackCredits:fresh?[{id:'song',matched:true,credits,fieldResult:{status:'available'}}]:[]}: {})}
+  }
+  if(action===MetadataAction.ASSOCIATE)return {association:true,links:p.links,identifiers}
+  throw Error('unexpected action')
+ }
+ function panel(field){let mount,dispose;const vm=make(text,{ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field,editorSession:session,initialProvider:'apple'}}),defineEmits:()=> (...args)=>events.push(args),dispatch},'canAccept,canUnlink,actionStatus,fetchMetadata,acceptField,notice,metadata,cancelAssociationSelection,switchProvider');return {vm,mount,dispose}}
+ const assoc=panel('identifiers'),vm=assoc.vm
+ try{await assoc.mount();assert.equal(vm.canAccept.value,false);assert.equal(vm.canUnlink.value,true);assert.match(vm.actionStatus.value,/商品已关联/);assert.equal(state.candidates.apple,old)
+ fail=true;await vm.fetchMetadata('123',true);assert.equal(vm.canAccept.value,false);assert.equal(state.candidates.apple,old)
+ fail=false;await vm.fetchMetadata('123',true);assert.equal(vm.canAccept.value,true);assert.equal(vm.metadata.value.meta.description,'fresh');assert.match(vm.notice.value,/已刷新/);assert.match(vm.actionStatus.value,/待保存/);assert.equal(state.candidates.apple,undefined);assert.equal(state.candidates.mora,other)
+ await vm.fetchMetadata('123');assert.equal(vm.canAccept.value,true)
+ vm.cancelAssociationSelection();assert.equal(vm.canAccept.value,false)
+ await vm.fetchMetadata('123');assert.equal(vm.canAccept.value,false)
+ await vm.fetchMetadata('123',true);assert.equal(vm.canAccept.value,true)
+ await vm.switchProvider('mora');await vm.switchProvider('apple');assert.equal(vm.canAccept.value,true)
+ // Remove the unrelated new selection so this assertion exercises same-ID save alone.
+ await vm.switchProvider('mora');vm.cancelAssociationSelection();await vm.switchProvider('apple')
+ await vm.acceptField();assert.deepEqual(calls.at(-1).p,{albumId:'a',field:'identifiers',initialProvider:'apple',links:{apple:'123'},expectedIdentifiers:identifiers});assert.equal(events.at(-1)[1].notice,'关联已保存')
+ }finally{assoc.dispose()}
+ const field=panel('credits')
+ try{await field.mount();assert.equal(field.vm.canAccept.value,true);await field.vm.acceptField();assert.deepEqual(events.at(-1)[1].edits,[{operation:EditOperation.SET,scope:'track',field:'credits',value:credits,source:'apple',trackId:'song'}])}finally{field.dispose()}
 })
 
 test('association submission exposes busy and errors at footer, rejects duplicate clicks and reports successful save',async()=>{
