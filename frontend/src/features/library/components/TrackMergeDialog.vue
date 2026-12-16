@@ -1,4 +1,5 @@
 <script setup>
+import {formatTrackValue} from '../../metadata/track-value.js'
 import UiTabs from '../../../shared/ui/UiTabs.vue'
 import PeopleMaintenance from './PeopleMaintenance.vue'
 import MediaCacheMaintenance from './MediaCacheMaintenance.vue'
@@ -39,7 +40,7 @@ const needsAlbumChoice=computed(()=>albumPlan.value?.has_data&&!albumPlan.value.
 const mergeBlocked=computed(()=>needsAlbumChoice.value||(albumChoice.value==='merge'&&albumPlan.value?.conflicts.length&&!albumMetadataChoice.value))
 function resetMergePlan(){mergePlan.value=null;albumChoice.value='';albumMetadataChoice.value=''}
 const albumValue=(data,key)=>{const value=data.meta[key];return (Array.isArray(value)?value.join('、'):value)||'—'}
-const conflictNames=t=>metadataConflicts.value.map(key=>metadataLabels[key]+': '+(t?.saved_track_meta?.meta?.[key]?.join('、')||'—')).join(' · ')
+const conflictNames=t=>metadataConflicts.value.map(key=>metadataLabels[key]+': '+(formatTrackValue(t?.saved_track_meta?.meta?.[key])||'—')).join(' · ')
 const endpoint=id=>'/tracks/'+encodeURIComponent(id)+'/merge'
 async function request(fn){
   controller?.abort();controller=new AbortController();const signal=controller.signal,n=++serial
@@ -110,7 +111,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
             <div class="merge-card-label"><span>{{i?'保留曲目':'失效曲目'}}</span><Check v-if="i&&t" class="ic"/></div>
             <template v-if="t">
               <div class="merge-identity"><Cover class="merge-cover" :cover="t.cover"/><div><strong>{{t.title}}</strong><small>{{t.artist}}</small><small>{{t.album}}</small></div></div>
-              <dl><dt>音源 / 规格</dt><dd>{{t.source}} · {{quality(t)}}</dd><dt>时长 / 曲序</dt><dd>{{time(t.duration)}} · {{t.disc||1}}-{{t.track||0}}</dd><dt>音乐库</dt><dd>{{t.library_name}}</dd><dt class="merge-path-label">路径</dt><dd class="merge-path">{{t.rel}}</dd><dt>收藏 / 播放</dt><dd>{{t.favorite?'已收藏':'未收藏'}} · {{t.plays}} 次</dd><dt>歌单</dt><dd>{{t.playlists.map(p=>p.name).join('、')||'—'}}</dd><dt>歌词偏移</dt><dd>{{t.offset_ms==null?'—':t.offset_ms+' ms'}}</dd><template v-for="(label,key) in metadataLabels" :key="key"><template v-if="t.track_meta?.meta?.[key]"><dt>{{label}}</dt><dd>{{t.track_meta.meta[key].join('、')||'—'}}</dd></template></template></dl>
+              <dl><dt>音源 / 规格</dt><dd>{{t.source}} · {{quality(t)}}</dd><dt>时长 / 曲序</dt><dd>{{time(t.duration)}} · {{t.disc||1}}-{{t.track||0}}</dd><dt>音乐库</dt><dd>{{t.library_name}}</dd><dt class="merge-path-label">路径</dt><dd class="merge-path">{{t.rel}}</dd><dt>收藏 / 播放</dt><dd>{{t.favorite?'已收藏':'未收藏'}} · {{t.plays}} 次</dd><dt>歌单</dt><dd>{{t.playlists.map(p=>p.name).join('、')||'—'}}</dd><dt>歌词偏移</dt><dd>{{t.offset_ms==null?'—':t.offset_ms+' ms'}}</dd><template v-for="(label,key) in metadataLabels" :key="key"><template v-if="t.track_meta?.meta?.[key]"><dt>{{label}}</dt><dd>{{formatTrackValue(t.track_meta.meta[key])||'—'}}</dd></template></template></dl>
             </template>
             <div v-else class="merge-placeholder"><Music2 class="ic"/>选择下方的可用曲目</div>
           </div>

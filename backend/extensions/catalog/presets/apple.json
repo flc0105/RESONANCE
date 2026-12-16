@@ -18,8 +18,7 @@
     "extra": {
       "storefront": "jp"
     },
-    "cacheScope": "jp",
-    "cacheLocale": "ja"
+    "managedCache": true
   },
   "response": {
     "albumRoot": "$.data[0].attributes",
@@ -49,6 +48,11 @@
       "lyricist": null,
       "arranger": null,
       "producer": null,
+      "credits": {
+        "handler": "apple.credits_value",
+        "resource": "tracks_en",
+        "joinBy": "track_id"
+      },
       "genre": {
         "path": "genreNames",
         "resource": "tracks_en",

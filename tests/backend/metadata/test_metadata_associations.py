@@ -34,7 +34,9 @@ class MetadataAssociationTests(unittest.TestCase):
         raw=apple_raw()
         params={'albumId':'local','provider':'apple','url':APPLE_URL,'field':'copyright'}
         with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=json.loads(raw)) as network:
-            candidate=svc.fetch_metadata(params);network.assert_called_once()
+            candidate=svc.fetch_metadata(params)
+            self.assertEqual(network.call_count,2)
+            self.assertEqual([call.args[1].split('l=')[-1] for call in network.call_args_list],['ja','en-US'])
         self.assertEqual(svc.metadata_context(params)['links'],{})
         self.assertEqual(svc.fetch_metadata(dict(params,field='identifiers'))['productRef'],'123')
         save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))

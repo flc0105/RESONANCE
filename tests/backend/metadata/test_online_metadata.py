@@ -36,7 +36,7 @@ class OnlineMetadataTests(unittest.TestCase):
             result=service.candidate(URL)
         self.assertEqual(result['filename'],'123.json');self.assertEqual(result['format'],'json');self.assertEqual(result['trackTitles'],['Song 1','Song 2'])
         exported=json.loads(result['raw']);self.assertEqual(exported['data'][0]['attributes']['upc'],'0123456789');self.assertEqual(exported['data'][0]['relationships']['tracks'],{'data':[song(1),song(2)]})
-        self.assertEqual(request.call_args_list[1].args[1],'albums/123/tracks?offset=1&l=ja')
+        self.assertEqual(request.call_args_list[1].args[1],'albums/123/tracks?offset=1&include%5Bsongs%5D=credits&l=ja')
 
     def test_reject_bad_pagination_but_accept_partial_results(self):
         service=AppleMetadata()
@@ -72,7 +72,7 @@ class OnlineMetadataTests(unittest.TestCase):
             with patch.object(service.adapter('apple').client,'catalog',return_value={'data':[a]}) as request:
                 result=service.candidate({'provider':'apple','url':'123','field':'description'},None)
                 cached=service.candidate({'provider':'apple','url':'123','field':'description'},None,cache_only=True)
-                self.assertEqual(request.call_count,1)
+                self.assertEqual(request.call_count,2)
             self.assertEqual(result['meta']['description'],'Album intro')
             self.assertEqual(result['tracks'],2);self.assertEqual(result['trackTitles'],['Song 2'])
             self.assertEqual(cached['cacheOrigin'],'cache')
@@ -84,7 +84,7 @@ class OnlineMetadataTests(unittest.TestCase):
             a['relationships']['tracks']['data']=[]
             with patch.object(service.adapter('apple').client,'catalog',return_value={'data':[a]}) as request:
                 result=service.candidate({'provider':'apple','url':'123','field':'description','refresh':True},None)
-                self.assertEqual(request.call_count,1)
+                self.assertEqual(request.call_count,2)
                 self.assertEqual(result['meta']['description'],'Album intro')
                 self.assertEqual(result['tracks'],2);self.assertEqual(result['trackTitles'],[])
                 self.assertTrue(all(not r['matched'] for r in match('apple',result,[row(1),row(2)])))

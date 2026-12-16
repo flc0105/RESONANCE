@@ -21,6 +21,7 @@
     "lyricist": "lyricist",
     "arranger": "arranger",
     "producer": "producer",
+    "credits": "credits",
     "genre": "track_genre"
   }
 }

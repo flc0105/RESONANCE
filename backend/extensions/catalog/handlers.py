@@ -96,6 +96,7 @@ for _name, (_module, _entry) in {
     'apple.search': ('.apple', 'catalog_search'),
     'qobuz.search': ('.qobuz', 'catalog_search'),
     'apple.album_en': ('.apple', 'album_en'), 'apple.tracks_en': ('.apple', 'tracks_en'),
+    'apple.credits_value': ('.apple_credits', 'value'),
     'ototoy.search': ('.ototoy', 'search'), 'ototoy.metadata': ('.ototoy', 'candidate'), 'ototoy.description': ('.ototoy', 'description'),
 }.items():
     register_handler(_name, partial(_call_implementation, _module, _entry))

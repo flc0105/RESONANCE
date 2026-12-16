@@ -35,6 +35,8 @@ def isrc_tags(row):
 
 
 def field_values(field, values):
+    if field == 'credits':
+        return structured_credits(values)
     if field == 'genre':
         return genre_values(values)
     if field in ('copyright', 'isrc', 'release_date'):
@@ -49,6 +51,31 @@ def field_values(field, values):
             return [value]
         return [v.strip() for v in values if v.strip()]
     return credit_values(values)
+
+
+def structured_credits(values):
+    """Canonical role-to-names object; names are already structured, never split."""
+    if not isinstance(values, dict) or len(values) > 256:
+        raise ValueError('无效制作人员信息')
+    result = {}
+    for role, names in values.items():
+        if not isinstance(role, str) or not role.strip() or role != role.strip() or len(role) > 256:
+            raise ValueError('无效制作人员职责')
+        if not isinstance(names, list) or not names or len(names) > 128 or any(
+                not isinstance(name, str) or not name.strip() or len(name) > 256 for name in names):
+            raise ValueError('无效制作人员名单')
+        result[role] = list(dict.fromkeys(name.strip() for name in names))
+    return result
+
+
+def empty_field_value(field):
+    return {} if field == 'credits' else []
+
+
+def comparison_value(field, value):
+    if field == 'credits':
+        return {role: set(names) for role, names in value.items()}
+    return {name_key(v) for v in value}
 
 
 def credit_values(values):
@@ -161,7 +188,7 @@ def save_changes(c, album_id, changes, protected=()):
 
 def metadata_conflicts(a, b):
     return sorted(field for field in a['meta'].keys() & b['meta'].keys()
-                  if {name_key(v) for v in a['meta'][field]} != {name_key(v) for v in b['meta'][field]} or a['sources'].get(field)!=b['sources'].get(field))
+                  if comparison_value(field, a['meta'][field]) != comparison_value(field, b['meta'][field]) or a['sources'].get(field)!=b['sources'].get(field))
 
 
 def transfer_values(a,b,choice=None):

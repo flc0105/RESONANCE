@@ -242,7 +242,7 @@ class ProductDetailsTests(unittest.TestCase):
         svc=OnlineMetadata();data=apple();local=context(local_track(1),local_track(2))
         with patch.object(svc.adapter('apple').client,'catalog',return_value=data) as call:
             r=svc.candidate({'provider':'apple','url':'123'},local)
-            self.assertEqual(r['match'],'best_guess');self.assertEqual(r['firstIsrc'],ISRC1);call.assert_called_once()
+            self.assertEqual(r['match'],'best_guess');self.assertEqual(r['firstIsrc'],ISRC1);self.assertEqual(call.call_count,2)
         with tempfile.TemporaryDirectory() as directory:
             svc=OnlineMetadata(Path(directory));adapter=svc.adapter('qobuz');d=qobuz()
             with patch.object(adapter.cache,'load',return_value=(d,json.dumps(d).encode(),{},'cache')), patch('backend.extensions.catalog.qobuz.Client') as call:
@@ -339,7 +339,7 @@ class ProductDetailsTests(unittest.TestCase):
             library=Library(base/'data',base/'config.json')
             service=OnlineMetadata(library.data)
             raw=json.dumps(apple())
-            service.cache.save(*cache_key('apple',AURL,service.registry),raw)
+            service.cache.save(*('apple','123','jp','ja'),raw)
             params={'provider':'apple','field':'identifiers','url':AURL}
             local=context(local_track(1),local_track(2))
             original=service.candidate(params,local,cache_only=True)
@@ -407,7 +407,7 @@ class ProductDetailsTests(unittest.TestCase):
             with patch.dict(handlers._HANDLERS, {'fixture.product_decode':decoder}):
                 service.registry.reload()
                 cfg = service.registry.get('apple')
-                key = cache_key('apple','123',service.registry)
+                key = ('apple','123','jp','ja')
                 service.cache.save(*key,json.dumps(cached))
                 product = ProductFacts(cfg)
                 params = dict(provider='apple',url='123',field='record_label')
@@ -418,7 +418,7 @@ class ProductDetailsTests(unittest.TestCase):
                     result = service.candidate(params,local,product=product)
                     credits = match('apple',result,local['trackRows'],field='composer',registry=service.registry,product=product)
                     self.assertEqual(facts.call_count,2)
-                request.assert_called_once()
+                self.assertEqual(request.call_count,2)
                 self.assertEqual(decoder.call_count,2)
                 self.assertEqual(result['cacheOrigin'],'online')
                 self.assertEqual(result['title'],'Album - EP')

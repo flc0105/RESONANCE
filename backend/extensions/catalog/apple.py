@@ -7,7 +7,12 @@ from ..apple_catalog import AppleCatalog, AppleTransportError, BASE, API, META_L
 from .identifiers import apple_album_id
 from .release_match import product_match, search_product_match, unique_product_matches
 from .results import CatalogError
+from .apple_credits import project as project_credits
 from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive, text
+
+CACHE_SCOPE = 'jp'
+LOCALES = ('ja', 'en-US')
+CREDITS_QUERY = {'include[songs]': 'credits'}
 
 # Native response fields; user-defined matching paths are independent.
 PREVIEW_TRACKS = TrackMapping({'title':'attributes.name', 'disc':'attributes.discNumber', 'track':'attributes.trackNumber', 'isrc':'attributes.isrc'}, title_fallback='')
@@ -84,8 +89,7 @@ class AppleMetadata:
                         evidence['raw'] = json.dumps(evidence_data)
                         product.bind_native(evidence['raw'], evidence_data)
                     def load_cached(cached_product):
-                        identity = cfg['identity']
-                        raw = cache.load('apple', str(item['id']), identity.get('cacheScope', ''), identity.get('cacheLocale', ''), META_LIMIT)[0].decode('utf-8')
+                        raw = self.cached_album(cfg['id'], str(item['id']), cache, LOCALES[0])
                         return self.candidate(str(item['id']), raw=raw, product=cached_product)
                     if match := search_product_match(cfg, evidence, local, complete=complete,
                                                      load_cached=load_cached if cache is not None else None, title_key=match_title, product=product):
@@ -95,13 +99,14 @@ class AppleMetadata:
                 continue
         return unique_product_matches(hits, local)
 
-    def candidate(self, value, *, raw=None, locale='ja', product=None):
+    def candidate(self, value, *, raw=None, locale=LOCALES[0], product=None, deadline=None):
         aid = apple_album_id(value)
         if raw is not None:
             return self.summarize(aid, json.loads(raw), raw, product=product)
-        deadline = time.monotonic()+90
+        deadline = deadline if deadline is not None else time.monotonic()+90
         path = f'albums/{aid}'
-        data = self.client.catalog('jp', path+'?include=tracks&l='+locale, deadline)
+        query = {'include': 'tracks', **CREDITS_QUERY, 'l': locale}
+        data = self.client.catalog('jp', path+'?' + urlencode(query), deadline)
         albums = data.get('data', [])
         if len(albums) != 1 or str(albums[0].get('id')) != aid:
             raise ValueError('Apple Music 专辑身份不匹配')
@@ -120,7 +125,7 @@ class AppleMetadata:
             if key in seen or len(seen) >= 100:
                 raise ValueError('Apple Music 曲目分页异常')
             seen.add(key)
-            query = dict(parse_qsl(u.query)); query['l'] = locale
+            query = dict(parse_qsl(u.query)); query.update(CREDITS_QUERY, l=locale)
             page = self.client.catalog('jp', path+'/tracks?' + urlencode(query), deadline)
             tracks.extend(page['data'])
             rel.pop('next', None)
@@ -129,40 +134,52 @@ class AppleMetadata:
         raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
         return self.summarize(aid, data, raw, product=product)
 
-    def localized_resource(self, value, cache=None, refresh=False, *, cache_only=False, tracks=False):
-        """Validated English resource; full track responses also satisfy album reads."""
+    @staticmethod
+    def cached_album(provider, aid, cache, locale):
+        if cache is None:
+            raise FileNotFoundError('没有 Apple Music 商品缓存')
+        raw, _ = cache.load(provider, aid, CACHE_SCOPE, locale, META_LIMIT)
+        return raw.decode('utf-8')
+
+    def acquire(self, provider, value, cache, *, refresh=False, cache_only=False, product=None):
+        """Read the product cache, or acquire both localized responses together."""
         aid = apple_album_id(value)
-        def validate(raw):
-            data=json.loads(raw)
-            albums=data['data']
-            if len(albums)!=1 or str(albums[0]['id'])!=aid or albums[0]['type']!='albums':
-                raise ValueError('Apple Music 专辑身份不匹配')
-            if tracks:
-                self.summarize(aid,data,raw)
-                ids=[str(t['id']) for t in song_rows(albums[0]['relationships']['tracks']['data'])]
-                if len(ids)!=len(set(ids)): raise ValueError('Apple Music 曲目身份重复')
-            return data
-        old=None
-        if cache is not None:
+        if not refresh:
             try:
-                old=cache.load('apple',aid,'jp','en-US',META_LIMIT)[0].decode('utf-8')
-                if not refresh: return validate(old),'cache'
-            except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError): pass
+                ja = self.candidate(aid, raw=self.cached_album(provider, aid, cache, LOCALES[0]), product=product)
+                if product is not None: product.validate_roots()
+            except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                if cache_only:
+                    raise
+            else:
+                return dict(ja, cacheOrigin='cache')
         if cache_only:
-            raise FileNotFoundError('缺少完整 Apple 英文曲目分类缓存' if tracks else '缺少 Apple 英文专辑分类缓存')
-        if tracks:
-            raw=self.candidate(aid,locale='en-US')['raw']
-        else:
-            # When a complete resource is already cached, refresh the complete resource
-            # rather than replacing its tracks with an album-only response.
-            full=False
-            if old:
-                try: self.summarize(aid,json.loads(old),old); full=True
-                except (ValueError,KeyError,TypeError,IndexError,AttributeError): pass
-            raw=self.candidate(aid,locale='en-US')['raw'] if full else json.dumps(self.client.catalog('jp',f'albums/{aid}?l=en-US',time.monotonic()+45),ensure_ascii=False)
-        data=validate(raw)
-        if cache is not None: cache.save('apple',aid,'jp','en-US',raw)
-        return data,'online'
+            raise FileNotFoundError('缺少完整 Apple Music 商品缓存')
+        deadline = time.monotonic()+90
+        ja = self.candidate(aid, deadline=deadline, product=product)
+        if product is not None: product.validate_roots()
+        en = self.candidate(aid, locale=LOCALES[1], deadline=deadline)
+        if cache is not None:
+            with cache.db() as c:
+                for locale, item in zip(LOCALES, (ja, en)):
+                    cache.put(c, provider, aid, CACHE_SCOPE, locale, item['raw'])
+        return dict(ja, cacheOrigin='online')
+
+    def localized_resource(self, provider, value, cache):
+        aid = apple_album_id(value)
+        raw = self.cached_album(provider, aid, cache, LOCALES[1])
+        data = json.loads(raw)
+        albums = data['data']
+        if len(albums) != 1 or str(albums[0]['id']) != aid:
+            raise ValueError('Apple Music 专辑身份不匹配')
+        album_url(albums[0])
+        return data, 'cache'
+
+    def localized_tracks(self, provider, value, cache):
+        aid = apple_album_id(value)
+        en, origin = self.localized_resource(provider, aid, cache)
+        ja = json.loads(self.cached_album(provider, aid, cache, LOCALES[0]))
+        return project_credits(aid, ja, en), origin
 
     @staticmethod
     def summarize(aid, data, raw, *, product=None):
@@ -200,18 +217,18 @@ def catalog_search(service, cfg, keyword, *, local=None):
 
 def catalog_candidate(service, cfg, url, local, **kwargs):
     product = service.product_facts(cfg)
-    result = _catalog_call(service.adapter('apple').candidate,url,product=product,**kwargs)
+    result = _catalog_call(service.adapter('apple').acquire,cfg['id'],url,service.cache,product=product,**kwargs)
     if match := product_match(cfg, result, local, title_key=match_title, product=product):
         result['match'] = match
     return result
 
 
-def album_en(service, url, refresh, cache_only):
-    return _catalog_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=False)
+def album_en(service, cfg, url, refresh, cache_only):
+    return service.adapter('apple').localized_resource(cfg['id'], url, service.cache)
 
 
-def tracks_en(service, url, refresh, cache_only):
-    return _catalog_call(service.adapter('apple').localized_resource,url,service.cache,refresh,cache_only=cache_only,tracks=True)
+def tracks_en(service, cfg, url, refresh, cache_only):
+    return service.adapter('apple').localized_tracks(cfg['id'], url, service.cache)
 
 
 def create_adapter(data_dir):

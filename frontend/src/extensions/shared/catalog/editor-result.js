@@ -1,4 +1,5 @@
 import {albumFields,trackFields} from '../../../features/metadata/metadata-fields.js'
+import {validTrackValue} from '../../../features/metadata/track-value.js'
 import {EditOperation} from '../../../features/metadata/metadata-editor.js'
 import {FieldStatus} from './contracts.js'
 import {defaultGenres} from './genre.js'
@@ -29,7 +30,7 @@ export function stagedEditorResult(result,session,save,snapshot={}){
     return (payload,signal,saveStandard)=>Object.keys(state.links).length?save({...payload,links:{...state.links},expected_identifiers:{...state.expected}},signal):saveStandard(payload,signal)
   }}
 }
-export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'
+export const clearableTrackField=key=>key!=='copyright'&&key!=='release_date'&&key!=='credits'
 export const availableTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.AVAILABLE
 export const missingTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.MISSING
 const set=(scope,field,value,source,trackId)=>({operation:EditOperation.SET,scope,field,value,source,...(trackId!==undefined?{trackId}:{})})
@@ -55,8 +56,8 @@ export function batchEditorResult(scope,data,session){
     }
     const rows={};issues[f.key]={message:result?'未匹配':fallback,tracks:rows}
     for(const row of result?.trackCredits||[]){
-      const raw=row[f.key],values=Array.isArray(raw)?raw:[],value=f.key==='genre'?defaultGenres(values):values
-      if(availableTrack(row)&&value.length){
+      const raw=row[f.key],value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
+      if(availableTrack(row)&&validTrackValue(f.key,value)){
         const source=row.source||result.source
         edits.push(set(scope,f.key,value,source,row.id));remember(links,source,source===result.source?(row.productRef??result.productRef):row.productRef);delete state.candidates[source]
       }else{

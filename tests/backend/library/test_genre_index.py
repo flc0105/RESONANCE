@@ -52,6 +52,29 @@ class GenreTests(unittest.TestCase):
         self.assertEqual(track_tags(row('x','x',[('COMPOSER','A & B')],codec='MP3')), {})
         self.assertEqual(self.lib.tracks.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})
 
+    def test_playback_composer_fallback_keeps_saved_fields_and_index_independent(self):
+        self.add(row('a','one',[('COMPOSER','A & B'),('LYRICIST','Tag Writer')]))
+        group={'Composer':['Detailed Composer'],'Lyrics':['AM Writer'],'Vocals':['Performer']}
+        changes={'composer':['Outer Composer'],'lyricist':['mora Writer'],'credits':group}
+        sources={'composer':'mora','lyricist':'mora','credits':'apple'}
+        save_meta(self.lib,'one',{}, {},[{'id':'a','meta':changes,'sources':sources}])
+        detail=self.lib.tracks.track('a',True)
+        self.assertEqual(detail['credits']['composer'],['Outer Composer'])
+        self.assertEqual(detail['credits']['lyricist'],['mora Writer'])
+        self.assertEqual(detail['track_meta']['meta']['credits'],group)
+        self.assertEqual(detail['track_meta']['sources']['credits'],'apple')
+        self.assertEqual([x['text'] for x in detail['composer_links']],['Outer Composer'])
+        self.assertEqual([x['name'] for x in self.lib.artist_queries.facets('composer')],['Outer Composer'])
+        # Display can fall back to the file without changing the explicit empty index overlay.
+        changes['composer']=[];sources['composer']='custom'
+        save_meta(self.lib,'one',{}, {},[{'id':'a','meta':changes,'sources':sources}])
+        detail=self.lib.tracks.track('a',True)
+        self.assertEqual(detail['credits']['composer'],['A','B'])
+        self.assertEqual(detail['track_meta']['meta']['composer'],[])
+        self.assertEqual(detail['composer_links'],[])
+        self.assertEqual(self.lib.artist_queries.facets('composer'),[])
+        self.assertEqual(detail['track_meta']['meta']['credits'],group)
+
     def test_first_open_existing_database_and_transaction_rollback(self):
         self.add(row('a','one',[('GENRE','Anime')]))
         # Model an existing database before the derived-index schema was installed.

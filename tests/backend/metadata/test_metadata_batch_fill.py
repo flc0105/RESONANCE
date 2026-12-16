@@ -42,7 +42,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.cache_mora()
         ja = apple_response([apple_song('1','A',1,'Apple C',isrc='USABC2512345',releaseDate='2018-09-12'),apple_song('2','B',2,'Apple C2',isrc='JPXYZ2512345',releaseDate='2020-02-30')])
         ja['data'][0]['attributes'].update(name='Album - EP',releaseDate='2022-01-01',copyright='Apple rights',editorialNotes={'standard':'Apple description'},genreNames=['Japanese'])
-        self.cache.save(*cache_key('apple','123'),json.dumps(ja))
+        self.cache.save(*('apple','123','jp','ja'),json.dumps(ja))
         self.en = apple_response([apple_song('1','A',1,genreNames=['Music','Rock']),apple_song('2','B',2,genreNames=['Music','Anime'])])
         self.en['data'][0]['attributes']['genreNames']=['Music','Rock']
         stack=ExitStack(); self.addCleanup(stack.close)
@@ -234,7 +234,7 @@ class MetadataBatchFillTests(unittest.TestCase):
 
     def test_manual_complete_without_any_product_association(self):
         album=dict(description='Description',release_date='2020-01-01',copyright='Rights',record_label='Label',genre=['Rock'],release_type='Album')
-        track=dict(composer=['C'],lyricist=['L'],arranger=['A'],producer=['P'],copyright=['Rights'],genre=['Rock'],isrc=['JPABC2512345'],release_date=['2020-01-01'])
+        track=dict(composer=['C'],lyricist=['L'],arranger=['A'],producer=['P'],copyright=['Rights'],genre=['Rock'],isrc=['JPABC2512345'],release_date=['2020-01-01'],credits={'Composer':['C']})
         save_meta(self.lib,'unlinked',album,dict.fromkeys(album,'custom'),[dict(id='c',meta=track,sources=dict.fromkeys(track,'custom'))])
         row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='unlinked')
         self.assertEqual(row['missing'],{'album':0,'track':0})
@@ -313,7 +313,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         from backend.extensions.catalog import handlers, mora as mora_provider
         from backend.extensions.catalog.product_facts import TrackMapping
         before = self.db_state()
-        apple_raw = self.cache.load(*cache_key('apple','123'))[0].decode('utf-8')
+        apple_raw = self.cache.load(*('apple','123','jp','ja'))[0].decode('utf-8')
         apple = Mock(wraps=handlers.resolve_handler('json.decode'))
         mora = Mock(wraps=handlers.resolve_handler('mora.decode'))
         with patch.dict(handlers._HANDLERS, {'json.decode': apple, 'mora.decode': mora}), \
@@ -356,7 +356,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         native = handlers.resolve_handler('apple.metadata')
         product = ProductFacts(cfg)
         calls = []
-        def custom(service, cfg, url, local, *, raw=None):
+        def custom(service, cfg, url, local, *, refresh=False, cache_only=False):
             calls.append(url)
             self.assertIs(service.product_facts(cfg), product)
             # A nested operation uses independent facts and restores the outer scope.
@@ -366,10 +366,10 @@ class MetadataBatchFillTests(unittest.TestCase):
                               local, cache_only=True, product=other)
             self.assertIs(service.product_facts(cfg), product)
             self.assertIsNot(service.product_facts(mora_cfg), other)
-            return native(service,cfg,url,local,raw=raw)
+            return native(service,cfg,url,local,refresh=refresh,cache_only=cache_only)
         def wrong_signature(service, cfg, url, local, *, unsupported):
             self.fail('invalid signature must not execute')
-        def invalid_response(service, cfg, url, local, *, raw=None):
+        def invalid_response(service, cfg, url, local, *, refresh=False, cache_only=False):
             raise TypeError('invalid response data')
         before = self.db_state()
         with patch.dict(handlers._HANDLERS), patch.dict(cfg['handlers']):
@@ -408,11 +408,11 @@ class MetadataBatchFillTests(unittest.TestCase):
         expected = service.candidate(params,local,cache_only=True)
         native = handlers.resolve_handler('apple.metadata')
         barrier = Barrier(2,timeout=10)
-        def custom(service,cfg,url,local,*,raw=None):
+        def custom(service,cfg,url,local,*,refresh=False,cache_only=False):
             product = service.product_facts(cfg)
             barrier.wait()
             self.assertIs(service.product_facts(cfg),product)
-            return native(service,cfg,url,local,raw=raw)
+            return native(service,cfg,url,local,refresh=refresh,cache_only=cache_only)
         def read(product):
             result = service.candidate(params,local,cache_only=True,product=product)
             self.assertIsNot(service.product_facts(cfg),product)
@@ -431,10 +431,11 @@ class MetadataBatchFillTests(unittest.TestCase):
         for network in self.network: network.assert_not_called()
 
     def test_single_field_fetch_shares_native_match_and_isrc_facts(self):
+        self.cache.save('apple','123','jp','en-US',json.dumps(self.en))
         from backend.extensions.catalog import handlers
         from backend.extensions.catalog.product_facts import TrackMapping
         before = self.db_state()
-        raw = self.cache.load(*cache_key('apple','123'))[0].decode('utf-8')
+        raw = self.cache.load(*('apple','123','jp','ja'))[0].decode('utf-8')
         decoder = Mock(wraps=handlers.resolve_handler('json.decode'))
         with patch.dict(handlers._HANDLERS, {'json.decode': decoder}), \
              patch('backend.extensions.catalog.apple.json.loads', wraps=json.loads) as native_json, \
@@ -623,7 +624,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         adapter = self.svc.metadata.adapter('qobuz')
         adapter.connection.save_settings(CFG)
         adapter.cache.save(CFG, AID, raw, ctx)
-        self.cache.save(*cache_key('apple','123'), '{broken')
+        self.cache.save(*('apple','123','jp','ja'), '{broken')
         self.cache.save('qobuz', AID, scope(CFG), '', b'broken', ctx)
         before = self.db_state()
         album = next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
@@ -796,7 +797,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         atomic_json(path,cfg);registry.reload()
         save_identifiers(self.lib,'album',normalize_links({'another-catalog':'123'}, registry_for(self.lib.data)))
         data=apple_response([apple_song('1','A',1,recordingCode='GBABC2512345'),apple_song('2','B',2,recordingCode='JPXYZ2512345')])
-        self.cache.save(*cache_key('another-catalog','123',registry),json.dumps(data))
+        self.cache.save('another-catalog','123','jp','ja',json.dumps(data))
         def listed(): return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
         self.assertEqual(listed()['providerIsrcMismatchCount'],1)
         detail=self.preview({'album':[],'track':[]})['isrcDiagnostics'][0]
@@ -845,7 +846,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         broken = apple_response([apple_song('1','A',1)])
         broken['data'][0]['attributes']['trackCount'] = 4
         broken['data'][0]['relationships']['tracks']['next'] = '/next'
-        self.cache.save(*cache_key('apple','123'),json.dumps(broken))
+        self.cache.save(*('apple','123','jp','ja'),json.dumps(broken))
         pid = '1266083'
         from backend.extensions.catalog.ototoy import BASE, MARKER
         data = {'album':{'og:url':f'{BASE}/_/default/p/{pid}', 'og:title':'Album / Artist on OTOTOY Music Store',

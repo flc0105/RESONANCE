@@ -1,3 +1,41 @@
+## 0.2.0 — Development patch 387: Apple track Credits and manual scrolling
+
+- Actual uploaded v383 baseline (574 files); merge the v384 rollback, the approved manual scrollbar styling and the Apple resource repair. Metadata backend discovery: 182 passed. Frontend full discovery: 554 passed, 2 skipped. Genre/Composer index tests: 4 + 3 passed; backend boundary tests: 14 passed. Python compileall passed. The uploaded preset lacked managedCache; restoring the existing Apple acquisition contract fixes cache-first reads. Two older single-request assertions updated to verify two locale requests per acquisition and no network on reuse.
+- Regression fixtures verify album and track Genre independently, track-ID joins regardless of order, bilingual person-ID joins, absent/mismatched credits isolation, unchanged raw cache payloads and keys, atomic failed refresh, single-source save and cache-only fill. No database, shared mapping or other-provider changes. Existing on-disk manifest update tested on four representative configurations with backup, validation, idempotence and preservation of label/enabled settings.
+- Isolated Chromium CSS layout: 900px and 375px, 2 and 100 role rows; short lists centered, long lists scroll to last entry, no horizontal overflow and symmetric scrollbar gutter. Production Vue build, live Apple and Mac installation not exercised. The original apply_rch_patch.py was unavailable; independently verified ZIP overlay and explicit removal of the two obsolete auto-scroll files against the intended target.
+
+## 0.2.0 — Development patch 383: Track Credits automatic scrolling
+
+- Frontend full discovery: 558 passed, 2 skipped. Scroll-controller tests cover overflow-only motion, endpoint dwell, reversal, resize, manual input, focus, reduced motion, hidden document, and teardown; existing credit rows and navigation tests remain green.
+- Chromium isolated DOM/CSS/controller check at 900px and 375px: short-list position matches the previous layout, overflowing list completes a round trip with fixed heading and panel, bottom clearance remains, and all 100 roles are reachable without horizontal overflow. Full Vue production build and live Mac integration not exercised.
+
+## 0.2.0 — Development patch 382: Track Credits presentation
+
+- Frontend full discovery: 554 passed, 2 skipped; Metadata backend discovery: 181 passed; Composer/Genre index tests: 7 passed; backend boundary checks: 14 passed. Presentation fixtures verify a single Composer row, independent existing fields and detailed role lists, preserved raw data, and long lists with rights last. Backend integration verifies original-tag display fallback without changing the saved override or composer index.
+- Chromium isolated layout check using component CSS and the existing scroll container: desktop (900px) and mobile (375px), short lists centered, 100 roles scrollable from title to final row without horizontal overflow. Full Vue production build and live Mac integration not exercised.
+
+## 0.2.0 — Development patch 381: Association interaction
+
+- Frontend full discovery: 551 passed, 2 skipped. Catalog/editor/organizer subset: 103 passed. Regression fixtures cover unchanged association refresh, per-provider preview invalidation, native disabled selector, duplicate submission, invalid and failed responses, and successful feedback.
+- No backend, database schema, provider configuration or cache changes. Production build and actual Mac server integration not exercised.
+
+## 0.2.0 — Development patch 380: Cache identity and field absence
+
+- Metadata backend: 180 tests passed; additional absence-equivalence test and boundary suite passed (20 tests combined). Cached products use the original locale key and no query marker. Missing Credits follow the standard field-empty result, regardless of `hasCredits`; neither missing fields nor association trigger a refresh.
+- Actual uploaded SQLite copied to a temporary directory: 206 Japanese Apple products read with zero network calls; all 828 cache rows unchanged, including 411 Apple snapshots. Mocked refresh replaces the two localized responses atomically. Live API and production Mac UI not tested.
+
+## 0.2.0 — Development patch 379: Unified Apple product acquisition
+
+- Metadata backend suites: 180 passed (138 + 42); backend architecture/persistence/read-model boundaries: 17 passed; frontend architecture: 3 passed.
+- Existing unexpanded snapshots trigger a complete bilingual acquisition on product association; subsequent Credits, album/track Genre and Composer reuse it. Refresh requests both locales once, and a failed second request preserves the previous pair. Cache-only field adoption remains offline. Provider-specific acquisition remains within the Apple adapter.
+- Live Apple API, actual cross-language IDs and production browser integration remain unverified.
+
+## 0.2.0 — Development patch 378: Apple Credits
+
+- Frontend full discovery: 548 passed, 2 skipped. Metadata backend suites: 180 passed (56 core/provider tests, one additional plugin-free test, 40 batch tests, 83 remaining metadata tests). Backend boundary tests: 8 passed.
+- The new tests exercise localized identity joins, exact role retention, name boundaries, mismatch isolation, cache reuse, whole-field save, cache-only fill, independent composer and physical removal of the backend extensions directory. Original English album response tested with a synthetic localized counterpart (11/11); actual cross-language IDs, live API and browser rendering not verified.
+- No table, dependency, audio tag or other provider implementation changes. Production build and real HTTP integration unavailable in this environment.
+
 ## 0.2.0 — Development patch 324: Native settings and presentation
 
 - Native frontend tests: 10/10, including direct save after editing, invalid path rejection, no-device path save, PATH reset, unavailable-device protection, and presentation of separate decoder/AO/hardware facts. Full frontend: 455/456 (existing obsolete root-layout guard). Script syntax checks: 5/5.

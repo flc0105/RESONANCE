@@ -183,7 +183,7 @@ class AlbumMetaTests(unittest.TestCase):
         with patch.object(service.adapter('apple').client,'catalog',side_effect=lambda *a:payload()) as fetch:
             result=service.candidate(params,local)
             self.assertEqual(result['meta'],{'release_date':'2025-11-21','copyright':'℗ 2025 sanapri','release_type':'Album'})
-            self.assertEqual(service.candidate(dict(params,field='copyright'),local)['raw'],result['raw']);fetch.assert_called_once()
+            self.assertEqual(service.candidate(dict(params,field='copyright'),local)['raw'],result['raw']);self.assertEqual(fetch.call_count,2)
             attributes['editorialNotes']={'standard':'<p>Long &amp; full</p><p>Second</p>','short':'Short'}
             refreshed=service.candidate(dict(params,refresh=True),local)
             self.assertIn('Long & full',refreshed['meta']['description']);self.assertIn('Second',refreshed['meta']['description'])
@@ -204,7 +204,7 @@ class AlbumMetaTests(unittest.TestCase):
         attributes={'url':'https://music.apple.com/jp/album/a/1','name':'Album','artistName':'Artist','releaseDate':'2025-11-21','trackCount':1,'genreNames':['J-Pop','ミュージック','アニメ'],'editorialNotes':{'standard':'日本語'}}
         def payload(country,path,deadline):
             if path.endswith('l=en-US'):
-                return {'data':[{'id':'1','type':'albums','attributes':{'genreNames':['J-Pop','Music','Anime','j-pop']}}]}
+                return {'data':[{'id':'1','type':'albums','attributes':dict(attributes,genreNames=['J-Pop','Music','Anime','j-pop']),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
             return {'data':[{'id':'1','type':'albums','attributes':dict(attributes),'relationships':{'tracks':{'data':[{'type':'songs','attributes':{'name':'Song'}}]}}}]}
         params={'provider':'apple','url':'1','field':'description'};local={'native':{'catalogs':[],'trackIds':[]}}
         with patch.object(service.adapter('apple').client,'catalog',side_effect=payload) as fetch:
@@ -216,13 +216,13 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertEqual(localized['raw'],original['raw'])
             self.assertEqual(localized['fieldResult'].status,'available')
             self.assertEqual(fetch.call_count,2)
-            self.assertEqual(fetch.call_args.args[1],'albums/1?l=en-US')
+            self.assertEqual(fetch.call_args.args[1],'albums/1?include=tracks&include%5Bsongs%5D=credits&l=en-US')
             self.assertEqual(service.candidate(dict(params,field='genre'),local),dict(localized,cacheOrigin='cache'))
             self.assertEqual(fetch.call_count,2)
             self.assertEqual(service.candidate(params,local),dict(original,cacheOrigin='cache'))
             service.candidate(dict(params,field='genre',refresh=True),local)
             self.assertEqual(fetch.call_count,4)
-        self.assertEqual(service.cache.load(*cache_key('apple','1'))[0].decode(),original['raw'])
+        self.assertEqual(service.cache.load(*('apple','1','jp','ja'))[0].decode(),original['raw'])
         with patch.object(service.adapter('apple').client,'catalog',side_effect=ValueError('offline')):
             service.cache.save('apple','1','jp','en-US','{"data":[]}')
             self.assertEqual(service.candidate(dict(params,field='genre'),local)['fieldResult'].status,'unavailable')

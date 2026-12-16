@@ -45,7 +45,7 @@ class PersistedAssociationTests(unittest.TestCase):
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)
         legacy=self.data/'metadata_cache/apple/jp/123.json'
         legacy.parent.mkdir(parents=True); raw=apple_raw(); legacy.write_bytes(raw)
-        key=cache_key('apple',APPLE_URL,svc.metadata.registry)
+        key=('apple','123','jp','ja')
         with self.assertRaises(FileNotFoundError):MetadataCache(self.data).load(*key)
         params={'provider':'apple','url':APPLE_URL,'field':'copyright'}
         with patch.object(svc.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden')):
@@ -59,7 +59,7 @@ class PersistedAssociationTests(unittest.TestCase):
         raw=apple_raw()
         params={'albumId':'local','provider':'apple','url':APPLE_URL,'field':'copyright'}
         with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=json.loads(raw)) as network:
-            candidate=svc.fetch_metadata(params);network.assert_called_once()
+            candidate=svc.fetch_metadata(params);self.assertEqual(network.call_count,2)
         self.assertEqual(svc.metadata_context(params)['links'],{})
         save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)

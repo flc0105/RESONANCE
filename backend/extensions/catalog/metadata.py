@@ -169,7 +169,7 @@ class OnlineMetadata:
         cfg=self.registry.get(provider)
         guard=self.cache.using(*cache_identity(provider,url,self.registry)) if self.cache else nullcontext()
         with guard:
-            return resolve_handler(cfg['handlers']['resources'][name])(self,url,refresh,cache_only)
+            return resolve_handler(cfg['handlers']['resources'][name])(self,cfg,url,refresh,cache_only)
 
     def project(self,result,params,*,cache_only=False,product=None):
         cfg=self.registry.get(params['provider'])

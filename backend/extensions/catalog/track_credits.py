@@ -1,6 +1,6 @@
 """Extract per-song metadata and match tracks within the selected release."""
 from collections import Counter
-from backend.metadata.track import isrc_tags
+from backend.metadata.track import isrc_tags, empty_field_value
 
 from .registry import preset_registry
 from .mapping import track_roots, track_attrs
@@ -26,7 +26,7 @@ def mapped_rows(product, protected, field, resource=None):
         extra=joined.get(facts['id'])
         status=(product.field(t,field,protected,resource_obj=extra)
                 if field is not None else field_result(FieldStatus.UNSUPPORTED))
-        yield dict(facts,values=status.value or [],fieldResult=status)
+        yield dict(facts,values=status.value if status.value is not None else empty_field_value(field),fieldResult=status)
 
 
 def matched_rows(cfg, result, rows, remote, *, use_isrc=True):
@@ -118,7 +118,7 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
     out = []
     for l, r in matched_rows(cfg, result, rows, remote):
         status=(field_result(FieldStatus.UNSUPPORTED,reason='field_unsupported',message='该来源不支持此字段') if cfg['mapping']['track'][field] is None else r['fieldResult'] if r else field_result(FieldStatus.UNAVAILABLE,reason='track_unmatched',message='曲目未匹配'))
-        out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, fieldResult=status, **{field: r['values'] if r else []}))
+        out.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'], matched=r is not None, fieldResult=status, **{field: r['values'] if r else empty_field_value(field)}))
     return out
 
 

@@ -11,7 +11,7 @@ from backend.metadata.contract import TAG_SOURCE, TAG_FIELDS
 from backend.metadata.effective import album_tags, track_tags
 from backend.metadata.album import save_identifiers, save_meta, FIELDS as ALBUM_FIELDS
 from backend.metadata.repository import identifiers_for, get_meta
-from backend.metadata.track import album_rows, FIELDS as TRACK_META_FIELDS
+from backend.metadata.track import album_rows, empty_field_value, FIELDS as TRACK_META_FIELDS
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.product_facts import ProductFacts, cached_product_summary
 from ..catalog.contracts import MetadataAction
@@ -95,7 +95,11 @@ class MetadataManager:
         scope, key = ('track', TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album', field)
         if not isinstance(key,str) or key not in FIELD_KEYS[scope]:
             raise ValueError('无效元数据字段')
-        return self.metadata.registry.field_ids(scope,key) + ([TAG_SOURCE] if key in TAG_FIELDS[scope] else [])
+        registry = self.metadata.registry
+        providers = registry.field_ids(scope, key)
+        if scope == 'track' and key == 'credits':
+            providers = [p for p in providers if registry.supports(p, scope, key)]
+        return providers + ([TAG_SOURCE] if key in TAG_FIELDS[scope] else [])
 
     def check_provider(self, params):
         provider = params.get('provider')
@@ -217,7 +221,7 @@ class MetadataManager:
                 credits=match_track_metadata(provider,result,rows,self.library.artists.rules.protected,field=field,registry=registry,resource=resource,product=product)
                 if resource_error:
                     for row in credits:
-                        if row['matched']: row.update({field:[], 'fieldResult':resource_error})
+                        if row['matched']: row.update({field:empty_field_value(field), 'fieldResult':resource_error})
                 result['trackCredits']=credits
                 result['trackField']=params['field']
             result['trackFieldSupported']=rule is not None
@@ -410,7 +414,7 @@ class MetadataManager:
                 used.update(row['source'] for row in result['trackCredits']
                             if row['matched'] and (
                                 (row['fieldResult'].status is FieldStatus.AVAILABLE and row.get(key)) or
-                                (row['fieldResult'].status is FieldStatus.MISSING and key not in ('copyright', 'release_date'))))
+                                (row['fieldResult'].status is FieldStatus.MISSING and key not in ('copyright', 'release_date', 'credits'))))
             else:
                 used.add(result['source'])
         conflicts = []

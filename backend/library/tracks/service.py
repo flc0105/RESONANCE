@@ -32,7 +32,7 @@ class TrackService:
         if raw:
             albums = {aid:get_meta(c,aid) for aid in {r['album_id'] for r in rows}}
             for row, item in zip(rows,items):
-                item['credits'] = effective_metadata.credits(row, metadata[row['id']], albums[row['album_id']])
+                item['credits'] = effective_metadata.credits(row, metadata[row['id']], albums[row['album_id']], self.artists.rules.protected)
         return items
 
 

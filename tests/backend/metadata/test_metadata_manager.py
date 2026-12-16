@@ -106,8 +106,9 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
              patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
-                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], providers+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('genre','track_genre','composer','lyricist','arranger','producer','isrc') else []))
-                for provider in providers:
+                field_providers = ['apple'] if field=='credits' else providers
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], field_providers+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('genre','track_genre','composer','lyricist','arranger','producer','isrc') else []))
+                for provider in field_providers:
                     with self.subTest(field=field,provider=provider):
                         params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}
                         self.assertTrue(self.svc.search_metadata(params))
@@ -128,10 +129,10 @@ class MetadataManagerTests(unittest.TestCase):
                             supported = self.svc.metadata.registry.supports(provider,"track",key)
                             self.assertEqual(result['trackFieldSupported'],supported)
                             self.assertTrue(result['trackCredits'][0]['matched'])
-                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else []
+                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'credits':{},'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else ({} if key=='credits' else [])
                             self.assertEqual(result['trackCredits'][0][key],expected)
             for search in (apple_search,mora_search,qobuz_search):
-                self.assertEqual(search.call_count,len(fields))
+                self.assertEqual(search.call_count,len(fields)-(search is not apple_search))
             for search in (apple_search,qobuz_search):
                 self.assertEqual(search.call_args.args,('A Album',))
                 self.assertEqual(search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
@@ -176,10 +177,11 @@ class MetadataManagerTests(unittest.TestCase):
         with patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=payload) as network:
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'cache')
-            network.assert_called_once()
+            self.assertEqual(network.call_count,2)
             with self.lib.database.connect() as c:c.execute('DELETE FROM metadata_cache')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
-            self.assertEqual(network.call_count,2)
+            self.assertEqual(network.call_count,4)
+            self.assertEqual([call.args[1].split('l=')[-1] for call in network.call_args_list],['ja','en-US']*2)
         save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':None}, registry_for(self.lib.data)))
         with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'a'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})

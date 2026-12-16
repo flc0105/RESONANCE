@@ -12,7 +12,7 @@ class CatalogError(ValueError):
 @dataclass(frozen=True)
 class FieldResult:
     status: FieldStatus
-    value: str | list[str] | None = None
+    value: str | list[str] | dict[str, list[str]] | None = None
     reason: str | None = None
     message: str | None = None
 

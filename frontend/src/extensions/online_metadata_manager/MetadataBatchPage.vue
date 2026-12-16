@@ -1,4 +1,5 @@
 <script setup>
+import {formatTrackValue} from '../../features/metadata/track-value.js'
 import UiProgress from '../../shared/ui/UiProgress.vue'
 import UiSelect from '../../shared/ui/UiSelect.vue'
 import {byteSize} from '../../shared/format/media.js'
@@ -122,7 +123,7 @@ async function reload(initial=false){
 function association(a,p){
   if(busy.value||dialogs.value)return
   const action=host.actions(Mount.ALBUM_META_IDENTIFIERS)[0]
-  if(action)host.open(action,{albumId:a.albumId,field:'identifiers',name:a.title,source:a.source,initialProvider:p},async()=>{if(alive())await reload()})
+  if(action)host.open(action,{albumId:a.albumId,field:'identifiers',name:a.title,source:a.source,initialProvider:p},async result=>{if(alive()){if(result?.notice)library.notify(result.notice);await reload()}},()=>{if(alive())reload()})
 }
 async function editAlbum(a){
   if(busy.value||dialogs.value)return
@@ -187,7 +188,7 @@ async function execute(){
   }}finally{if(alive()){result.stopped=stop.value;completed.value=result;running.value=false;await reload()}}
 }
 function closePreview(){if(!preparing.value&&!running.value&&!confirming.value)dialogs.value=false}
-function displayValue(value){return Array.isArray(value)?value.join('、'):value}
+function displayValue(value){return value&&typeof value==='object'?formatTrackValue(value):value}
 // Group only the presentation of the selected writes; the signed plan is unchanged.
 function groupWrites(writes){
   const album=[],discs=new Map(),tracks=new Map()

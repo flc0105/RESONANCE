@@ -281,11 +281,11 @@ with tempfile.TemporaryDirectory() as d:
         r = preset_registry()
         expected = {
             'apple': (['editorialNotes.standard','releaseDate','copyright',{'path':'genreNames','resource':'album_en'},'recordLabel',{'handler':'release_type_from_title','inputs':{'title':'name','compilation':'isCompilation'}}],
-                      ['composerName',None,None,None,{'path':'genreNames','resource':'tracks_en','joinBy':'track_id'},None,'isrc','releaseDate']),
-            'mora': (['packageComment','dispStartDate','master',None,'labelcompanyname',None], ['composer','lyrics','arranger','producer',None,'master',None,'startDate']),
-            'qobuz': (['description','release_date_original','copyright',None,'label.name',None], ['composer.name',None,None,None,None,'copyright','isrc','release_date_original'])}
+                      ['composerName',None,None,None,{'handler':'apple.credits_value','resource':'tracks_en','joinBy':'track_id'},{'path':'genreNames','resource':'tracks_en','joinBy':'track_id'},None,'isrc','releaseDate']),
+            'mora': (['packageComment','dispStartDate','master',None,'labelcompanyname',None], ['composer','lyrics','arranger','producer',None,None,'master',None,'startDate']),
+            'qobuz': (['description','release_date_original','copyright',None,'label.name',None], ['composer.name',None,None,None,None,None,'copyright','isrc','release_date_original'])}
         ak='description release_date copyright genre record_label release_type'.split()
-        tk='composer lyricist arranger producer genre copyright isrc release_date'.split()
+        tk='composer lyricist arranger producer credits genre copyright isrc release_date'.split()
         for p,(a,t) in expected.items():
             self.assertEqual(r.get(p)['mapping'],{'album':dict(zip(ak,a)),'track':dict(zip(tk,t))})
         apple=r.get('apple'); mora=r.get('mora'); q=r.get('qobuz')

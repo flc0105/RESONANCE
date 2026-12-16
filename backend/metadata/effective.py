@@ -75,12 +75,13 @@ def album(c, album_id, rows=None, overlay=None):
     return resolve(overlay, album_tags(rows))
 
 
-def credits(row, track_metadata, album_metadata):
+def credits(row, track_metadata, album_metadata, protected=()):
     meta = track_metadata['meta']
     copyright = album_metadata['meta']
     rights = [copyright['copyright']] if copyright.get('copyright') else []
     if 'copyright' not in copyright:
         rights = raw_values(row, 'copyright')
     label = [copyright['record_label']] if copyright.get('record_label') else []
+    composer = meta.get('composer') or track_tags(row, protected).get('composer', [])
     return {'primary_artist': raw_values(row, 'albumartist', vorbis=False),
-            'composer': meta.get('composer', []), 'lyricist': meta.get('lyricist', []), 'arranger': meta.get('arranger', []), 'producer': meta.get('producer', []), 'copyright': meta.get('copyright') or rights, 'record_label': label}
+            'composer': composer, 'lyricist': meta.get('lyricist', []), 'arranger': meta.get('arranger', []), 'producer': meta.get('producer', []), 'copyright': meta.get('copyright') or rights, 'record_label': label}

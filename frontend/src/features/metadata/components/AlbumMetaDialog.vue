@@ -12,6 +12,7 @@ import {albumFields as fields,trackFields,releaseTypes} from '../metadata-fields
 import {Mount} from '../../../extensions/extension-contracts.js'
 import {EditOperation} from '../metadata-editor.js'
 import {useTrackMetadataDraft} from '../track-metadata-draft.js'
+import {copyTrackValue,formatTrackValue} from '../track-value.js'
 import {acceptedMetadataEdits} from '../accepted-edits.js'
 import {sourceValue,trackValues,trackSource,editTrack,clearTrackValue,resetTrack,hasTagRecommendation,adoptTag} from '../track-draft.js'
 const props=defineProps({album:{type:Object,required:true}})
@@ -60,7 +61,7 @@ function applyEdits(result,scope,onlyField){
     }else{
       const t=rows.get(trackId)
       if(operation===EditOperation.CLEAR)clearTrackValue(t,field)
-      else{t.meta[field]=[...value];t.sources[field]=source;t.dirty=true;applied.push(change)}
+      else{t.meta[field]=copyTrackValue(value);t.sources[field]=source;t.dirty=true;applied.push(change)}
     }
   }
   return applied
@@ -75,7 +76,7 @@ function fetchTrackField(action){
   })
 }
 function editAssociation(action){
-  extensions.open(action,editorContext())
+  extensions.open(action,editorContext(),result=>{if(alive&&result?.notice){allNotice.value=result.notice;allMissing.value=[]}})
 }
 const suppliedSources=ref([])
 const sourceOptions=computed(()=>{
@@ -95,7 +96,8 @@ function fetchField(field,action){
   commitTokens()
   extensions.open(action,{...editorContext(),field},result=>{
     if(!alive||busy.value)return
-    applyEdits(result,'album',field)
+    const applied=applyEdits(result,'album',field)
+    if(applied.length){allNotice.value=`${fields.find(f=>f.key===field).label}：已采用，未保存`;allMissing.value=[]}
   })
 }
 async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
@@ -175,9 +177,10 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div v-for="t in trackRows" :key="t.id" class="track-meta-row">
           <span class="track-meta-number muted">{{multiDisc?(t.disc||1)+'-':''}}{{t.track||'—'}}</span>
           <span class="track-meta-title" :title="t.title">{{t.title}}</span>
-          <input v-if="trackField==='copyright'||trackField==='isrc'||trackField==='release_date'" class="field" :placeholder="trackField==='release_date'?'YYYY-MM-DD':undefined" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
+          <div v-if="trackField==='credits'" class="track-credit-value">{{formatTrackValue(trackValues(t,trackField))||'—'}}</div>
+          <input v-else-if="trackField==='copyright'||trackField==='isrc'||trackField==='release_date'" class="field" :placeholder="trackField==='release_date'?'YYYY-MM-DD':undefined" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
           <UiTokenInput v-else :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
-          <UiSelect v-if="Object.hasOwn(t.meta,trackField)||hasTagRecommendation(t,trackField)" compact class="track-meta-source source-select" :model-value="trackSource(t,trackField)||sourceValue(t.sources[trackField])" :options="trackFieldSourceOptions(t,trackField)" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>selectTrackSource(t,trackField,v)"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <UiSelect v-if="trackField!=='credits'&&(Object.hasOwn(t.meta,trackField)||hasTagRecommendation(t,trackField))" compact class="track-meta-source source-select" :model-value="trackSource(t,trackField)||sourceValue(t.sources[trackField])" :options="trackFieldSourceOptions(t,trackField)" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>selectTrackSource(t,trackField,v)"/><span v-else class="track-meta-source muted">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
           <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="移除元数据" aria-label="移除元数据" @click="resetTrack(t,trackField)"><RotateCcw class="ic"/></button><span v-else></span>
         </div>
       </div></div>
@@ -189,7 +192,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
 </template>
 <style scoped>
 :global(.ui-dialog.album-meta-dialog){width:min(720px,calc(100vw - 32px));overflow:hidden}:global(.album-meta-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}:global(.album-meta-dialog .ui-dialog-head),:global(.album-meta-dialog .ui-dialog-footer){flex:none}:global(.album-meta-dialog .ui-dialog-content){min-height:0;overflow:auto}
-.album-meta-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}.track-meta-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.track-meta-fields{display:flex;gap:5px;margin-right:auto;flex-wrap:wrap}.track-meta-toolbar label{display:flex;align-items:center;gap:5px}.track-meta-scroll{overflow-x:auto}.track-meta-list{min-width:500px}.track-meta-row{display:grid;grid-template-columns:36px minmax(100px,1fr) minmax(150px,1.4fr) 104px 26px;align-items:center;gap:8px;padding:5px 0;min-height:44px}.track-meta-head{min-height:26px;padding:0 0 5px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}.track-meta-row:not(.track-meta-head):hover{background:color-mix(in srgb,var(--text) 3%,transparent)}.track-meta-title{font-size:13px;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-number{font-size:12px;font-variant-numeric:tabular-nums}.track-meta-source{font-size:11px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-reset.icon-btn{width:26px;height:26px;color:var(--muted)}.track-meta-reset .ic{width:14px;height:14px}.track-meta-reset:hover{color:var(--accent)}
+.album-meta-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}.track-credit-value{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}.track-meta-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.track-meta-fields{display:flex;gap:5px;margin-right:auto;flex-wrap:wrap}.track-meta-toolbar label{display:flex;align-items:center;gap:5px}.track-meta-scroll{overflow-x:auto}.track-meta-list{min-width:500px}.track-meta-row{display:grid;grid-template-columns:36px minmax(100px,1fr) minmax(150px,1.4fr) 104px 26px;align-items:center;gap:8px;padding:5px 0;min-height:44px}.track-meta-head{min-height:26px;padding:0 0 5px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}.track-meta-row:not(.track-meta-head):hover{background:color-mix(in srgb,var(--text) 3%,transparent)}.track-meta-title{font-size:13px;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-number{font-size:12px;font-variant-numeric:tabular-nums}.track-meta-source{font-size:11px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.track-meta-reset.icon-btn{width:26px;height:26px;color:var(--muted)}.track-meta-reset .ic{width:14px;height:14px}.track-meta-reset:hover{color:var(--accent)}
 
 
 .album-meta-field+.album-meta-field{margin-top:12px}

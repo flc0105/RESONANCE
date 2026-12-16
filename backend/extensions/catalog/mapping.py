@@ -69,7 +69,7 @@ def normalize(scope, field, raw, protected=()):
     if field in ('composer','lyricist','arranger','producer'):
         if not isinstance(raw,(str,list)): raise ValueError('无效创作者名单')
         return split_credit_names(raw,protected)
-    return field_values(field,raw if field=='genre' else [raw])
+    return field_values(field,raw if field in ('genre','credits') else [raw])
 
 
 def extract(cfg,scope,field,obj,protected=(),*,resource_obj=None):

@@ -7,6 +7,7 @@ import IsrcConfirmDialog from './IsrcConfirmDialog.vue'
 import ProductFacts from './ProductFacts.vue'
 import {useIsrcConfirmation} from './isrc-confirmation.js'
 import {defaultGenres} from './genre.js'
+import {hasTrackValue,formatTrackValue} from '../../../features/metadata/track-value.js'
 import {albumFields,trackFields} from '../../../features/metadata/metadata-fields.js'
 import {FieldStatus,MetadataAction} from './contracts.js'
 import {catalogSession,committedAssociation,singleEditorResult,stagedEditorResult,availableTrack,missingTrack,clearableTrackField} from './editor-result.js'
@@ -71,7 +72,9 @@ function patchTab(p,patch){
     if(Object.hasOwn(patch,'retry'))retryCurrent.value=patch.retry
   }else tabStates.set(p,{...tabStates.get(p),...patch})
 }
-function updateBusy(){busy.value=globalBusy.value||Object.hasOwn(pending.value,provider.value);emit('busy',anyBusy.value)}
+// Lookups can be cancelled by closing the dialog; only a submitted association blocks closing.
+const committing=computed(()=>associationMode&&globalBusy.value&&!!local.value)
+function updateBusy(){busy.value=globalBusy.value||Object.hasOwn(pending.value,provider.value);emit('busy',committing.value)}
 async function request(action,params,retry=null){
   const p=params.provider, lookup=action===MetadataAction.SEARCH||action===MetadataAction.FETCH
   if(!valid()||globalBusy.value||(lookup?Object.hasOwn(pending.value,p):anyBusy.value))return null
@@ -80,14 +83,20 @@ async function request(action,params,retry=null){
   updateBusy();dismissNotice()
   let timer,abort,child
   try{
-    if(!lookup)return await call(action,params)
+    if(!lookup){
+      const data=await call(action,params)
+      if(!data||typeof data!=='object')throw new Error('未收到有效响应')
+      return data
+    }
     child=new AbortController()
     const deadline=new Promise((_,reject)=>{
       abort=()=>{child.abort();reject(new Error('请求已取消'))}
       controller.signal.addEventListener('abort',abort,{once:true})
       timer=setTimeout(()=>{reject(new Error(`请求超时（${lookupTimeoutSeconds} 秒）`));child.abort()},lookupTimeoutSeconds*1000)
     })
-    return await Promise.race([call(action,params,child.signal),deadline])
+    const data=await Promise.race([call(action,params,child.signal),deadline])
+    if(action===MetadataAction.SEARCH?!Array.isArray(data):!data||typeof data!=='object'||Array.isArray(data))throw new Error('未收到有效响应')
+    return data
   }catch(e){
     if(valid()){
       if(lookup){patchTab(p,{error:e.message,retry});await showNotice(`${nameOf(p)}：${e.message}`,true,retry)}
@@ -107,19 +116,19 @@ function retryLookup(p,action,params){return async()=>{
   else await fetchMetadata(params.url,params.refresh===true)
 }}
 function genreOptions(data){return Array.isArray(data?.meta?.genre)?data.meta.genre:[]}
-function trackValues(t){return Array.isArray(t?.[trackKey])?t[trackKey]:[]}
+function trackValues(t){return t?.[trackKey]??[]}
 // Album and track Genre share the same initial selection and checkbox semantics.
 function chooseGenre(options,selected,value,checked){
   return options.filter(v=>v===value?checked:selected.includes(v))
 }
-const matchedGenreTracks=computed(()=>field==='track_genre'?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&trackValues(t).length):[])
+const matchedGenreTracks=computed(()=>field==='track_genre'?(metadata.value?.trackCredits||[]).filter(t=>t.matched&&hasTrackValue(trackValues(t))):[])
 const batchGenres=computed(()=>[...new Set(matchedGenreTracks.value.flatMap(trackValues))])
 const multiDisc=computed(()=>(metadata.value?.trackCredits||[]).some(t=>Number(t.disc)>1))
 function trackNumber(t){return multiDisc.value?`${t.disc||1}-${t.track||'—'}`:String(t.track||'—')}
 function setMetadata(data){
   copyStatus.value='copy'
   metadata.value=data
-  if(trackKey)selectedTracks.value=(data?.trackCredits||[]).filter(t=>t.matched&&trackValues(t).length).map(t=>t.id)
+  if(trackKey)selectedTracks.value=(data?.trackCredits||[]).filter(t=>t.matched&&hasTrackValue(trackValues(t))).map(t=>t.id)
   if(field==='genre')selectedGenres.value=defaultGenres(genreOptions(data))
   if(field==='track_genre')selectedTrackGenres.value=Object.fromEntries(matchedGenreTracks.value.map(t=>[t.id,defaultGenres(trackValues(t))]))
 }
@@ -233,9 +242,13 @@ async function fetchMetadata(value,refresh=false){
       return data.match?{...rest,match:data.match}:rest
     })
     patchTab(p,{metadata:data,candidates:revised})
-    if(associationMode){cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:data}}
+    if(associationMode){
+      // A refreshed product invalidates field previews from the same editing session.
+      if(refresh)delete session.candidates[p]
+      cancelledAssociations.delete(p);associationCandidates.value={...associationCandidates.value,[p]:data}
+    }
     else if(fieldMode)sessionCandidates[p]={...data,requestedRef:value}
-    if(provider.value===p)await showNotice(`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)
+    if(provider.value===p)await showNotice(refresh&&data.cacheOrigin==='online'?`已刷新 ${nameOf(p)} 元数据`:`${data.cacheOrigin==='cache'?'已读取缓存的':data.cacheOrigin==='history'?'已读取历史':'已获取'} ${nameOf(p)} 元数据`)
   }
 }
 async function copyMetadata(){
@@ -271,17 +284,43 @@ function confirmProducts(entries,apply){
   const conflicts=entries.flatMap(([p,data])=>(data?.isrcConflicts||[]).map(t=>({...t,provider:p,providerLabel:nameOf(p)})))
   return confirmIsrc(conflicts,()=>{if(valid())return apply()})
 }
-function acceptYear(){if(props.selectYear&&candidateYear.value){const year=candidateYear.value;return confirmProducts([[provider.value,metadata.value]],()=>emit('year',year))}}
-const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>availableTrack(t)&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>trackValues(t).length):[])
+function acceptYear(){if(props.selectYear&&canAccept.value){const year=candidateYear.value;return confirmProducts([[provider.value,metadata.value]],()=>emit('year',year))}}
+const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(t=>availableTrack(t)&&selectedTracks.value.includes(t.id)).map(t=>field==='track_genre'?{...t,genre:[...trackGenreSelection(t)]}:t).filter(t=>hasTrackValue(trackValues(t))):[])
 // Credits, Genre and ISRC support explicit empty overlays when a matched field is missing.
 const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(missingTrack).map(t=>t.id):[])
 function trackStatus(t){const state=t.fieldResult;return state?.status===FieldStatus.UNAVAILABLE?(state.message||'获取失败'):state?.status===FieldStatus.UNSUPPORTED?'该来源不支持此字段':(descriptor.value.localSource?'原始标签暂无此信息':'该商品暂无此信息')}
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
 const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
+// The footer and action handlers use the same eligibility state, across all tabs.
+const canAccept=computed(()=>valid()&&!anyBusy.value&&!isrcConflicts.value.length&&!!(props.selectYear?candidateYear.value:candidateField.value))
+const canUnlink=computed(()=>valid()&&associationMode&&!anyBusy.value&&!isrcConflicts.value.length&&!!savedLink(provider.value))
+const actionStatus=computed(()=>{
+  if(globalBusy.value)return local.value?'正在提交关联…':'正在加载…'
+  if(anyBusy.value)return '正在获取元数据…'
+  if(error.value)return error.value
+  if(associationMode){
+    const count=Object.keys(associationChanges.value).length
+    if(count)return `${count} 个平台关联待保存`
+    if(metadata.value&&savedLink(provider.value))return '商品已关联，无需再次保存。刷新元数据会直接更新缓存。'
+    if(storedOnly.value)return '已有关联，可解除关联。'
+    return '请选择需要关联的商品。'
+  }
+  if(props.selectYear)return candidateYear.value?'':metadata.value?'该商品暂无可用年份':'请选择商品。'
+  if(!fieldMode||canAccept.value)return ''
+  if(descriptor.value.supportsField===false||fieldStatus.value?.status===FieldStatus.UNSUPPORTED)return '该来源不支持此字段'
+  if(fieldStatus.value?.status===FieldStatus.UNAVAILABLE)return fieldStatus.value.message||'获取失败'
+  if(!metadata.value)return '请选择商品。'
+  return trackKey||field==='genre'?'暂无可采用的值，或尚未选择。':'该商品暂无此信息'
+})
 async function commitAssociation(links){
   const snapshot=local.value?.identifiers
   const data=await request(MetadataAction.ASSOCIATE,{links,...(snapshot!==undefined?{expectedIdentifiers:snapshot}:{})})
-  if(valid()&&data?.association)emit('result',committedAssociation(editorSession,data.links,data.identifiers))
+  if(!valid())return
+  if(data?.association===true&&data.links&&typeof data.links==='object'&&Object.keys(links).every(p=>Object.hasOwn(data.links,p))){
+    emit('result',{...committedAssociation(editorSession,data.links,data.identifiers),notice:Object.values(links).every(v=>v===null)?'已解除关联':'关联已保存'})
+  }else if(!error.value){
+    error.value='关联保存失败：未收到有效确认';await showNotice(error.value,true)
+  }
 }
 // Discard this dialog's selection without unlinking the saved product or changing other tabs.
 function cancelAssociationSelection(){
@@ -291,9 +330,9 @@ function cancelAssociationSelection(){
   cancelledAssociations.add(current)
   setMetadata(null);url.value='';error.value='';retryCurrent.value=null;dismissNotice()
 }
-function unlink(){if(!anyBusy.value&&!busy.value&&savedLink(provider.value))return commitAssociation({[provider.value]:null})}
+function unlink(){if(canUnlink.value)return commitAssociation({[provider.value]:null})}
 function acceptField(){
-  if(busy.value||!candidateField.value||(associationMode&&anyBusy.value))return
+  if(!canAccept.value)return
   if(associationMode){
     const links={...associationChanges.value}
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
@@ -331,11 +370,11 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
             <small v-else class="muted org-track-preview-value">{{fieldLabels[field]}}</small>
           </div>
           <div v-for="t in metadata.trackCredits||[]" :key="t.id" class="org-track-preview-row" :class="{'org-track-preview-multi':multiDisc}">
-            <UiCheckbox class="org-track-preview-title" :model-value="selectedTracks.includes(t.id)" :disabled="busy||!t.matched||!trackValues(t).length" @update:model-value="v=>{selectedTracks=v?[...selectedTracks,t.id]:selectedTracks.filter(id=>id!==t.id)}"><span class="org-track-preview-number muted">{{trackNumber(t)}}</span><span class="org-track-preview-name" :title="t.title">{{t.title}}</span></UiCheckbox>
-            <div v-if="field==='track_genre'&&t.matched&&trackValues(t).length" class="org-genre-options org-track-genre-options">
+            <UiCheckbox class="org-track-preview-title" :model-value="selectedTracks.includes(t.id)" :disabled="busy||!t.matched||!hasTrackValue(trackValues(t))" @update:model-value="v=>{selectedTracks=v?[...selectedTracks,t.id]:selectedTracks.filter(id=>id!==t.id)}"><span class="org-track-preview-number muted">{{trackNumber(t)}}</span><span class="org-track-preview-name" :title="t.title">{{t.title}}</span></UiCheckbox>
+            <div v-if="field==='track_genre'&&t.matched&&hasTrackValue(trackValues(t))" class="org-genre-options org-track-genre-options">
               <UiCheckbox v-for="value in trackValues(t)" :key="value" :model-value="trackGenreSelection(t).includes(value)" :disabled="busy" @update:model-value="checked=>toggleTrackGenre(t,value,checked)">{{value}}</UiCheckbox>
             </div>
-            <span v-else class="org-track-preview-value" :class="{'error-text':t.fieldResult?.status===FieldStatus.UNAVAILABLE,muted:t.fieldResult?.status!==FieldStatus.UNAVAILABLE&&(!t.matched||!trackValues(t).length)}">{{trackValues(t).join('、')||trackStatus(t)}}</span>
+            <span v-else class="org-track-preview-value" :class="{'error-text':t.fieldResult?.status===FieldStatus.UNAVAILABLE,muted:t.fieldResult?.status!==FieldStatus.UNAVAILABLE&&(!t.matched||!hasTrackValue(trackValues(t)))}">{{formatTrackValue(trackValues(t))||trackStatus(t)}}</span>
           </div>
         </div>
         <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
@@ -365,14 +404,15 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
       <div class="org-search"><input :id="associationMode?'association-search-keyword':undefined" class="field" v-model="keyword" :disabled="busy" placeholder="艺人、专辑名称" @keydown.enter.prevent="search"/><button class="btn" :disabled="busy||storedOnly||!local||!provider||!keyword.trim()" @click="search"><Search class="ic"/>搜索</button></div>
     </div>
     <label v-if="!storedOnly&&!descriptor.localSource">{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
-    <p v-if="busy" class="muted">正在查询…</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
+    <p v-if="busy" class="muted" role="status">{{globalBusy&&local?'正在提交关联…':'正在查询…'}}</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><ProductFacts :item="c" :descriptor="descriptor"/><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <Teleport :to="footerActions||'body'" :disabled="!footerActions"><div class="org-actions" :class="{'org-actions-in-footer':footerActions}"><button v-if="associationMode&&savedLink(provider)" class="btn" :disabled="anyBusy" @click="unlink">解除关联</button><button class="btn" :disabled="busy" @click="emit('close')">{{selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" class="btn primary" :disabled="busy||!candidateYear" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="busy||!candidateField||(associationMode&&anyBusy)" @click="acceptField">{{associationMode?'保存关联':'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div></Teleport>
+    <Teleport :to="footerActions||'body'" :disabled="!footerActions"><div class="org-actions" :class="{'org-actions-in-footer':footerActions}"><small v-if="actionStatus" class="org-action-status" :class="error&&!anyBusy?'error-text':'muted'" role="status">{{actionStatus}}</small><button v-if="associationMode&&savedLink(provider)" type="button" class="btn" :disabled="!canUnlink" @click="unlink">解除关联</button><button type="button" class="btn" :disabled="committing" @click="emit('close')">{{associationMode&&!candidateField?'关闭':selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" type="button" class="btn primary" :disabled="!canAccept" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="!canAccept" @click="acceptField">{{associationMode?(committing?'保存中…':'保存关联'):'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div></Teleport>
     <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
+.org-action-status{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;line-height:1.4}
 .org-actions-in-footer{display:contents}.org-actions-in-footer>.btn{height:38px;min-height:38px;max-width:100%;white-space:nowrap}
 .org-raw-section{position:relative;min-width:0}.org-raw-section summary{padding-right:78px}.org-raw-copy{position:absolute;top:0;right:0;padding:0 2px;border:0;background:transparent;color:var(--muted);font-size:11px;line-height:1.5;cursor:pointer}.org-raw-copy:hover,.org-raw-copy:focus-visible{color:var(--accent);text-decoration:underline}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}
@@ -408,7 +448,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
 .org-track-preview-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .org-track-genre-options{margin:0;min-width:0;gap:6px 14px;align-items:center}
 .org-track-genre-options :deep(.ui-checkbox-label){min-width:0;overflow-wrap:anywhere}
-.org-track-preview-value{min-width:0;overflow-wrap:anywhere}
+.org-track-preview-value{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 @media(max-width:540px){
   .org-track-preview-row{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px}
   .org-track-preview-name{white-space:normal;overflow-wrap:anywhere}
