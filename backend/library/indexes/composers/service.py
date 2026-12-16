@@ -9,9 +9,9 @@ def refresh(c, artists, rules=None):
         return
     rules = rules or artists.rules
     identities = {}
-    # Prefer a unique active performer identity with the same normalized name.
+    # Prefer a unique performer identity with the same normalized name.
     # Exact spelling disambiguates existing distinct artist identities.
-    active = set(r[0] for r in repo.active_artists(c))
+    performer_ids = set(r[0] for r in repo.performer_identities(c))
     for row in repo.identities(c):
         identities.setdefault(track_meta.name_key(row['name']), []).append((row['id'],row['name']))
     resolved = {}
@@ -23,7 +23,7 @@ def refresh(c, artists, rules=None):
         key = track_meta.name_key(name)
         if key not in resolved:
             candidates = identities.get(key, [])
-            performers = [r for r in candidates if r[0] in active]
+            performers = [r for r in candidates if r[0] in performer_ids]
             exact = next((r for r in candidates if r[1]==name), None)
             if len(performers)==1:
                 chosen = performers[0][0]

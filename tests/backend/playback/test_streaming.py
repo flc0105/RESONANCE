@@ -14,13 +14,21 @@ class StreamingTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         base=Path(self.tmp.name);music=base/'music';music.mkdir();self.file=music/'test.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=3:sample_rate=96000','-ac','2','-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample','24',str(self.file)],check=True)
-        self.lib=Library(base/'data',base/'data/config.json');self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0]
+        self.lib=Library(base/'data',base/'data/config.json');self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0]
         self.service=Streaming(self.lib.data, self.lib.tracks, self.lib.settings);self.addCleanup(self.service.close)
     def wait(self,r):
         deadline=time.monotonic()+30
         while r['state'] in ('queued','running') and time.monotonic()<deadline:
             time.sleep(.05);r=self.service.status(r['key'],lease=True)
         self.assertEqual(r['state'],'ready',r);return r
+    def test_disabled_library_rejects_existing_cache_key(self):
+        r=self.wait(self.service.prepare(self.track['id'],'aac256'));key=r['key']
+        cfg=self.lib.settings.config();cfg['libraries'][0]['enabled']=False;self.lib.settings.set_config(cfg)
+        with self.assertRaises(KeyError):self.service.status(key)
+        with self.assertRaises(KeyError):self.service.cached(key)
+        with self.assertRaises(KeyError):self.service.prepare(self.track['id'],'original')
+        cfg['libraries'][0]['enabled']=True;self.lib.settings.set_config(cfg)
+        self.assertEqual(self.service.status(key)['state'],'ready')
     def test_all_profiles_and_cache(self):
         sha=hashlib.sha256(self.file.read_bytes()).digest()
         for q in PROFILES:

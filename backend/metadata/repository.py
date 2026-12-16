@@ -1,4 +1,5 @@
 """Saved album and track metadata on caller-owned connections."""
+from backend.library.visibility import enabled_library
 import json
 
 
@@ -30,7 +31,7 @@ def saved_album_exists(c, album_id):
 
 
 def clear_album_tracks(c, album_id):
-    c.execute('DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE album_id=?)', (album_id,))
+    c.execute(f'DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE {enabled_library()} AND album_id=?)', (album_id,))
 
 
 def saved(c, track_id):

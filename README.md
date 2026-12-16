@@ -93,7 +93,7 @@ HOST=0.0.0.0 PORT=8080 COOKIE_SECURE=0 ./start.sh
 
 ### 文件路径与隐藏项
 
-音乐库路径统一使用根目录 ID 和相对路径，所有音乐文件入口遵循同一隐藏项规则：**相对于音乐库根目录，任一路径段以 `.` 开头的文件或目录均排除**，包括 macOS AppleDouble `._*`、`.DS_Store` 和隐藏子目录。普通文件名中间的点（例如 `Album.v2`）正常使用。
+音乐库路径统一使用音乐库 ID 和相对路径，所有音乐文件入口遵循同一隐藏项规则：**相对于音乐库根目录，任一路径段以 `.` 开头的文件或目录均排除**，包括 macOS AppleDouble `._*`、`.DS_Store` 和隐藏子目录。普通文件名中间的点（例如 `Album.v2`）正常使用。
 
 扫描、目录浏览、搜索、校验、FLAC 管理、歌词匹配与文件整理采用统一的可见范围。移动或重命名仅处理可见项目；隐藏项留在原位置，包含遗留隐藏项的源目录保留，空出的目录清理。
 
@@ -175,7 +175,7 @@ Native API 位于 `/api/playback/native`，通过现有认证与事件流提供�
 
 服务端按实际在线聆听区间统计时长和播放次数，暂停、缓冲及跳过的进度不计时。会话达到最低聆听门槛后进入记录，播放次数依据曲目时长和累计有效播放时间判定。每个播放会话最多计一次，循环重播开启新会话。具体门槛及前后端共同规则见 [`contracts/listening.json`](contracts/listening.json)。
 
-聆听区间按会话提交并去重，已达记录门槛的区间定期及在暂停、切歌时保存，未确认批次可重试。时间范围统计按实际区间交集分配时长，播放次数归属首次达标时间。合作曲目为每位 Track Artist 计入对应时长，全局按实际播放区间累计。突然关闭浏览器可能丢失尚未提交的最近区间。
+聆听区间按会话提交并去重，已达记录门槛的区间定期及在暂停、切歌时保存，未确认批次可重试。停用或移除音乐库不影响已经产生的聆听区间提交；已永久清理的曲目不再接受记录。在线统计仍遵循音乐库可见范围。时间范围统计按实际区间交集分配时长，播放次数归属首次达标时间。合作曲目为每位 Track Artist 计入对应时长，全局按实际播放区间累计。突然关闭浏览器可能丢失尚未提交的最近区间。
 
 设置 → 播放 → 淡入淡出可在播放、暂停及手动切歌时平滑调整音量，仅对当前浏览器生效。自然播完、进度定位及音质切换保持直接行为；不支持程序化音量控制的浏览器直接播放。播放详情加载音源失败时显示可重试提示。
 
@@ -447,7 +447,8 @@ AlbumArtist - Album (Year) [Source] [FLAC Bits-Rate]
 |---|---|
 | `.env` | `ADMIN_TOKEN`、`SESSION_SECRET` 等环境变量 |
 | `data/auth.sqlite3` | 管理员凭据 |
-| `data/config.json` | 音乐库、歌词、封面、音质及人物规则配置 |
+| `data/config.json` | 歌词、封面、音质及人物规则配置 |
+
 | `data/library.sqlite3` | 曲库索引、人物、收藏、歌单、聆听、外置元数据与共享商品缓存 |
 | `data/artwork/` | 封面缓存 |
 | `data/artist-artwork/` | 自定义艺术家原图 |
@@ -455,6 +456,8 @@ AlbumArtist - Album (Year) [Source] [FLAC Bits-Rate]
 | `data/extensions.json` | 插件启停配置 |
 | `data/extensions/` | 扩展配置、Provider、任务和原始证据 |
 | 浏览器 IndexedDB / 本地存储 | 下载音乐、播放缓存、队列、主题及页面偏好 |
+
+音乐库目录由 SQLite `library` 表管理，每个目录一行，保存路径、名称、启停及独立登记时间 `created_at`；`tracks.library_id` 关联其稳定目录 ID，`rel` 为相对文件路径。停用保留曲目索引和个人资料，但排除在线展示、播放、文件访问及扫描。 文件可用性独立于音乐库启停；专辑日期由当前可见曲目聚合，Online 播放队列仅依据当前确认有效的启用库快照裁剪；Offline 队列以本地曲目身份和资源为准。仅保存不启动扫描，保存并扫描新增目录仅扫描本次新增的启用目录。
 
 可使用 `DATA_DIR`、`CONFIG_FILE`、`HOST`、`PORT`、`COOKIE_SECURE` 覆盖默认位置和服务设置。配置示例见 [config.example.json](config.example.json)。数据目录应放在音乐库之外。
 
@@ -497,7 +500,7 @@ Web 使用单管理员账号 `admin`，密码以带随机盐的 PBKDF2-SHA256 �
 |---|---|
 | `/session`、`/login`、`/logout`、`/password` | Session GET；登录、退出、改密 POST |
 | `/settings` | GET / PUT，服务配置 |
-| `/scan` | GET 状态 / POST 扫描（`force`、可选 `root`、`folder`） |
+| `/scan` | GET 状态 / POST 扫描（`force`、可选 `library_id` 或 `library_ids`、`folder`） |
 | `/events` | GET，SSE |
 | `/home`、`/stats`、`/search` | 首页、统计和全局搜索 |
 | `/albums`、`/tracks`、`/artists`、`/composers`、`/genres`、`/sources` | 曲库查询 |
@@ -505,7 +508,7 @@ Web 使用单管理员账号 `admin`，密码以带随机盐的 PBKDF2-SHA256 �
 | `/albums/<id>/meta`、`/albums/<id>/track-meta` | 专辑与曲目外置字段，PUT / GET |
 | `/tracks/<id>/merge` | GET 预览 / POST 确认合并 |
 | `/tracks/unavailable`、`/tracks/unavailable/remove/preview`、`/tracks/unavailable/remove` | 失效索引查询及清理 |
-| `/folders/<root>`、`/folders/operate` | 目录 GET、文件操作 POST |
+| `/folders/<library_id>`、`/folders/operate` | 目录 GET、文件操作 POST |
 | `/stream/<id>`、`/download/<id>` | 认证媒体流及下载 |
 | `/quality-profiles`、`/stream/prepare`、`/stream/status/<key>`、`/stream/cached/<key>` | 音质资源准备与访问 |
 | `/artwork/<key>`、`/lyrics/<id>`、`/lyrics/<id>/offset` | 封面、歌词及偏移 |
@@ -514,7 +517,7 @@ Web 使用单管理员账号 `admin`，密码以带随机盐的 PBKDF2-SHA256 �
 | `/playlists/<id>/items`、`/items/<item_id>`、`/order` | 添加、移除、排序（对应歌单路径） |
 | `/favorites/<id>`、`/albums/<id>/favorite`、`/play-events` | 收藏及聆听事件 |
 
-目录操作使用 `POST /api/folders/operate`，`action` 为 `mkdir`、`rename`、`move`。`root` 与 `path` 指定源位置（空相对路径代表根目录）；重命名及移动提供 `directory`，新建及重命名提供 `name`，移动提供目标父目录 `target_root`、`target_path`。
+目录操作使用 `POST /api/folders/operate`，`action` 为 `mkdir`、`rename`、`move`。`library_id` 与 `path` 指定源位置（空相对路径代表根目录）；重命名及移动提供 `directory`，新建及重命名提供 `name`，移动提供目标父目录 `target_library_id`、`target_path`。
 
 扩展管理使用 `GET /api/extensions`（可用 ID）、`GET /api/extensions/manage` 及 `PUT /api/extensions/manage/<id>`（`{"enabled": true}`）。业务操作统一通过 `POST /api/extensions/dispatch`，请求为 `{extension, action, params}`，成功返回 `{ok: true, data}`，错误返回 HTTP 错误状态及 `{ok: false, error}`。请求头声明的目标扩展与操作须与正文一致，供注册检查及请求大小限制使用。错误响应保留可用的机器可读 `code`，例如资源不可访问的 `resource_unavailable`；用户反馈使用 `error`。
 

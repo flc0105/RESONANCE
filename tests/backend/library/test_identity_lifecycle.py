@@ -15,8 +15,8 @@ class IdentityLifecycleTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.base=Path(tmp.name); self.music=self.base/'music'; self.music.mkdir()
         self.lib=Library(self.base/'data',self.base/'config.json')
-        self.lib.settings.set_config({'roots':[{'path':str(self.music)}]})
-        self.root=self.lib.settings.roots()[0]['id']
+        self.lib.settings.set_config({'libraries':[{'path':str(self.music)}]})
+        self.root=self.lib.settings.enabled_libraries()[0]['id']
 
     def add(self, tid, album, artist='Artist', available=1, composer=None):
         p=self.music/(tid+'.flac')
@@ -24,7 +24,7 @@ class IdentityLifecycleTests(unittest.TestCase):
         tags=[['ARTIST',artist],['ALBUMARTIST',artist]]
         if composer: tags.append(['COMPOSER',composer])
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=p.name,album_id=album,album=album,artist=artist,albumartist=artist,title=tid,codec="FLAC",available=available,tags=json.dumps(tags),size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
+            self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=p.name,album_id=album,album=album,artist=artist,albumartist=artist,title=tid,codec="FLAC",available=available,tags=json.dumps(tags),size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
 
     def artist(self, name):
         with self.lib.database.connect() as c: return c.execute('SELECT id FROM artists WHERE name=?',(name,)).fetchone()[0]
@@ -84,7 +84,7 @@ class IdentityLifecycleTests(unittest.TestCase):
         self.add('b','b','Aimer')
         target=self.artist('Aimer')
         key,raw=self.artwork(target,'blue',36)
-        config=self.lib.settings.config()
+        config=self.lib.settings.config(); config.pop('libraries')
         config['artist_rules']['aliases']={'aimer':'Aimer','エメ':'aimer','Cafe\u0301':'Café'}
         path=self.base/'config.json'
         path.write_text(json.dumps(config,ensure_ascii=False),encoding='utf-8')

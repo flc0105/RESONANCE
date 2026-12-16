@@ -111,6 +111,7 @@ class MetadataManager:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
             rows=repo.metadata_context_rows(c,album_id)
+            if not rows and repo.hidden_album(c,album_id): raise KeyError('专辑不存在')
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
                 old=repo.stored_release(c,album_id)
             else: old=None

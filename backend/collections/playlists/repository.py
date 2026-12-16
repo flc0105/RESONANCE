@@ -1,9 +1,10 @@
 """Playlist persistence using the caller's SQLite connection."""
+from backend.library.visibility import visible_personal_track
 from backend.library.tracks.repository import RELATED_COUNT
 
 
 def list_playlists(c):
-    return c.execute('SELECT p.*,count(i.id) AS count FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.id').fetchall()
+    return c.execute(f'SELECT p.*,count(t.id) AS count FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id LEFT JOIN tracks AS t ON {visible_personal_track("t")} AND t.id=i.track_id GROUP BY p.id ORDER BY p.id').fetchall()
 
 
 def get(c, playlist_id):
@@ -11,11 +12,11 @@ def get(c, playlist_id):
 
 
 def items(c, playlist_id):
-    return c.execute('SELECT tracks.*,i.id AS item_id,(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) AS favorite_added, '+RELATED_COUNT+' FROM playlist_items i JOIN tracks ON tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id', (playlist_id,)).fetchall()
+    return c.execute('SELECT tracks.*,i.id AS item_id,(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) AS favorite_added, '+RELATED_COUNT+f' FROM playlist_items i JOIN tracks ON {visible_personal_track()} AND tracks.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id', (playlist_id,)).fetchall()
 
 
 def export_tracks(c, playlist_id):
-    return c.execute('''SELECT t.* FROM playlist_items i JOIN tracks t ON t.id=i.track_id
+    return c.execute(f'''SELECT t.* FROM playlist_items i JOIN tracks AS t ON {visible_personal_track("t")} AND t.id=i.track_id
                 WHERE i.playlist_id=? ORDER BY i.position,i.id''', (playlist_id,)).fetchall()
 
 
@@ -40,7 +41,7 @@ def track_ids(c, playlist_id):
 
 
 def track_exists(c, track_id):
-    return c.execute('SELECT 1 FROM tracks WHERE id=?', (track_id,)).fetchone() is not None
+    return c.execute(f'SELECT 1 FROM tracks WHERE {visible_personal_track()} AND id=?', (track_id,)).fetchone() is not None
 
 
 def next_position(c, playlist_id):
@@ -60,8 +61,12 @@ def remove_items(c, playlist_id, ids):
     c.executemany('DELETE FROM playlist_items WHERE playlist_id=? AND id=?', ((playlist_id,item) for item in ids))
 
 
+def visible_item_positions(c,playlist_id):
+    return c.execute(f'SELECT i.id,i.position FROM playlist_items i JOIN tracks AS t ON {visible_personal_track("t")} AND t.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position,i.id',(playlist_id,)).fetchall()
+
 def reorder(c, playlist_id, ids):
-    c.executemany('UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?', [(i,playlist_id,item) for i,item in enumerate(ids)])
+    positions=[r['position'] for r in visible_item_positions(c,playlist_id)]
+    c.executemany('UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?', [(pos,playlist_id,item) for pos,item in zip(positions,ids)])
 
 
 def track_memberships(c, track_id):

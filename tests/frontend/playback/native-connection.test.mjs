@@ -208,3 +208,10 @@ test('Native PlayBar reads only the published rate and actual Exclusive state wi
  connection.seed(snapshot('one',1,{playing:true,native:{settings:{device},runtime}}));assert.equal(controller.output.label,'96 kHz');assert.equal(controller.output.status,'Exclusive');assert.equal(controller.output.sidebarDetail,'96 kHz');assert.equal(controller.output.refresh,undefined);assert.equal(requests.length,0)
  connection.state(snapshot('one',2,{playing:true,native:{settings:{device},runtime:{...runtime,exclusive:false}}}));assert.equal(controller.output.status,'');assert.equal(requests.length,0);connection.detach()
 })
+
+test('browser restoration filters only confirmed enabled library snapshots',async()=>{
+ const calls=[],store={_initialized:false,init(){this._initialized=true},$reset(){this._initialized=false},loadStreamingSettings:async()=>{},restoreSession(){calls.push('restore')},retainEnabledLibraries(ids){calls.push([...ids])},clearSession(){},disposeMode(){}};
+ const factory=load('features/playback/browser-controller.js',{createPlaybackContract:()=>({}),useBrowserPlayer:()=>store},'createBrowserController');
+ const browser=factory(null,false);await browser.enter();assert.deepEqual(calls,['restore']);browser.retainEnabledLibraries([]);assert.deepEqual(calls,['restore',[]]);await browser.enter();assert.deepEqual(calls,['restore',[],'restore',[]]);browser.clear();calls.length=0;await browser.enter();assert.deepEqual(calls,['restore']);
+ const offline=factory(null,true);calls.length=0;offline.retainEnabledLibraries([]);await offline.enter();assert.deepEqual(calls,['restore']);
+})

@@ -2,9 +2,36 @@ import {defineStore} from 'pinia'
 import {api} from '../../core/http/api'
 let noticeTimer,errorTimer
 export const useLibrary=defineStore('library',{
- state:()=>({stats:{tracks:0,albums:0,artists:0,roots:[]},playlists:[],favorites:[],albumFavorites:[],counts:{},favoriteBusy:{},albumFavoriteBusy:{},albumFavoriteRevision:0,collectionRevision:0,listeningRevision:0,scan:{running:false},revision:0,notice:'',noticeAction:null,error:'',dialog:null}),
+ state:()=>({stats:{tracks:0,albums:0,artists:0,libraries:[]},playlists:[],favorites:[],albumFavorites:[],counts:{},favoriteBusy:{},albumFavoriteBusy:{},albumFavoriteRevision:0,collectionRevision:0,listeningRevision:0,scan:{running:false},revision:0,refreshGeneration:0,libraryWrite:null,enabledLibraryIds:null,notice:'',noticeAction:null,error:'',dialog:null}),
  actions:{
-  async refresh(signal){const [s,p,c]=await Promise.all([api('/stats','GET',undefined,signal),api('/playlists','GET',undefined,signal),api('/collection','GET',undefined,signal)]);if(signal?.aborted)return;this.stats=s;this.playlists=p;this.favorites=c.favorites;this.albumFavorites=c.album_favorites;this.counts=c.counts;this.revision++},
+  resetLibrarySnapshot(){this.libraryWrite=null;this.invalidateRefresh();this.enabledLibraryIds=null},
+  invalidateRefresh(){this.refreshGeneration++},
+  async saveLibraries(libraries){
+   if(this.libraryWrite!==null)throw Error('Wait for current library operation')
+   this.invalidateRefresh();const token=this.libraryWrite=this.refreshGeneration
+   let result
+   try{result=await api('/settings','PATCH',{libraries});return result}
+   finally{
+    if(token===this.libraryWrite){
+     this.libraryWrite=null;this.invalidateRefresh()
+     // A read invalidation (including our own SSE) cannot cancel a committed write.
+     if(result?.libraries)this.applyLibrarySnapshot(result.libraries.filter(r=>r.enabled).map(r=>r.id),this.refreshGeneration)
+    }
+   }
+  },
+  applyLibrarySnapshot(ids,generation){
+   if(generation===this.refreshGeneration&&this.libraryWrite===null)this.enabledLibraryIds=ids
+  },
+  async refresh(signal){
+   const generation=++this.refreshGeneration
+   const valid=()=>!signal?.aborted&&generation===this.refreshGeneration&&this.libraryWrite===null
+   // Apply the library snapshot independently of collection reads, which may fail.
+   const stats=api('/stats','GET',undefined,signal).then(s=>{if(valid()){this.stats=s;this.applyLibrarySnapshot(s.libraries.map(r=>r.id),generation)}})
+   const collections=Promise.all([api('/playlists','GET',undefined,signal),api('/collection','GET',undefined,signal)]).then(([p,c])=>{if(valid()){this.playlists=p;this.favorites=c.favorites;this.albumFavorites=c.album_favorites;this.counts=c.counts}})
+   const results=await Promise.allSettled([stats,collections])
+   if(valid()&&results.some(r=>r.status==='fulfilled'))this.revision++
+   const failed=results.find(r=>r.status==='rejected');if(failed)throw failed.reason
+  },
   async refreshPlaylists(){this.playlists=await api('/playlists');this.collectionRevision++},
   async start(force=false,scope={}){const previous=this.scan,scan=await api('/scan','POST',{force,...scope});if(this.scan===previous)this.scan=scan},
   notify(s,action=null){clearTimeout(noticeTimer);this.notice=s;this.noticeAction=action;noticeTimer=setTimeout(()=>this.dismissNotice(),action?6000:3000)},dismissNotice(){clearTimeout(noticeTimer);this.notice='';this.noticeAction=null},fail(e){clearTimeout(errorTimer);this.error=e.message||String(e);errorTimer=setTimeout(()=>{this.error=''},6000)},

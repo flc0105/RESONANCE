@@ -29,17 +29,17 @@ test('playlist page retains request-generation ownership and per-page filter sta
 
 test('settings saves scoped drafts and keeps independent post-save effects',async()=>{
  const source=factory(await read('features/settings/settings-page.js')),calls=[],events=[];let mount,requireConfirmation=true,fail=false
- let current={roots:[{path:'/music',name:'Music'}],lyrics:{directory:'',sidecar:true},artwork:{priority:'directory'},streaming:{default_quality:'original'},artist_rules:{separators:[';'],protected_names:[],aliases:{}}}
- const l={refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>events.push(e.message),stats:{roots:[]},scan:{running:false}},player={refreshPreferences:async()=>events.push('streaming')}
+ let current={libraries:[{path:'/music',name:'Music',enabled:true}],lyrics:{directory:'',sidecar:true},artwork:{priority:'directory'},streaming:{default_quality:'original'},artist_rules:{separators:[';'],protected_names:[],aliases:{}}}
+ const l={saveLibraries: libraries=>api('/settings','PATCH',{libraries}),refresh:async()=>events.push('refresh'),start:async()=>events.push('scan'),notify:()=>events.push('notify'),fail:e=>events.push(e.message),stats:{libraries:[]},scan:{running:false}},player={refreshPreferences:async()=>events.push('streaming')}
  const api=async(path,method,data)=>{calls.push([path,method,structuredClone(data)]);if(!method)return structuredClone(current);if(fail)throw Error('failed');const key=Object.keys(data)[0];if(key==='artist_rules'&&requireConfirmation){requireConfirmation=false;return {merge_plan:{signature:'sig'}}}current[key]=key==='artist_rules'?{...current[key],...data[key]}:data[key];return structuredClone(current)}
  const vm=make(source,{ref,computed,onMounted:fn=>mount=fn,api,l,player},'useSettingsPage({l,player,online:true})');await mount()
- assert.equal(vm.canSave('roots'),false);vm.cfg.value.roots[0].name='Unsaved root';vm.cfg.value.lyrics.directory='/lyrics';assert.equal(vm.canSave('lyrics'),true)
- await vm.save('lyrics');assert.deepEqual(calls.at(-1),['/settings','PATCH',{lyrics:{directory:'/lyrics',sidecar:true}}]);assert.equal(current.roots[0].name,'Music');assert.equal(vm.cfg.value.roots[0].name,'Unsaved root');assert.deepEqual(events,['notify']);assert.equal(vm.canSave('roots'),true);assert.equal(vm.canSave('lyrics'),false)
- events.length=0;await vm.saveArtistRules({aliases:{A:'B'}});assert.equal(vm.mergePlan.value.signature,'sig');assert.deepEqual(events,[]);assert.equal(vm.canSave('roots'),false)
- vm.mergeChoices.value={one:2};await vm.confirmArtistMerge();assert.deepEqual(calls.at(-1)[2],{artist_rules:{aliases:{A:'B'}},artist_merge:{signature:'sig',choices:{one:2}}});assert.deepEqual(events,['notify','refresh']);assert.equal(vm.cfg.value.roots[0].name,'Unsaved root');assert.equal(vm.mergePlan.value,null)
+ assert.equal(vm.canSave('libraries'),false);vm.cfg.value.libraries[0].name='Unsaved root';vm.cfg.value.lyrics.directory='/lyrics';assert.equal(vm.canSave('lyrics'),true)
+ await vm.save('lyrics');assert.deepEqual(calls.at(-1),['/settings','PATCH',{lyrics:{directory:'/lyrics',sidecar:true}}]);assert.equal(current.libraries[0].name,'Music');assert.equal(vm.cfg.value.libraries[0].name,'Unsaved root');assert.deepEqual(events,['notify']);assert.equal(vm.canSave('libraries'),true);assert.equal(vm.canSave('lyrics'),false)
+ events.length=0;await vm.saveArtistRules({aliases:{A:'B'}});assert.equal(vm.mergePlan.value.signature,'sig');assert.deepEqual(events,[]);assert.equal(vm.canSave('libraries'),false)
+ vm.mergeChoices.value={one:2};await vm.confirmArtistMerge();assert.deepEqual(calls.at(-1)[2],{artist_rules:{aliases:{A:'B'}},artist_merge:{signature:'sig',choices:{one:2}}});assert.deepEqual(events,['notify','refresh']);assert.equal(vm.cfg.value.libraries[0].name,'Unsaved root');assert.equal(vm.mergePlan.value,null)
  requireConfirmation=true;await vm.saveArtistRules({separators:['/']});vm.cancelArtistMerge();assert.deepEqual(vm.cfg.value.artist_rules.separators,[';']);assert.equal(vm.mergePlan.value,null)
- l.scan.running=true;assert.equal(vm.canSave('roots'),false);const count=calls.length;await vm.save('roots');assert.equal(calls.length,count);l.scan.running=false
- events.length=0;await vm.save('roots');assert.deepEqual(events,['notify','refresh','scan']);assert.equal(vm.canSave('roots'),false)
+ l.scan.running=true;assert.equal(vm.canSave('libraries'),false);const count=calls.length;await vm.save('libraries');assert.equal(calls.length,count);l.scan.running=false
+ events.length=0;await vm.save('libraries');assert.deepEqual(events,['notify','refresh']);assert.equal(vm.canSave('libraries'),false)
  events.length=0;vm.cfg.value.streaming.default_quality='aac320';await vm.save('streaming');assert.deepEqual(events,['notify','streaming'])
  events.length=0;vm.cfg.value.artwork.priority='embedded';await vm.save('artwork');assert.deepEqual(events,['notify','scan'])
  fail=true;vm.cfg.value.lyrics.directory='/failed';assert.equal(await vm.save('lyrics'),false);assert.equal(vm.canSave('lyrics'),true);assert.equal(current.lyrics.directory,'/lyrics')
@@ -56,7 +56,7 @@ test('settings navigation resolves supported sections and preserves mounted pane
  assert.match(source,/route.query.section/);assert.match(source,/router.push\(settingsLocation\(section\)\)/);assert.match(source,/<UiTabs v-model="activeTab" :items="tabs" id-prefix="settings"/)
  assert.match(source,/<NativePlaybackSettings v-if="visible.server"/);assert.match(source,/<CacheSettings v-if="visible.cache"/)
  assert.match(source,/title="音乐库索引"[\s\S]*title="同步歌词"[\s\S]*title="专辑封面"[\s\S]*<ArtistRulesSettings/)
- assert.match(source,/@click="confirmArtistMerge"/);assert.match(source,/@click="save\('roots'\)"/);assert.match(source,/@click="scanRoot\(root\)"/)
+ assert.match(source,/@click="confirmArtistMerge"/);assert.match(source,/@click="save\('libraries'\)"/);assert.match(source,/@click="scanLibrary\(library\)"/)
  assert.match(await read('features/playback/components/PlaybackOutputMenu.vue'),/openSettingsSection\(router,'playback'\)/)
 })
 
@@ -83,8 +83,8 @@ test('transcoding status uses common setting rows without changing cache actions
  const vm=make(featureScript(source),{ref,onMounted:fn=>mount=fn,defineProps:()=>({config:{}}),defineEmits:()=>()=>{},usePlayer:()=>({}),useLibrary:()=>({notify:m=>events.push(m),fail:e=>assert.fail(e.message)}),qualityOptions:[],api:async(...a)=>{calls.push(a);return response}},'{stats,working,refresh}')
  await mount();assert.equal(vm.stats.value,response);assert.equal(vm.working.value,false);await vm.refresh(true)
  assert.deepEqual(calls,[['/cache/audio','GET'],['/cache/audio','DELETE']]);assert.deepEqual(events,['未使用缓存已清理'])
- assert.match(source,/<SettingField label="转码缓存">[\s\S]*stats.running[\s\S]*stats.queued[\s\S]*stats.protected/)
- assert.match(source,/<SettingField label="转码环境">[\s\S]*FFmpeg Ready[\s\S]*FFmpeg \/ FFprobe 未就绪/);assert.doesNotMatch(source,/class="stream-cache-status"/)
+ assert.match(source,/<SettingField label="转码缓存"[^>]*>[\s\S]*stats.running[\s\S]*stats.queued[\s\S]*stats.protected/)
+ assert.match(source,/<SettingField label="转码环境"[^>]*>[\s\S]*FFmpeg Ready[\s\S]*FFmpeg \/ FFprobe 未就绪/);assert.doesNotMatch(source,/class="stream-cache-status"/)
 })
 
 test('administrator settings keep credentials local, validate confirmation and clear only after successful save',async()=>{
@@ -127,4 +127,16 @@ test('playback panel adapters retain a single owner for actions, data and lyric 
  assert.match(view,/<SignalPathPanel[^>]*@refresh-output="refreshSignal"/);assert.match(signal,/@click="emit\('refresh-output'\)"/)
  assert.equal((view.match(/<SyncedLyricLines ref="scroller"/g)||[]).length,2)
  for(const panel of [queue,credits,info,signal])assert.doesNotMatch(panel,/usePlayer\(|useLibrary\(|new Audio\(|\bwatch\(|\bapi\(/)
+})
+
+test('new library scan is scoped to saved new IDs and can retry a rejected scan',async()=>{
+ const source=factory(await read('features/settings/settings-page.js'));let mount,fail=true
+ let current={libraries:[{path:'/music',name:'Music',enabled:true}],lyrics:{},artwork:{},streaming:{},artist_rules:{}}
+ const events=[],l={saveLibraries: libraries=>api('/settings','PATCH',{libraries}),refresh:async()=>{events.push('refresh');throw Error('refresh failed')},start:async(force,scope)=>{events.push(scope);if(fail)throw Error('scan failed')},notify:()=>{},fail:e=>events.push(e.message),stats:{libraries:[]},scan:{running:false}},player={}
+ const api=async(path,method,data)=>{if(!method)return structuredClone(current);const added=data.libraries.filter(r=>r.enabled&&!current.libraries.some(old=>old.path===r.path));current.libraries=data.libraries;return {...structuredClone(current),new_library_ids:added.map(r=>r.name)}}
+ const vm=make(source,{ref,computed,onMounted:fn=>mount=fn,api,l,player},'useSettingsPage({l,player,online:true})');await mount()
+ vm.cfg.value.libraries.push({path:'/new',name:'new',enabled:true});assert.equal(vm.canScanNew.value,true)
+ await vm.save('libraries',true);assert.deepEqual(events,[{library_ids:['new']},'scan failed','refresh','refresh failed']);assert.equal(vm.canScanNew.value,true)
+ fail=false;await vm.save('libraries',true);assert.deepEqual(events.at(-1),{library_ids:['new']});assert.equal(vm.canScanNew.value,false)
+ vm.cfg.value.libraries.push({path:'/later',name:'later',enabled:true});await vm.save('libraries');assert.equal(vm.canScanNew.value,false)
 })

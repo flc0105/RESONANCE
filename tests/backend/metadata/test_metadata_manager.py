@@ -17,19 +17,26 @@ class MetadataManagerTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)/'data'
         self.lib = Library(self.data, self.data/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c, dict(id='t', root='r', rel='t.flac', album_id='a', artist='A', albumartist='A', album='Album', title='T', disc=1, track=1, available=1, duration=1, tags='[]', search='T'))
+            self.lib.indexer.index_track(c, dict(id='t', library_id='r', rel='t.flac', album_id='a', artist='A', albumartist='A', album='Album', title='T', disc=1, track=1, available=1, duration=1, tags='[]', search='T'))
         self.svc = MetadataManager(self.lib)
 
     def test_association_search_context_preserves_album_identity(self):
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c, dict(id='earlier', root='r', rel='earlier.flac', album_id='a', artist='Guest', albumartist='A', album='Album', title='Opening', disc=1, track=0, available=1, duration=1, tags='[]', search='Opening'))
-            self.lib.indexer.index_track(c, dict(id='offline', root='r', rel='offline.flac', album_id='a', artist='Other', albumartist='A', album='Album', title='Offline', disc=0, track=0, available=0, duration=1, tags='[]', search='Offline'))
+            self.lib.indexer.index_track(c, dict(id='earlier', library_id='r', rel='earlier.flac', album_id='a', artist='Guest', albumartist='A', album='Album', title='Opening', disc=1, track=0, available=1, duration=1, tags='[]', search='Opening'))
+            self.lib.indexer.index_track(c, dict(id='offline', library_id='r', rel='offline.flac', album_id='a', artist='Other', albumartist='A', album='Album', title='Offline', disc=0, track=0, available=0, duration=1, tags='[]', search='Offline'))
         result = self.svc.metadata_context({'albumId':'a','field':'identifiers'})
         self.assertEqual((result['album'], result['artist']), ('Album', 'A'))
         self.assertNotIn('trackTitle', result)
         self.assertNotIn('trackArtist', result)
         self.assertNotIn('trackTitle', self.svc.metadata_context({'albumId':'a','field':'description'}))
+
+    def test_disabled_library_identifiers_are_not_exposed(self):
+        save_meta(self.lib,'a',{}, {}, [], identifier_changes=normalize_links({'apple':'123'},registry_for(self.lib.data)))
+        self.assertTrue(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['identifiers'])
+        with self.lib.database.connect() as c: c.execute("UPDATE library SET enabled=0 WHERE id='r'")
+        with self.assertRaises(KeyError): self.svc.metadata_context({'albumId':'a','field':'identifiers'})
 
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})

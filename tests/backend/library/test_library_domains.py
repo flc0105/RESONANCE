@@ -39,20 +39,20 @@ class LibraryDomainTests(unittest.TestCase):
             base=Path(tmp); music=base/'music'; music.mkdir()
             lib=Library(base/'data',base/'config.json')
             settings=lib.settings
-            initial=settings.set_config({'roots':[{'path':str(music),'name':'Music'}],
+            initial=settings.set_config({'libraries':[{'path':str(music),'name':'Music'}],
                 'lyrics':{'directory':'','sidecar':False},'streaming':{'ttl_hours':48},
                 'artist_rules':{'separators':[' & '],'aliases':{'A':'B'}}})
             out=settings.patch_config({'streaming':{'default_quality':'aac320'}})
             self.assertEqual(out['streaming']['ttl_hours'],48)
             self.assertEqual(out['streaming']['default_quality'],'aac320')
-            for key in ('roots','lyrics','artwork','artist_rules'): self.assertEqual(out[key],initial[key])
+            for key in ('libraries','lyrics','artwork','artist_rules'): self.assertEqual(out[key],initial[key])
             out=settings.patch_config({'artist_rules':{'protected_names':['A & B']}})
             self.assertEqual(out['artist_rules']['aliases'],{'A':'B'})
             self.assertEqual(out['artist_rules']['separators'],[' & '])
             self.assertEqual(out['artist_rules']['protected_names'],['A & B'])
             out=settings.patch_config({'lyrics':{'directory':str(base/'lyrics')}})
-            self.assertFalse(out['lyrics']['sidecar']); self.assertEqual(out['roots'],initial['roots'])
-            for invalid in ({},{'roots':[],'lyrics':{}},{'streaming':{'typo':True}},{'artist_rules':{'aliases':{},'separators':[]}}, {'lyrics':{},'artist_merge':{}}, {'roots':[{'path':'relative'}]}):
+            self.assertFalse(out['lyrics']['sidecar']); self.assertEqual(out['libraries'],initial['libraries'])
+            for invalid in ({},{'libraries':[],'lyrics':{}},{'streaming':{'typo':True}},{'artist_rules':{'aliases':{},'separators':[]}}, {'lyrics':{},'artist_merge':{}}, {'libraries':[{'path':'relative'}]}):
                 with self.assertRaises(ValueError): settings.patch_config(invalid)
                 self.assertEqual(settings.config(),out)
             with lib.lock:
@@ -64,9 +64,9 @@ class LibraryDomainTests(unittest.TestCase):
             base = Path(tmp)
             music = base / 'music'; music.mkdir()
             lib = Library(base / 'data', base / 'config.json')
-            lib.settings.set_config({'roots': [{'name': 'Music', 'path': str(music)}]})
-            root = lib.settings.roots()[0]['id']
-            row = dict(id='t', root=root, rel='song.flac', album_id='a', album='Album',
+            lib.settings.set_config({'libraries': [{'name': 'Music', 'path': str(music)}]})
+            root = lib.settings.enabled_libraries()[0]['id']
+            row = dict(id='t', library_id=root, rel='song.flac', album_id='a', album='Album',
                        artist='Artist', albumartist='Artist', title='Song', tags='[]',
                        search='song', available=1, duration=100)
             with self.assertRaisesRegex(RuntimeError, 'rollback'):

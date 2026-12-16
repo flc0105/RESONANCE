@@ -4,7 +4,7 @@
 class DemoService:
     def __init__(self, library):
         self.library = library
-        self.actions = {'track.info': self.track, 'library.list': self.roots, 'library.folders': self.folders}
+        self.actions = {'track.info': self.track, 'library.list': self.libraries, 'library.folders': self.folders}
 
     def track(self, params):
         track_id = params.get('trackId')
@@ -12,14 +12,14 @@ class DemoService:
             raise ValueError('trackId required')
         return self.library.tracks.track(track_id)
 
-    def roots(self, params):
-        return self.library.settings.roots()
+    def libraries(self, params):
+        return self.library.settings.enabled_libraries()
 
     def folders(self, params):
-        root_id = params.get('rootId')
-        if not isinstance(root_id, str) or not root_id:
-            raise ValueError('rootId required')
-        return [entry for entry in self.library.folders.folder(root_id, '') if entry['directory']]
+        library_id = params.get('library_id')
+        if not isinstance(library_id, str) or not library_id:
+            raise ValueError('library_id required')
+        return [entry for entry in self.library.folders.folder(library_id, '') if entry['directory']]
 
     def close(self):
         pass

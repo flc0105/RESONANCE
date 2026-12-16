@@ -95,6 +95,31 @@ class NativePlayback:
         atomic_json(self.session_file,{**self.queue.saved(),'position':self.position})
         self.last_save = time.monotonic()
 
+    def retain_enabled_libraries(self, libraries):
+        enabled=set(libraries)
+        with self.lock:
+            indices=[i for i,t in enumerate(self.queue.items) if t.get('library_id') not in enabled]
+            if not indices: return
+            if self.queue.index in indices:
+                self.checkpoint_engine()
+                try:
+                    self.halt()
+                except (OSError, MpvError) as exc:
+                    self.error=str(exc)
+                    self.runtime=self.source_spec=self.output_target=None
+                    logging.getLogger(__name__).exception('Native library playback stop failed')
+                self.listening.select(None)
+                self.position=0; self.generation+=1
+            for i in reversed(indices): self.queue.remove(i)
+            try:
+                self.save()
+            except OSError as exc:
+                # The in-memory queue has already been reconciled. A stale saved
+                # session is filtered against live tracks on the next restore.
+                self.error=str(exc)
+                logging.getLogger(__name__).exception('Native library queue persistence failed')
+            self.publish(True)
+
     def snapshot(self):
         with self.lock:
             return {'epoch':self.epoch,'revision':self.revision,'queueRevision':self.queue_revision,'generation':self.generation,**copy.deepcopy(self.queue.snapshot()),'position':self.position,'duration':self.duration,'playing':self.playing,'loading':False,'error':self.error,'volume':self.volume/100,'native':{'settings':copy.deepcopy(self.settings),'runtime':copy.deepcopy(self.runtime)}}

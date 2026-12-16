@@ -48,6 +48,34 @@ class NativeTests(unittest.TestCase):
     def cmd(self,action,**kwargs):return self.s.command(dict(action=action,epoch=self.s.epoch,**kwargs))
     def config(self,device=DAC,exclusive=True,mpv_path='/default/bin/mpv',workaround=True):return self.s.configure(dict(device=device,exclusive=exclusive,mpvPath=mpv_path,exclusiveChannelWorkaround=workaround))
     def play(self):return self.cmd('play_list',ids=['a','b','a'],index=0,shuffle=False)
+    def test_disabled_library_stops_current_and_prunes_queue(self):
+        original=self.s.track_service.track
+        self.s.track_service.track=lambda tid: dict(original(tid),library_id='disabled' if tid=='a' else 'enabled')
+        self.config();self.play();self.assertTrue(self.s.playing)
+        self.s.retain_enabled_libraries(['enabled'])
+        self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid)
+        self.assertEqual([t['id'] for t in self.s.snapshot()['queue']],['b'])
+    def test_library_pruning_publishes_even_when_session_save_fails(self):
+        original=self.s.track_service.track
+        self.s.track_service.track=lambda tid: dict(original(tid),library_id='disabled' if tid=='a' else 'enabled')
+        self.config();self.play()
+        with patch.object(self.s,'save',side_effect=OSError('disk failure')), self.assertLogs('backend.playback.service',level='ERROR'):
+            self.s.retain_enabled_libraries(['enabled'])
+        self.assertFalse(self.s.playing);self.assertIsNone(self.engine.pid)
+        state=self.events.items[-1]['native.state']
+        self.assertEqual([t['id'] for t in state['queue']],['b'])
+        self.assertIn('disk failure',state['error'])
+
+    def test_library_pruning_reports_stop_error_and_removes_invalid_queue(self):
+        original=self.s.track_service.track
+        self.s.track_service.track=lambda tid: dict(original(tid),library_id='disabled' if tid=='a' else 'enabled')
+        self.config();self.play()
+        with patch.object(self.engine,'close',side_effect=OSError('stop failure')), self.assertLogs('backend.playback.service',level='ERROR'):
+            self.s.retain_enabled_libraries(['enabled'])
+        state=self.events.items[-1]['native.state']
+        self.assertFalse(state['playing']);self.assertEqual([t['id'] for t in state['queue']],['b'])
+        self.assertIn('stop failure',state['error'])
+
     def test_no_auto_or_arbitrary_commands(self):
         with self.assertRaises(ValueError):self.config('auto')
         with self.assertRaises(ValueError):self.cmd('loadfile',path='/tmp/music')

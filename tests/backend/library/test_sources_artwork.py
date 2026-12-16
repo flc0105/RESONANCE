@@ -53,7 +53,7 @@ class ArtworkTests(unittest.TestCase):
         a=FLAC(self.file); a['TITLE']='Title'; a['ALBUM']='Album'; a['COMMENT']='Brought to you by OTOTOY.JP original'
         b=io.BytesIO(); Image.new('RGB',(100,100),'blue').save(b,'PNG'); pic=Picture(); pic.type=3; pic.data=b.getvalue(); pic.mime='image/png'; pic.width=100; pic.height=100; pic.depth=24; a.add_picture(pic); a.save()
         self.embedded=hashlib.sha256(pic.data).hexdigest(); self.digest=hashlib.sha256(self.file.read_bytes()).hexdigest()
-        self.lib=Library(base/'data',base/'config.json'); self.lib.settings.set_config({'roots':[{'path':str(self.music),'name':'Music'}]})
+        self.lib=Library(base/'data',base/'config.json'); self.lib.settings.set_config({'libraries':[{'path':str(self.music),'name':'Music'}]})
     def make_cover(self,color):
         Image.new('RGB',(32,32),color).save(self.external,'JPEG'); return hashlib.sha256(self.external.read_bytes()).hexdigest()
     def scan(self):
@@ -82,7 +82,7 @@ class ArtworkTests(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(),before)
 
     def test_existing_index_and_config_defaults(self):
-        cfg=self.lib.settings.config(); cfg.pop('artwork'); self.lib.settings.config_file.write_text(json.dumps(cfg))
+        cfg=self.lib.settings.config(); cfg.pop('artwork'); cfg.pop('libraries'); self.lib.settings.config_file.write_text(json.dumps(cfg))
         self.assertEqual(self.lib.settings.config()['artwork']['priority'],'directory')
         self.scan()
         # Invalidate the current index stamp without changing the canonical schema.

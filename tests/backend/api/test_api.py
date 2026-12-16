@@ -14,7 +14,7 @@ class ApiTests(unittest.TestCase):
         a=FLAC(self.file);a['title']='Test';a['artist']='Artist';a['album']='Album';a.save()
         self.token='x'*32;output=io.StringIO()
         with contextlib.redirect_stdout(output): self.app=create_app({'TESTING':True,'ADMIN_TOKEN':self.token,'SECRET_KEY':'z'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')})
-        self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.addCleanup(self.app.extensions['streaming'].close);self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
+        self.initial=re.search(r'Initial password: (\S+)',output.getvalue())[1];self.addCleanup(self.app.extensions['streaming'].close);self.c=self.app.test_client();self.lib=self.app.extensions['library'];self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(music)}],'lyrics':{}});self.lib.scanner.scan();self.track=self.lib.tracks.tracks()['items'][0];self.h={'X-Resonance-Request':'1'}
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
@@ -207,14 +207,26 @@ class ApiTests(unittest.TestCase):
 
     def test_scan_scope_api(self):
         import time
-        h={'Authorization':'Bearer '+self.token};root=self.track['root']
-        for body,status in [({'folder':'x'},400),({'root':'unknown'},404),({'root':root,'folder':'../outside'},400),({'root':root,'folder':'missing'},404)]:
+        h={'Authorization':'Bearer '+self.token};root=self.track['library_id']
+        for body,status in [({'root':root},400),({'folder':'x'},400),({'library_id':'unknown'},404),({'library_id':root,'folder':'../outside'},400),({'library_id':root,'folder':'missing'},404)]:
             self.assertEqual(self.c.post('/api/scan',headers=h,json=body).status_code,status)
-        response=self.c.post('/api/scan',headers=h,json={'root':root,'force':False})
+        response=self.c.post('/api/scan',headers=h,json={'library_id':root,'force':False})
         self.assertEqual(response.status_code,202)
         deadline=time.monotonic()+5
         while self.lib.scanner.scan_status()['running'] and time.monotonic()<deadline:time.sleep(.01)
         self.assertFalse(self.lib.scanner.scan_status()['running']);self.assertEqual(self.lib.scanner.scan_status()['processed'],1)
+
+    def test_library_read_and_scan_parameter_contracts(self):
+        h={'Authorization':'Bearer '+self.token};library_id=self.track['library_id']
+        url='/api/folders/'+library_id
+        self.assertEqual(self.c.get(url,headers=h,query_string={'path':'','q':'test'}).status_code,200)
+        self.assertEqual(self.c.get(url,headers=h,query_string={'rel':''}).status_code,400)
+        result=self.c.get('/api/tracks',headers=h,query_string={'library_id':library_id,'limit':'1','offset':'0','favorite':'0'})
+        self.assertEqual(result.status_code,200);self.assertEqual(result.json['total'],1)
+        self.assertEqual(self.c.get('/api/tracks',headers=h,query_string={'root':library_id}).status_code,400)
+        for params in ({'force':1},{'library_id':None},{'library_ids':None},{'folder':None},{'library_ids':'bad'},{'root':library_id}):
+            self.assertEqual(self.c.post('/api/scan',headers=h,json=params).status_code,400)
+            self.assertFalse(self.lib.lock.locked())
 
     def test_qobuz_extension_dispatch_and_enable(self):
         h={'Authorization':'Bearer '+self.token};plugin='qobuz_downloader'
@@ -227,11 +239,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch(plugin,'settings.get',{},h).status_code,404)
         self.assertEqual(self.c.put('/api/extensions/manage/'+plugin,headers=h,json={'enabled':True}).status_code,200)
         self.assertTrue(self.dispatch(plugin,'settings.get',{},h).json['data']['has_secret'])
-        self.assertEqual(self.c.get('/api/stats',headers=h).json['roots'],self.lib.settings.roots())
-        root=self.lib.settings.roots()[0]['id']
+        self.assertEqual(self.c.get('/api/stats',headers=h).json['libraries'],self.lib.settings.enabled_libraries())
+        root=self.lib.settings.enabled_libraries()[0]['id']
         self.assertEqual(self.c.get('/api/folders/'+root,headers=h).status_code,200)
         self.assertEqual(self.dispatch(plugin,'library.list',{},h).status_code,404)
-        self.assertEqual(self.dispatch(plugin,'library.folders',{'rootId':root},h).status_code,404)
+        self.assertEqual(self.dispatch(plugin,'library.folders',{'library_id':root},h).status_code,404)
 
     def test_extensions_demo(self):
         from unittest.mock import patch
@@ -249,8 +261,8 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn('tags',result.json['data'])
         for extension,action,args in [('demo','track.info',{'trackId':'missing'}),('missing','track.info',params),('demo','close',{})]:
             result=self.dispatch(extension,action,args,h);self.assertEqual(result.status_code,404);self.assertFalse(result.json['ok'])
-        roots=self.dispatch('demo','library.list',{},h).json['data'];self.assertEqual(roots,self.lib.settings.roots())
-        self.assertEqual(self.dispatch('demo','library.folders',{'rootId':roots[0]['id']},h).json['data'],[])
+        roots=self.dispatch('demo','library.list',{},h).json['data'];self.assertEqual(roots,self.lib.settings.enabled_libraries())
+        self.assertEqual(self.dispatch('demo','library.folders',{'library_id':roots[0]['id']},h).json['data'],[])
         self.assertEqual(self.file.read_bytes(),original)
         self.c.post('/api/password',json={'current_password':self.initial,'new_password':'new-password-123'},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,403)
@@ -483,7 +495,7 @@ class ApiTests(unittest.TestCase):
         h={'Authorization':'Bearer '+self.token}
         self.assertEqual(self.c.get(url,headers=h).json,[])
         with self.lib.database.connect() as c:
-            c.execute("INSERT INTO tracks(id,root,rel,artist,title,album,album_id,available) VALUES('other','r','other.flac','Artist','Test','Other','other-album',1)")
+            c.execute("INSERT INTO tracks(id,library_id,rel,artist,title,album,album_id,available) VALUES('other','r','other.flac','Artist','Test','Other','other-album',1)")
         self.assertEqual([x['id'] for x in self.c.get(url,headers=h).json],['other'])
         self.assertEqual(self.c.get('/api/tracks/missing/related',headers=h).status_code,404)
 

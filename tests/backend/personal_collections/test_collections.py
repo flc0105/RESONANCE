@@ -11,9 +11,10 @@ class CollectionsTests(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.base=Path(temp.name); self.lib=Library(self.base/'data', self.base/'config.json');self.c=self.lib.collections
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         with self.lib.database.connect() as c:
             for id,duration in [('a',180),('b',29),('c',60)]:
-                c.execute('INSERT INTO tracks(id,root,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES(?,?,?,?,?,?,?,?,?,?,1)',(id,'r',id+'.flac',id,'Test','Artist','Artist','album',duration,id))
+                c.execute('INSERT INTO tracks(id,library_id,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES(?,?,?,?,?,?,?,?,?,?,1)',(id,'r',id+'.flac',id,'Test','Artist','Artist','album',duration,id))
     def record(self,id,seconds,key=None): return self.lib.listening.record(id,key or str(uuid.uuid4()),[segment(seconds)])
     def test_favorites_and_filter(self):
         self.lib.favorites.favorite('b',True); self.lib.favorites.favorite('b',True)
@@ -22,7 +23,7 @@ class CollectionsTests(unittest.TestCase):
         self.lib.favorites.favorite('b',False);self.assertEqual(self.c.state()['favorites'],[])
     def test_album_favorites_independent_and_persistent(self):
         with self.lib.database.connect() as c:
-            c.execute("INSERT INTO tracks(id,root,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES('d','r','d.flac','d','Other','Artist','Artist','other',60,'d',1)")
+            c.execute("INSERT INTO tracks(id,library_id,rel,title,album,artist,albumartist,album_id,duration,search,available) VALUES('d','r','d.flac','d','Other','Artist','Artist','other',60,'d',1)")
         self.lib.favorites.favorite('d',True)
         self.assertEqual(self.lib.albums.albums(favorite=True)['total'],0)
         self.lib.favorites.favorite_album('album',True);self.lib.favorites.favorite_album('album',True)
@@ -37,6 +38,7 @@ class CollectionsTests(unittest.TestCase):
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE album_id='album'")
         self.assertEqual(self.lib.albums.albums(favorite=True)['total'],0)
         lib=Library(self.base/'data',self.base/'config.json')
+        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
         self.assertEqual(lib.collections.state()['album_favorites'],['album'])
         with lib.database.connect() as c: c.execute("UPDATE tracks SET available=1 WHERE album_id='album'")
         self.assertEqual(lib.albums.albums(favorite=True)['total'],1)
@@ -62,8 +64,9 @@ class CollectionsTests(unittest.TestCase):
     def test_reindex_and_restart_preserve_data(self):
         self.lib.favorites.favorite('a',True);self.record('a',30)
         with self.lib.database.connect() as c:
-            c.execute("INSERT OR REPLACE INTO tracks(id,root,rel,duration,available) VALUES('a','r','a.flac',180,0)")
+            c.execute("INSERT OR REPLACE INTO tracks(id,library_id,rel,duration,available) VALUES('a','r','a.flac',180,0)")
         lib=Library(self.base/'data',self.base/'config.json')
+        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
         self.assertEqual(lib.collections.state(),{'album_favorites':[],'favorites':['a'],'counts':{'a':1}})
         self.assertEqual(lib.tracks.tracks(favorite=True)['items'][0]['available'],0)
     def test_playlist_duplicates_atomic_and_concurrent(self):

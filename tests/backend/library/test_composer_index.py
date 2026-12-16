@@ -13,10 +13,11 @@ class ComposerIndexTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.base = Path(temp.name)
         self.lib = Library(self.base/'data', self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
 
     def add(self, tid, artist, composer, codec='FLAC', album_id='album'):
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c, dict(id=tid,root='r',rel=tid+'.flac',album_id=album_id,album='Album',title=tid,artist=artist,albumartist=artist,codec=codec,available=1,cover='album-cover',tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',artist],['COMPOSER',composer],['TCOM','Wrong']])))
+            self.lib.indexer.index_track(c, dict(id=tid,library_id='r', rel=tid+'.flac',album_id=album_id,album='Album',title=tid,artist=artist,albumartist=artist,codec=codec,available=1,cover='album-cover',tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',artist],['COMPOSER',composer],['TCOM','Wrong']])))
 
     def composers(self):
         return {r['name']:r for r in self.lib.artist_queries.facets('composer')}
@@ -51,6 +52,7 @@ class ComposerIndexTests(unittest.TestCase):
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE id='a'")
         self.assertEqual(set(self.composers()),{'Two'})
         self.lib=Library(self.base/'data',self.base/'config.json'); self.assertEqual(set(self.composers()),{'Two'})
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         with self.lib.database.connect() as c: c.execute("DELETE FROM tracks WHERE id='b'")
         self.assertEqual(self.composers(),{})
 
@@ -68,6 +70,7 @@ class ComposerIndexTests(unittest.TestCase):
         # Reopen a database with the v179 schema, preserving its artist pins.
         with self.lib.database.connect() as c: c.execute('DROP TABLE composer_pins')
         self.lib=Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.assertEqual(names('artist',pinned=True),['Alpha'])
         self.assertEqual(names('composer',pinned=True),[])
         self.lib.artists.set_pin(zeta,True,role='composer')
@@ -79,6 +82,7 @@ class ComposerIndexTests(unittest.TestCase):
         self.assertTrue(self.lib.artist_queries.artist_detail(zeta,'composer')['artist']['pinned'])
         self.assertFalse(self.lib.artist_queries.artist_detail(zeta)['artist']['pinned'])
         self.lib=Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.assertEqual(names('composer',pinned=True),['Zeta'])
         self.assertEqual(names('artist',pinned=True),['Alpha'])
         self.lib.artists.set_pin(zeta,False,role='composer')

@@ -79,7 +79,8 @@ provider = sys.argv[1]
 with tempfile.TemporaryDirectory() as temp:
     base = Path(temp)
     library = Library(base/'data', base/'config.json')
-    row = dict(id='q', root='r', rel='q.flac', album_id='a', artist='Artist', albumartist='Artist',
+    with library.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(library.data.parent / 'fixture-r')))
+    row = dict(id='q', library_id='r', rel='q.flac', album_id='a', artist='Artist', albumartist='Artist',
                album='Album', title='Song', disc=1, track=1, source='Qobuz', codec='FLAC', available=1,
                duration=100, tags=json.dumps([('COMMENT','https://play.qobuz.com/album/abc'),
                                              ('ALBUMID','abc'),('TRACKID','42')]), search='Song')
@@ -144,6 +145,7 @@ from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
 with tempfile.TemporaryDirectory() as tmp:
     base=Path(tmp); library=Library(base/'data',base/'config.json')
+    with library.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(library.data.parent / 'fixture-r')))
     svc=OnlineMetadata(library.data)
     assert 'backend.extensions.catalog.mora' not in sys.modules
     url='https://mora.jp/package/123/ABC/'
@@ -180,6 +182,7 @@ from backend.metadata.album import FIELDS as AF
 from backend.metadata.track import FIELDS as TF
 with tempfile.TemporaryDirectory() as d:
  p=Path(d); lib=Library(p/'data',p/'config.json'); svc=OnlineMetadata(lib.data); reg=svc.registry
+ with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
  cfg={'id':'fixture','label':'Fixture Catalog','enabled':True,'api':{'baseUrl':'https://example.invalid','search':{'path':'/search','items':'results','fields':{'catalog':'id','title':'title'}},'metadata':{'path':'/albums/$id','fields':{'catalog':'id','title':'title'}}},'response':{'albumRoot':'$.album','tracksRoot':'$.tracks','trackAttributes':'$'},'mapping':{'album':{k:None for k in AF},'track':{k:None for k in TF}},'matching':{'remoteTrack':{'id':'id','title':'title'}}}
  cfg['mapping']['album']['release_type']={'handler':'release_type_from_title','inputs':{'title':'title','compilation':'compilation'}}
  cfg['mapping']['album']['description']={'handler':'ototoy.description'}
@@ -208,6 +211,7 @@ with tempfile.TemporaryDirectory() as d:
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp)
             lib=Library(base/'data',base/'config.json')
+            with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
             service=MetadataManager(lib)
             registry=service.metadata.registry
             path=registry.path/'mora.json'
@@ -243,6 +247,7 @@ with tempfile.TemporaryDirectory() as d:
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp)
             library=Library(base/'data',base/'config.json')
+            with library.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(library.data.parent / 'fixture-r')))
             service=MetadataManager(library)
             self.assertNotIn('qobuz',service.metadata._adapters)
             service.get_settings({})
@@ -356,6 +361,7 @@ with tempfile.TemporaryDirectory() as d:
     def test_custom_http_registry_end_to_end(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json'); svc=MetadataManager(lib)
+        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
         with lib.database.connect() as c:
             lib.indexer.index_track(c,local('a','Song',1))
             lib.indexer.index_track(c,local('b','Other',2))
@@ -424,6 +430,7 @@ class OtotoySupplementalTests(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         self.svc=MetadataManager(self.lib)
         self.registry=self.svc.metadata.registry
         self.pid='1266083'; self.url=ototoy.BASE+'/_/default/p/'+self.pid

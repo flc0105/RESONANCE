@@ -180,7 +180,8 @@ class MoraCatalogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data_dir = Path(tmp)/'data'
             lib = Library(data_dir, data_dir/'config.json')
-            row = dict(local_row(), id='local', root='root', rel='local.flac', album_id='album',
+            with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
+            row = dict(local_row(), id='local', library_id='root', rel='local.flac', album_id='album',
                        album=TITLE, artist=ARTIST, albumartist=ARTIST, disc=1, track=1, available=1, search=TITLE)
             with lib.database.connect() as c:
                 lib.indexer.index_track(c, row)

@@ -27,10 +27,10 @@ class RelocationRecoveryError(RuntimeError):
 
 @dataclass
 class DirectoryMove:
-    root: str
+    library_id: str
     relative: str
     directories: list
-    target_root: dict
+    target_library: dict
     target_base: Path
     target_stamp: tuple
 
@@ -42,8 +42,8 @@ def file_stamp(path):
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
-def location(root, relative, *, exists=False):
-    base = Path(root['path']).resolve(strict=True)
+def location(library_row, relative, *, exists=False):
+    base = Path(library_row['path']).resolve(strict=True)
     rel = Path(relative)
     if not relative or rel.is_absolute() or '..' in rel.parts or rel == Path('.') or hidden_media_path(rel):
         raise ValueError('无效文件位置')
@@ -113,11 +113,11 @@ def validate_locations(library, entries, c=None):
     result = []
     destinations = set()
     sources = set()
-    roots = {r['id']: r for r in library.settings.roots() if r['online']}
+    libraries = {r['id']: r for r in library.settings.enabled_libraries() if r['online']}
     for entry in entries:
-        if entry['root'] not in roots or entry['target_root'] not in roots:
+        if entry['library_id'] not in libraries or entry['target_library_id'] not in libraries:
             raise ValueError('音乐库离线或已移除')
-        r, target = roots[entry['root']], roots[entry['target_root']]
+        r, target = libraries[entry['library_id']], libraries[entry['target_library_id']]
         if 'target_base' in entry:
             directory = safe_path(target['path'], entry['target_base'])
             st = directory.stat()
@@ -171,7 +171,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                         if directory_stamp(tree.target_base) != tree.target_stamp:
                             raise ValueError('目标目录已变化，请重试')
                         # Revalidate destination containment and symlink policy.
-                        location(tree.target_root, dest.relative_to(Path(tree.target_root['path']).resolve()).as_posix())
+                        location(tree.target_library, dest.relative_to(Path(tree.target_library['path']).resolve()).as_posix())
                         if directory_stamp(source) != stamp:
                             raise ValueError('源目录已变化，请重试')
                         dest.mkdir()
@@ -198,7 +198,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                         continue
                     if entry.get('copy'):
                         raise ValueError('音频必须移动而非复制')
-                    old = ident(entry['root'], entry['rel'])
+                    old = ident(entry['library_id'], entry['rel'])
                     original = tracks_repo.relocation_source(c, old)
                     if existing_only and original is None:
                         continue
@@ -253,7 +253,7 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     # A stale missing track under the old tree remains recoverable,
                     # but it can no longer be advertised as an available file.
                     prefix = tree.relative + '/'
-                    tracks_repo.mark_tree_unavailable(c, tree.root, prefix)
+                    tracks_repo.mark_tree_unavailable(c, tree.library_id, prefix)
         except BaseException as exc:
             errors = []
             for source, dest in reversed(removed_dirs):
@@ -300,8 +300,8 @@ def directory_stamp(path):
     return st.st_dev, st.st_ino
 
 
-def _directory(root, rel):
-    path = location(root, rel, exists=True) if rel else Path(root['path']).resolve(strict=True)
+def _directory(library_row, rel):
+    path = location(library_row, rel, exists=True) if rel else Path(library_row['path']).resolve(strict=True)
     directory_stamp(path)
     return path
 
@@ -321,38 +321,42 @@ def _relative(value):
 
 def manage_location(library, request):
     """Create a directory, or move one file/tree to an explicit new location."""
+    if not isinstance(request,dict) or set(request)-{'action','library_id','path','directory','name','target_library_id','target_path'}:
+        raise ValueError('无效文件操作')
     operation = request.get('action')
     if operation not in ('mkdir', 'rename', 'move'):
         raise ValueError('无效文件操作')
-    root_id = request.get('root')
+    library_id = request.get('library_id')
+    if not isinstance(library_id,str) or not library_id:
+        raise ValueError('无效音乐库')
     rel = _relative(request.get('path'))
     if not library.lock.acquire(blocking=False):
         raise ValueError('音乐库正在更新，请稍后重试')
     try:
-        root = library.settings.get_root(root_id)
-        if not root['online']:
+        library_row = library.settings.get_library(library_id)
+        if not library_row['online']:
             raise ValueError('音乐库离线')
         if operation == 'mkdir':
-            parent = _directory(root, rel)
+            parent = _directory(library_row, rel)
             dest = parent / _name(request.get('name'))
             if os.path.lexists(dest):
                 raise ValueError('目标名称已存在')
             try: dest.mkdir()
             except FileExistsError as exc: raise ValueError('目标名称已存在') from exc
-            target_rel = dest.relative_to(Path(root['path']).resolve()).as_posix()
+            target_rel = dest.relative_to(Path(library_row['path']).resolve()).as_posix()
             library.events.publish(**{'collection.changed': {'directory_created': True}})
-            return {'root': root_id, 'path': target_rel, 'directory': True}
-        source = location(root, rel, exists=True)
+            return {'library_id': library_id, 'path': target_rel, 'directory': True}
+        source = location(library_row, rel, exists=True)
         directory = stat.S_ISDIR(source.lstat().st_mode)
         if request.get('directory') is not directory:
             raise ValueError('文件类型已变化，请刷新后重试')
         if not directory:
             file_stamp(source)
         if operation == 'rename':
-            target = root
+            target = library_row
             dest = source.with_name(_name(request.get('name')))
         else:
-            target = library.settings.get_root(request.get('target_root'))
+            target = library.settings.get_library(request.get('target_library_id'))
             if not target['online']:
                 raise ValueError('目标音乐库离线')
             parent = _directory(target, _relative(request.get('target_path')))
@@ -365,17 +369,17 @@ def manage_location(library, request):
             raise ValueError('目标名称已存在')
         if not directory and source.suffix.lower() != dest.suffix.lower() and (source.suffix.lower() in EXT or dest.suffix.lower() in EXT):
             raise ValueError('请保留音频文件扩展名')
-        base = Path(root['path']).resolve()
+        base = Path(library_row['path']).resolve()
         target_base = Path(target['path']).resolve()
         target_rel = dest.relative_to(target_base).as_posix()
         rel = source.relative_to(base).as_posix()
         parent = dest.parent
         parent_stamp = directory_stamp(parent)
         entries, dirs = [], []
-        tree = DirectoryMove(root_id, rel, dirs, target, parent, parent_stamp) if directory else None
+        tree = DirectoryMove(library_id, rel, dirs, target, parent, parent_stamp) if directory else None
         def add_file(src, dst):
-            entries.append({'root':root_id,'rel':src.relative_to(base).as_posix(),
-                            'target_root':target['id'],'target':dst.relative_to(target_base).as_posix(),
+            entries.append({'library_id':library_id,'rel':src.relative_to(base).as_posix(),
+                            'target_library_id':target['id'],'target':dst.relative_to(target_base).as_posix(),
                             'stamp':file_stamp(src),
                             'target_base': '' if parent == target_base else parent.relative_to(target_base).as_posix(),
                             'target_stamp':list(parent_stamp)})
@@ -397,7 +401,7 @@ def manage_location(library, request):
         else:
             add_file(source, dest)
         result = relocate_files(library, entries, locked=True, tree=tree, existing_only=True)
-        return {**result,'root':target['id'],'path':target_rel,'directory':directory}
+        return {**result,'library_id':target['id'],'path':target_rel,'directory':directory}
     except FileExistsError as exc:
         raise ValueError('目标名称已存在') from exc
     finally:

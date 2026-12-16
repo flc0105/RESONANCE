@@ -27,8 +27,9 @@ class PersistedAssociationTests(unittest.TestCase):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.data=Path(temp.name)/'data'
         self.lib=Library(self.data,self.data/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id='song',root='root',rel='song.flac',album_id='local',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,available=1,duration=100,tags='[]',search='Song'))
+            self.lib.indexer.index_track(c,dict(id='song',library_id='root', rel='song.flac',album_id='local',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,available=1,duration=100,tags='[]',search='Song'))
 
     def test_cache_table_belongs_to_extension_consumer_and_survives_restart(self):
         with self.lib.database.connect() as c:
@@ -62,6 +63,7 @@ class PersistedAssociationTests(unittest.TestCase):
         self.assertEqual(svc.metadata_context(params)['links'],{})
         save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
         profile=svc2.get_settings({})['profile'];profile['track']['composer']=['apple'];svc2.save_settings({'profile':profile})
         with patch.object(svc2.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden')):

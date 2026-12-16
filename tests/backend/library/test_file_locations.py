@@ -31,15 +31,15 @@ class FileLocationTests(unittest.TestCase):
         self.a, self.b, self.outside = (base / name for name in ('a', 'b', 'outside'))
         for path in (self.a, self.b, self.outside): path.mkdir()
         self.lib = Library(base / 'data', base / 'config.json')
-        self.lib.settings.set_config({'roots':[{'path':str(self.a)},{'path':str(self.b)}]})
-        self.r, self.t = [r['id'] for r in self.lib.settings.roots()]
+        self.lib.settings.set_config({'libraries':[{'path':str(self.a)},{'path':str(self.b)}]})
+        self.r, self.t = [r['id'] for r in self.lib.settings.enabled_libraries()]
 
     def op(self, action, path='', directory=True, root=None, **params):
-        return manage_location(self.lib, dict(action=action, root=root or self.r, path=path, directory=directory, **params))
+        return manage_location(self.lib, dict(action=action, library_id=root or self.r, path=path, directory=directory, **params))
 
     def test_mkdir_rename_and_move_raw_file(self):
         result = self.op('mkdir', name='New Album')
-        self.assertEqual(result,{'root':self.r,'path':'New Album','directory':True})
+        self.assertEqual(result,{'library_id':self.r,'path':'New Album','directory':True})
         folder = self.a / 'New Album'; self.assertTrue(folder.is_dir())
         self.assertEqual(self.lib.folders.folder(self.r)[0]['name'],'New Album')
         with self.assertRaisesRegex(ValueError,'已存在'): self.op('mkdir', name='New Album')
@@ -47,7 +47,7 @@ class FileLocationTests(unittest.TestCase):
         (folder/'other.txt').write_bytes(b'other')
         self.assertEqual(self.op('rename','New Album/notes.txt',False,name='notes 2.txt')['path'],'New Album/notes 2.txt')
         self.assertFalse(note.exists())
-        result=self.op('move','New Album/notes 2.txt',False,target_root=self.t,target_path='')
+        result=self.op('move','New Album/notes 2.txt',False,target_library_id=self.t,target_path='')
         self.assertEqual(result['moved'],1);self.assertEqual(result['tracks'],0)
         self.assertEqual((self.b/'notes 2.txt').read_bytes(),b'raw notes'); self.assertTrue((folder/'other.txt').exists())
         self.assertFalse((folder/'notes 2.txt').exists())
@@ -59,7 +59,7 @@ class FileLocationTests(unittest.TestCase):
         (src/'.link').symlink_to(self.outside,target_is_directory=True)
         (self.b/'Music').mkdir()
         with patch('backend.library.locations.os.link',side_effect=OSError(errno.EXDEV,'different device')):
-            result=self.op('move','Album',target_root=self.t,target_path='Music')
+            result=self.op('move','Album',target_library_id=self.t,target_path='Music')
         dest=self.b/'Music'/'Album';self.assertEqual(result['moved'],2)
         self.assertTrue((dest/'Empty').is_dir()); self.assertEqual((dest/'cover.jpg').read_bytes(),b'cover')
         self.assertEqual((dest/'Disc'/'01.flac').read_bytes(),b'unindexed audio')
@@ -69,7 +69,7 @@ class FileLocationTests(unittest.TestCase):
         self.assertFalse((dest/'.extra').exists()); self.assertFalse((dest/'.DS_Store').exists()); self.assertFalse((dest/'Disc'/'._01.flac').exists())
         self.assertEqual([x['name'] for x in self.lib.folders.folder(self.t,'Music/Album')],['Disc','Empty','cover.jpg'])
         self.op('rename','Music/Album',root=self.t,name='Album Renamed');self.assertFalse(dest.exists());self.assertTrue((self.b/'Music'/'Album Renamed'/'Empty').is_dir())
-        self.op('move','Music/Album Renamed/Empty',root=self.t,target_root=self.r,target_path='')
+        self.op('move','Music/Album Renamed/Empty',root=self.t,target_library_id=self.r,target_path='')
         self.assertTrue((self.a/'Empty').is_dir())
 
     def test_appledouble_created_during_copy_is_not_a_second_move(self):
@@ -81,7 +81,7 @@ class FileLocationTests(unittest.TestCase):
             # Model a filesystem creating an AppleDouble companion during a copy.
             target.with_name('._'+target.name).write_bytes(b'filesystem-generated companion')
         with patch('backend.library.locations._stage',side_effect=stage):
-            result=self.op('move','Album',target_root=self.t,target_path='')
+            result=self.op('move','Album',target_library_id=self.t,target_path='')
         self.assertEqual(calls,['01.flac']);self.assertEqual(result['moved'],1)
         self.assertEqual((dest/'01.flac').read_bytes(),b'audio');self.assertEqual((dest/'._01.flac').read_bytes(),b'filesystem-generated companion')
         self.assertEqual(sidecar.read_bytes(),b'old resource fork');self.assertFalse(audio.exists())
@@ -92,7 +92,7 @@ class FileLocationTests(unittest.TestCase):
         for path in ('Album/._01.flac','Album/.DS_Store'):
             with self.assertRaises(ValueError):self.op('rename',path,False,name='new.txt')
         for rel,target in [('Album/._01.flac','file.flac'),('Album/visible.txt','._file.txt')]:
-            entry=dict(root=self.r,rel=rel,target_root=self.t,target=target,stamp=file_stamp(self.a/rel))
+            entry=dict(library_id=self.r,rel=rel,target_library_id=self.t,target=target,stamp=file_stamp(self.a/rel))
             with self.assertRaises(ValueError):validate_locations(self.lib,[entry])
         self.assertEqual((src/'._01.flac').read_bytes(),b'AppleDouble')
 
@@ -100,29 +100,29 @@ class FileLocationTests(unittest.TestCase):
         src=self.a/'Album';src.mkdir();(src/'note.txt').write_text('original')
         with self.lib.database.connect() as c:
             for rel in ('Album/._01.flac','Album/.hidden/02.flac','Album/03.flac'):
-                c.execute('INSERT INTO tracks(id,root,rel,available) VALUES(?,?,?,0)',(ident(self.t,rel),self.t,rel))
-        with self.assertRaisesRegex(ValueError,'旧索引'):self.op('move','Album',target_root=self.t,target_path='')
+                c.execute('INSERT INTO tracks(id,library_id,rel,available) VALUES(?,?,?,0)',(ident(self.t,rel),self.t,rel))
+        with self.assertRaisesRegex(ValueError,'旧索引'):self.op('move','Album',target_library_id=self.t,target_path='')
         with self.lib.database.connect() as c:
             c.execute('DELETE FROM tracks WHERE id=?',(ident(self.t,'Album/03.flac'),))
-        result=self.op('move','Album',target_root=self.t,target_path='')
+        result=self.op('move','Album',target_library_id=self.t,target_path='')
         self.assertEqual(result['moved'],1);self.assertEqual((self.b/'Album'/'note.txt').read_text(),'original')
 
     def test_reject_conflicts_invalid_paths_and_busy_library(self):
         src=self.a/'Album';src.mkdir();(src/'Child').mkdir();(src/'song.txt').write_text('original')
         (self.b/'Album').mkdir();(self.b/'Album'/'song.txt').write_text('existing')
-        with self.assertRaisesRegex(ValueError,'已存在'):self.op('move','Album',target_root=self.t,target_path='')
+        with self.assertRaisesRegex(ValueError,'已存在'):self.op('move','Album',target_library_id=self.t,target_path='')
         self.assertEqual((self.b/'Album'/'song.txt').read_text(),'existing')
         for name in ('','..','x/y','x\\y','.hidden','x\x00y'):
             with self.subTest(name=name),self.assertRaises(ValueError):self.op('mkdir',name=name)
         for path in ('../outside',str(self.outside),'.hidden'):
             with self.subTest(path=path),self.assertRaises(ValueError):self.op('mkdir',path,name='escape')
         with self.assertRaises(ValueError):self.op('rename','',name='Root rename')
-        with self.assertRaisesRegex(ValueError,'自身或子目录'):self.op('move','Album',target_root=self.r,target_path='Album/Child')
-        with self.assertRaisesRegex(ValueError,'位置相同'):self.op('move','Album',target_root=self.r,target_path='')
+        with self.assertRaisesRegex(ValueError,'自身或子目录'):self.op('move','Album',target_library_id=self.r,target_path='Album/Child')
+        with self.assertRaisesRegex(ValueError,'位置相同'):self.op('move','Album',target_library_id=self.r,target_path='')
         with self.assertRaisesRegex(ValueError,'类型已变化'):self.op('rename','Album/song.txt',True,name='wrong')
         (self.a/'Link').symlink_to(self.outside,target_is_directory=True)
         with self.assertRaises(ValueError):self.op('mkdir','Link',name='escape')
-        with self.assertRaises(ValueError):self.op('move','Album/song.txt',False,target_root=self.r,target_path='Link')
+        with self.assertRaises(ValueError):self.op('move','Album/song.txt',False,target_library_id=self.r,target_path='Link')
         (src/'Link').symlink_to(self.outside,target_is_directory=True)
         with self.assertRaisesRegex(ValueError,'符号链接'):self.op('rename','Album',name='Other')
         self.assertFalse((self.a/'Other').exists());self.assertEqual(list(self.outside.iterdir()),[])
@@ -132,7 +132,7 @@ class FileLocationTests(unittest.TestCase):
         finally:self.lib.lock.release()
         self.assertFalse((self.a/'blocked').exists())
         shutil.rmtree(self.b)
-        with self.assertRaisesRegex(ValueError,'离线'):self.op('move','Album/song.txt',False,target_root=self.t,target_path='')
+        with self.assertRaisesRegex(ValueError,'离线'):self.op('move','Album/song.txt',False,target_library_id=self.t,target_path='')
         self.assertEqual((src/'song.txt').read_text(),'original')
 
     def test_rollback_when_file_added_during_directory_move(self):
@@ -143,7 +143,7 @@ class FileLocationTests(unittest.TestCase):
                 (src/'late.txt').write_bytes(b'new')
             return original(path)
         with patch.object(Path,'rmdir',rmdir):
-            with self.assertRaises(OSError):self.op('move','Album',target_root=self.t,target_path='')
+            with self.assertRaises(OSError):self.op('move','Album',target_library_id=self.t,target_path='')
         self.assertEqual((src/'note.txt').read_bytes(),b'original');self.assertEqual((src/'late.txt').read_bytes(),b'new')
         self.assertTrue((src/'Empty').is_dir());self.assertFalse((self.b/'Album').exists())
 
@@ -165,11 +165,11 @@ class FileLocationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'扩展名'):self.op('rename','Album/Disc/Song.flac',False,name='Song.mp3')
         # A database failure rolls back all staged destination files.
         with self.lib.database.connect() as c:c.execute("CREATE TRIGGER block_move BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT,'test'); END")
-        with self.assertRaises(Exception):self.op('move','Album',target_root=self.t,target_path='')
+        with self.assertRaises(Exception):self.op('move','Album',target_library_id=self.t,target_path='')
         self.assertTrue(file.exists());self.assertFalse((self.b/'Album').exists());self.assertEqual(self.lib.collections.state()['favorites'],[old])
         self.assertEqual(self.lib.collections.state()['album_favorites'],[album_id])
         with self.lib.database.connect() as c:c.execute('DROP TRIGGER block_move')
-        result=self.op('move','Album',target_root=self.t,target_path='');new=ident(self.t,'Album/Disc/Song.flac')
+        result=self.op('move','Album',target_library_id=self.t,target_path='');new=ident(self.t,'Album/Disc/Song.flac')
         self.assertEqual(result['tracks'],1);self.assertFalse(album.exists());dest=self.b/'Album'/'Disc'/'Song.flac'
         self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(),digest);self.assertTrue(dest.with_suffix('.lrc').exists())
         self.assertEqual(self.lib.tracks.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'album_favorites':[self.lib.tracks.track(new)['album_id']],'favorites':[new],'counts':{new:1}})
@@ -199,7 +199,7 @@ class FileLocationTests(unittest.TestCase):
         save_meta(self.lib,a,{'description':'Old intro'},{'description':'apple'},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}],{'apple':{'id':'123'}})
         save_meta(self.lib,b,{'copyright':'Rights'},{'copyright':'apple'},identifier_changes={'apple':{'id':'456'}})
         digest=hashlib.sha256((self.a/'Old.flac').read_bytes()).hexdigest()
-        self.op('move','Old.flac',False,target_root=self.t,target_path='')
+        self.op('move','Old.flac',False,target_library_id=self.t,target_path='')
         new=ident(self.t,'Old.flac')
         self.assertFalse((self.a/'Old.flac').exists())
         self.assertEqual(hashlib.sha256((self.b/'Old.flac').read_bytes()).hexdigest(),digest)
@@ -211,7 +211,7 @@ class FileLocationTests(unittest.TestCase):
 
     def test_unindexed_audio_keeps_unindexed_status(self):
         (self.a/'bad.flac').write_bytes(b'not parsed yet')
-        result=self.op('move','bad.flac',False,target_root=self.t,target_path='')
+        result=self.op('move','bad.flac',False,target_library_id=self.t,target_path='')
         self.assertEqual(result['tracks'],0);self.assertEqual((self.b/'bad.flac').read_bytes(),b'not parsed yet');self.assertEqual(self.lib.discovery.stats()['tracks'],0)
 
 
@@ -222,8 +222,8 @@ class FileLocationApiTests(unittest.TestCase):
             base=Path(temp);music=base/'music';music.mkdir()
             with contextlib.redirect_stdout(io.StringIO()):app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'z'*64,'DATA_DIR':str(base/'data'),'CONFIG_FILE':str(base/'data/config.json')})
             self.addCleanup(app.extensions['streaming'].close)
-            lib=app.extensions['library'];lib.settings.set_config({'roots':[{'path':str(music)}]});root=lib.settings.roots()[0]['id']
-            c=app.test_client();h={'Authorization':'Bearer '+'x'*32};url='/api/folders/operate';data={'action':'mkdir','root':root,'path':'','name':'New'}
+            lib=app.extensions['library'];lib.settings.set_config({'libraries':[{'path':str(music)}]});root=lib.settings.enabled_libraries()[0]['id']
+            c=app.test_client();h={'Authorization':'Bearer '+'x'*32};url='/api/folders/operate';data={'action':'mkdir','library_id':root,'path':'','name':'New'}
             self.assertEqual(c.post(url,json=data).status_code,401)
             self.assertEqual(c.post(url,json=data,headers=h).json['path'],'New')
             self.assertEqual(c.post(url,json=data,headers=h).status_code,400)

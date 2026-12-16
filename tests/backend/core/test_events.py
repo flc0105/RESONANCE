@@ -44,10 +44,10 @@ class EventTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lib=Library(Path(tmp)/'data',Path(tmp)/'config.json')
             entered, release=threading.Event(),threading.Event()
-            original=lib.settings.roots
-            def roots():
+            original=lib.settings.enabled_libraries
+            def enabled_libraries():
                 entered.set(); release.wait(5); return original()
-            with patch.object(lib.settings,'roots',side_effect=roots):
+            with patch.object(lib.settings,'enabled_libraries',side_effect=enabled_libraries):
                 self.assertTrue(lib.scanner.start_scan()); self.assertTrue(entered.wait(1))
                 self.assertFalse(lib.scanner.start_scan())
                 a=lib.events.subscribe(); self.assertTrue(decode(a.snapshot)[1]['scan.state']['running'])
@@ -61,7 +61,7 @@ class EventTests(unittest.TestCase):
                 self.assertFalse(pending['scan.state']['running']);self.assertTrue(pending['library.changed']['message'])
                 self.assertFalse(lib.lock.locked());b.close()
             c=lib.events.subscribe();self.assertFalse(decode(c.snapshot)[1]['scan.state']['running']);c.close()
-            with patch.object(lib.settings,'roots',side_effect=RuntimeError('fixture')):
+            with patch.object(lib.settings,'enabled_libraries',side_effect=RuntimeError('fixture')):
                 lib.scanner.scan()
             d=lib.events.subscribe();state=decode(d.snapshot)[1]['scan.state'];d.close()
             self.assertTrue(state['message']);self.assertEqual(state['error_count'],1);self.assertFalse(lib.lock.locked())

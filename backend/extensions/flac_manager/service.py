@@ -19,11 +19,11 @@ class Manager:
         t, snapshot = track_snapshot(self.lib,id)
         validate_editable(snapshot)
         return t, snapshot
-    def files(self,scope,id=None,album=None,root=None,folder=None):
+    def files(self,scope,id=None,album=None,library_id=None,folder=None):
         if scope=='track': rows=[self.lib.tracks.track(id)]
         elif scope in ('album','folder'):
-            if scope=='album' and not album or scope=='folder' and (not root or folder is None): raise ValueError('Missing selection')
-            args={'album':album} if scope=='album' else {'root':root,'folder':folder}
+            if scope=='album' and not album or scope=='folder' and (not library_id or folder is None): raise ValueError('Missing selection')
+            args={'album':album} if scope=='album' else {'library_id':library_id,'folder':folder}
             rows=[]; offset=0
             while True:
                 p=self.lib.tracks.tracks(**args,limit=1000,offset=offset); rows+=p['items']; offset+=len(p['items'])
@@ -124,7 +124,7 @@ class Manager:
                 except (OSError,ValueError) as e:
                     failure=f'{t["rel"]}: {e}'; break
                 try:
-                    row=self.lib.indexer.read_track(s.path,self.lib.settings.get_root(t['root']),t['rel'],s.path.stat())
+                    row=self.lib.indexer.read_track(s.path,self.lib.settings.get_library(t['library_id']),t['rel'],s.path.stat())
                     with self.lib.database.connect() as c: self.lib.indexer.index_track(c,row)
                 except Exception as e:
                     warnings.append(f'{t["rel"]}: saved, index refresh failed; rescan ({e})')

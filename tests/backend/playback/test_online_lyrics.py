@@ -36,8 +36,8 @@ class ConversionTests(unittest.TestCase):
 class SaveTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);root=Path(tmp.name);self.music=root/'Music';self.music.mkdir();self.lyrics=root/'Lyrics';self.lyrics.mkdir();self.audio=self.music/'test.flac';self.audio.write_bytes(b'audio fixture unchanged')
-        self.lib=Library(root/'data',root/'data/config.json');self.lib.settings.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'sidecar':True,'priority':'directory'}})
-        with self.lib.database.connect() as c:c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',self.lib.settings.roots()[0]['id'],'test.flac','Local:Title','Local / Other','Local/Artist'))
+        self.lib=Library(root/'data',root/'data/config.json');self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'sidecar':True,'priority':'directory'}})
+        with self.lib.database.connect() as c:c.execute('INSERT INTO tracks(id,library_id,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',self.lib.settings.enabled_libraries()[0]['id'],'test.flac','Local:Title','Local / Other','Local/Artist'))
         self.dest=self.lyrics/'Local_Artist - Local_Title.lrc';self.digest=hashlib.sha256(self.audio.read_bytes()).digest()
     def save(self,text=EXPECTED,ctx=None):
         ctx=ctx or online.context(self.lib,'track')
@@ -94,7 +94,7 @@ class SaveTests(unittest.TestCase):
         # Existing scan logic replaces track rows; calibration belongs to a separate table.
         with self.lib.database.connect() as c:
             c.execute('INSERT OR REPLACE INTO tracks SELECT * FROM tracks WHERE id=?',('track',))
-            c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('other',self.lib.settings.roots()[0]['id'],'other.flac','Local:Title','Local / Other','Local/Artist'))
+            c.execute('INSERT INTO tracks(id,library_id,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('other',self.lib.settings.enabled_libraries()[0]['id'],'other.flac','Local:Title','Local / Other','Local/Artist'))
         (self.music/'other.flac').write_bytes(b'other')
         self.assertEqual(resolve(self.lib,'other')['offset_ms'],0)
         self.assertEqual(resolve(self.lib,'track')['offset_ms'],750)
@@ -154,8 +154,8 @@ class OnlineLyricsApiTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'s'*64,'SESSION_COOKIE_SECURE':False,'DATA_DIR':str(root/'data'),'CONFIG_FILE':str(root/'data/config.json')})
             self.addCleanup(app.extensions['streaming'].close)
-            lib=app.extensions['library'];lib.settings.set_config({'roots':[{'path':str(music)}],'lyrics':{'directory':str(lyrics)}})
-            with lib.database.connect() as c:c.execute('INSERT INTO tracks(id,root,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',lib.settings.roots()[0]['id'],'track.flac','Title','Artist','Artist'))
+            lib=app.extensions['library'];lib.settings.set_config({'libraries':[{'path':str(music)}],'lyrics':{'directory':str(lyrics)}})
+            with lib.database.connect() as c:c.execute('INSERT INTO tracks(id,library_id,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',lib.settings.enabled_libraries()[0]['id'],'track.flac','Title','Artist','Artist'))
             client=app.test_client();h={'Authorization':'Bearer '+'x'*32};path='/api/lyrics/track'
             def dispatch(action, params=None, headers=h):
                 return client.post('/api/extensions/dispatch', headers=headers, json={

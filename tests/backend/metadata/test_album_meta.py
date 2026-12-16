@@ -21,9 +21,10 @@ class AlbumMetaTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
         self.lib = Library(self.base/'data', self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         for tid, aid in [('one','album'),('two','album'),('three','other')]:
             with self.lib.database.connect() as c:
-                self.lib.indexer.index_track(c, dict(id=tid, root='root', rel=tid+'.flac', album_id=aid,
+                self.lib.indexer.index_track(c, dict(id=tid, library_id='root', rel=tid+'.flac', album_id=aid,
                     artist='Artist', albumartist='Artist', album='Album', title=tid, available=1,
                     date='1990', tags=json.dumps([['DATE','1990'],['ALBUMRELEASEDATE','1995']]), duration=100, search=tid))
 
@@ -35,6 +36,7 @@ class AlbumMetaTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
             self.assertEqual(get_meta(c,'other')['meta'],{})
         self.lib = Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         result = self.lib.tracks.tracks(album='album',q='one',limit=1)
         self.assertEqual(result['album_meta'],meta)
         self.assertEqual(result['album_summary'],{'count':2,'duration':200.0})

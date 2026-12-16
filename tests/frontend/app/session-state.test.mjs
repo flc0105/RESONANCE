@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters} from '../../../frontend/src/app/session/session-state.js'
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),m}}
-const a={id:'a',title:'A',duration:300,added_at:1600000000123,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',title:'B',duration:180}
+const a={id:'a',library_id:'A',title:'A',duration:300,added_at:1600000000123,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',library_id:'B',title:'B',duration:180}
 test('queue, duplicates, cursor, modes survive reload; resource URLs and raw tags are excluded',()=>{
  const s=storage(),p=playbackPersistence(s),state={queue:[a,b,a],index:2,position:13.5,shuffle:true,repeat:'all'}
  p.saveQueue(state);p.savePosition({...state,position:52.25});const restored=playbackPersistence(s).load()
@@ -15,7 +15,7 @@ test('queue without current, clear, invalid or unavailable storage',()=>{
  const s=storage(),p=playbackPersistence(s);p.saveQueue({queue:[a],index:-1,position:100});assert.equal(p.load().index,-1);assert.equal(p.load().position,0);p.saveQueue({queue:[],index:-1,position:0});assert.equal(p.load(),null);s.setItem('resonance.playback.v1','{');assert.equal(p.load(),null);assert.equal(playbackPersistence(null).load(),null);playbackPersistence(null).saveQueue({queue:[a],index:0,position:1})
 })
 test('checkpoint clamps to duration and negative positions',()=>{const p=playbackPersistence(storage());p.saveQueue({queue:[a],index:0,position:-20});assert.equal(p.load().position,0);p.savePosition({queue:[a],index:0,position:1000});assert.equal(p.load().position,300)})
-test('folder navigation remembers last explicit directory, root navigation and other routes',()=>{const s=storage();rememberFolder(s,{path:'/folders',query:{root:'r',path:'日本語/Album'}});assert.deepEqual(folderRedirect(s,{path:'/folders',query:{}}),{path:'/folders',query:{root:'r',path:'日本語/Album'}});assert.equal(folderRedirect(s,{path:'/folders',query:{root:'r'}}),null);rememberFolder(s,{path:'/albums',query:{}});assert.equal(folderRedirect(s,{path:'/folders',query:{}}).query.path,'日本語/Album');rememberFolder(s,{path:'/folders',query:{root:'other'}});assert.deepEqual(folderRedirect(s,{path:'/folders',query:{}}).query,{root:'other',path:''});clearFolder(s);assert.equal(folderRedirect(s,{path:'/folders',query:{}}),null)})
+test('folder navigation remembers last explicit directory, root navigation and other routes',()=>{const s=storage();rememberFolder(s,{path:'/folders',query:{library_id:'r',path:'日本語/Album'}});assert.deepEqual(folderRedirect(s,{path:'/folders',query:{}}),{path:'/folders',query:{library_id:'r',path:'日本語/Album'}});assert.equal(folderRedirect(s,{path:'/folders',query:{library_id:'r'}}),null);rememberFolder(s,{path:'/albums',query:{}});assert.equal(folderRedirect(s,{path:'/folders',query:{}}).query.path,'日本語/Album');rememberFolder(s,{path:'/folders',query:{library_id:'other'}});assert.deepEqual(folderRedirect(s,{path:'/folders',query:{}}).query,{library_id:'other',path:''});clearFolder(s);assert.equal(folderRedirect(s,{path:'/folders',query:{}}),null)})
 test('global right panel preference defaults visible, remembers hidden, handles blocked storage',()=>{const s=storage();assert.equal(readPanel(s),true);savePanel(s,false);assert.equal(readPanel(s),false);savePanel(s,true);assert.equal(readPanel(s),true);assert.equal(readPanel(null),true);savePanel(null,false)})
 
 const route=(path,query={})=>({path,query})
@@ -59,4 +59,12 @@ test('cursor, repeat and listening checkpoint changes do not rewrite queue paylo
  const s=storage(),p=playbackPersistence(s),state={queue:[a,b],index:0,position:3,repeat:'off',shuffle:true,shuffleOrder:[0,1],shuffleCursor:0,rollingSelection:{favorite:true},rollingTotal:1500,rollingRecent:['a']}
  p.saveQueue(state);const snapshot=s.getItem('resonance.playback.v1');p.savePosition({...state,index:1,shuffleCursor:1,repeat:'one',position:20,rollingRecent:['a','b']},{trackId:'b',id:'12345678-1234-1234-1234-123456789abc'})
  assert.equal(s.getItem('resonance.playback.v1'),snapshot);const saved=playbackPersistence(s).load();assert.equal(saved.index,1);assert.equal(saved.shuffleCursor,1);assert.equal(saved.position,20);assert.equal(saved.repeat,'one');assert.equal(saved.listening.trackId,'b');assert.deepEqual(saved.rollingSelection,{favorite:true});assert.deepEqual(saved.rollingRecent,['a','b']);assert.equal(saved.rollingTotal,1500)
+})
+
+test('library_id is persisted and obsolete queue shape is discarded',()=>{const s=storage(),p=playbackPersistence(s);p.saveQueue({queue:[a],index:0});assert.equal(p.load().queue[0].library_id,'A');const d=JSON.parse(s.getItem('resonance.playback.v1'));d.queue=[{id:'old',root:'A'}];s.setItem('resonance.playback.v1',JSON.stringify(d));assert.equal(p.load(),null);assert.equal(s.getItem('resonance.playback.v1'),null)})
+
+test('existing offline downloads need no server library identity; online still does',()=>{
+ const s=storage(),offline=()=>playbackPersistence(s,'.offline',{requiresLibrary:false}),old={id:'downloaded',root:'old-library',duration:120};
+ const p=offline(),state={queue:[old],index:0,position:2};assert.equal(p.saveQueue(state),true);p.savePosition({...state,position:12});
+ const restored=offline().load();assert.equal(restored.queue[0].id,'downloaded');assert.equal(restored.position,12);assert.equal('root' in restored.queue[0],false);assert.equal(playbackPersistence(s).saveQueue(state),false);
 })

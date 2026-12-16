@@ -1,9 +1,11 @@
 """Listening persistence; caller owns the transaction."""
+from backend.library.visibility import enabled_library
 
 def counts(c):
-    return {r[0]:r[1] for r in c.execute('SELECT track_id,count(*) FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id')}
+    return {r[0]:r[1] for r in c.execute(f'SELECT e.track_id,count(*) FROM play_events e JOIN tracks AS t ON {enabled_library("t")} AND t.id=e.track_id WHERE e.counted_at IS NOT NULL GROUP BY e.track_id')}
 
 def track(c,track_id):
+    # Listening facts can arrive after a library was disabled or removed.
     return c.execute('SELECT duration FROM tracks WHERE id=?',(track_id,)).fetchone()
 
 def session(c,key):

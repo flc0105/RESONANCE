@@ -7,8 +7,10 @@ from backend.library.locations import manage_location, RelocationRecoveryError
 def create_blueprint(lib):
     bp = Blueprint('folders', __name__)
 
-    @bp.get('/api/folders/<root>')
-    def folder(root): return jsonify(lib.folders.folder(root,request.args.get('path',''),request.args.get('q','')))
+    @bp.get('/api/folders/<library_id>')
+    def folder(library_id):
+        params=request.args.to_dict()
+        return jsonify(lib.folders.folder(library_id,params.pop('path',''),**params))
 
     @bp.post('/api/folders/operate')
     def folder_operate():

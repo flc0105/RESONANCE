@@ -8,13 +8,14 @@ from backend.metadata.effective import track_tags
 
 
 def row(tid, aid, tags, **kw):
-    return dict(dict(id=tid,root='r',rel=tid+'.flac',title=tid,artist='Performer',albumartist='Fallback',album=aid,album_id=aid,codec='FLAC',disc=1,track=1,available=1,tags=json.dumps(tags),search=tid,cover=aid), **kw)
+    return dict(dict(id=tid,library_id='r', rel=tid+'.flac',title=tid,artist='Performer',albumartist='Fallback',album=aid,album_id=aid,codec='FLAC',disc=1,track=1,available=1,tags=json.dumps(tags),search=tid,cover=aid), **kw)
 
 
 class GenreTests(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         self.base=Path(temp.name);self.lib=Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
 
     def add(self,*rows):
         with self.lib.database.connect() as c:
@@ -58,10 +59,12 @@ class GenreTests(unittest.TestCase):
             for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'genre_%'").fetchall():c.execute('DROP TRIGGER '+name)
             for name in ('genre_dirty','album_genres','track_genres'):c.execute('DROP TABLE '+name)
         self.lib=Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.assertEqual(self.genres()['anime']['tracks'],1)
         with self.assertRaises(RuntimeError):
             with self.lib.database.connect() as c:
                 c.execute("UPDATE tracks SET tags='[]' WHERE id='a'");raise RuntimeError('rollback')
         self.assertEqual(self.genres()['anime']['tracks'],1)
         self.lib=Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.assertEqual(self.genres()['anime']['tracks'],1)

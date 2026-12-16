@@ -9,16 +9,16 @@ import {dispatch} from '../dispatch.js'
 const props=defineProps({job:{type:Object,required:true},draft:{type:Object,default:null}})
 const emit=defineEmits(['published','draft','submitting'])
 const controller=new AbortController(),call=(action,params={})=>dispatch(ID,action,params,controller.signal)
-const task=ref(props.job),roots=ref([]),destination=ref(null),folder=ref(''),names=ref({}),cleanup=ref(true),busy=ref(true),error=ref('')
+const task=ref(props.job),libraries=ref([]),destination=ref(null),folder=ref(''),names=ref({}),cleanup=ref(true),busy=ref(true),error=ref('')
 const metadataId=ref(''),metadata=ref(null),metaBusy=ref(false),metaError=ref('')
 let metaSeq=0,loaded=false
-const root=computed(()=>roots.value.find(r=>r.id===destination.value?.rootId))
+const targetLibrary=computed(()=>libraries.value.find(r=>r.id===destination.value?.library_id))
 async function load(){
-  try{const job=props.job,{roots:list}=await api('/stats','GET',undefined,controller.signal);if(controller.signal.aborted)return
-    roots.value=list;folder.value=job.folder;names.value=Object.fromEntries(job.tracks.map(t=>[t.id,t.filename]));cleanup.value=job.cleanup
+  try{const job=props.job,{libraries:list}=await api('/stats','GET',undefined,controller.signal);if(controller.signal.aborted)return
+    libraries.value=list;folder.value=job.folder;names.value=Object.fromEntries(job.tracks.map(t=>[t.id,t.filename]));cleanup.value=job.cleanup
     const first=list.find(r=>r.online)
-    if(job.plan)destination.value={rootId:job.plan.rootId,rel:job.plan.rel}
-    else if(first)destination.value={rootId:first.id,rel:''}
+    if(job.plan)destination.value={library_id:job.plan.library_id,rel:job.plan.rel}
+    else if(first)destination.value={library_id:first.id,rel:''}
     if(props.draft){const d=props.draft;destination.value=d.destination;folder.value=d.folder;names.value={...d.names};cleanup.value=d.cleanup}
     loaded=true
   }catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted)busy.value=false}
@@ -26,9 +26,9 @@ async function load(){
 function saveDraft(){if(loaded)emit('draft',task.value.id,{destination:destination.value?{...destination.value}:null,folder:folder.value,names:{...names.value},cleanup:cleanup.value})}
 function resetNames(){names.value=Object.fromEntries(task.value.tracks.map(t=>[t.id,t.defaultFilename||t.filename]))}
 async function publish(){
-  if(busy.value||!root.value?.online||!folder.value.trim())return
+  if(busy.value||!targetLibrary.value?.online||!folder.value.trim())return
   busy.value=true;error.value='';saveDraft();emit('submitting',true)
-  try{await call('task.publish',{taskId:props.job.id,rootId:destination.value.rootId,rel:destination.value.rel,folder:folder.value,names:names.value,cleanup:cleanup.value});if(!controller.signal.aborted)emit('published')}
+  try{await call('task.publish',{taskId:props.job.id,library_id:destination.value.library_id,rel:destination.value.rel,folder:folder.value,names:names.value,cleanup:cleanup.value});if(!controller.signal.aborted)emit('published')}
   catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted){busy.value=false;emit('submitting',false)}}
 }
 async function showMetadata(id){
@@ -52,10 +52,10 @@ onMounted(load);onBeforeUnmount(()=>{saveDraft();controller.abort();emit('submit
       <p v-if="metaBusy" class="muted small" role="status">正在加载…</p><p v-else-if="metaError" class="error-text">{{metaError}}</p>
       <div v-else-if="metadata" class="qd-meta-list qd-scroll"><dl><template v-for="(tag,i) in metadata.tags" :key="i"><dt>{{tag.key}}</dt><dd>{{tag.value}}</dd></template><dt>Vendor</dt><dd>{{metadata.vendor||'—'}}</dd><dt>Padding</dt><dd>{{metadata.padding}} bytes</dd><template v-if="metadata.artwork"><dt>Artwork</dt><dd>{{metadata.artwork.width}} × {{metadata.artwork.height}} · {{metadata.artwork.mime}}</dd></template></dl></div>
     </section></div>
-    <div class="qd-destination"><label>目标音乐库</label><MusicLibraryPicker v-model="destination" :roots="roots" :disabled="busy"/><p v-if="!root&&!busy" class="muted small">暂无在线音乐库</p></div>
+    <div class="qd-destination"><label>目标音乐库</label><MusicLibraryPicker v-model="destination" :libraries="libraries" :disabled="busy"/><p v-if="!targetLibrary&&!busy" class="muted small">暂无在线音乐库</p></div>
     <label class="qd-name-label">专辑目录名<input v-model="folder" class="field" :disabled="busy"/></label>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
-    <div class="qd-publish-actions"><UiCheckbox v-model="cleanup" :disabled="busy">完成后清理原始下载音频</UiCheckbox><button class="btn primary" :disabled="busy||!root?.online||!folder.trim()" @click="publish">写入标签并保存</button></div>
+    <div class="qd-publish-actions"><UiCheckbox v-model="cleanup" :disabled="busy">完成后清理原始下载音频</UiCheckbox><button class="btn primary" :disabled="busy||!targetLibrary?.online||!folder.trim()" @click="publish">写入标签并保存</button></div>
   </div>
 </template>
 <style scoped>

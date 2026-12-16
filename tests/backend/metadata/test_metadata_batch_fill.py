@@ -22,6 +22,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         base = Path(temp.name)
         self.lib = Library(base/'data', base/'config.json')
+        with self.lib.database.connect() as c: c.execute("INSERT INTO library(id,name,path,enabled,position) VALUES('root','Fixture',?,1,0)",(str(base/'music'),))
         self.svc = MetadataManager(self.lib)
         self.cache = self.svc.metadata.cache
         self.mora = 'https://mora.jp/package/123/CAT/'

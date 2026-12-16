@@ -29,7 +29,7 @@ class IntegrityTests(unittest.TestCase):
         self.flac = shutil.which('flac')
 
     def rows(self, paths):
-        return [dict(id=str(i), root='root', title=p.name, rel=str(p.relative_to(self.music)),
+        return [dict(id=str(i), library_id='root', title=p.name, rel=str(p.relative_to(self.music)),
                      source='fixture', codec='FLAC' if p.suffix=='.flac' else 'MP3') for i,p in enumerate(paths)]
 
     def fixture(self, paths):
@@ -38,7 +38,7 @@ class IntegrityTests(unittest.TestCase):
         class FakeLibrary:
             def __init__(self): self.settings = self; self.tracks = SimpleNamespace(tracks=self.tracks)
             def path(self,t): return base/t['rel']
-            def get_root(self,id): return {'path':str(base)}
+            def get_library(self,id): return {'path':str(base)}
             def tracks(self,limit,offset,**scope): return {'items':rows[offset:offset+limit], 'total':len(rows)}
         return FakeLibrary(), rows
 
@@ -115,7 +115,7 @@ class IntegrityTests(unittest.TestCase):
                 "import os,sys,time; print('0000.flac: ok',file=sys.stderr,flush=True); os.close(2); time.sleep(20)"],**kwargs)
             children.append(child); launched.set(); return child
         with patch.object(service.subprocess,'Popen',side_effect=launch):
-            start=state.dispatch('integrity','scan.start',{'rootId':'root','path':''})
+            start=state.dispatch('integrity','scan.start',{'library_id':'root','path':''})
             scanner=state.services['integrity']; scan=scanner.current; worker=scanner.worker
             try:
                 self.assertTrue(launched.wait(3))
@@ -170,7 +170,7 @@ class IntegrityTests(unittest.TestCase):
             path=self.music/f'{i:03d}.flac'; shutil.copyfile(self.good,path); paths.append(path)
         lib,_=self.fixture(paths); scanner=service.IntegrityScanner(lib)
         with patch.object(service.subprocess,'Popen',wraps=subprocess.Popen) as popen:
-            scan=scanner.start({'rootId':'root','path':''}); report=self.wait(scan)
+            scan=scanner.start({'library_id':'root','path':''}); report=self.wait(scan)
         self.assertEqual(popen.call_count,3)
         self.assertEqual(report['state'],'complete'); self.assertEqual(report['total'],130)
         self.assertEqual(report['processed'],130); self.assertEqual(report['counts']['passed'],130)
@@ -186,10 +186,10 @@ class IntegrityTests(unittest.TestCase):
             tags['album']='Album A' if i<2 else 'Album B'; tags.save()
         self.good.unlink()
         lib=Library(self.base/'data',self.base/'config.json')
-        lib.settings.set_config({'roots':[{'name':'Music','path':str(self.music)}]}); lib.scanner.scan()
+        lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}]}); lib.scanner.scan()
         track=next(t for t in lib.tracks.tracks()['items'] if t['title']=='0')
         scanner=service.IntegrityScanner(lib)
-        folder=self.wait(scanner.start({'rootId':track['root'],'path':'folder'}))
+        folder=self.wait(scanner.start({'library_id':track['library_id'],'path':'folder'}))
         album=self.wait(scanner.start({'albumId':track['album_id']}))
         for report in (folder,album):
             self.assertEqual(report['total'],2); self.assertEqual(report['counts']['passed'],2)
@@ -225,7 +225,7 @@ class IntegrityTests(unittest.TestCase):
         def blocked(**kwargs):
             release.wait(3); return original(**kwargs)
         with patch.object(lib.tracks,'tracks',side_effect=blocked):
-            scan=scanner.start({'rootId':'root','path':''})
+            scan=scanner.start({'library_id':'root','path':''})
             with self.assertRaises(ValueError): scanner.start({'albumId':'other'})
             scan.stop.set(); release.set()
             self.assertEqual(self.wait(scan)['state'],'cancelled')

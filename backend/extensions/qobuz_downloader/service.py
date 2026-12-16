@@ -226,7 +226,7 @@ class QobuzDownloader:
             return {'id':job['id']}
 
     def destination(self, plan):
-        r=self.library.settings.get_root(plan['rootId'])
+        r=self.library.settings.get_library(plan['library_id'])
         base=safe_path(r['path'],plan['rel'])
         if not base.is_dir(): raise ValueError('目标音乐库目录不可用')
         # Reject case/normalization collisions even on case-sensitive disks.
@@ -239,10 +239,10 @@ class QobuzDownloader:
         with self.lock:
             job=self.get(params)
             if job['state'] not in ('awaiting','publish_failed'): raise ValueError('请先完成音频下载')
-            names=params.get('names'); root=params.get('rootId'); rel=params.get('rel',''); cleanup=params.get('cleanup')
-            if not isinstance(names,dict) or set(names)!={t['id'] for t in job['tracks']} or not isinstance(root,str) or not isinstance(rel,str) or type(cleanup) is not bool:
+            names=params.get('names'); library_id=params.get('library_id'); rel=params.get('rel',''); cleanup=params.get('cleanup')
+            if not isinstance(names,dict) or set(names)!={t['id'] for t in job['tracks']} or not isinstance(library_id,str) or not isinstance(rel,str) or type(cleanup) is not bool:
                 raise ValueError('无效写入计划')
-            plan=dict(rootId=root,rel=rel,folder=leaf(params.get('folder')),names={},cleanup=cleanup)
+            plan=dict(library_id=library_id,rel=rel,folder=leaf(params.get('folder')),names={},cleanup=cleanup)
             used=set()
             for track in job['tracks']:
                 stem=leaf(names[track['id']]); filename=stem+'.flac'

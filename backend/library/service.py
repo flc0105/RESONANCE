@@ -25,12 +25,16 @@ from backend.library.artists.index import ArtistIndex
 from backend.library.artists.rules import ArtistRules
 from backend.library.indexes.genres import schema as genre_schema
 from backend.library.indexes.composers import schema as composer_schema
-from backend.library.schema import initialize
+from backend.library.schema import initialize, MIGRATION_PENDING
 
 
 class Library:
     def __init__(self, data, config):
-        self.data = Path(data).resolve(); self.data.mkdir(parents=True, exist_ok=True)
+        self.data = Path(data).resolve()
+        if (self.data / MIGRATION_PENDING).exists():
+            raise RuntimeError('Library migration incomplete; rerun the one-time migration before starting')
+        config_rules = read_config(Path(config).resolve())['artist_rules']
+        self.data.mkdir(parents=True, exist_ok=True)
         self.art = self.data / 'artwork'; self.art.mkdir(exist_ok=True)
         self.lock = threading.Lock()
         self.events = EventBus()
@@ -42,10 +46,10 @@ class Library:
         self.collections = Collections(self.database)
         self.favorites = FavoritesService(self.database)
         self.listening = ListeningService(self.database)
-        self.artists = ArtistIndex(self.database, ArtistRules(read_config(Path(config).resolve())['artist_rules']))
+        self.artists = ArtistIndex(self.database, ArtistRules(config_rules))
         with self.database.connect() as c:
             composer_schema.initialize(c)
-        self.settings = LibrarySettings(self.data, config, self.database, self.artists, self.lock)
+        self.settings = LibrarySettings(self.data, config, self.database, self.artists, self.lock, self.events)
         self.artist_artwork = ArtistArtwork(self.database, self.artists, self.data)
         self.indexer = TrackIndexer(self.art, self.artists, self.settings)
         self.scanner = LibraryScanner(self.database, self.settings, self.indexer, self.lock, self.events)

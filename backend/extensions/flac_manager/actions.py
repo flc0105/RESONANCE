@@ -45,7 +45,7 @@ class FlacManager:
         return call
 
     def files(self,p):
-        return dict(items=self.manager.files(**{k:p.get(k) for k in ('scope','id','album','root','folder')}))
+        return dict(items=self.manager.files(**{k:p.get(k) for k in ('scope','id','album','library_id','folder')}))
 
     def inspect(self,p): return self.manager.inspect(p.get('id'))
 

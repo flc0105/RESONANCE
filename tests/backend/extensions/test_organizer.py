@@ -90,11 +90,11 @@ class OrganizerTests(unittest.TestCase):
         self.source=self.music/'incoming';self.source.mkdir();self.file=self.source/'01.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1:sample_rate=44100','-c:a','flac',str(self.file)],check=True)
         audio=FLAC(self.file);audio.tags[:]=[('ARTIST','Artist'),('ALBUMARTIST','Artist'),('ALBUM','Album'),('TITLE','Song'),('DATE','1998'),('ALBUMRELEASEDATE','2020-01-01'),('COMMENT','https://play.qobuz.com/album/abc')];audio.save()
-        self.lib=Library(base/'data',base/'config.json');self.lib.settings.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]});self.lib.scanner.scan()
-        self.r,self.t=[r['id'] for r in self.lib.settings.roots()];self.old=ident(self.r,'incoming/01.flac');self.svc=AlbumOrganizer(self.lib);self.addCleanup(self.svc.close)
+        self.lib=Library(base/'data',base/'config.json');self.lib.settings.set_config({'libraries':[{'path':str(self.music)},{'path':str(self.target)}]});self.lib.scanner.scan()
+        self.r,self.t=[r['id'] for r in self.lib.settings.enabled_libraries()];self.old=ident(self.r,'incoming/01.flac');self.svc=AlbumOrganizer(self.lib);self.addCleanup(self.svc.close)
 
-    def scan(self):return self.svc.scan({'rootId':self.r,'path':'incoming'})
-    def preview(self,scan,edits=None):return self.svc.preview({'scanId':scan['id'],'destination':{'rootId':self.t,'rel':''},'edits':edits or {}})
+    def scan(self):return self.svc.scan({'library_id':self.r,'path':'incoming'})
+    def preview(self,scan,edits=None):return self.svc.preview({'scanId':scan['id'],'destination':{'library_id':self.t,'rel':''},'edits':edits or {}})
     def execute(self,plan):
         self.svc.execute({'planId':plan['id']});self.svc.worker.join(10);return self.svc.report({})
 
@@ -102,19 +102,19 @@ class OrganizerTests(unittest.TestCase):
         # A separate data directory prevents reuse of an already loaded registry.
         data=self.lib.data.parent/'invalid-provider-data'
         library=Library(data,data/'config.json')
-        library.settings.set_config({'roots':[{'path':str(self.music)},{'path':str(self.target)}]})
-        r,t=[root['id'] for root in library.settings.roots()]
+        library.settings.set_config({'libraries':[{'path':str(self.music)},{'path':str(self.target)}]})
+        r,t=[root['id'] for root in library.settings.enabled_libraries()]
         manifest=data/'extensions/catalog/providers/mora.json'
         manifest.parent.mkdir(parents=True)
         manifest.write_text('{')
         service=AlbumOrganizer(library)
         self.addCleanup(service.close)
-        scan=service.scan({'rootId':r,'path':'incoming'})
+        scan=service.scan({'library_id':r,'path':'incoming'})
         self.assertEqual(scan['errors'],[])
         self.assertEqual(len(scan['groups']),1)
         group=scan['groups'][0]
         self.assertEqual((group['source'],group['year'],group['native']['qobuzId']),('Qobuz','2020','abc'))
-        plan=service.preview({'scanId':scan['id'],'destination':{'rootId':t,'rel':''},'edits':{}})
+        plan=service.preview({'scanId':scan['id'],'destination':{'library_id':t,'rel':''},'edits':{}})
         self.assertTrue(plan['ready'],plan)
         self.assertIsNone(service._metadata)
         params={'scanId':scan['id'],'groupId':group['id']}
@@ -262,14 +262,14 @@ class OrganizerTests(unittest.TestCase):
         for label in ('QBZ','AMZ','Qobuz','Amazon Music'):
             folder=self.music/f'Album [{label}]';folder.mkdir()
             dest=folder/'01.flac';shutil.copy2(self.file,dest)
-            scan=self.svc.scan({'rootId':self.r,'path':folder.name})
+            scan=self.svc.scan({'library_id':self.r,'path':folder.name})
             group=scan['groups'][0];self.assertEqual(group['source'],'')
             self.assertFalse(self.preview(scan)['ready'])
             plan=self.preview(scan,{group['id']:{'source':'Qobuz'}})
             self.assertTrue(plan['ready'],plan)
             self.assertIn('[Qobuz]',plan['groups'][0]['folder'])
             audio=FLAC(dest);audio['comment']='https://music.amazon.co.jp/albums/id';audio.save()
-            scan=self.svc.scan({'rootId':self.r,'path':folder.name})
+            scan=self.svc.scan({'library_id':self.r,'path':folder.name})
             self.assertEqual(scan['groups'][0]['source'],'Amazon Music')
 
     def test_conflicts_stale_and_rollback(self):
@@ -434,7 +434,7 @@ class OrganizerTests(unittest.TestCase):
 
     def test_already_sorted_noop(self):
         scan=self.scan();plan=self.preview(scan);job=self.execute(plan);self.assertEqual(job['state'],'completed',job)
-        scope=self.svc.scan({'rootId':self.t,'path':plan['groups'][0]['folder']});p=self.svc.preview({'scanId':scope['id'],'destination':scope['destination'],'edits':{}});self.assertTrue(p['ready']);self.assertTrue(all(f['unchanged'] for f in p['groups'][0]['files']));self.assertEqual(self.execute(p)['results'][0]['moved'],0)
+        scope=self.svc.scan({'library_id':self.t,'path':plan['groups'][0]['folder']});p=self.svc.preview({'scanId':scope['id'],'destination':scope['destination'],'edits':{}});self.assertTrue(p['ready']);self.assertTrue(all(f['unchanged'] for f in p['groups'][0]['files']));self.assertEqual(self.execute(p)['results'][0]['moved'],0)
 
     def test_unicode_directory_alias_is_unchanged(self):
         # Simulate macOS normalization-insensitive lookup on Linux. The actual
@@ -446,7 +446,7 @@ class OrganizerTests(unittest.TestCase):
         self.assertNotEqual(actual,alias)
         self.source.rename(actual)
         track=actual/'01.flac';before=track.read_bytes()
-        scan=self.svc.scan({'rootId':self.r,'path':actual.name})
+        scan=self.svc.scan({'library_id':self.r,'path':actual.name})
         original_exists=Path.exists;original_samefile=Path.samefile;original_lexists=os.path.lexists
         def resolve_alias(path):
             path=Path(path)

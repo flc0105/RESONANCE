@@ -8,7 +8,9 @@ def create_blueprint(service, maintenance):
 
     @bp.get('/api/tracks')
     def tracks():
-        return jsonify(service.tracks(q=request.args.get('q',''),album=request.args.get('album',''),artist_id=request.args.get('artist_id',''),composer_id=request.args.get('composer_id',''),source=request.args.get('source',''),root=request.args.get('root',''),folder=request.args.get('folder'),favorite=request.args.get('favorite')=='1',sort=request.args.get('sort',''),**paging(1000)))
+        params=request.args.to_dict()
+        params.update(paging(1000),favorite=params.get('favorite')=='1')
+        return jsonify(service.tracks(**params))
 
     @bp.post('/api/tracks/random')
     def random_tracks():

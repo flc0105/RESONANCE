@@ -1,16 +1,17 @@
 """Favorites persistence; caller owns the transaction."""
+from backend.library.visibility import visible_personal_track
 
 def track_ids(c):
-    return [r[0] for r in c.execute('SELECT track_id FROM favorites ORDER BY added DESC, rowid DESC')]
+    return [r[0] for r in c.execute(f'SELECT f.track_id FROM favorites f JOIN tracks AS t ON {visible_personal_track("t")} AND t.id=f.track_id ORDER BY f.added DESC, f.rowid DESC')]
 
 def album_ids(c):
-    return [r[0] for r in c.execute('SELECT album_id FROM album_favorites ORDER BY added DESC, rowid DESC')]
+    return [r[0] for r in c.execute(f'SELECT f.album_id FROM album_favorites f WHERE EXISTS(SELECT 1 FROM tracks AS t WHERE {visible_personal_track("t")} AND t.album_id=f.album_id) ORDER BY f.added DESC, f.rowid DESC')]
 
 def track_exists(c,track_id):
-    return c.execute('SELECT 1 FROM tracks WHERE id=?',(track_id,)).fetchone()
+    return c.execute(f'SELECT 1 FROM tracks WHERE {visible_personal_track()} AND id=?',(track_id,)).fetchone()
 
 def album_exists(c,album_id):
-    return c.execute('SELECT 1 FROM albums WHERE id=?',(album_id,)).fetchone()
+    return c.execute(f'SELECT 1 FROM tracks WHERE {visible_personal_track()} AND album_id=?',(album_id,)).fetchone()
 
 def remove_track(c,track_id):
     return c.execute('DELETE FROM favorites WHERE track_id=?',(track_id,))
@@ -22,7 +23,7 @@ def remove_album(c,album_id):
     return c.execute('DELETE FROM album_favorites WHERE album_id=?',(album_id,))
 
 def export_tracks(c,order):
-    return c.execute('SELECT tracks.* FROM tracks WHERE EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id) ORDER BY '+order).fetchall()
+    return c.execute(f'SELECT tracks.* FROM tracks WHERE {visible_personal_track()} AND EXISTS (SELECT 1 FROM favorites f WHERE f.track_id=tracks.id) ORDER BY '+order).fetchall()
 
 def insert_favorites(c, ids):
     return c.executemany('INSERT OR IGNORE INTO favorites(track_id) VALUES(?)', ((t,) for t in ids)).rowcount

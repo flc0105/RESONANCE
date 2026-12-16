@@ -18,8 +18,9 @@ class ReadModelBoundaryTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         base = Path(temp.name)
         self.lib = Library(base / 'data', base / 'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c, dict(id='a', root='root', rel='a.flac', title='Song',
+            self.lib.indexer.index_track(c, dict(id='a', library_id='root', rel='a.flac', title='Song',
                 artist='Artist', albumartist='Artist', album='Album', album_id='album',
                 codec='FLAC', available=1, tags=json.dumps([['GENRE','Pop'],['COMPOSER','Writer']]),
                 search='song artist album', duration=60))

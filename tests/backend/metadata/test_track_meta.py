@@ -32,7 +32,7 @@ def change(tid, values, source='apple'):
 
 
 def local(tid, title, track, tags=(), disc=1, duration=100, album='album'):
-    return dict(id=tid,root='root',rel=tid+'.flac',album_id=album,artist='Artist',albumartist='Artist',album='Album',title=title,disc=disc,track=track,duration=duration,source='mora',codec='FLAC',available=1,tags=json.dumps(tags),search=title)
+    return dict(id=tid,library_id='root', rel=tid+'.flac',album_id=album,artist='Artist',albumartist='Artist',album='Album',title=title,disc=disc,track=track,duration=duration,source='mora',codec='FLAC',available=1,tags=json.dumps(tags),search=title)
 
 
 def apple_song(tid, title, track, composer=None, **kw):
@@ -47,6 +47,7 @@ class TrackMetaTests(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         base=Path(temp.name);self.lib=Library(base/'data',base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         self.rows=[local('a','A',1,[('COMPOSER','Local'),('COMPOSER','Earth, Wind & Fire')]),local('b','B',2),local('c','C',1,album='other')]
         with self.lib.database.connect() as c:
             for row in self.rows:self.lib.indexer.index_track(c,row)

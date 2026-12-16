@@ -49,7 +49,6 @@ def create_app(test_config=None):
     install_http_handlers(app)
     auth, bearer = auth_blueprint(credentials)
     app.register_blueprint(auth)
-    app.register_blueprint(settings_blueprint(lib.settings, lib.scanner))
     app.register_blueprint(library_blueprint(lib.discovery, lib.scanner, lib.library_maintenance))
     app.register_blueprint(home_blueprint(lib.home))
     app.register_blueprint(events_blueprint(lib.events, credentials, bearer))
@@ -71,6 +70,8 @@ def create_app(test_config=None):
     app.register_blueprint(extensions_blueprint(lib))
     native=NativePlayback(lib.data, lib.tracks, lib.settings, lib.events, lib.listening); app.extensions['native_playback']=native
     atexit.register(native.close)
+    lib.settings.on_libraries_changed = native.retain_enabled_libraries
+    app.register_blueprint(settings_blueprint(lib.settings, lib.scanner))
     app.register_blueprint(playback_blueprint(native))
     app.register_blueprint(web_blueprint())
     install_offline_shell(app)

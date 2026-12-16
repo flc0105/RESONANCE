@@ -31,13 +31,17 @@ class LibraryScanner:
     def scan_status(self):
         with self.status_lock: return json.loads(json.dumps(self.status))
 
-    def scan_targets(self, root=None, folder=None):
-        if root is None:
-            if folder is not None: raise ValueError('Folder requires a library root')
-            return [(r, '', Path(r['path'])) for r in self.settings.roots()]
-        if not isinstance(root, str) or not root: raise ValueError('Invalid library root')
+    def scan_targets(self, library_id=None, folder=None, library_ids=None):
+        if library_ids is not None:
+            if library_id is not None or folder is not None or not isinstance(library_ids,list) or not library_ids or any(not isinstance(r,str) or not r for r in library_ids) or len(set(library_ids))!=len(library_ids):
+                raise ValueError('Invalid scan scope')
+            return [target for rid in library_ids for target in self.scan_targets(rid)]
+        if library_id is None:
+            if folder is not None: raise ValueError('Folder requires a library')
+            return [(r, '', Path(r['path'])) for r in self.settings.enabled_libraries()]
+        if not isinstance(library_id, str) or not library_id: raise ValueError('Invalid library')
         if folder is not None and not isinstance(folder, str): raise ValueError('Invalid folder')
-        r=self.settings.get_root(root); base=Path(r['path']); rel=Path(folder or '')
+        r=self.settings.get_library(library_id); base=Path(r['path']); rel=Path(folder or '')
         if rel.is_absolute() or '..' in rel.parts or hidden_media_path(rel): raise ValueError('Invalid path')
         if not rel.parts: return [(r, '', base)]
         target=safe_path(base, rel)
@@ -46,15 +50,18 @@ class LibraryScanner:
         if not target.is_dir(): raise NotADirectoryError(str(target))
         return [(r, rel.as_posix()+'/', base/rel)]
 
-    def start_scan(self, force=False, root=None, folder=None):
+    def start_scan(self, force=False, **scope):
+        if type(force) is not bool: raise ValueError('Invalid scan force')
+        # Omitted scope means a full scan; explicit null is not a scope.
+        if any(value is None for value in scope.values()): raise ValueError('Invalid scan scope')
         if not self.lock.acquire(blocking=False): return False
         try:
-            if root is not None or folder is not None: self.scan_targets(root,folder)
+            if scope: self.scan_targets(**scope)
         except Exception:
             self.lock.release(); raise
         self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         try:
-            threading.Thread(target=self.scan,args=(force,True,root,folder),daemon=True).start()
+            threading.Thread(target=self.scan,kwargs=dict(force=force,locked=True,**scope),daemon=True).start()
         except Exception as e:
             self._error(e); self._finish_scan('Scan failed'); raise
         return True
@@ -67,23 +74,22 @@ class LibraryScanner:
             self.lock.release()
             self.events.publish(**{'scan.state': self.status, 'library.changed': self.status})
 
-    def scan(self, force=False, locked=False, root=None, folder=None):
+    def scan(self, force=False, locked=False, library_id=None, folder=None, library_ids=None):
         if not locked:
             self.lock.acquire(); self._update(running=True,processed=0,indexed=0,errors=[],error_count=0,message='Scanning')
         message='Scan failed'
         try:
-            targets=self.scan_targets(root,folder)
-            if root is None:
-                ids=[r['id'] for r,_,_ in targets]
+            targets=self.scan_targets(library_id,folder,library_ids)
+            if library_id is None and library_ids is None:
                 with self.database.connect() as c:
-                    repo.mark_removed_roots(c, ids)
+                    repo.mark_removed_libraries(c)
             processed=indexed=0
             priority=self.settings.config()['artwork']['priority']; artwork_memo={}
             for r,prefix,target in targets:
                 base=Path(r['path']); seen=set(); walk_errors=[]
                 if not r['online']:
                     if not prefix:
-                        with self.database.connect() as c: repo.mark_root_offline(c, r['id'])
+                        with self.database.connect() as c: repo.mark_library_offline(c, r['id'])
                     self._error(f"Offline: {r['name']}"); continue
                 with self.database.connect() as c: old=repo.scan_snapshot(c, r['id'], prefix)
                 # If the mounted root or target is replaced during traversal, do not

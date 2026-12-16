@@ -6,16 +6,17 @@ import {streamLabel,fileSize} from './stream-quality.js'
 // The controller owns the playback lifecycle and ordinary presentation.
 // Diagnostic consumers receive facts, not rendered nodes.
 export function createBrowserController(pinia,offline){
- let store=null,blockedSeek=false
+ let store=null,blockedSeek=false,enabledLibraries=null
  const get=()=>store??=useBrowserPlayer(pinia)
  const start=()=>{const existing=store,s=get();if(!s._initialized){if(existing)s.$reset();s.init()}}
  const detach=()=>{blockedSeek=false;return store?.disposeMode()}
  return {
   ...createPlaybackContract(get),
   init:start,prepare:async()=>{},
-  async enter({tracks,signal}={}){start();await get().loadStreamingSettings();if(signal?.aborted)return;get().restoreSession(tracks)},
+  async enter({tracks,signal}={}){start();await get().loadStreamingSettings();if(signal?.aborted)return;get().restoreSession(tracks);if(!offline&&enabledLibraries!==null)get().retainEnabledLibraries(enabledLibraries)},
+  retainEnabledLibraries(libraries){if(offline)return;enabledLibraries=[...libraries];if(store?._initialized)store.retainEnabledLibraries(enabledLibraries)},
   leave:detach,detach,
-  clear(){if(store?._initialized){store.clearSession();store.disposeMode()}else playbackPersistence(browserStorage(),offline?'.offline':'').clear();store?.$reset()},
+  clear(){enabledLibraries=null;if(store?._initialized){store.clearSession();store.disposeMode()}else playbackPersistence(browserStorage(),offline?'.offline':'').clear();store?.$reset()},
   refreshPreferences(){return get().loadStreamingSettings()},
   seekInput(value){const result=get().seek(value);blockedSeek=result===false;return result},seekCommit(){const blocked=blockedSeek;blockedSeek=false;return get().seekCommit(blocked)},volumeInput(value){return get().setVolume(value)},volumeCommit(){},
   observeSignalPath(){return get().readOutput()},

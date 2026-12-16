@@ -37,6 +37,7 @@ export function createPlayer(controllers,storage){
   get qualityControl(){return capability('qualityControl','select')},get fadeControl(){return capability('fadeControl','set')},
   get presentation(){return active().presentation},get output(){return active().output},
   init(){if(control.phase!=='idle')return;control.target=saved();active().init();control.phase='initialized'},
+  retainEnabledLibraries(libraries){controllers.browser?.retainEnabledLibraries?.(libraries)},
   refreshPreferences(){if(control.phase==='ready')return active().refreshPreferences?.()},
   dismissError(){control.error='';active().commands.dismissError()},
   diagnosticFacts(snapshot){return readonly(active().diagnosticFacts(snapshot))},

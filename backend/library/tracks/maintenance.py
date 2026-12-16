@@ -25,19 +25,19 @@ class TrackMaintenance:
         self.lock = lock
         self.events = events
 
-    def _unavailable_roots(self):
-        roots={}
-        for root in self.settings.config()['roots']:
-            try: online=Path(root['path']).is_dir()
+    def _unavailable_libraries(self):
+        libraries={}
+        for library_row in self.settings.config()['libraries']:
+            try: online=Path(library_row['path']).is_dir()
             except OSError: online=None
-            roots[ident(root['path'])]=(root['path'],online)
-        return roots
+            libraries[library_row['id']]=(library_row['path'],online)
+        return libraries
 
     @staticmethod
-    def _unavailable_reason(row, roots):
-        root=roots.get(row['root'])
-        if root is None: return 'removed'
-        path,online=root
+    def _unavailable_reason(row, libraries):
+        library_row=libraries.get(row['library_id'])
+        if library_row is None: return 'removed'
+        path,online=library_row
         if online is None: return 'unknown'
         if not online: return 'offline'
         try: safe_path(path,row['rel'])
@@ -46,13 +46,13 @@ class TrackMaintenance:
         return 'present'
 
     def _unavailable_reasons(self, rows):
-        roots=self._unavailable_roots()
-        reasons={r['id']:self._unavailable_reason(r,roots) for r in rows}
-        # Do not treat a root that disappeared during the check as missing files.
-        current=self._unavailable_roots()
+        libraries=self._unavailable_libraries()
+        reasons={r['id']:self._unavailable_reason(r,libraries) for r in rows}
+        # Do not treat a library that disappeared during the check as missing files.
+        current=self._unavailable_libraries()
         for row in rows:
-            root=row['root']
-            if root in roots and roots[root]!=current.get(root): reasons[row['id']]='unknown'
+            library_row=row['library_id']
+            if library_row in libraries and libraries[library_row]!=current.get(library_row): reasons[row['id']]='unknown'
         return reasons
 
     def unavailable_tracks(self, q='', limit=50, offset=0, personal='all'):
@@ -124,7 +124,7 @@ class TrackMaintenance:
         finally: self.lock.release()
 
     def _merge_summary(self, c, id):
-        row=repo.get(c, id)
+        row=repo.maintenance_track(c, id)
         if row is None: raise KeyError('Track not found')
         t=self.tracks.public(row)
         t['saved_track_meta']=metadata_repo.saved(c,id)
@@ -134,15 +134,15 @@ class TrackMaintenance:
         t['playlists']=[dict(r) for r in playlist_repo.track_memberships(c,id)]
         offset=lyric_repository.offset_row(c, id)
         t['offset_ms']=offset[0] if offset else None
-        root=next((r for r in self.settings.config()['roots'] if ident(r['path'])==t['root']),None)
-        t['root_name']=root['name'] if root else t['root']
+        library_row=next((r for r in self.settings.config()['libraries'] if ident(r['path'])==t['library_id']),None)
+        t['library_name']=library_row['name'] if library_row else t['library_id']
         return t
 
     def _same_indexed_file(self, old, source_path, target):
         # A case/Unicode spelling change can leave an old path readable on
         # case-insensitive or normalization-insensitive filesystems.
         if (target['id']==old['id'] or target['available']!=1 or
-                target['root']!=old['root'] or norm(target['rel'])!=norm(old['rel'])):
+                target['library_id']!=old['library_id'] or norm(target['rel'])!=norm(old['rel'])):
             return False
         try:
             p=self.settings.path(target)
@@ -163,7 +163,7 @@ class TrackMaintenance:
                     if not self._same_indexed_file(old,source_path,target):
                         raise ValueError('原文件仍存在，只能合并到同一文件的可用记录')
                 else:
-                    alias_ids=[row['id'] for row in repo.available_alias_candidates(c, old['root'], old['id'])
+                    alias_ids=[row['id'] for row in repo.available_alias_candidates(c, old['library_id'], old['id'])
                         if self._same_indexed_file(old,source_path,row)]
                     aliases=[self.tracks.public(repo.get(c, id)) for id in alias_ids]
                     if not aliases:

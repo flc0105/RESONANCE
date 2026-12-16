@@ -35,17 +35,17 @@ def export_collection(library, target, playlist_id, file_format, sort=''):
         else:
             raise ValueError('Invalid collection')
     if file_format == 'json':
-        tracks = [dict(library_id=r['root'], relative_path=r['rel'], title=r['title'] or '',
+        tracks = [dict(library_id=r['library_id'], relative_path=r['rel'], title=r['title'] or '',
                        artist=r['artist'] or '', album=r['album'] or '') for r in rows]
         text = json.dumps(dict(format=kind, name=name, tracks=tracks), ensure_ascii=False, indent=2)+'\n'
     else:
-        roots = {r['id']: r['path'] for r in library.settings.roots()}
+        libraries = {r['id']: r['path'] for r in library.settings.enabled_libraries()}
         lines = ['#EXTM3U']
         for r in rows:
-            root = roots.get(r['root'])
-            if root is None:
+            library_path = libraries.get(r['library_id'])
+            if library_path is None:
                 raise ValueError('存在已移除音乐库的曲目，无法导出绝对路径，请使用 JSON 导出。')
-            path = str(Path(root) / r['rel'])
+            path = str(Path(library_path) / r['rel'])
             if not Path(path).is_absolute() or any(ch in path for ch in '\r\n\x00'):
                 raise ValueError('曲目路径无法写入 M3U8，请使用 JSON 导出。')
             label = ' - '.join(v for v in (r['artist'], r['title']) if v).replace('\r', ' ').replace('\n', ' ')
@@ -63,13 +63,13 @@ def import_collection(library,target,ids,*,name=None,playlist_id=None):
     if target=='playlist' and (type(playlist_id) is not int or playlist_id<=0): raise ValueError('Invalid playlist ID')
     if not library.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
     try:
-        roots={r['id']:r['path'] for r in library.settings.roots() if r['online']}
+        libraries={r['id']:r['path'] for r in library.settings.enabled_libraries() if r['online']}
         with library.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             for t in dict.fromkeys(ids):
                 row=track_repo.import_location(c,t)
                 try:
-                    valid=row is not None and row['root'] in roots and safe_path(roots[row['root']],row['rel']).is_file()
+                    valid=row is not None and row['library_id'] in libraries and safe_path(libraries[row['library_id']],row['rel']).is_file()
                 except (OSError,ValueError): valid=False
                 if not valid: raise ValueError('曲目已不可用，请重新匹配后导入')
             if target=='favorites':
@@ -123,7 +123,7 @@ def preview_import(library, text, file_format, mode):
     if mode not in ('path', 'metadata') or (file_format == 'm3u8' and mode != 'path'):
         raise ValueError('Invalid match mode')
     name, entries = parse_collection(text, file_format)
-    roots = {r['id']: r for r in library.settings.roots() if r['online']}
+    libraries = {r['id']: r for r in library.settings.enabled_libraries() if r['online']}
     def key(entry):
         if mode == 'metadata':
             return metadata_key(entry)
@@ -135,25 +135,25 @@ def preview_import(library, text, file_format, mode):
     candidates = {}
     with library.database.connect() as c:
         for row in track_repo.import_candidates(c):
-            root = roots.get(row['root'])
-            if root is None:
+            library_row = libraries.get(row['library_id'])
+            if library_row is None:
                 continue
             if mode == 'metadata':
                 candidate_key = metadata_key(row)
             elif file_format == 'json':
-                candidate_key = row['root'], row['rel']
+                candidate_key = row['library_id'], row['rel']
             else:
-                candidate_key = str(Path(root['path']) / row['rel'])
+                candidate_key = str(Path(library_row['path']) / row['rel'])
             if candidate_key not in keys:
                 continue
             # Only check indexed paths within configured music roots. Never open
             # a location supplied by an imported file.
             try:
-                if not safe_path(root['path'], row['rel']).is_file():
+                if not safe_path(library_row['path'], row['rel']).is_file():
                     continue
             except (OSError, ValueError):
                 continue
             matches[candidate_key].append(row['id'])
-            candidates[row['id']] = dict(row, library_name=root['name'])
+            candidates[row['id']] = dict(row, library_name=library_row['name'])
     return {'name': name, 'entries': [dict(entry, candidates=matches.get(key(entry), [])) for entry in entries],
             'candidates': candidates}

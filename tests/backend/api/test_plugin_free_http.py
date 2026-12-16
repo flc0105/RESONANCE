@@ -72,7 +72,7 @@ try:
     assert call('POST', '/api/tracks/unavailable/remove/preview', json={'ids':None}).json['orphan_albums'] == []
     assert call('GET', '/api/library/maintenance/cache').json['cover']['count'] == 0
     assert call('POST', '/api/library/maintenance/cache/clean', json={'categories':['cover']}).json['removed']['cover']['count'] == 0
-    call('PUT', '/api/settings', json={'roots':[{'name':'Test','path':str(music)}]})
+    call('PUT', '/api/settings', json={'libraries':[{'name':'Test','path':str(music)}]})
     call('POST', '/api/scan', 202, json={})
     deadline = time.monotonic() + 15
     while True:

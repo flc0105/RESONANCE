@@ -1,4 +1,4 @@
-import {ref,onMounted,onUnmounted} from 'vue'
+import {ref,watch,onMounted,onUnmounted} from 'vue'
 import {api} from '../../core/http/api'
 import {clearFolder} from './session-state'
 import {libraryPositions} from '../../features/library/library-position.js'
@@ -26,7 +26,8 @@ export function createOnlineSession(ctx,onAccess){
   const events=p.sessionEvents(value=>{l.counts[value.id]=Math.max(l.counts[value.id]||0,value.count);l.listeningRevision++})
   function stop(){
     if(!active)return
-    active.controller.abort();active.source?.close();clearTimeout(active.retry);active=null
+    const current=active;active=null
+    current.controller.abort();current.source?.close();clearTimeout(current.retry);current.stopLibraryWatch?.();l.resetLibrarySnapshot()
   }
   function connect(current){
     if(active!==current||signal.aborted)return
@@ -61,6 +62,7 @@ export function createOnlineSession(ctx,onAccess){
     }
   }
   function sync(current){
+    l.invalidateRefresh()
     current.dirty=true
     if(current.refreshing)return current.refreshing
     current.refreshing=(async()=>{
@@ -80,7 +82,12 @@ export function createOnlineSession(ctx,onAccess){
     if(allowed){
       const current={controller:new AbortController(),source:null,retry:null,delay:1000,dirty:false,refreshing:null};active=current
       // Initial REST load keeps the library usable even if event connections are full.
-      p.init();const loaded=sync(current);connect(current)
+      p.init()
+      current.stopLibraryWatch=watch(()=>l.enabledLibraryIds,ids=>{
+        if(ids===null||active!==current||signal.aborted)return
+        try{p.retainEnabledLibraries(ids)}catch(e){l.fail(e)}
+      },{flush:'sync'})
+      const loaded=sync(current);connect(current)
       await loaded;if(active===current&&!signal.aborted&&auth.value&&!mustChange.value)await p.restoreSession()
     }else ctx.clearLibrarySession()
   }

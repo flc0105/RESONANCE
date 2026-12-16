@@ -1,4 +1,5 @@
 """Album read models and indexed year ranking."""
+from backend.library.visibility import enabled_library
 import json,re
 from pathlib import PurePosixPath
 from backend.core.text import norm
@@ -35,12 +36,12 @@ def album_years(c,ids):
     c.create_function('album_year_key',3,album_year_key,deterministic=True)
     placeholders=','.join('?'*len(ids))
     return {row['album_id']:(row['year_key'] or '')[1:] for row in c.execute(
-        f"SELECT album_id,min(album_year_key(tags,date,rel)) AS year_key FROM tracks WHERE available=1 AND album_id IN ({placeholders}) GROUP BY album_id",ids)}
+        f"SELECT album_id,min(album_year_key(tags,date,rel)) AS year_key FROM tracks WHERE {enabled_library()} AND available=1 AND album_id IN ({placeholders}) GROUP BY album_id",ids)}
 
 
 def artist_album_ids(scope):
     membership={'primary':'primary_track_artists','appearance':'track_artists','composer':'track_composers'}[scope]
-    return f'SELECT t.album_id FROM {membership} m JOIN tracks t ON t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
+    return f'SELECT t.album_id FROM {membership} m JOIN tracks AS t ON {enabled_library("t")} AND t.id=m.track_id WHERE m.artist_id=? AND t.available=1 AND t.album_id IS NOT NULL'
 
 
 def listing(c, *, album_id=None, album_ids=None, artist_id=None, artist_scope='primary',
@@ -64,11 +65,11 @@ def listing(c, *, album_id=None, album_ids=None, artist_id=None, artist_scope='p
     if q:
         clause,pattern=metadata_search_filter(q)
         where+=' AND '+clause; args.append(pattern)
-    total=c.execute('SELECT count(DISTINCT album_id) FROM tracks WHERE '+where,args).fetchone()[0]
-    rows=c.execute('SELECT album_id AS id,album,albumartist,date,source,(SELECT a.added_at FROM albums a WHERE a.id=tracks.album_id) AS added_at,(SELECT a.first_added_at FROM albums a WHERE a.id=tracks.album_id) AS first_added_at,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE '+where+' GROUP BY album_id ORDER BY '+orders[sort]+(' LIMIT ? OFFSET ?' if limit is not None else ''),args+([limit,offset] if limit is not None else [])).fetchall()
+    total=c.execute(f'SELECT count(DISTINCT album_id) FROM tracks WHERE {enabled_library()} AND '+where,args).fetchone()[0]
+    rows=c.execute(f'SELECT album_id AS id,album,albumartist,date,source,(SELECT max(t.added_at) FROM tracks AS t WHERE {enabled_library("t")} AND t.album_id=tracks.album_id AND t.available=1) AS added_at,(SELECT min(t.added_at) FROM tracks AS t WHERE {enabled_library("t")} AND t.album_id=tracks.album_id) AS first_added_at,max(cover) AS cover,max(bits) AS bits,max(rate) AS rate,min(codec) AS codec,count(*) AS count,sum(duration) AS duration FROM tracks WHERE {enabled_library()} AND '+where+' GROUP BY album_id ORDER BY '+orders[sort]+(' LIMIT ? OFFSET ?' if limit is not None else ''),args+([limit,offset] if limit is not None else [])).fetchall()
     return total,rows
 
 def representatives(c,batch):
-    return c.execute('''WITH selected(album_id,albumartist) AS (VALUES '''+','.join('(?,?)' for _ in batch)+''')
-                SELECT t.id,t.album_id,t.artist,t.albumartist,t.tags FROM selected s JOIN tracks t ON t.id=(
-                    SELECT min(id) FROM tracks WHERE available=1 AND album_id=s.album_id AND albumartist IS s.albumartist)''',[v for row in batch for v in (row['id'],row['albumartist'])]).fetchall()
+    return c.execute('''WITH selected(album_id,albumartist) AS (VALUES '''+','.join('(?,?)' for _ in batch)+f''')
+                SELECT t.id,t.album_id,t.artist,t.albumartist,t.tags FROM selected s JOIN tracks AS t ON {enabled_library("t")} AND t.id=(
+                    SELECT min(id) FROM tracks WHERE {enabled_library()} AND available=1 AND album_id=s.album_id AND albumartist IS s.albumartist)''',[v for row in batch for v in (row['id'],row['albumartist'])]).fetchall()

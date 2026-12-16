@@ -6,9 +6,10 @@ class RelatedTracksTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.lib=Library(Path(tmp.name)/'data',Path(tmp.name)/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         entries=[('a','Artist','Song','A',1),('b','Artist','Song','B',1),('c','Artist','Song','A',1),('d','Other','Song','B',1),('e','Artist','Other song','B',1),('f','Artist','Song','C',0),('g','artist','Song','C',1),('h','','Song','D',1),('i','','Song','E',1)]
         with self.lib.database.connect() as c:
-            c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,album_id,available) VALUES(?,?,?,?,?,?,?,?)', [(i,'r',i+'.flac',artist,title,album,album,available) for i,artist,title,album,available in entries])
+            c.executemany('INSERT INTO tracks(id,library_id,rel,artist,title,album,album_id,available) VALUES(?,?,?,?,?,?,?,?)', [(i,'r',i+'.flac',artist,title,album,album,available) for i,artist,title,album,available in entries])
     def test_matches_all_library_including_same_album(self):
         self.assertEqual({x['id'] for x in self.lib.tracks.related_tracks('a')},{'b','c'})
         self.assertEqual({x['id'] for x in self.lib.tracks.related_tracks('b')},{'a','c'})

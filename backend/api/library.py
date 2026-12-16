@@ -14,8 +14,7 @@ def create_blueprint(discovery_service, scanner_service, maintenance):
 
     @bp.post('/api/scan')
     def scan():
-        params=body()
-        if not scanner_service.start_scan(bool(params.get('force',False)),params.get('root'),params.get('folder')): abort(409,description='Scan already running')
+        if not scanner_service.start_scan(**body()): abort(409,description='Scan already running')
         return jsonify(scanner_service.scan_status()),202
 
     @bp.get('/api/sources')

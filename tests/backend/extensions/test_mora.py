@@ -105,15 +105,15 @@ class MoraTests(unittest.TestCase):
             p=base/'bad.flac';p.write_bytes(serialize(fixture(layout=(0,4,6,1,3))));paths.append(p)
             p=base/'other.flac';p.write_bytes(serialize(fixture(marker=False)));paths.append(p)
             paths.extend((base/'missing.flac',base/'other.mp3'))
-            rows=[dict(id=str(i),root='R',title=p.name,rel=p.name,source='fixture',codec='FLAC' if p.suffix=='.flac' else 'MP3') for i,p in enumerate(paths)]
+            rows=[dict(id=str(i),library_id='R', title=p.name,rel=p.name,source='fixture',codec='FLAC' if p.suffix=='.flac' else 'MP3') for i,p in enumerate(paths)]
             class Library:
                 def __init__(self): self.settings = self; self.tracks = SimpleNamespace(tracks=self.tracks)
                 def path(self,t):return base/t['rel']
-                def get_root(self,id):return {'path':str(base)}
+                def get_library(self,id):return {'path':str(base)}
                 def tracks(self,offset,limit,**scope):return {'items':rows[offset:offset+limit],'total':len(rows)}
             lib=Library();scanner=MoraScanner(lib); before={p:p.read_bytes() for p in paths if p.exists()}
             with patch('subprocess.Popen',side_effect=AssertionError('no subprocess allowed')):
-                for scope in ({'albumId':'A'},{'rootId':'R','path':''}):
+                for scope in ({'albumId':'A'},{'library_id':'R','path':''}):
                     scan=scanner.start(scope);deadline=time.monotonic()+5
                     while scan.report()['state']=='running' and time.monotonic()<deadline:time.sleep(.01)
                     report=scan.report(); self.assertEqual(report['state'],'complete');self.assertEqual(report['counts'],dict(passed=55,failed=1,warning=1,skipped=2))

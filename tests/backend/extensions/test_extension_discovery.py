@@ -37,9 +37,10 @@ from backend.metadata.album import save_meta
 from backend.metadata.repository import get_meta
 from backend.metadata.repository import saved
 lib=Library(Path('data'),Path('config.json'))
+with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
 state=ExtensionState(lib.data/'extensions.json',discover_extensions(),lib)
 assert state.available()==[] and state.items()==[] and not state.errors
-row=dict(id='t1',root='r',rel='t1.flac',album_id='album',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,duration=100,source='mora',codec='FLAC',available=1,search='Song',tags=json.dumps([('COMPOSER','Tag C'),('ISRC','JPABC2512345')]))
+row=dict(id='t1',library_id='r', rel='t1.flac',album_id='album',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,duration=100,source='mora',codec='FLAC',available=1,search='Song',tags=json.dumps([('COMPOSER','Tag C'),('ISRC','JPABC2512345')]))
 with lib.database.connect() as c:lib.indexer.index_track(c,row)
 save_meta(lib,'album',{'record_label':'Manual label'},{'record_label':'custom'},[{'id':'t1','meta':{'composer':['Tag C']},'sources':{'composer':'tag'}}])
 with lib.database.connect() as c:
@@ -67,6 +68,7 @@ from backend.extensions.registry import discover_extensions
 from backend.extensions.state import ExtensionState
 from backend.library.service import Library
 lib=Library(Path('data'),Path('config.json'))
+with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
 path=lib.data/'extensions.json'
 plugins=Path('backend/extensions')
 paths=sorted(plugins.glob('*/extension.json'))

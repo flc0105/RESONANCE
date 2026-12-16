@@ -34,7 +34,7 @@ class ManagerTests(unittest.TestCase):
             rows=[['ARTIST','A'],['ARTIST',f'B{i}'],['artist','C'],['TITLE',f'Title {i}'],['ALBUM','Album'],['ALBUMARTIST','Album Artist'],[MARKER,'10006001'],[LAST[0],'x']]
             blocks=[self.stream,Block(4,encode_tags('Original vendor',rows)),Block(6,picture_payload({'data':self.image})),Block(1,b'\0'*8244),Block(2,b'TESTopaque'),Block(6,picture_payload({'data':self.image,'type':4})),Block(1,b'\0'*40)]
             p.write_bytes(serialize(blocks)+self.frames)
-        self.lib=Library(self.base/'data',self.base/'config.json');self.lib.settings.set_config({'roots':[{'path':str(self.music),'name':'Music'}]});self.lib.scanner.scan();self.ids=[x['id'] for x in self.lib.tracks.tracks()['items']];self.m=Manager(self.lib)
+        self.lib=Library(self.base/'data',self.base/'config.json');self.lib.settings.set_config({'libraries':[{'path':str(self.music),'name':'Music'}]});self.lib.scanner.scan();self.ids=[x['id'] for x in self.lib.tracks.tracks()['items']];self.m=Manager(self.lib)
         self.original=[p.read_bytes() for p in self.paths]
     def edit(self,i=0,**change):
         s=self.m.inspect(self.ids[i]);return {'id':s['id'],'token':s['token'],'changes':change}
@@ -209,7 +209,7 @@ class ManagerTests(unittest.TestCase):
         e=self.edit(layout=[r for r in self.layout() if r['code']!=3]);pr=self.m.preview([e]);self.m.save([e],pr['token'],True)
         self.assertNotIn(3,[b.code for b in read(self.paths[0]).blocks])
     def test_scope(self):
-        t=self.lib.tracks.track(self.ids[0]);self.assertEqual(len(self.m.files('album',album=t['album_id'])),2);self.assertEqual(len(self.m.files('folder',root=t['root'],folder='')),2);self.assertEqual(len(self.m.files('track',id=t['id'])),1)
+        t=self.lib.tracks.track(self.ids[0]);self.assertEqual(len(self.m.files('album',album=t['album_id'])),2);self.assertEqual(len(self.m.files('folder',library_id=t['library_id'],folder='')),2);self.assertEqual(len(self.m.files('track',id=t['id'])),1)
     def test_non_original_source_is_not_a_write_gate(self):
         # mora marker is present: no source-based prohibition.
         e=self.edit(vendor='changed');r=self.m.save([e],self.m.preview([e])['token'],True);self.assertEqual(len(r['saved']),1)
@@ -226,7 +226,7 @@ class ManagerApiTests(unittest.TestCase):
             p=Path(tmp); music=p/'music';music.mkdir();f=music/'test.flac'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=1','-c:a','flac',str(f)],check=True)
             app=create_app({'TESTING':True,'ADMIN_TOKEN':'x'*32,'SECRET_KEY':'z'*64,'DATA_DIR':str(p/'data'),'CONFIG_FILE':str(p/'data/config.json')});self.addCleanup(app.extensions['streaming'].close)
-            lib=app.extensions['library'];lib.settings.set_config({'roots':[{'path':str(music)}]});lib.scanner.scan();id=lib.tracks.tracks()['items'][0]['id'];c=app.test_client();h={'Authorization':'Bearer '+'x'*32};before=f.read_bytes()
+            lib=app.extensions['library'];lib.settings.set_config({'libraries':[{'path':str(music)}]});lib.scanner.scan();id=lib.tracks.tracks()['items'][0]['id'];c=app.test_client();h={'Authorization':'Bearer '+'x'*32};before=f.read_bytes()
             def call(action,params,headers=h,**extra):
                 return c.post('/api/extensions/dispatch',json={'extension':'flac_manager','action':action,'params':params},headers={**headers,**extra})
             self.assertEqual(c.get('/api/flac-manager/'+id,headers=h).status_code,404)

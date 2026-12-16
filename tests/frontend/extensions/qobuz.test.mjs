@@ -71,13 +71,13 @@ test('settings keep cached token masked and require explicit secret candidate se
 })
 test('publication uses the shared picker selection and only requests metadata on click',async()=>{
   const calls=[],coreCalls=[];const job={id:'j',folder:'Artist - Album (2026) [Qobuz] [FLAC 16-44]',cleanup:true,tracks:[{id:'1',filename:'01-Title',defaultFilename:'01-Title'}],plan:null}
-  const roots=[{id:'off',online:false},{id:'r',online:true,path:'/music',name:'Music'}]
-  const api=async(path,method,data,signal)=>{coreCalls.push({path,signal});assert.equal(path,'/stats');return {roots}}
+  const libraries=[{id:'off',online:false},{id:'r',online:true,path:'/music',name:'Music'}]
+  const api=async(path,method,data,signal)=>{coreCalls.push({path,signal});assert.equal(path,'/stats');return {libraries}}
   const dispatch=async(id,action,params)=>{calls.push({id,action,params});if(action==='task.publish')return {id:'j'};if(action==='track.metadata')return {tags:[{key:'TITLE',value:'Title'}]};throw Error(action)}
-  const {state,mounted,unmounted,emitted}=await fixture('QobuzPublish','task,roots,destination,folder,names,cleanup,publish,resetNames,showMetadata,metadata,saveDraft',dispatch,{props:{job},deps:{api}})
-  await mounted();assert.deepEqual(state.destination.value,{rootId:'r',rel:''});assert.equal(coreCalls.length,1);assert.equal(calls.length,0);await state.showMetadata('1');assert.equal(state.metadata.value.tags[0].value,'Title');await state.showMetadata('1');assert.equal(calls.filter(c=>c.action==='track.metadata').length,1);state.destination.value={rootId:'r',rel:'Japanese'};state.names.value['1']='01-Edited';state.folder.value='New';state.cleanup.value=false;await state.publish()
-  assert.deepEqual(calls.at(-1).params,{taskId:'j',rootId:'r',rel:'Japanese',folder:'New',names:{'1':'01-Edited'},cleanup:false});assert.deepEqual(emitted.map(e=>e[0]),['draft','submitting','published','submitting']);unmounted();assert.equal(coreCalls[0].signal.aborted,true)
-  const previous={...job,plan:{rootId:'r',rel:'Saved'}};const restored=await fixture('QobuzPublish','destination',dispatch,{props:{job:previous},deps:{api}});await restored.mounted();assert.deepEqual(restored.state.destination.value,{rootId:'r',rel:'Saved'});restored.unmounted()
+  const {state,mounted,unmounted,emitted}=await fixture('QobuzPublish','task,libraries,destination,folder,names,cleanup,publish,resetNames,showMetadata,metadata,saveDraft',dispatch,{props:{job},deps:{api}})
+  await mounted();assert.deepEqual(state.destination.value,{library_id:'r',rel:''});assert.equal(coreCalls.length,1);assert.equal(calls.length,0);await state.showMetadata('1');assert.equal(state.metadata.value.tags[0].value,'Title');await state.showMetadata('1');assert.equal(calls.filter(c=>c.action==='track.metadata').length,1);state.destination.value={library_id:'r',rel:'Japanese'};state.names.value['1']='01-Edited';state.folder.value='New';state.cleanup.value=false;await state.publish()
+  assert.deepEqual(calls.at(-1).params,{taskId:'j',library_id:'r',rel:'Japanese',folder:'New',names:{'1':'01-Edited'},cleanup:false});assert.deepEqual(emitted.map(e=>e[0]),['draft','submitting','published','submitting']);unmounted();assert.equal(coreCalls[0].signal.aborted,true)
+  const previous={...job,plan:{library_id:'r',rel:'Saved'}};const restored=await fixture('QobuzPublish','destination',dispatch,{props:{job:previous},deps:{api}});await restored.mounted();assert.deepEqual(restored.state.destination.value,{library_id:'r',rel:'Saved'});restored.unmounted()
 })
 
 
@@ -123,9 +123,9 @@ test('step navigation is read-only, follows live progress and preserves per-task
 })
 
 test('publication draft survives unmount and remount, without metadata prefetch or destination fallback',async()=>{
-  const roots=[{id:'r',online:true,path:'/music'},{id:'other',online:true,path:'/other'}],job={id:'a',folder:'Original',cleanup:true,tracks:[{id:'1',filename:'01-Title'}],plan:null};const calls=[];const dispatch=async(...a)=>{calls.push(a);throw Error('unexpected')};const api=async()=>({roots});
-  const first=await fixture('QobuzPublish','destination,folder,names,cleanup',dispatch,{props:{job},deps:{api}});await first.mounted();first.state.destination.value={rootId:'r',rel:'Japanese'};first.state.folder.value='Edited';first.state.names.value['1']='01-Edited';first.state.cleanup.value=false;first.unmounted();const draft=first.emitted.find(e=>e[0]==='draft')[2];
-  roots[0].online=false;const second=await fixture('QobuzPublish','destination,folder,names,cleanup,publish',dispatch,{props:{job,draft},deps:{api}});await second.mounted();assert.deepEqual(second.state.destination.value,{rootId:'r',rel:'Japanese'});assert.equal(second.state.folder.value,'Edited');assert.deepEqual(second.state.names.value,{'1':'01-Edited'});assert.equal(second.state.cleanup.value,false);await second.state.publish();assert.equal(calls.length,0);second.unmounted()
+  const libraries=[{id:'r',online:true,path:'/music'},{id:'other',online:true,path:'/other'}],job={id:'a',folder:'Original',cleanup:true,tracks:[{id:'1',filename:'01-Title'}],plan:null};const calls=[];const dispatch=async(...a)=>{calls.push(a);throw Error('unexpected')};const api=async()=>({libraries});
+  const first=await fixture('QobuzPublish','destination,folder,names,cleanup',dispatch,{props:{job},deps:{api}});await first.mounted();first.state.destination.value={library_id:'r',rel:'Japanese'};first.state.folder.value='Edited';first.state.names.value['1']='01-Edited';first.state.cleanup.value=false;first.unmounted();const draft=first.emitted.find(e=>e[0]==='draft')[2];
+  libraries[0].online=false;const second=await fixture('QobuzPublish','destination,folder,names,cleanup,publish',dispatch,{props:{job,draft},deps:{api}});await second.mounted();assert.deepEqual(second.state.destination.value,{library_id:'r',rel:'Japanese'});assert.equal(second.state.folder.value,'Edited');assert.deepEqual(second.state.names.value,{'1':'01-Edited'});assert.equal(second.state.cleanup.value,false);await second.state.publish();assert.equal(calls.length,0);second.unmounted()
 })
 
 
@@ -143,10 +143,10 @@ test('completed tasks never take initial focus and remain available only in hist
 
 
 test('completed publication scans only its saved destination including multi-disc children',async()=>{
- const calls=[],job={id:'finished',state:'completed',tracks:[],plan:{rootId:'r',rel:'Japanese',folder:'Release'}}
+ const calls=[],job={id:'finished',state:'completed',tracks:[],plan:{library_id:'r',rel:'Japanese',folder:'Release'}}
  const dispatch=async(id,action,params)=>{if(action==='settings.get')return {};if(action==='task.list')return [job];if(action==='task.detail'){assert.equal(params.taskId,'finished');return job}throw Error(action)}
  const l={scan:{running:false},start:async(...args)=>calls.push(args),fail:e=>assert.fail(e.message)}
- const f=await fixture('QobuzPage','selectTask,scan',dispatch,{deps:{useLibrary:()=>l}});await f.mounted();await f.state.selectTask('finished');await f.state.scan();assert.deepEqual(calls,[[false,{root:'r',folder:'Japanese/Release'}]]);f.unmounted()
+ const f=await fixture('QobuzPage','selectTask,scan',dispatch,{deps:{useLibrary:()=>l}});await f.mounted();await f.state.selectTask('finished');await f.state.scan();assert.deepEqual(calls,[[false,{library_id:'r',folder:'Japanese/Release'}]]);f.unmounted()
 })
 
 test('metadata-only settings use Metadata Manager dispatch independently and never require a secret',async()=>{

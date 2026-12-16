@@ -76,17 +76,18 @@ class TrackService:
         return [dict(x) for x in rows]
 
 
-    def tracks(self,q='',album='',artist_id='',source='',root='',folder=None,limit=100,offset=0,favorite=False,sort='',composer_id=''):
+    def tracks(self,q='',album='',artist_id='',source='',library_id='',folder=None,limit=100,offset=0,favorite=False,sort='',composer_id=''):
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE' if composer_id else 'BEGIN')
             if composer_id: composer_index.refresh(c,self.artists)
             if q: self.artists.register_search(c,norm(q.strip() or q),norm)
-            total,rows=repo.listing(c,q,album,artist_id,source,root,folder,favorite,composer_id,sort,limit,offset)
+            total,rows=repo.listing(c,q,album,artist_id,source,library_id,folder,favorite,composer_id,sort,limit,offset)
             summary=self.albums.album_page(c,album_id=album)['items'] if album else []
+            if album and not summary and repo.album_exists(c,album) and not repo.accessible_album_exists(c,album): raise KeyError('Album not found')
             album_metadata=get_meta(c,album) if album else None
             album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
-            artist_name=self.artists.require(c,artist_id)['name'] if artist_id else ''
-            composer_name=self.artists.require(c,composer_id)['name'] if composer_id else ''
+            artist_name=self.artists.require_visible(c,artist_id)['name'] if artist_id else ''
+            composer_name=self.artists.require_visible(c,composer_id)['name'] if composer_id else ''
             items=self.public_tracks(c,rows)
         result={'items':items,'total':total}
         if album:

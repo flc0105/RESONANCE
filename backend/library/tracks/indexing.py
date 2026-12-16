@@ -33,7 +33,7 @@ class TrackIndexer:
         # Metadata-driven grouping, no required directory naming. Missing album becomes a single.
         album_id=ident(r['id'],norm(aa),norm(album),source,release) if album else ident(r['id'],rel)
         album=album or title
-        return dict(id=ident(r['id'],rel),root=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,**audio.track,album=album,albumartist=aa,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),lyrics_artist=get('artist',default=artist),available=1)
+        return dict(id=ident(r['id'],rel),library_id=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,**audio.track,album=album,albumartist=aa,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),lyrics_artist=get('artist',default=artist),available=1)
 
     def index_track(self, c, track):
         """Shared library write path for scanning and explicit metadata editing."""

@@ -17,8 +17,8 @@ class CollectionExchangeTests(unittest.TestCase):
         for directory in self.dirs:
             directory.mkdir()
         self.lib = Library(base/'data', base/'config.json')
-        self.lib.settings.set_config({'roots': [{'name': name, 'path': str(p)} for name,p in zip(('Music','CD'), self.dirs)]})
-        self.roots = [r['id'] for r in self.lib.settings.roots()]
+        self.lib.settings.set_config({'libraries': [{'name': name, 'path': str(p)} for name,p in zip(('Music','CD'), self.dirs)]})
+        self.roots = [r['id'] for r in self.lib.settings.enabled_libraries()]
         self.add('a', 'Ref:rain', 'Aimer', 'Penny Rain', 'new/01.flac')
         self.add('b', 'Brave Shine', 'Aimer', 'daydream', 'new/02.flac')
         self.add('c', 'Ref:rain', 'Aimer', 'Penny Rain', '01.flac', root=1)
@@ -30,7 +30,7 @@ class CollectionExchangeTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'fixture; no media parsing required')
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c, dict(id=tid, root=self.roots[root], rel=rel, title=title, artist=artist,
+            self.lib.indexer.index_track(c, dict(id=tid, library_id=self.roots[root], rel=rel, title=title, artist=artist,
                 album=album, albumartist=artist, available=available, duration=290, codec='FLAC', bits=24,
                 rate=96000, source='mora' if root==0 else 'CD', tags='[]', album_id=album))
 
@@ -117,7 +117,7 @@ class CollectionExchangeTests(unittest.TestCase):
 
     def test_export_unavailable_reference_and_removed_root(self):
         self.lib.favorites.favorite('c',True)
-        self.lib.settings.set_config({'roots':[{'name':'Music','path':str(self.dirs[0])}]})
+        self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.dirs[0])}]})
         self.assertEqual(json.loads(export_collection(self.lib,'favorites',None,'json')['text'])['tracks'][0]['library_id'],self.roots[1])
         with self.assertRaises(ValueError): export_collection(self.lib,'favorites',None,'m3u8')
         self.assertEqual(self.match([self.entry(library_id=self.roots[1],relative_path='01.flac')],'path')['entries'][0]['candidates'],[])

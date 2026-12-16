@@ -12,10 +12,10 @@ class FolderBrowser:
         self.settings = settings
         self.tracks = tracks
 
-    def folder(self,root,rel='',q=''):
-        p=safe_path(self.settings.get_root(root)['path'],rel)
+    def folder(self,library_id,rel='',q=''):
+        p=safe_path(self.settings.get_library(library_id)['path'],rel)
         if not p.is_dir(): raise ValueError('Not a directory')
-        if q.strip(): return self.search_folder(root,rel,p,norm(q.strip()))
+        if q.strip(): return self.search_folder(library_id,rel,p,norm(q.strip()))
         entries=[]
         prefix=rel.rstrip('/')+'/' if rel else ''
         # Summarize indexed, available audio recursively in one database read.
@@ -23,7 +23,7 @@ class FolderBrowser:
         totals={}
         with self.database.connect() as c:
             c.execute('BEGIN')
-            rows=repo.folder_sizes(c, root, prefix)
+            rows=repo.folder_sizes(c, library_id, prefix)
             for row in rows:
                 suffix=row['rel'][len(prefix):]
                 if hidden_media_path(suffix): continue
@@ -31,7 +31,7 @@ class FolderBrowser:
                 if sep:
                     count,size=totals.get(head,(0,0))
                     totals[head]=(count+1,size+(row['size'] or 0))
-            rows=list(repo.folder_tracks(c, root, prefix, direct=True))
+            rows=list(repo.folder_tracks(c, library_id, prefix, direct=True))
             tracks={r['rel']:r for r in self.tracks.public_tracks(c,rows)}
         for f in sorted((x for x in p.iterdir() if not hidden_media_path(x.name) and not x.is_symlink()),key=lambda x:(not x.is_dir(),norm(x.name))):
             path=(Path(rel)/f.name).as_posix(); entry={'name':f.name,'rel':path,'directory':f.is_dir()}
@@ -41,13 +41,13 @@ class FolderBrowser:
             entries.append(entry)
         return entries
 
-    def search_folder(self,root,rel,directory,keyword):
+    def search_folder(self,library_id,rel,directory,keyword):
         # Search the real directory tree without following links or reading audio metadata.
         prefix=rel.rstrip('/')+'/' if rel else ''
         tracks={}; totals={}
         with self.database.connect() as c:
             c.execute('BEGIN')
-            rows=[row for row in repo.folder_tracks(c, root, prefix) if not hidden_media_path(row['rel'])]
+            rows=[row for row in repo.folder_tracks(c, library_id, prefix) if not hidden_media_path(row['rel'])]
             for row in self.tracks.public_tracks(c,rows):
                 tracks[row['rel']]=row
                 for parent in PurePosixPath(row['rel']).parents:

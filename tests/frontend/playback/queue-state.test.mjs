@@ -6,7 +6,7 @@ import * as r from '../../../frontend/src/features/playback/rolling-queue.js'
 import {validShuffleState} from '../../../frontend/src/features/playback/queue-order.js'
 import {playbackPersistence} from '../../../frontend/src/app/session/session-state.js'
 
-const track=(id,extra={})=>({id,duration:120,...extra})
+const track=(id,extra={})=>({id,library_id:'lib',duration:120,...extra})
 const rows=(n)=>Array.from({length:n},(_,i)=>track(String(i)))
 const select=(s,i)=>{q.selectShuffle(s,i);s.index=i}
 function remove(s,i){q.remapQueueRemoval(s,i);q.removeQueueEntry(s,i);s.shuffleNext=[]}
@@ -21,6 +21,13 @@ test('queue state is standalone, filters unavailable entries and preserves dupli
  assert.ok(q.addQueueEntries(s,[track('next'),track('bad',{available:0})],true));assert.equal(s.queue[1].id,'next')
  remove(s,0);assert.equal(s.index,-1);assert.equal(q.nextQueueIndex(s),0);assert.equal(q.currentTrack(s),null)
  assert.deepEqual(q.queueState().queue,[])
+})
+test('queue replacement accepts a generic admission predicate and preserves original entries and selection',()=>{
+ const s=q.queueState(),a=track('a',{item_id:'first'}),b=track('a',{item_id:'second'}),excluded=track('other',{available:1})
+ const entries=[a,excluded,b],accept=t=>t!==excluded
+ assert.equal(q.replaceQueue(s,entries,2,false,accept),1);assert.deepEqual(s.queue,[a,b]);assert.equal(s.queue[1],b);assert.equal(excluded.available,1)
+ assert.equal(q.replaceQueue(s,entries,1,false,accept),0)
+ assert.equal(q.replaceQueue(s,entries,0,false,()=>false),null);assert.deepEqual(s.queue,[a,b])
 })
 test('shuffle promotes explicit jumps, keeps duplicate IDs distinct and maintains indices on removal',()=>{
  const s=q.queueState();const list=[track('a'),track('b'),track('a'),track('c')]

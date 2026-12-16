@@ -15,11 +15,12 @@ class RandomTracksTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         self.base=Path(tmp.name);self.lib=Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
 
     def test_bounded_random_matches_filters_and_excludes_pending_recent_unavailable(self):
         with self.lib.database.connect() as c:
             for i in range(260):
-                self.lib.indexer.index_track(c,dict(id=str(i),root='r',rel=f'{i}.flac',album_id='a',album='album',albumartist='A',artist='A' if i<200 else 'B',title=str(i),source='Qobuz' if i<200 else 'mora',search='needle' if i<200 else 'other',tags='[]',available=int(i!=0)))
+                self.lib.indexer.index_track(c,dict(id=str(i),library_id='r', rel=f'{i}.flac',album_id='a',album='album',albumartist='A',artist='A' if i<200 else 'B',title=str(i),source='Qobuz' if i<200 else 'mora',search='needle' if i<200 else 'other',tags='[]',available=int(i!=0)))
         first=self.lib.tracks.random_tracks({'q':'needle','source':'Qobuz'},[],[],100)
         self.assertEqual(first['total'],199);self.assertEqual(len(first['items']),100)
         ids=[t['id'] for t in first['items']];self.assertEqual(len(set(ids)),100);self.assertNotIn('0',ids)
@@ -54,7 +55,7 @@ class RandomTracksTests(unittest.TestCase):
         for i,date in enumerate(['','2012','2013']):
             f=other/f'{i}.flac';shutil.copyfile(fixture,f);a=FLAC(f);a.tags[:]=[('TITLE',str(i)),('ARTIST','M'),('ALBUM','Other'),('ALBUMARTIST','M')]+([('DATE',date)] if date else []);a.save()
         different=music/'different [Qobuz]';different.mkdir();f=different/'1.flac';shutil.copyfile(fixture,f);a=FLAC(f);a.tags[:]=[('TITLE','Another'),('ARTIST','TK'),('ALBUM','flowering'),('ALBUMARTIST','TK'),('ALBUMID','different-release')];a.save()
-        self.lib.settings.set_config({'roots':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan()
+        self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(music)}]});self.lib.scanner.scan()
         tracks=self.lib.tracks.tracks(limit=100)['items'];self.assertEqual(len(tracks),14)
         flowering=[t for t in tracks if t['rel'].startswith('flowering')];self.assertEqual(len({t['album_id'] for t in flowering}),1)
         self.assertEqual(len({t['album_id'] for t in tracks if t['rel'].startswith('other')}),1)
@@ -62,7 +63,7 @@ class RandomTracksTests(unittest.TestCase):
         # Reproduce old 8+2 database grouping with identical file bytes, then force reindex.
         with self.lib.database.connect() as c:
             for t in flowering:
-                old=ident(t['root'],norm(t['albumartist']),norm(t['album']),t['date'],'Qobuz','kvkxpq2m1tzuc')
+                old=ident(t['library_id'],norm(t['albumartist']),norm(t['album']),t['date'],'Qobuz','kvkxpq2m1tzuc')
                 c.execute('UPDATE tracks SET album_id=?,added_at=? WHERE id=?',(old,1000+t['track'],t['id']))
         self.assertEqual(sorted(a['count'] for a in self.lib.albums.albums()['items']),[1,2,3,8])
         track_id=flowering[0]['id'];self.lib.favorites.favorite(track_id,True);pl=self.lib.playlists.create_playlist('Keep')['id'];self.lib.playlists.add_items(pl,[track_id])
@@ -74,5 +75,5 @@ class RandomTracksTests(unittest.TestCase):
         self.assertEqual(self.lib.collections.state()['favorites'],[track_id]);self.assertEqual(self.lib.playlists.get(pl)['items'][0]['id'],track_id)
         self.assertEqual({f:hashlib.sha256(f.read_bytes()).digest() for f in music.rglob('*.flac')},digests)
         with self.lib.database.connect() as c:
-            self.assertEqual(c.execute('SELECT count(*) FROM albums').fetchone()[0],3)
+            self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='albums'").fetchone())
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')

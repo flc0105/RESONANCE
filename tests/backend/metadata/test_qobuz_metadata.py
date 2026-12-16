@@ -31,6 +31,7 @@ class MetadataTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         root=Path(tmp.name);self.lib=Library(root/'data',root/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         self.state=ExtensionState(self.lib.data/'extensions.json',{'online_metadata_manager':MetadataManager,'qobuz_downloader':QobuzDownloader},self.lib)
         self.addCleanup(lambda:self.state.set_enabled('qobuz_downloader',False));self.addCleanup(lambda:self.state.set_enabled('online_metadata_manager',False))
         self.call=lambda action,params={}:self.state.dispatch('online_metadata_manager',action,params)
@@ -40,7 +41,7 @@ class MetadataTests(unittest.TestCase):
         self.call('settings.save',{'profile':profile})
         with self.lib.database.connect() as c:
             for i in range(2):
-                self.lib.indexer.index_track(c,dict(id=str(i),root='root',rel=str(i)+'.flac',album_id='local',artist='TK',albumartist='TK',album='egomaniac feedback',title=str(i),available=1,date='1990',tags=json.dumps([['ALBUMID',AID],['COMMENT',URL]]),duration=100,search='TK'))
+                self.lib.indexer.index_track(c,dict(id=str(i),library_id='root', rel=str(i)+'.flac',album_id='local',artist='TK',albumartist='TK',album='egomaniac feedback',title=str(i),available=1,date='1990',tags=json.dumps([['ALBUMID',AID],['COMMENT',URL]]),duration=100,search='TK'))
         self.params=dict(albumId='local',provider='qobuz',url=AID,field='description')
 
     def test_shared_settings_independent_plugin_and_raw_cache(self):
@@ -181,6 +182,7 @@ assert importlib.util.find_spec('backend.extensions.qobuz_downloader') is None
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)
     library=Library(path/'data',path/'config.json')
+    with library.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(library.data.parent / 'fixture-root')))
     service=MetadataManager(library)
     organizer=AlbumOrganizer(library)
     qobuz=service.metadata.adapter('qobuz')

@@ -61,7 +61,7 @@ class ArtistArtwork:
                 raise ValueError('Invalid artist presentation ' + name)
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row = self.artists.require(c, artist)
+            row = self.artists.require_visible(c, artist)
             key = row['artwork_key']
             if mode == 'banner' and not key:
                 raise ValueError('Banner requires custom artist artwork')
@@ -125,7 +125,7 @@ class ArtistArtwork:
         try:
             with self.database.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
-                self.artists.require(c, artist)
+                self.artists.require_visible(c, artist)
                 target = self.directory / key
                 if not target.exists():
                     with tempfile.TemporaryDirectory(prefix='.upload-', dir=self.directory) as staging:
@@ -148,7 +148,7 @@ class ArtistArtwork:
     def delete(self, artist):
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            self.artists.require(c, artist)
+            self.artists.require_visible(c, artist)
             repo.reset_presentation(c, artist, DEFAULT_PRESENTATION['mode'], DEFAULT_PRESENTATION['x'], DEFAULT_PRESENTATION['y'])
             repo.clear_artwork(c, artist)
         self.prune()
@@ -178,7 +178,7 @@ class ArtistArtwork:
 
     def original(self, artist):
         with self.database.connect() as c:
-            row = self.artists.require(c, artist)
+            row = self.artists.require_visible(c, artist)
         if not row['artwork_key']:
             raise KeyError('Artist artwork not found')
         return self.directory / row['artwork_key'] / ('original.' + row['extension']), row['filename']

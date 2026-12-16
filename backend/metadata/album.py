@@ -75,7 +75,7 @@ def put(c, album_id, meta, sources, identifiers):
 
 
 def _require_saved_album(c, album_id):
-    if not repo.saved_album_exists(c, album_id):
+    if (tracks_repo.album_exists(c,album_id) and not tracks_repo.accessible_album_exists(c,album_id)) or not repo.saved_album_exists(c, album_id):
         raise KeyError('专辑不存在')
 
 

@@ -3,7 +3,8 @@ def dirty(c):
     return c.execute('SELECT 1 FROM composer_dirty')
 
 
-def active_artists(c):
+def performer_identities(c):
+    # Global identity resolution must not change when a music library is disabled.
     return c.execute('SELECT artist_id FROM track_artists UNION SELECT artist_id FROM primary_track_artists')
 
 
@@ -16,6 +17,7 @@ def clear_memberships(c):
 
 
 def track_cursor(c):
+    # Keep global memberships for hidden records; artist query repositories apply visibility.
     return c.execute('SELECT id,tags,codec FROM tracks WHERE available=1 ORDER BY id')
 
 

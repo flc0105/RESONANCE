@@ -34,15 +34,15 @@ test('library page rejects obsolete requests on navigation and after disposal',a
 test('folder page preserves shared selection, layout persistence, and request/listener cleanup order',async()=>{
  const text=await readFeatureSource('features/folders/FoldersView.vue'),events=[],listeners=new Map(),provided=new Map(),storage=new Map([['resonance.folderWidth','300']]);let mounted,unmounted
  const window={addEventListener:(type,fn,capture)=>listeners.set(type,[fn,capture]),removeEventListener:(type,fn,capture)=>{assert.deepEqual(listeners.get(type),[fn,capture]);listeners.delete(type);events.push(type)}}
- const root={id:'r',name:'R',online:true},route={path:'/folders',query:{root:'r'}}
- const vm=make(featureScript(text),{ref,computed,watch:()=>{},onMounted:fn=>mounted=fn,onUnmounted:fn=>unmounted=fn,nextTick:async()=>{},provide:(key,value)=>provided.set(key,value),useRoute:()=>route,useRouter:()=>({}),useLibrary:()=>({stats:{roots:[root]},scan:{running:false}}),usePlayer:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),createFolderLoader:()=>({}),createFolderSearch:()=>({cancel:()=>events.push('cancel')}),folderSearchScope:()=> 'all',localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},matchMedia:()=>({matches:false}),listenForMenuDismiss:()=>()=>events.push('dismiss'),window},'{menu,layout,treeWidth,showTree,toggleTree,keyResize,startResize,moveResize,stopResize}')
+ const root={id:'r',name:'R',online:true},route={path:'/folders',query:{library_id:'r'}}
+ const vm=make(featureScript(text),{ref,computed,watch:()=>{},onMounted:fn=>mounted=fn,onUnmounted:fn=>unmounted=fn,nextTick:async()=>{},provide:(key,value)=>provided.set(key,value),useRoute:()=>route,useRouter:()=>({}),useLibrary:()=>({stats:{libraries:[root]},scan:{running:false}}),usePlayer:()=>({}),useExtensions:()=>null,getWorkspace:()=>({}),createFolderLoader:()=>({}),createFolderSearch:()=>({cancel:()=>events.push('cancel')}),folderSearchScope:()=> 'all',localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},matchMedia:()=>({matches:false}),listenForMenuDismiss:()=>()=>events.push('dismiss'),window},'{menu,layout,treeWidth,showTree,toggleTree,keyResize,startResize,moveResize,stopResize}')
  assert.equal(provided.get('folderContext'),vm.menu);assert.ok(provided.has('folderLoader'));assert.ok(provided.has('folderRetry'))
  mounted();assert.equal(listeners.size,2);assert.equal(vm.treeWidth.value,300)
  vm.layout.value={clientWidth:800,querySelector:()=>({getBoundingClientRect:()=>({width:300})})};let prevented=0,captured
  vm.keyResize({key:'ArrowRight',preventDefault:()=>prevented++});assert.equal(prevented,1);assert.equal(storage.get('resonance.folderWidth'),'316')
  vm.startResize({button:0,clientX:100,pointerId:3,currentTarget:{setPointerCapture:id=>captured=id}});assert.equal(captured,3)
  vm.moveResize({clientX:200});vm.stopResize();assert.equal(storage.get('resonance.folderWidth'),'400')
- vm.menu.value={root:'r',path:'one'};vm.toggleTree();assert.equal(vm.menu.value,null);assert.equal(vm.showTree.value,false);assert.equal(storage.get('resonance.folderTreeVisible'),'false')
+ vm.menu.value={library_id:'r',path:'one'};vm.toggleTree();assert.equal(vm.menu.value,null);assert.equal(vm.showTree.value,false);assert.equal(storage.get('resonance.folderTreeVisible'),'false')
  unmounted();assert.deepEqual(events,['cancel','dismiss','resize','scroll']);assert.equal(listeners.size,0)
 })
 
@@ -65,7 +65,7 @@ test('home view disposal aborts the current request and disconnects its carousel
 
 test('extracted row and alias dialog use explicit props and events; mutation remains owned by the parent',async()=>{
  const row=await read('features/folders/components/FolderFileRow.vue'),folder=await read('features/folders/FoldersView.vue'),dialog=await read('features/library/components/ArtistAliasDialog.vue'),artist=await read('features/library/ArtistDetailView.vue')
- assert.match(folder,/<FolderFileRow v-for="f in group.rows"[^>]*:f="f"[^>]*@open="click\(f,group.rootId\)" @menu="rowMenu\(\$event,f,group.rootId\)"/)
+ assert.match(folder,/<FolderFileRow v-for="f in group.rows"[^>]*:f="f"[^>]*@open="click\(f,group.library_id\)" @menu="rowMenu\(\$event,f,group.library_id\)"/)
  assert.match(row,/data-context-hold @contextmenu.prevent="emit\('menu',\$event\)"/);assert.match(row,/@click="emit\('open'\)"/);assert.match(row,/:disabled="!f.directory&&!f.track"/)
  assert.match(artist,/<ArtistAliasDialog v-if="artist" :artist="artist" :state="aliasState" :scanning="!!l.scan\?\.running"/)
  assert.match(dialog,/const \{[^}]*aliasOpen[^}]*saveAliases[^}]*\}=props.state/);assert.match(dialog,/<UiDialog v-model="aliasOpen"/);assert.match(dialog,/v-model:choices="aliasChoices"/);assert.match(dialog,/:disabled="aliasBusy\|\|scanning" @click="saveAliases"/)

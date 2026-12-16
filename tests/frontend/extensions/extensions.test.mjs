@@ -112,11 +112,11 @@ test('album and folder menus forward the selected scope to the common host',asyn
   assert.deepEqual(opened,[[action,{albumId:'album-B',name:'Selected Album'}]])
   const folderText=await readFeatureSource('features/folders/FoldersView.vue')
   const folderFn=folderText.slice(folderText.indexOf('function closeMenu()'),folderText.indexOf('async function openMenu('))
-  const folderAction=registeredActions(['audio_integrity'],'folder.actions')[0],menu=ref({root:'R',path:'sub/disc',name:'disc'})
+  const folderAction=registeredActions(['audio_integrity'],'folder.actions')[0],menu=ref({library_id:'R',path:'sub/disc',name:'disc'})
   const {extensionAction}=new Function('menu','extensions',folderFn+'return {extensionAction}')(menu,deps.extensions)
   extensionAction(folderAction);assert.equal(menu.value,null)
-  assert.deepEqual(opened.at(-1),[folderAction,{rootId:'R',path:'sub/disc',name:'disc'}])
-  menu.value={root:'R',path:'sub/song.flac',track:{id:'T'}};extensionAction(folderAction);assert.equal(opened.length,2)
+  assert.deepEqual(opened.at(-1),[folderAction,{library_id:'R',path:'sub/disc',name:'disc'}])
+  menu.value={library_id:'R',path:'sub/song.flac',track:{id:'T'}};extensionAction(folderAction);assert.equal(opened.length,2)
   assert.match(folderText,/<template v-if="!menu.track"><button v-for="a in folderExtensionActions\.filter/)
 })
 
@@ -124,14 +124,14 @@ async function integrityFixture(extensionId='audio_integrity'){
   const text=await src('shared/ScanReport.vue'),source=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let dispose;const calls=[],timers=[]
   const watchers=new Map(),observedRef=value=>({get value(){return value},set value(next){value=next;watchers.get(this)?.()}})
-  const deps={Mount,ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{rootId:'R',path:'sub',name:'Folder'},extensionId,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},setTimeout:(fn,ms)=>{assert.equal(ms,900);timers.push(fn);return timers.length},clearTimeout:()=>{},dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
+  const deps={Mount,ref:observedRef,watch:(r,fn)=>watchers.set(r,fn),computed:fn=>({get value(){return fn()}}),onBeforeUnmount:f=>dispose=f,defineProps:()=>({context:{library_id:'R',path:'sub',name:'Folder'},extensionId,labels:{no_md5:'无 MD5'}}),ShieldCheck:{},AlertTriangle:{},CheckCircle2:{},Clock:{},FileAudio:{},StopCircle:{},Search:{},setTimeout:(fn,ms)=>{assert.equal(ms,900);timers.push(fn);return timers.length},clearTimeout:()=>{},dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {report,error,start,stop,refresh,changeFilter,goPage,currentPage,pageCount,running,percent,keyword,filtering}')(...Object.values(deps))
   return {state,calls,timers,dispose:()=>dispose()}
 }
 
 test('integrity report starts once, pages results, and cancels on close',async()=>{
   const {state,calls,dispose}=await integrityFixture()
-  const first=state.start();await state.start();assert.equal(calls.length,1);assert.equal(calls[0].action,'scan.start');assert.deepEqual(calls[0].params,{rootId:'R',path:'sub',name:'Folder'})
+  const first=state.start();await state.start();assert.equal(calls.length,1);assert.equal(calls[0].action,'scan.start');assert.deepEqual(calls[0].params,{library_id:'R',path:'sub',name:'Folder'})
   calls[0].resolve({id:'job',state:'running',processed:0,total:130});await flush()
   assert.equal(calls[1].action,'scan.report');assert.deepEqual(calls[1].params,{scanId:'job',filter:'problems',offset:0,q:''})
   calls[1].resolve({id:'job',state:'running',processed:64,total:130,result_total:64});await first
@@ -272,18 +272,18 @@ test('page host denies unregistered and offline pages without importing them',as
   setOnline(true);status.value='error';await change();assert.equal(loads.length,0)
 })
 
-test('context-free demo reads configured roots and only their first-level directories; aborts on exit',async()=>{
+test('context-free demo reads configured libraries and only their first-level directories; aborts on exit',async()=>{
   const source=(await src('demo/DemoLibraryPage.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   let mount,dispose;const calls=[]
   const deps={ID:demoID,Mount,ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,dispatch:(extension,action,params,signal)=>{const d=deferred();calls.push({...d,extension,action,params,signal});return d.promise}}
-  const state=new Function(...Object.keys(deps),source+'\nreturn {roots,loading,error,load}')(...Object.values(deps))
+  const state=new Function(...Object.keys(deps),source+'\nreturn {libraries,loading,error,load}')(...Object.values(deps))
   const first=mount();assert.equal(calls[0].action,'library.list')
   calls[0].resolve([{id:'R / A',name:'Online',online:true},{id:'off',name:'Offline',online:false},{id:'broken',name:'Error',online:true}]);await flush()
-  assert.equal(calls[1].action,'library.folders');assert.deepEqual(calls[1].params,{rootId:'R / A'})
+  assert.equal(calls[1].action,'library.folders');assert.deepEqual(calls[1].params,{library_id:'R / A'})
   calls[1].resolve([{name:'一级',rel:'一级',directory:true}]);await flush()
-  assert.deepEqual(calls[2].params,{rootId:'broken'});calls[2].reject(new Error('offline now'));await first
-  assert.deepEqual(state.roots.value.map(r=>[r.name,r.children.map(x=>x.name),r.error]),[['Online',['一级'],''],['Offline',[],''],['Error',[],'offline now']]);assert.equal(state.loading.value,false)
-  const second=state.load();dispose();assert.equal(calls[3].signal.aborted,true);calls[3].resolve([{id:'late',online:true}]);await second;assert.equal(calls.length,4);assert.deepEqual(state.roots.value,[])
+  assert.deepEqual(calls[2].params,{library_id:'broken'});calls[2].reject(new Error('offline now'));await first
+  assert.deepEqual(state.libraries.value.map(r=>[r.name,r.children.map(x=>x.name),r.error]),[['Online',['一级'],''],['Offline',[],''],['Error',[],'offline now']]);assert.equal(state.loading.value,false)
+  const second=state.load();dispose();assert.equal(calls[3].signal.aborted,true);calls[3].resolve([{id:'late',online:true}]);await second;assert.equal(calls.length,4);assert.deepEqual(state.libraries.value,[])
   const third=state.load();calls[4].reject(new Error('stats failed'));await third;assert.equal(state.error.value,'stats failed')
 })
 
@@ -477,7 +477,7 @@ test('FLAC Manager contributes only declared scopes, preserves route and disappe
   const [page]=registeredPages([id]);assert.equal(page.path,'/flac-manager');assert.equal(page.layout,'full');assert.equal(pageContext(page,{scope:'track'}),null)
   assert.deepEqual(pageContext(page,a.pageContext(context)),{scope:'track',id:'T'})
   const [folder]=registeredActions([id],Mount.FOLDER_ACTIONS)
-  assert.deepEqual(pageContext(page,folder.pageContext({rootId:'R',path:''})),{scope:'folder',root:'R',folder:''})
+  assert.deepEqual(pageContext(page,folder.pageContext({library_id:'R',path:''})),{scope:'folder',library_id:'R',folder:''})
   assert.equal(explicitPageRoutes().find(p=>p.path===page.path).meta.extensionPage,true)
   const {host,calls,navigated,access}=await hostFixture();access(true);calls[0].resolve([id,'mora_tag_validator']);await flush()
   await host.open(a,context);assert.deepEqual(navigated,[{path:'/flac-manager',query:{scope:'track',id:'T'}}])

@@ -17,17 +17,18 @@ function engine(){return playback??=createBrowserPlayback({getSource:()=>source}
 function newListening(track,id,saved){source?.listening?.select(track,id,saved)}
 function notice(message){useLibrary().notify(message);return false}
 function validQueueItem(store,i,id){return Number.isInteger(i)&&!!store.queue[i]&&(id===undefined||store.queue[i].id===id)}
+function admitted(store,t){return t&&t.available!==0&&(store.enabledLibraries===null||store.enabledLibraries.includes(t.library_id))}
 function saveQueue(store){clearTimeout(checkpointTimer);checkpointTimer=null;if(persistenceActive)persistence.saveQueue(store,source?.listening?.snapshot())}
 
 export const useBrowserPlayer=defineStore('browser-player',{
- state:()=>({...queueState(),playing:false,position:0,duration:0,volume:1,fadeEnabled:false,error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,browser:{ready:0,paused:true,ended:false,started:false,waiting:false,playError:false}}),
+ state:()=>({...queueState(),enabledLibraries:null,playing:false,position:0,duration:0,volume:1,fadeEnabled:false,error:'',loading:false,qualityOverride:savedQuality(),streamSettings:{...defaultStreaming},capabilities:{ffmpeg:null,ffprobe:null},resource:null,preparation:'',resourceError:null,browser:{ready:0,paused:true,ended:false,started:false,waiting:false,playError:false}}),
  getters:{current:currentTrack,upNextIndices,upNext:upNextTracks,queuePosition,queueView,qualityId:s=>source?source.qualityId(s):networkQuality(s)},
  actions:{
  init(){
    if(this._initialized)return
    this._initialized=true
    source=engine().createSource(createPlaybackSource,this)
-   persistence=playbackPersistence(browserStorage(),source.persistenceSuffix||'')
+   persistence=playbackPersistence(browserStorage(),source.persistenceSuffix||'',{requiresLibrary:source.requiresLibrary})
    const store=this
    const listen=(target,name,fn)=>{
      target?.addEventListener?.(name,fn)
@@ -52,22 +53,26 @@ export const useBrowserPlayer=defineStore('browser-player',{
    let rebuilt=false
    if(saved){
      if(availableTracks)retainAvailableQueue(saved,availableTracks)
-     rebuilt=restoreQueue(this,saved,!!source.randomTracks)
+     const retained=this.enabledLibraries===null?saved.queue:saved.queue.filter(t=>admitted(this,t))
+     const pruned=retained.length!==saved.queue.length
+     if(pruned){retainAvailableQueue(saved,retained);if(!saved.queue.length)clearRollingQueue(saved)}
+     rebuilt=restoreQueue(this,saved,!!source.randomTracks)||pruned
      this.position=saved.position;this.duration=this.current?.duration||0
      this.playing=false;this.loading=false;playback.restorePaused();this.resource=null;if(saved.listening?.trackId===this.current?.id&&saved.listening)newListening(this.current,saved.listening.id,saved.listening);this.media()
    }
    persistenceActive=true;source?.listening?.activate();if(saved&&(availableTracks||rebuilt))saveQueue(this)
  },
  clearSession(){persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null;persistence.clear();this.reset();source?.listening?.deactivate()},
- playTrack(items,i=0){const t=items[i];if(!t||t.available===0)return notice('曲目不可用');if(this.current?.id===t.id){this.toggle();return}return this.playList(items,i)},
+ playTrack(items,i=0){const t=items[i];if(!admitted(this,t))return notice('曲目不可用');if(this.current?.id===t.id){this.toggle();return}return this.playList(items,i)},
  playQueueItem(i,id){if(!validQueueItem(this,i,id))return notice('队列已变化，请重试');if(i===this.index){this.toggle();return}const track=this.queue[i];return this.manualSwitch(()=>this.queue[i]===track?this.select(i,false,true):notice('队列已变化，请重试'))},
  // Fixed queues (including small random selections) retain their finite repeat semantics.
  playList(items,i=0,shuffle=this.shuffle){
-   if(!items.some(t=>t.available!==0)){this.error=source.emptyMessage;return}
-   return this.manualSwitch(()=>{this.clearRandomSource();this.replaceQueue(items,i,shuffle)})
+   if(!items.some(t=>admitted(this,t))){this.error=source.emptyMessage;return}
+   return this.manualSwitch(()=>{if(!items.some(t=>admitted(this,t))){this.error=source.emptyMessage;return}this.clearRandomSource();this.replaceQueue(items,i,shuffle)})
  },
  replaceQueue(items,i,shuffle){
-   const first=replaceQueue(this,items,i,shuffle)
+   // Preserve the selected occurrence and existing unavailable-track index mapping.
+   const first=replaceQueue(this,items,i,shuffle,t=>admitted(this,t))
    if(first===null){this.error=source.emptyMessage;return}
    this.select(first,true,true)
  },
@@ -78,10 +83,11 @@ export const useBrowserPlayer=defineStore('browser-player',{
    const provider=source;invalidateRandom();const request=randomGeneration
    const result=await provider.randomTracks(selection,[],[],RANDOM_BATCH)
    if(request!==randomGeneration||source!==provider||!isCurrent())return
-   if(!result.items.length){this.error=provider.emptyMessage;return}
+   const items=result.items.filter(t=>admitted(this,t))
+   if(!items.length){this.error=provider.emptyMessage;return}
    this.clearRandomSource()
-   if(result.total>result.items.length){this.rollingSelection={...selection};this.rollingTotal=result.total}
-   this.replaceQueue(result.items,null,true)
+   if(result.total>items.length){this.rollingSelection={...selection};this.rollingTotal=result.total}
+   this.replaceQueue(items,null,true)
  },
  refillRandom(){
    if(!this.rollingSelection||!source?.randomTracks||this.upNextIndices.length>RANDOM_LOW)return Promise.resolve(false)
@@ -90,7 +96,7 @@ export const useBrowserPlayer=defineStore('browser-player',{
    const active=()=>request===randomGeneration&&source===provider&&!!this.rollingSelection
    const promise=Promise.resolve().then(()=>active()?provider.randomTracks(selection,exclude,recent,limit):null).then(result=>{
      if(!result||!active())return false
-     const {added,changed}=acceptRollingTracks(this,result,recent)
+     const {added,changed}=acceptRollingTracks(this,{...result,items:result.items.filter(t=>admitted(this,t))},recent)
      if(added||changed)saveQueue(this)
      if(added)this.schedulePrefetch()
      return added>0
@@ -115,7 +121,7 @@ export const useBrowserPlayer=defineStore('browser-player',{
  disposeMode(){
    if(!this._initialized)return;this.leaveMode()
    persistenceActive=false;clearTimeout(checkpointTimer);checkpointTimer=null
-   source?.dispose?.();source=null;playback.unmount()
+   source?.dispose?.();source=null;this.enabledLibraries=null;playback.unmount()
    for(const cleanup of modeCleanup)cleanup?.();modeCleanup=[];this._initialized=false
  },
  // Save the active mode's queue, stop the media resource and invalidate pending reads before navigation.
@@ -133,7 +139,7 @@ export const useBrowserPlayer=defineStore('browser-player',{
    this.clearRandomSource();toggleQueueShuffle(this);this.schedulePrefetch();saveQueue(this)
  },
  setVolume(v){this.volume=Math.max(0,Math.min(1,Number(v)));try{playback.setVolume(this.volume);localStorage.setItem('resonance.volume',String(this.volume))}catch{}},
- add(items,next=false){if(!addQueueEntries(this,items,next))return notice('没有可加入队列的曲目');this.schedulePrefetch();saveQueue(this)},
+ add(items,next=false){if(!addQueueEntries(this,items.filter(t=>admitted(this,t)),next))return notice('没有可加入队列的曲目');this.schedulePrefetch();saveQueue(this)},
  next(ended=false,transition=true){
    if(!ended&&transition){if(!this.rollingSelection&&nextQueueIndex(this)<0){useLibrary().notify('没有下一首曲目');return false}return this.manualSwitch(()=>this.next(false,false))}
    const n=nextQueueIndex(this)
@@ -144,7 +150,7 @@ export const useBrowserPlayer=defineStore('browser-player',{
      if(ended){playback.finishEnded();this.media()}
      return this.refillRandom().then(()=>{
        if(request!==randomGeneration||playGeneration!==playback.generation||this.index!==at)return
-       const next=this.shuffleCandidate();if(next>=0)ended?this.select(next,false,false):this.manualSwitch(()=>this.select(next,false,true))
+       const next=this.shuffleCandidate();if(next>=0)ended?this.select(next,false,false):this.manualSwitch(()=>request===randomGeneration?this.select(next,false,true):false)
        else {playback.cancelFade();if(ended){newListening(null);checkpoint(this)}this.error='暂无可补充的曲目，请重试下一首。'}
      })
    }
@@ -152,6 +158,21 @@ export const useBrowserPlayer=defineStore('browser-player',{
  },
  prev(transition=true){if(this.position>3){this.seek(0);return}const i=previousQueueIndex(this);if(i<0&&this.position<=0)return notice('已经是第一首');if(transition)return this.manualSwitch(()=>this.prev(false));if(i>=0)this.select(i);else this.seek(0)},
  cycleRepeat(){cycleQueueRepeat(this);this.schedulePrefetch();checkpoint(this)},
+ retainEnabledLibraries(libraries){
+   if(source?.requiresLibrary===false)return
+   const enabled=new Set(libraries),previous=this.enabledLibraries
+   const changed=previous===null||previous.length!==enabled.size||previous.some(id=>!enabled.has(id))
+   if(changed)this.enabledLibraries=[...enabled]
+   const indices=this.queue.map((t,i)=>!enabled.has(t.library_id)?i:-1).filter(i=>i>=0)
+   if(changed||indices.length)invalidateRandom()
+   if(!indices.length)return
+   for(const i of indices.reverse()){
+     remapQueueRemoval(this,i)
+     if(i===this.index){playback.clearResource();removeQueueEntry(this,i);this.position=0;this.duration=0}else removeQueueEntry(this,i)
+   }
+   if(!this.queue.length)this.clearRandomSource()
+   this.shuffleNext=[];this.media();saveQueue(this);this.schedulePrefetch()
+ },
  remove(i,id){
    if(!validQueueItem(this,i,id))return notice('队列已变化，请重试')
    rememberRandom(this,this.queue[i].id)

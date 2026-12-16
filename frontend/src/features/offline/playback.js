@@ -5,7 +5,7 @@ import {clearTemporary} from './storage'
 
 export function createLocalPlayback(){
   return {
-    persistenceSuffix:'.offline',
+    persistenceSuffix:'.offline',requiresLibrary:false,
     qualityId:state=>state.resource?.quality||state.current?.download_quality||'original',
     emptyMessage:'没有可播放的本地曲目',
     preparation:()=>'',

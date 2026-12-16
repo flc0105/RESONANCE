@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert dispatch('task.list') == []
     dispatch('settings.save', {'app_id':'798273057', 'token':'fixture-token', 'app_secret':'fixture-secret'})
     assert dispatch('settings.get')['has_token']
-    assert lib.settings.roots() == []
+    assert lib.settings.enabled_libraries() == []
     state.set_enabled('qobuz', False)
     state.set_enabled('qobuz', True)
     assert dispatch('settings.get')['has_secret']
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
             raise AssertionError(action)
     assert blocker.attempts == ['requests'] * 3, blocker.attempts
     assert dispatch('task.list') == []
-    assert state.dispatch('demo','library.list',{}) == lib.settings.roots()
+    assert state.dispatch('demo','library.list',{}) == lib.settings.enabled_libraries()
     state.set_enabled('qobuz',False)
     state.set_enabled('demo',False)
 """
@@ -221,8 +221,8 @@ class WorkflowTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);base=Path(self.temp.name)
         self.music=base/'music';self.music.mkdir();(self.music/'Japanese').mkdir()
         self.lib=Library(base/'data',base/'data/config.json')
-        self.lib.settings.set_config({'roots':[{'name':'Music','path':str(self.music)}],'lyrics':{}})
-        self.root_id=self.lib.settings.roots()[0]['id'];self.source=base/'source.flac'
+        self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{}})
+        self.root_id=self.lib.settings.enabled_libraries()[0]['id'];self.source=base/'source.flac'
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=0.15:sample_rate=44100','-c:a','flac',str(self.source)],check=True)
         f=FLAC(self.source);f.tags.vendor='reference libFLAC 1.3.1 20141125';f['TITLE']='Original';f.save()
         self.original=self.source.read_bytes();self.album=fixture_album();self.raw=json.dumps(self.album,ensure_ascii=False).encode()
@@ -256,7 +256,7 @@ class WorkflowTests(unittest.TestCase):
         return self.service.start(dict(previewId=preview['previewId'],trackIds=list(ids),formatId=27))['id']
 
     def plan(self,job,cleanup,folder=None):
-        return dict(taskId=job['id'],rootId=self.root_id,rel='Japanese',folder=folder or job['folder'],
+        return dict(taskId=job['id'],library_id=self.root_id,rel='Japanese',folder=folder or job['folder'],
                     names={t['id']:t['filename'] for t in job['tracks']},cleanup=cleanup)
 
     def test_two_phases_real_flac_tags_and_preserve_originals(self):

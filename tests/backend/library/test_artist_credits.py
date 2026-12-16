@@ -9,13 +9,13 @@ class ArtistCreditsTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         base=Path(tmp.name);music=base/'music';music.mkdir()
         self.lib=Library(base/'data',base/'config.json')
-        self.lib.settings.set_config({'roots':[{'path':str(music)}], 'artist_rules':{'separators':['、',' & '], 'protected_names':['MYTH & ROID'], 'aliases':{'Jay Chou':'周杰伦'}}})
-        self.root=self.lib.settings.roots()[0]['id']
+        self.lib.settings.set_config({'libraries':[{'path':str(music)}], 'artist_rules':{'separators':['、',' & '], 'protected_names':['MYTH & ROID'], 'aliases':{'Jay Chou':'周杰伦'}}})
+        self.root=self.lib.settings.enabled_libraries()[0]['id']
 
     def add(self,tid,artists,primary=None,available=1):
         tags=[['ARTIST',v] for v in artists]+[['ALBUMARTIST',v] for v in (primary or [])]
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(artists),albumartist=primary[0] if primary else ' / '.join(artists),tags=json.dumps(tags),album_id=tid,album=tid,title=tid,available=available))
+            self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=tid+'.flac',artist=' / '.join(artists),albumartist=primary[0] if primary else ' / '.join(artists),tags=json.dumps(tags),album_id=tid,album=tid,title=tid,available=available))
 
     def test_visible_credits_and_existing_routes(self):
         self.add('one',['Jay Chou、 Aimer','MYTH & ROID','A / B'],['Aimer & MYTH & ROID','Hidden'])

@@ -25,9 +25,14 @@ export function restoreQueue(s,saved,allowRolling){
  if(s.shuffle&&validShuffleState(saved.shuffleOrder,saved.shuffleCursor,s.queue.length,s.index)){s.shuffleOrder=saved.shuffleOrder;s.shuffleCursor=saved.shuffleCursor;s.shuffleNext=[];return false}
  resetShuffle(s,s.index);return s.shuffle
 }
-export function replaceQueue(s,items,i,shuffle){
- const list=items.filter(t=>t.available!==0);if(!list.length)return null
- const first=i===null&&shuffle?-1:items[i]?.available!==0&&items[i]?items.slice(0,i).filter(t=>t.available!==0).length:0
+export function replaceQueue(s,items,i,shuffle,accept=t=>t.available!==0){
+ const list=[];let first=i===null&&shuffle?-1:0
+ for(const [index,t] of items.entries()){
+   if(!accept(t))continue
+   if(index===i)first=list.length
+   list.push(t)
+ }
+ if(!list.length)return null
  s.queue=list;s.shuffle=shuffle;resetShuffle(s,first)
  return first<0?s.shuffleOrder[0]:first
 }

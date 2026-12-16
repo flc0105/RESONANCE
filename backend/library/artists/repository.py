@@ -1,4 +1,5 @@
 """Artist identity, membership and detail persistence on caller-owned connections."""
+from backend.library.visibility import enabled_library
 from backend.library.artists.rules import parse_artist_id
 from backend.library.tracks.repository import RELATED_COUNT
 from backend.library.albums.repository import artist_album_ids
@@ -13,7 +14,7 @@ def _track_membership(composer):
 
 
 def count_tracks(c,identity,composer):
-    return c.execute('SELECT count(*) FROM tracks WHERE '+_track_membership(composer),(identity,)).fetchone()[0]
+    return c.execute(f'SELECT count(*) FROM tracks WHERE {enabled_library()} AND '+_track_membership(composer),(identity,)).fetchone()[0]
 
 
 def _favorite_membership(composer):
@@ -21,15 +22,25 @@ def _favorite_membership(composer):
 
 
 def count_favorites(c,identity,composer):
-    return c.execute('SELECT count(*) FROM tracks WHERE '+_favorite_membership(composer),(identity,)).fetchone()[0]
+    return c.execute(f'SELECT count(*) FROM tracks WHERE {enabled_library()} AND '+_favorite_membership(composer),(identity,)).fetchone()[0]
 
 
 def favorites(c,identity,composer):
-    return c.execute('SELECT tracks.*, '+RELATED_COUNT+' FROM tracks WHERE '+_favorite_membership(composer)+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
+    return c.execute('SELECT tracks.*, '+RELATED_COUNT+f' FROM tracks WHERE {enabled_library()} AND '+_favorite_membership(composer)+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
 
 
 def get_identity(c,identity):
     return c.execute('SELECT * FROM artists WHERE id=?', (identity,)).fetchone()
+
+
+def hidden_by_library(c, identity):
+    return bool(c.execute(f"""WITH members AS (
+        SELECT track_id FROM track_artists WHERE artist_id=? UNION
+        SELECT track_id FROM primary_track_artists WHERE artist_id=? UNION
+        SELECT track_id FROM track_composers WHERE artist_id=?
+    ) SELECT EXISTS(SELECT 1 FROM members m JOIN tracks t ON t.id=m.track_id)
+      AND NOT EXISTS(SELECT 1 FROM members m JOIN tracks t ON t.id=m.track_id
+        WHERE {enabled_library("t")})""", (identity,identity,identity)).fetchone()[0])
 
 
 def identity_by_name(c,name):
@@ -50,8 +61,8 @@ def identity_map(c):
     return c.execute('SELECT name,id FROM artists')
 
 def count(c):
-    return c.execute('''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
-        JOIN tracks t ON t.id=m.track_id WHERE t.available=1''').fetchone()[0]
+    return c.execute(f'''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
+        JOIN tracks AS t ON {enabled_library("t")} AND t.id=m.track_id WHERE t.available=1''').fetchone()[0]
 
 def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identities=None):
     if scope not in ('primary', 'all', 'composer'):
@@ -80,18 +91,18 @@ def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identiti
             count(DISTINCT t.album_id) AS album_count,max(t.cover) AS cover,
             sum(coalesce(plays.n,0)) AS total_plays
         FROM artists a JOIN members m ON m.artist_id=a.id
-        JOIN tracks t ON t.id=m.track_id LEFT JOIN plays ON plays.track_id=t.id
+        JOIN tracks AS t ON {enabled_library("t")} AND t.id=m.track_id LEFT JOIN plays ON plays.track_id=t.id
         WHERE t.available=1{pinned_filter}
         GROUP BY a.id ORDER BY pinned DESC,{sort_order}a.name COLLATE NOCASE,a.name,a.id''',args)]
 
 def merge_identity(c, row):
     result = dict(row)
     aid = row['id']
-    result['tracks'] = c.execute('''SELECT count(DISTINCT m.track_id) FROM (
+    result['tracks'] = c.execute(f'''SELECT count(DISTINCT m.track_id) FROM (
         SELECT track_id FROM track_artists WHERE artist_id=? UNION
         SELECT track_id FROM primary_track_artists WHERE artist_id=? UNION
         SELECT track_id FROM track_composers WHERE artist_id=?) m JOIN tracks t ON t.id=m.track_id
-        WHERE t.available=1''', (aid, aid, aid)).fetchone()[0]
+        WHERE t.available=1 AND {enabled_library("t")}''', (aid, aid, aid)).fetchone()[0]
     result['composer_pinned'] = bool(c.execute('SELECT 1 FROM composer_pins WHERE artist_id=?', (aid,)).fetchone())
     presentation = presentation_row(c, aid)
     result['presentation'] = dict(presentation) if presentation else None
@@ -100,12 +111,12 @@ def merge_identity(c, row):
 def credit_members(c, table, batch):
     placeholders = ','.join('?' for _ in batch)
     return c.execute(f"""SELECT m.track_id,a.name,a.id FROM {table} m
-        JOIN artists a ON a.id=m.artist_id JOIN tracks t ON t.id=m.track_id
+        JOIN artists a ON a.id=m.artist_id JOIN tracks AS t ON {enabled_library("t")} AND t.id=m.track_id
         WHERE m.track_id IN ({placeholders}) AND (t.available=1 OR EXISTS (
-          SELECT 1 FROM track_artists x JOIN tracks live ON live.id=x.track_id
+          SELECT 1 FROM track_artists x JOIN tracks AS live ON {enabled_library("live")} AND live.id=x.track_id
           WHERE x.artist_id=a.id AND live.available=1
           UNION ALL
-          SELECT 1 FROM primary_track_artists x JOIN tracks live ON live.id=x.track_id
+          SELECT 1 FROM primary_track_artists x JOIN tracks AS live ON {enabled_library("live")} AND live.id=x.track_id
           WHERE x.artist_id=a.id AND live.available=1))""", list(batch))
 
 
@@ -157,8 +168,8 @@ def artwork_keys(c):
 
 
 def track_artwork(c, track_id):
-    return c.execute("""SELECT a.artwork_key FROM track_artists m
-        JOIN artists a ON a.id=m.artist_id
+    return c.execute(f"""SELECT a.artwork_key FROM track_artists m
+        JOIN artists a ON a.id=m.artist_id JOIN tracks AS t ON {enabled_library("t")} AND t.id=m.track_id
         WHERE m.track_id=? AND a.artwork_key IS NOT NULL
         ORDER BY a.id""", (track_id,)).fetchall()
 

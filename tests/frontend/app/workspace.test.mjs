@@ -9,6 +9,12 @@ const src=fileURLToPath(new URL('../../../frontend/src/',import.meta.url))
 const code=async name=>(await readFile(join(src,name),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
 const instantiate=(text,args,result)=>new Function(...Object.keys(args),text+'\nreturn '+result)(...Object.values(args))
 const tick=()=>new Promise(r=>setTimeout(r,0))
+// Model synchronous observation of the public snapshot in framework-free session tests.
+function observeSnapshot(store){
+ let value=store.enabledLibraryIds;const observers=new Set()
+ Object.defineProperty(store,'enabledLibraryIds',{get:()=>value,set:next=>{if(next===value)return;value=next;for(const notify of observers)notify(next)}})
+ return (get,notify,options)=>{assert.equal(options.flush,'sync');assert.equal(get(),value);observers.add(notify);return ()=>observers.delete(notify)}
+}
 
 test('online session works on its own; local session restores downloads without API, timers or online observers',async()=>{
  const onlineText=await code('app/session/app-session.js'),localText=await code('features/offline/app-session.js')
@@ -17,9 +23,9 @@ test('online session works on its own; local session restores downloads without 
   class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(name,fn){this.handlers.set(name,fn)}emit(name,data){this.handlers.get(name)?.({data:JSON.stringify(data)})}close(){this.closed=true}}
   const window={addEventListener:(n,fn)=>listeners.set(n,fn),removeEventListener:(n,fn)=>{if(listeners.get(n)===fn)listeners.delete(n)}}
   const record=(n,...args)=>calls.push([n,...args]),p={init(){},sessionEvents(){return {}},transportConnected(){},transportDisconnected(){},restoreSession:items=>record('restore',items),clearSession:()=>record('clear'),disposeMode:()=>record('dispose')}
-  const l={refresh:async()=>record('refresh'),fail:e=>record('error',e.message),notify:t=>record('notify',t)}
+  const l={invalidateRefresh(){},resetLibrarySnapshot(){},refresh:async()=>record('refresh'),fail:e=>record('error',e.message),notify:t=>record('notify',t)}
   const api=async(path)=>{record('api',path);return {authenticated:true,must_change_password:false}}
-  const core=instantiate(onlineText,{ref:v=>({value:v}),onMounted:fn=>mounted.push(fn),onUnmounted:fn=>unmounted.push(fn),api,clearFolder:()=>record('folder'),libraryPositions:{clear:()=>record('positions')},window,EventSource,setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{}},'{useAppSession,createOnlineSession}')
+  const core=instantiate(onlineText,{watch:()=>()=>{},ref:v=>({value:v}),onMounted:fn=>mounted.push(fn),onUnmounted:fn=>unmounted.push(fn),api,clearFolder:()=>record('folder'),libraryPositions:{clear:()=>record('positions')},window,EventSource,setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{}},'{useAppSession,createOnlineSession}')
   const args={...core,isOffline:()=>mode,eligible:()=>eligible,access:v=>{eligible=v;record('access',v)},enterOffline:async()=>record('enterOffline'),enterOnline:async()=>record('enterOnline'),localTracks:async()=>[{id:'saved'}],useDownloads:()=>({reset:()=>record('resetDownloads'),busy:()=>busy}),window}
   const feature=enabled?instantiate(localText,args,'useOfflineAppSession'):core.useAppSession
   const session=feature({p,l,storage:{},onKey:()=>{}});mounted.forEach(fn=>fn())
@@ -33,8 +39,8 @@ test('online session works on its own; local session restores downloads without 
 test('SSE snapshots restore active scans, completion refreshes, and reconnect does not poll',async()=>{
  const text=await code('app/session/app-session.js'),sources=[],timers=[],calls=[]
  class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(n,fn){this.handlers.set(n,fn)}emit(n,v){this.handlers.get(n)?.({data:JSON.stringify(v)})}close(){this.closed=true}}
- const create=instantiate(text,{EventSource,api:async(path)=>{calls.push(path);return {authenticated:true}},setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},window:{addEventListener(){},removeEventListener(){}}},'createOnlineSession')
- const lifecycle=new AbortController(),l={scan:{running:false},refresh:async()=>calls.push('refresh'),notify:s=>calls.push(s),fail:e=>assert.fail(e.message)},ctx={p:{init(){},sessionEvents(){return {}},transportConnected(){calls.push("sse.open")},transportDisconnected(){calls.push("sse.error")},restoreSession(){}},l,auth:{value:false},mustChange:{value:false},signal:lifecycle.signal,expire(){session.expire()},onKey(){},clearLibrarySession(){}}
+ const create=instantiate(text,{watch:()=>()=>{},EventSource,api:async(path)=>{calls.push(path);return {authenticated:true}},setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},window:{addEventListener(){},removeEventListener(){}}},'createOnlineSession')
+ const lifecycle=new AbortController(),l={invalidateRefresh(){},resetLibrarySnapshot(){},scan:{running:false},refresh:async()=>calls.push('refresh'),notify:s=>calls.push(s),fail:e=>assert.fail(e.message)},ctx={p:{init(){},sessionEvents(){return {}},transportConnected(){calls.push("sse.open")},transportDisconnected(){calls.push("sse.error")},restoreSession(){}},l,auth:{value:false},mustChange:{value:false},signal:lifecycle.signal,expire(){session.expire()},onKey(){},clearLibrarySession(){}}
  const session=create(ctx);await session.accept({authenticated:true});assert.equal(sources.length,1);assert.equal(timers.length,0)
  const first=sources[0];first.onopen();assert.equal(calls.at(-1),'sse.open');first.emit('snapshot',{'scan.state':{running:true,processed:12}});await tick();assert.deepEqual(l.scan,{running:true,processed:12});assert.equal(calls.filter(x=>x==='refresh').length,2)
  first.emit('scan.state',{running:false,processed:30});first.emit('library.changed',{running:false,processed:30});await tick();assert.equal(l.scan.running,false);assert.equal(calls.filter(x=>x==='refresh').length,3);assert.equal(calls.filter(x=>typeof x==='string'&&!x.startsWith('/')&&x!=='refresh'&&!x.startsWith('sse.')).length,1);assert.equal(timers.length,0)
@@ -45,6 +51,37 @@ test('SSE snapshots restore active scans, completion refreshes, and reconnect do
  second.onerror();assert.equal(timers[1].delay,1000);session.dispose();await timers[1].fn();assert.equal(sources.length,2);assert.equal(second.closed,true)
 })
 
+test('one library snapshot state rejects superseded SSE, settings and parallel refresh results',async()=>{
+ const requests=[],writes=[],sources=[],applied=[],queue=['A','B']
+ const api=(path,method,data)=>path==='/settings'?new Promise((resolve,reject)=>writes.push({resolve,reject,method,data})):path==='/stats'?new Promise((resolve,reject)=>requests.push({resolve,reject})):Promise.resolve(path==='/playlists'?[]:{favorites:[],album_favorites:[],counts:{}})
+ const definition=instantiate(await code('features/library/library.js'),{defineStore:(name,value)=>value,api},'useLibrary')
+ const l=definition.state();for(const [name,fn] of Object.entries(definition.actions))l[name]=fn
+ l.fail=e=>applied.push(e.message);l.notify=()=>{}
+ class EventSource{constructor(){this.handlers=new Map();sources.push(this)}addEventListener(n,fn){this.handlers.set(n,fn)}emit(n,v){this.handlers.get(n)?.({data:JSON.stringify(v)})}close(){}}
+ const create=instantiate(await code('app/session/app-session.js'),{watch:observeSnapshot(l),EventSource,api,window:{addEventListener(){},removeEventListener(){}},setTimeout,clearTimeout},'createOnlineSession')
+ const p={init(){},sessionEvents(){return {}},restoreSession(){},retainEnabledLibraries(ids){applied.push(ids);for(let i=queue.length-1;i>=0;i--)if(!ids.includes(queue[i]))queue.splice(i,1)}}
+ // Session registration and later refresh can use different receivers for the same store state.
+ const session=create({p,l:new Proxy(l,{}),auth:{value:false},mustChange:{value:false},signal:new AbortController().signal,clearLibrarySession(){}})
+ const stats=ids=>({libraries:ids.map(id=>({id}))})
+ const accepting=session.accept({authenticated:true});requests.shift().resolve(stats(['A','B']));await accepting
+ assert.deepEqual(applied,[['A','B']]);const source=sources[0]
+ source.emit('collection.changed',{});const old=requests.shift()
+ source.emit('collection.changed',{});old.resolve(stats(['A']));await tick()
+ assert.deepEqual(queue,['A','B']);assert.equal(applied.length,1)
+ requests.shift().resolve(stats(['A','B']));await tick();assert.equal(applied.length,2)
+ const stale=l.refresh();const staleRequest=requests.shift();const saving=l.saveLibraries([{id:'A',enabled:true},{id:'B',enabled:true}])
+ const during=l.refresh();requests.shift().resolve(stats(['A']));await during
+ const write=writes.shift();assert.equal(write.method,'PATCH');assert.deepEqual(write.data,{libraries:[{id:'A',enabled:true},{id:'B',enabled:true}]});write.resolve(write.data);await saving;const latest=l.refresh();requests.shift().resolve(stats(['A','B']));await latest
+ staleRequest.resolve(stats(['A']));await stale;assert.deepEqual(queue,['A','B']);assert.equal(applied.length,4)
+ const older=l.refresh();const olderRequest=requests.shift();const newer=l.refresh();requests.shift().resolve(stats(['A','B']));await newer
+ olderRequest.resolve(stats([]));await older;assert.deepEqual(queue,['A','B']);assert.equal(applied.length,5)
+ const failure=l.refresh();requests.shift().reject(Error('network'));await assert.rejects(failure,/network/);assert.deepEqual(queue,['A','B'])
+ const confirmed=l.saveLibraries([{id:'A',enabled:true},{id:'B',enabled:false}]);source.emit('collection.changed',{});const ownEvent=requests.shift();const committed=writes.shift();committed.resolve(committed.data);await confirmed;assert.deepEqual(queue,['A']);assert.deepEqual(applied.at(-1),['A'])
+ const afterSaveFailure=l.refresh();requests.shift().reject(Error('network'));await assert.rejects(afterSaveFailure,/network/);assert.deepEqual(queue,['A']);ownEvent.reject(Error('SSE failed'));await tick();assert.deepEqual(queue,['A'])
+ const empty=l.refresh();requests.shift().resolve(stats([]));await empty;assert.deepEqual(queue,[]);assert.deepEqual(applied.at(-1),[])
+ const pending=l.refresh();const pendingRequest=requests.shift();session.dispose();pendingRequest.resolve(stats(['A']));await pending;assert.deepEqual(applied.at(-1),[])
+})
+
 test('scan command response cannot overwrite newer SSE state',async()=>{
  let resolve;const api=()=>new Promise(r=>resolve=r),store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary')
  const state=store.state(),start=store.actions.start.call(state);state.scan={running:false,processed:9};resolve({running:true,processed:0});await start;assert.deepEqual(state.scan,{running:false,processed:9})
@@ -52,8 +89,8 @@ test('scan command response cannot overwrite newer SSE state',async()=>{
 
 test('scan sends optional scope through one existing command without GET polling',async()=>{
  const calls=[],api=async(...args)=>{calls.push(args);return {running:true}},store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state()
- await store.actions.start.call(state);await store.actions.start.call(state,false,{root:'r'});await store.actions.start.call(state,false,{root:'r',folder:'A/B'});await store.actions.start.call(state,true)
- assert.deepEqual(calls,[['/scan','POST',{force:false}],['/scan','POST',{force:false,root:'r'}],['/scan','POST',{force:false,root:'r',folder:'A/B'}],['/scan','POST',{force:true}]])
+ await store.actions.start.call(state);await store.actions.start.call(state,false,{library_id:'r'});await store.actions.start.call(state,false,{library_id:'r',folder:'A/B'});await store.actions.start.call(state,true)
+ assert.deepEqual(calls,[['/scan','POST',{force:false}],['/scan','POST',{force:false,library_id:'r'}],['/scan','POST',{force:false,library_id:'r',folder:'A/B'}],['/scan','POST',{force:true}]])
 })
 
 test('workspace supplies one common set of views with independent resource sources and optional download UI',async()=>{
@@ -92,8 +129,8 @@ test('physical removal of the feature leaves no dangling frontend imports and de
 
 test('album favorite state is independent, guarded and refreshed from collection API',async()=>{
  const calls=[],errors=[],notices=[];let release,reject=false
- const api=async(path,method,data)=>{calls.push([path,method,data]);if(method==='PUT'){if(reject)throw new Error('write failed');await new Promise(r=>release=r);return {favorite:data.favorite}}if(path==='/collection')return {favorites:['track'],album_favorites:['album'],counts:{}};return []}
- const store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=store.state();state.notify=s=>notices.push(s);state.fail=e=>errors.push(e.message)
+ const api=async(path,method,data)=>{calls.push([path,method,data]);if(method==='PUT'){if(reject)throw new Error('write failed');await new Promise(r=>release=r);return {favorite:data.favorite}}if(path==='/collection')return {favorites:['track'],album_favorites:['album'],counts:{}};if(path==='/stats')return {libraries:[]};return []}
+ const store=instantiate(await code('features/library/library.js'),{defineStore:(name,definition)=>definition,api},'useLibrary'),state=Object.assign(store.state(),store.actions);state.notify=s=>notices.push(s);state.fail=e=>errors.push(e.message)
  await store.actions.refresh.call(state);assert.deepEqual(state.albumFavorites,['album']);assert.deepEqual(state.favorites,['track'])
  const remove=store.actions.toggleAlbumFavorite.call(state,'album');assert.equal(state.albumFavoriteBusy.album,true);await store.actions.toggleAlbumFavorite.call(state,'album');assert.equal(calls.filter(c=>c[1]==='PUT').length,1);release();await remove
  assert.deepEqual(state.albumFavorites,[]);assert.deepEqual(state.favorites,['track']);assert.equal(state.albumFavoriteRevision,1);assert.equal(state.collectionRevision,0);assert.equal(state.albumFavoriteBusy.album,undefined)
@@ -113,3 +150,27 @@ test('successful playlist writes survive failed list refresh and errors have ind
  vm.choose([{id:'b'}]);failWrite=true;await assert.rejects(vm.addTo(1),/write failed/);assert.equal(vm.dialog[0].id,'b');assert.equal(notices.length,1)
  failWrite=false;failRefresh=false;await vm.addTo(1);assert.equal(vm.dialog,null);assert.equal(notices.length,2)
 })
+
+ test('successful stats refresh survives unrelated collection failure',async()=>{
+ const api=async path=>{if(path==='/stats')return {libraries:[{id:'A'}]};if(path==='/collection')throw Error('collection failed');return []}
+ const d=instantiate(await code('features/library/library.js'),{defineStore:(_,d)=>d,api},'useLibrary'),l=d.state();for(const [name,fn] of Object.entries(d.actions))l[name]=fn.bind(l)
+ await assert.rejects(l.refresh(),/collection failed/);assert.deepEqual(l.enabledLibraryIds,['A']);assert.deepEqual(l.stats.libraries,[{id:'A'}])
+ })
+
+ test('library writes serialize locally and cannot cross session boundaries',async()=>{
+ const writes=[],api=(path,method,data)=>new Promise((resolve,reject)=>writes.push({resolve,reject,data}))
+ const d=instantiate(await code('features/library/library.js'),{defineStore:(_,d)=>d,api},'useLibrary'),l=d.state();for(const [name,fn] of Object.entries(d.actions))l[name]=fn.bind(l)
+ const applied=[];observeSnapshot(l)(()=>l.enabledLibraryIds,ids=>{if(ids!==null)applied.push(ids)},{flush:'sync'});const old=l.saveLibraries([{id:'OLD',enabled:true}]);await assert.rejects(l.saveLibraries([]),/current library operation/);l.resetLibrarySnapshot();const current=l.saveLibraries([{id:'A',enabled:true}]);const finish=()=>{const write=writes.shift();write.resolve(write.data)};finish();await old;assert.deepEqual(applied,[]);l.invalidateRefresh();finish();await current;assert.deepEqual(applied,[['A']]);const failed=l.saveLibraries([]);writes.shift().reject(Error('failed'));await assert.rejects(failed,/failed/);assert.deepEqual(applied,[['A']]);const next=l.saveLibraries([{id:'B',enabled:true}]);finish();await next;assert.deepEqual(applied,[['A'],['B']])
+ })
+
+ test('committed settings do not fail when the local playback consumer throws',async()=>{
+ const response={libraries:[{id:'A',enabled:true}],new_library_ids:['A']}
+ const api=async(path)=>path==='/stats'?{libraries:[{id:'A'}]}:path==='/playlists'?[]:path==='/collection'?{favorites:[],album_favorites:[],counts:{}}:response
+ const d=instantiate(await code('features/library/library.js'),{defineStore:(_,d)=>d,api},'useLibrary'),l=d.state();for(const [name,fn] of Object.entries(d.actions))l[name]=fn.bind(l)
+ const errors=[];l.fail=e=>errors.push(e.message)
+ const create=instantiate(await code('app/session/app-session.js'),{watch:observeSnapshot(l),EventSource:class{addEventListener(){}close(){}},api,window:{removeEventListener(){}},setTimeout,clearTimeout},'createOnlineSession')
+ const p={init(){},sessionEvents(){return {}},restoreSession(){},retainEnabledLibraries(){throw Error('playback failure')}}
+ const session=create({p,l,auth:{value:false},mustChange:{value:false},signal:new AbortController().signal,clearLibrarySession(){}})
+ await session.accept({authenticated:true});errors.length=0
+ try{assert.equal(await l.saveLibraries(response.libraries),response);assert.deepEqual(errors,['playback failure']);assert.equal(l.libraryWrite,null)}finally{session.dispose()}
+ })

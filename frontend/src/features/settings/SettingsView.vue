@@ -16,7 +16,7 @@ import {useSettingsPage,settingsVisibility} from './settings-page.js'
 import {useAdminSettings} from './admin-settings.js'
 const workspace=getWorkspace(),CacheSettings=workspace.downloads?.Settings,route=useRoute(),router=useRouter()
 const l=useLibrary(),player=usePlayer(),draftMode=ref(player.playbackTarget)
-const {cfg,busy,serverLocked,canSave,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedRoot,canScanRoot,scanRoot,scanAll,lyricOptions,coverOptions,themes}=useSettingsPage({l,player,online:workspace.online})
+const {cfg,busy,serverLocked,canSave,canScanNew,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedLibrary,canScanLibrary,scanLibrary,scanAll,lyricOptions,coverOptions,themes}=useSettingsPage({l,player,online:workspace.online})
 // Keep panels mounted across tab changes so local drafts and in-flight operations survive.
 const tabs=settingsTabs(workspace.online)
 const activeTab=computed({get:()=>settingsSection(route.query.section,workspace.online),set:section=>router.push(settingsLocation(section))})
@@ -40,9 +40,9 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
     </div>
     <div v-if="visible.server" v-show="activeTab==='library'" id="settings-panel-library" role="tabpanel" aria-labelledby="settings-tab-library" class="settings-stack settings-tab-panel">
       <template v-if="cfg">
-        <SettingsPanel title="音乐库" description="填写服务端实际可访问的绝对路径。">
-          <div v-for="(root,i) in cfg.roots" :key="i" class="root-form"><FolderOpen class="ic"/><input v-model="root.name" class="field" :disabled="settingsBusy" placeholder="名称" aria-label="目录名称"><input v-model="root.path" class="field path-field" :disabled="settingsBusy" placeholder="/mnt/music" aria-label="绝对路径"><div class="root-actions"><IconButton :icon="RefreshCw" :label="savedRoot(root)?'扫描该音乐库':'请先保存音乐库'" :disabled="!canScanRoot(root)" @click="scanRoot(root)"/><button class="btn" :disabled="settingsBusy" @click="cfg.roots.splice(i,1)"><Trash2 class="ic"/>移除</button></div></div>
-          <template #footer><button class="btn" :disabled="settingsBusy" @click="cfg.roots.push({name:'Music',path:''})"><Plus class="ic"/>添加音乐目录</button><button class="btn primary" :disabled="!canSave('roots')" @click="save('roots')">保存并扫描</button></template>
+        <SettingsPanel title="音乐库" description="填写服务端实际可访问的绝对路径。停用后隐藏该音乐库内容并暂停扫描，保留已有索引。">
+          <div v-for="(library,i) in cfg.libraries" :key="i" class="root-form"><FolderOpen class="ic"/><input v-model="library.name" class="field" :disabled="settingsBusy" placeholder="名称" aria-label="目录名称"><input v-model="library.path" class="field path-field" :disabled="settingsBusy" placeholder="/mnt/music" aria-label="绝对路径"><div class="root-actions"><UiCheckbox v-model="library.enabled" :disabled="settingsBusy" :aria-label="`启用音乐库 ${library.name}`">启用</UiCheckbox><IconButton :icon="RefreshCw" :label="!library.enabled?'音乐库已停用':savedLibrary(library)?'扫描该音乐库':'请先保存音乐库'" :disabled="!canScanLibrary(library)" @click="scanLibrary(library)"/><button class="btn" :disabled="settingsBusy" @click="cfg.libraries.splice(i,1)"><Trash2 class="ic"/>移除</button></div></div>
+          <template #footer><button class="btn" :disabled="settingsBusy" @click="cfg.libraries.push({name:'Music',path:'',enabled:true})"><Plus class="ic"/>添加音乐目录</button><button class="btn" :disabled="!canSave('libraries')" @click="save('libraries')">仅保存</button><button class="btn primary" :disabled="!canScanNew" @click="save('libraries',true)">保存并扫描新增目录</button></template>
         </SettingsPanel>
         <SettingsPanel title="音乐库索引">
           <div class="settings-scan"><div><strong>{{l.scan.message||'Ready'}}</strong><small>已处理 {{l.scan.processed||0}} · 新读取 {{l.scan.indexed||0}} · 错误 {{l.scan.error_count||0}}</small></div><span class="pill">{{l.scan.running?'Scanning':'Idle'}}</span></div>

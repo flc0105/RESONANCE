@@ -17,9 +17,10 @@ class DomainLayersTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
         self.lib = Library(base/'data', base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         with self.lib.database.connect() as c:
             for tid in ('a', 'b'):
-                self.lib.indexer.index_track(c, dict(id=tid,root='r',rel=tid+'.flac',title=tid,
+                self.lib.indexer.index_track(c, dict(id=tid,library_id='r', rel=tid+'.flac',title=tid,
                     artist='Artist',albumartist='Artist',album='Album',album_id='album',
                     available=1,tags='[]',search=tid,duration=60))
 

@@ -19,8 +19,8 @@ class MaintenanceTests(unittest.TestCase):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.base=Path(temp.name); self.music=self.base/'music'; self.music.mkdir()
         self.lib=Library(self.base/'data',self.base/'config.json')
-        self.lib.settings.set_config({'roots':[{'path':str(self.music)}]})
-        self.root=self.lib.settings.roots()[0]['id']
+        self.lib.settings.set_config({'libraries':[{'path':str(self.music)}]})
+        self.root=self.lib.settings.enabled_libraries()[0]['id']
         self.m=self.lib.library_maintenance
 
     def add(self,tid,album,artist='Singer',available=1,composer=None,cover=''):
@@ -29,7 +29,7 @@ class MaintenanceTests(unittest.TestCase):
         tags=[['ARTIST',artist],['ALBUMARTIST',artist]]
         if composer: tags.append(['COMPOSER',composer])
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=p.name,album_id=album,album=album,artist=artist,albumartist=artist,title=tid,codec='FLAC',available=available,tags=json.dumps(tags),cover=cover,size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
+            self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=p.name,album_id=album,album=album,artist=artist,albumartist=artist,title=tid,codec='FLAC',available=available,tags=json.dumps(tags),cover=cover,size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
 
     def person(self,name):
         with self.lib.database.connect() as c: return self.lib.artists.ensure(c,name)

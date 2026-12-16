@@ -109,16 +109,16 @@ class AlbumOrganizer:
         return {'rules':rules}
 
     def scan(self,params):
-        root_id,relative=params.get('rootId'),params.get('path')
-        if not isinstance(root_id,str) or not root_id or not isinstance(relative,str):
+        library_id,relative=params.get('library_id'),params.get('path')
+        if not isinstance(library_id,str) or not library_id or not isinstance(relative,str):
             raise ValueError('请选择目录或音乐库')
         with self.lock:
             self._idle()
             self.snapshot=self.plan=None
             self.job=None
-            root,_,directory=self.library.scanner.scan_targets(root_id,relative)[0]
-            if not root['online'] or not directory.is_dir(): raise ValueError('音乐库离线')
-            base=Path(root['path']); rules=self.get_settings({})['rules']
+            library_row,_,directory=self.library.scanner.scan_targets(library_id,relative)[0]
+            if not library_row['online'] or not directory.is_dir(): raise ValueError('音乐库离线')
+            base=Path(library_row['path']); rules=self.get_settings({})['rules']
             grouped={}; errors=[]; owners=defaultdict(set)
             def failed(exc): errors.append(str(exc))
             for parent,dirs,files in os.walk(directory,followlinks=False,onerror=failed):
@@ -150,7 +150,7 @@ class AlbumOrganizer:
                         if not track['bits'] or not track['rate']: raise ValueError('STREAMINFO 规格缺失')
                         g['files'].append(dict(rel=rel,stamp=stamp,subpath=path.relative_to(groupbase).as_posix(),audio=True,copy=False))
                         # Preserve scan-time evidence even for files not yet indexed by Library.
-                        g['release'].add(dict(id=ident(root_id,rel), source=source, albumartist=artist, album=album, **track), fields)
+                        g['release'].add(dict(id=ident(library_id,rel), source=source, albumartist=artist, album=album, **track), fields)
                     except Exception as exc: errors.append(f'{path.relative_to(base)}：{exc}')
             # Companion files are explicitly represented in the preview. Copy shared cover art;
             # move only unambiguous, same-stem LRC. Other files and source directories are left alone.
@@ -194,12 +194,12 @@ class AlbumOrganizer:
                 del g['sources'],g['years']
             groups=sorted((g for g in grouped.values() if g['count']),key=lambda g:(g['artist'].casefold(),g['album'].casefold(),g['base']))
             sid=uuid.uuid4().hex
-            destination={'rootId':root_id,'rel':str(Path(relative).parent) if relative else ''}
+            destination={'library_id':library_id,'rel':str(Path(relative).parent) if relative else ''}
             if destination['rel']=='.':destination['rel']=''
-            self.snapshot={'id':sid,'root':root_id,'path':relative,'groups':groups,'errors':errors}
+            self.snapshot={'id':sid,'library_id':library_id,'path':relative,'groups':groups,'errors':errors}
             return {'id':sid,'groups':[{**{k:v for k,v in g.items() if k not in ('files','localContext')},
                                         **{k:v for k,v in g['localContext'].items() if k != 'trackRows'}} for g in groups], 'errors':errors,
-                    'roots':self.library.settings.roots(),'destination':destination}
+                    'libraries':self.library.settings.enabled_libraries(),'destination':destination}
 
     def _snapshot(self,params):
         if not self.snapshot or params.get('scanId')!=self.snapshot['id']:
@@ -216,12 +216,12 @@ class AlbumOrganizer:
     def metadata_context(self,params, *, include_tracks=False):
         with self.lock:
             g=self._group(params)
-            root=self._snapshot(params)['root']
+            library_id=self._snapshot(params)['library_id']
         local={k:v for k,v in g['localContext'].items() if include_tracks or k != 'trackRows'}
         # Only reuse a confirmed link when every scanned audio file belongs
         # to the same indexed album. Unindexed/ambiguous groups stay manual.
         with self.library.database.connect() as c:
-            rows=[repo.indexed_release(c,ident(root,f['rel'])) for f in g['files'] if f['audio']]
+            rows=[repo.indexed_release(c,ident(library_id,f['rel'])) for f in g['files'] if f['audio']]
             if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
                 ids={r['album_id'] for r in rows}
                 if len(ids)==1:
@@ -257,13 +257,13 @@ class AlbumOrganizer:
             self.plan=None
             snap=self._snapshot(params)
             dest=params.get('destination'); edits=params.get('edits',{})
-            if not isinstance(dest,dict) or not isinstance(dest.get('rootId'),str) or not isinstance(dest.get('rel'),str) or not isinstance(edits,dict):
+            if not isinstance(dest,dict) or not isinstance(dest.get('library_id'),str) or not isinstance(dest.get('rel'),str) or not isinstance(edits,dict):
                 raise ValueError('无效整理参数')
-            target,_,target_dir=self.library.scanner.scan_targets(dest['rootId'],dest['rel'])[0]
+            target,_,target_dir=self.library.scanner.scan_targets(dest['library_id'],dest['rel'])[0]
             if not target['online'] or not target_dir.is_dir(): raise ValueError('目标音乐库离线')
             target_stat=target_dir.stat(); target_stamp=[target_stat.st_dev,target_stat.st_ino]
             groups=[]; errors=list(snap['errors']); dirs=defaultdict(list)
-            root=self.library.settings.get_root(snap['root'])
+            library_row=self.library.settings.get_library(snap['library_id'])
             for group in snap['groups']:
                 e=edits.get(group['id'],{})
                 if not isinstance(e,dict):raise ValueError('无效专辑设置')
@@ -279,7 +279,7 @@ class AlbumOrganizer:
                     rel=Path(dest['rel'])/name
                     dirs[norm(rel.as_posix())].append(row)
                     for f in group['files']:
-                        entry=dict(root=snap['root'],rel=f['rel'],target_root=target['id'],target=(rel/f['subpath']).as_posix(),stamp=f['stamp'],copy=f['copy'],target_base=dest['rel'],target_stamp=target_stamp)
+                        entry=dict(library_id=snap['library_id'],rel=f['rel'],target_library_id=target['id'],target=(rel/f['subpath']).as_posix(),stamp=f['stamp'],copy=f['copy'],target_base=dest['rel'],target_stamp=target_stamp)
                         row['files'].append(entry)
                     with self.library.database.connect() as c:
                         moves=validate_locations(self.library,row['files'],c)
@@ -297,7 +297,7 @@ class AlbumOrganizer:
             except (OSError,ValueError,KeyError) as exc:errors.append(str(exc))
             ready=bool(groups) and not errors and not any(g['error'] for g in groups)
             result={'id':uuid.uuid4().hex,'ready':ready,'groups':groups,'errors':errors,'destination':dest,
-                    'sourcePath':str(Path(root['path'])/snap['path']), 'targetPath':str(target_dir)}
+                    'sourcePath':str(Path(library_row['path'])/snap['path']), 'targetPath':str(target_dir)}
             if ready:self.plan=copy.deepcopy(result)
             return result
 
@@ -308,7 +308,7 @@ class AlbumOrganizer:
                 raise ValueError('请先生成有效整理预览')
             plan=self.plan; self.plan=None
             with self.library.database.connect() as c:validate_locations(self.library,[f for g in plan['groups'] for f in g['files']],c)
-            self.job=dict(id=uuid.uuid4().hex,scope={'rootId':self.snapshot['root'],'path':self.snapshot['path']},state='running',total=len(plan['groups']),completed=0,results=[],current='',error='')
+            self.job=dict(id=uuid.uuid4().hex,scope={'library_id':self.snapshot['library_id'],'path':self.snapshot['path']},state='running',total=len(plan['groups']),completed=0,results=[],current='',error='')
             # Record confirmed paths before the first mutation; a restarted process
             # reports interruption rather than guessing which filesystem operations committed.
             atomic_json(self.plan_path,plan)

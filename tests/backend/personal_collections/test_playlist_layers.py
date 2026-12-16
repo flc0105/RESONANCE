@@ -17,12 +17,12 @@ class PlaylistLayerTests(unittest.TestCase):
         base = Path(temp.name)
         music = base / 'music'; music.mkdir()
         self.lib = Library(base / 'data', base / 'config.json')
-        self.lib.settings.set_config({'roots': [{'name': 'Music', 'path': str(music)}]})
-        root = self.lib.settings.roots()[0]['id']
+        self.lib.settings.set_config({'libraries': [{'name': 'Music', 'path': str(music)}]})
+        root = self.lib.settings.enabled_libraries()[0]['id']
         for tid in ('a', 'b', 'c'):
             rel = tid + '.flac'; (music / rel).write_bytes(b'fixture')
             with self.lib.database.connect() as c:
-                self.lib.indexer.index_track(c, dict(id=tid, root=root, rel=rel, title=tid,
+                self.lib.indexer.index_track(c, dict(id=tid, library_id=root, rel=rel, title=tid,
                     artist='Artist', album='Album', albumartist='Artist', album_id='album',
                     tags='[]', available=1, duration=100))
         self.playlists = self.lib.playlists

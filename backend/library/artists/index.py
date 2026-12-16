@@ -23,6 +23,12 @@ class ArtistIndex:
         return row
 
     @staticmethod
+    def require_visible(c, identity):
+        row=ArtistIndex.require(c,identity)
+        if repo.hidden_by_library(c,row['id']): raise KeyError('Artist not found')
+        return row
+
+    @staticmethod
     def ensure(c, name):
         row = repo.identity_by_name(c,name)
         return row[0] if row else repo.insert_identity(c,name)
@@ -180,7 +186,9 @@ class ArtistIndex:
             raise ValueError('Boolean pinned required')
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            self.require(c, identity)
+            from backend.library.indexes.composers.service import refresh
+            refresh(c,self)
+            self.require_visible(c, identity)
             if role == 'composer':
                 if pinned:
                     repo.pin_composer(c, identity)

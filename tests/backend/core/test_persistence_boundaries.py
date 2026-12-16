@@ -20,7 +20,8 @@ class PersistenceBoundaryTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
         self.lib = Library(base/'data', base/'config.json')
-        self.row = dict(id='a',root='root',rel='a.flac',title='A',artist='Artist',albumartist='Artist',
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
+        self.row = dict(id='a',library_id='root', rel='a.flac',title='A',artist='Artist',albumartist='Artist',
                         album='Album',album_id='album',available=1,tags='[]',search='a',duration=60)
         with self.lib.database.connect() as c:
             self.lib.indexer.index_track(c,self.row)

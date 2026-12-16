@@ -85,12 +85,12 @@ class PlaylistService:
             raise ValueError('Invalid playlist item list')
         with self.database.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            existing=set(repo.item_ids(c,id))
+            existing={r['id'] for r in repo.visible_item_positions(c,id)}
             if require_all and not set(items).issubset(existing): raise ValueError('歌单已变化，请刷新后重试')
             repo.remove_items(c,id,dict.fromkeys(items))
 
     def reorder(self,id,items):
         with self.database.connect() as c:
-            c.execute('BEGIN IMMEDIATE'); existing=repo.item_ids(c,id)
+            c.execute('BEGIN IMMEDIATE'); existing=[r['id'] for r in repo.visible_item_positions(c,id)]
             if not isinstance(items,list) or sorted(existing)!=sorted(items): raise ValueError('Playlist changed; reload')
             repo.reorder(c,id,items)

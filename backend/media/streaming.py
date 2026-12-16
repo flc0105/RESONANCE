@@ -164,6 +164,8 @@ class Streaming:
         if not KEY.fullmatch(key):raise KeyError('Unknown stream')
         with self.cv:
             d=self._read(key)
+            item=d or self.jobs.get(key)
+            if item:self.tracks.track(item['track_id'])
             if lease and (d or key in self.jobs):self._touch(key)
             if d:return dict(d,state='ready',cache_hit=False)
             if key not in self.jobs:raise KeyError('Stream expired; prepare again')
@@ -173,6 +175,7 @@ class Streaming:
         with self.cv:
             d=self._read(key)
             if not d:raise KeyError('Stream expired; prepare again')
+            self.tracks.track(d['track_id'])
             self._touch(key);return self.root/(key+d['suffix']),d['stream']['mime']
     def _work(self):
         while True:
@@ -185,6 +188,7 @@ class Streaming:
                 j=min(q,key=lambda j:(not j['foreground'],j['created']));j['state']='running'
             key=j['key']; suffix='.m4a' if j['quality'].startswith('aac') else '.flac'; dest=self.root/(key+suffix); tmp=self.root/(key+'.part'); mt=self.root/(key+'.json.part')
             try:
+                self.tracks.track(j['track_id'])
                 if fingerprint(j['path'])!=j['fp']:raise RuntimeError('音源已变化，请重试')
                 exe=shutil.which('ffmpeg');cmd=[exe,'-nostdin','-hide_banner','-loglevel','error','-y','-threads','1','-i',str(j['path']),'-map','0:a:0','-map_metadata','-1','-map_chapters','-1','-vn','-sn','-dn','-threads','1',*j['args'],str(tmp)]
                 tmp.unlink(missing_ok=True);mt.unlink(missing_ok=True)

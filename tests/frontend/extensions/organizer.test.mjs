@@ -22,12 +22,12 @@ const ref=value=>({value})
 const confirmationSource=await readFile(new URL('../../../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
 const group={id:'g',artist:'A',album:'B',source:'mora',year:'',count:10,native:{catalogs:['CAT'],trackIds:['ID']},warnings:[]}
-function fixture(code=source,context={rootId:'r',path:'folder',name:'folder'},selectYear=true,report=null){
+function fixture(code=source,context={library_id:'r',path:'folder',name:'folder'},selectYear=true,report=null){
   const calls=[],events=[];let mount,dispose
   const deps={ID,Mount,SettingsAction,EditOperation,ReleaseType,releaseTypes,FieldStatus,MetadataAction,ProductMatch,...editorResult,ref,useIsrcConfirmation,albumFields,trackFields,computed:fn=>({get value(){return fn()}}),onMounted:fn=>mount=fn,onBeforeUnmount:fn=>dispose=fn,nextTick:async()=>{},defineProps:()=>({context,selectYear}),defineEmits:()=> (...args)=>{if(args[0]!=='busy')events.push(args)},
     dispatch:async(extension,action,params)=>{calls.push({extension,action,params:structuredClone(params)});switch(action){
       case 'report':return report
-      case 'scan':return {id:'scan',groups:[group],roots:[],destination:{rootId:'r',rel:''},errors:[]}
+      case 'scan':return {id:'scan',groups:[group],libraries:[],destination:{library_id:'r',rel:''},errors:[]}
       case 'preview':return {id:'plan',ready:!!params.edits.g.year,groups:[],errors:[]}
       case 'metadata.context':return {...group,providers:['apple','mora','qobuz'],providerDetails:[{id:'apple',enabled:true,label:'Apple Music JP'},{id:'mora',enabled:true,label:'mora',nativeSources:['mora'],defaultForUnspecified:true},{id:'qobuz',enabled:true,label:'Qobuz',nativeSources:['qobuz'],nativeLink:'qobuzId'}]}
       case 'metadata.search':return [{url:params.provider==='apple'?'https://music.apple.com/jp/album/test/1':'https://mora.jp/package/1/2/'}]
@@ -55,7 +55,7 @@ test('preview invalidation and explicit metadata year selection',async()=>{
   assert.equal(state.plan.value.ready,false);await state.execute();assert.equal(calls.filter(c=>c.action==='execute').length,0)
   state.openMetadata(group);assert.equal(state.edits.value.g.year,'');state.acceptYear('2024');assert.equal(state.edits.value.g.year,'2024');assert.equal(state.plan.value,null)
   await state.preview();assert.equal(state.plan.value.ready,true)
-  state.changeDestination({rootId:'t',rel:'out'});assert.equal(state.plan.value,null);await state.execute();assert.equal(calls.filter(c=>c.action==='execute').length,0)
+  state.changeDestination({library_id:'t',rel:'out'});assert.equal(state.plan.value,null);await state.execute();assert.equal(calls.filter(c=>c.action==='execute').length,0)
   await state.preview();await state.execute();assert.deepEqual(calls.at(-1).params,{planId:'plan'});assert.equal(state.job.value.state,'completed');dispose()
 })
 test('source rule changes save and rescan; no reset',async()=>{
@@ -95,7 +95,7 @@ test('download uses raw text and provider filename without executing JSONP',asyn
 })
 
 test('reopening starts a fresh scan after a finished job but reconnects a running one',async()=>{
- const context={rootId:'r',path:'folder',name:'folder'}
+ const context={library_id:'r',path:'folder',name:'folder'}
  for(const state of ['completed','failed','running']){
   const f=fixture(source,context,true,{state,scope:context,completed:1,total:1});await f.mount()
   if(state==='running'){assert.equal(f.state.job.value.state,'running');assert.equal(f.calls.some(c=>c.action==='scan'),false)}

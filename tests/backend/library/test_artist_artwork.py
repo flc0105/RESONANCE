@@ -19,12 +19,13 @@ class ArtistArtworkTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.base = Path(temp.name)
         self.lib = Library(self.base/'data', self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.art = self.lib.artist_artwork
         self.raw = image_bytes('blue', (3000,3000), 'JPEG')
         self.key = hashlib.sha256(self.raw).hexdigest()
         self.default = cache_image(self.raw, self.lib.art)
         with self.lib.database.connect() as c:
-            c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,cover,available) VALUES(?,?,?,?,?,?,?,1)', [
+            c.executemany('INSERT INTO tracks(id,library_id,rel,artist,title,album,cover,available) VALUES(?,?,?,?,?,?,?,1)', [
                 ('1','r','a.flac','A / B','Track','Album',self.default),
                 ('2','r','b.flac','Other','Track','Album',self.default)])
             self.lib.artists.rebuild(c,self.lib.artists.rules)
@@ -70,6 +71,7 @@ class ArtistArtworkTests(unittest.TestCase):
         self.assertEqual(self.row('Other')['cover'],self.default)
         self.assertEqual(self.lib.tracks.tracks()['items'][0]['cover'],self.default)
         self.lib=Library(self.base/'data',self.base/'config.json'); self.art=self.lib.artist_artwork
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.assertEqual(self.row()['cover'],'artist-'+self.key)
         self.art.delete(self.identity('A / B'))
         self.assertEqual(self.row()['cover'],self.default); self.assertFalse(self.row()['custom_avatar'])
@@ -113,7 +115,7 @@ class ArtistArtworkTests(unittest.TestCase):
 
     def test_artist_pins_sort_persist_and_survive_avatar_removal(self):
         with self.lib.database.connect() as c:
-            c.executemany('INSERT INTO tracks(id,root,rel,artist,title,album,available) VALUES(?,?,?,?,?,?,1)', [
+            c.executemany('INSERT INTO tracks(id,library_id,rel,artist,title,album,available) VALUES(?,?,?,?,?,?,1)', [
                 ('3','r','z.flac','zebra','T','Album'), ('4','r','b2.flac','beta','T','Album'),
                 ('5','r','a2.flac','Alpha','T','Album')])
             self.lib.artists.rebuild(c,self.lib.artists.rules)
@@ -129,6 +131,7 @@ class ArtistArtworkTests(unittest.TestCase):
         self.art.replace(self.identity('Other'),self.raw,'a.jpg'); self.art.delete(self.identity('Other'))
         self.assertTrue(self.row('Other')['pinned']); self.assertFalse(self.row('Other')['custom_avatar'])
         self.lib = Library(self.base/'data',self.base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist')],['beta','Other','zebra','A / B','Alpha'])
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET available=0 WHERE artist='Other'")

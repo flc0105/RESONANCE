@@ -42,17 +42,17 @@ class ArtistIdentityTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name); self.music = self.base/'music'; self.music.mkdir()
         self.lib = Library(self.base/'data', self.base/'config.json')
-        self.lib.settings.set_config({'roots':[{'path':str(self.music)}]})
-        self.root = self.lib.settings.roots()[0]['id']
+        self.lib.settings.set_config({'libraries':[{'path':str(self.music)}]})
+        self.root = self.lib.settings.enabled_libraries()[0]['id']
 
     def add(self, tid, *values):
-        row = dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(values),tags=json.dumps([['ARTIST',v] for v in values]),title=tid,album_id='album',available=1)
+        row = dict(id=tid,library_id=self.root, rel=tid+'.flac',artist=' / '.join(values),tags=json.dumps([['ARTIST',v] for v in values]),title=tid,album_id='album',available=1)
         with self.lib.database.connect() as c: self.lib.indexer.index_track(c, row)
 
     def test_artist_search_preserves_scope_and_normalizes_names(self):
         with self.lib.database.connect() as c:
             for tid,artist,primary in [('a','Guest','Aimer'),('b','Other','Cafe\u0301')]:
-                self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist=artist,albumartist=primary,album_id=tid,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
+                self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=tid+'.flac',artist=artist,albumartist=primary,album_id=tid,available=1,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]])))
         self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist',q='aIM')],['Aimer'])
         self.assertEqual([r['name'] for r in self.lib.artist_queries.facets('artist',q='CAFÉ')],['Cafe\u0301'])
         self.assertEqual(self.lib.artist_queries.facets('artist',q='guest'),[])
@@ -109,7 +109,7 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertEqual(result['artist_rules']['aliases'],{'A':'B'})
         self.assertEqual(result['streaming']['ttl_hours'],48)
         self.assertFalse(result['lyrics']['sidecar'])
-        self.assertEqual(result['roots'],original['roots'])
+        self.assertEqual(result['libraries'],original['libraries'])
         self.assertEqual(set(self.rows()),{'B'})
 
     def test_merge_attributes_and_stable_rename(self):
@@ -135,7 +135,7 @@ class ArtistIdentityTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.rules(aliases={'A':'B','B':'A'})
         self.assertEqual(self.lib.settings.config(),before);self.assertEqual(self.rows()['A']['id'],aid)
         with self.lib.database.connect() as c:
-            with self.assertRaises(ValueError): self.lib.indexer.index_track(c,dict(id='1',root=self.root,rel='1.flac',artist='B',tags='not json'))
+            with self.assertRaises(ValueError): self.lib.indexer.index_track(c,dict(id='1',library_id=self.root, rel='1.flac',artist='B',tags='not json'))
         self.assertEqual(self.lib.tracks.tracks(artist_id=aid)['items'][0]['artist'],'A')
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'FFmpeg required')
@@ -155,7 +155,7 @@ class ArtistIdentityTests(unittest.TestCase):
         from backend.metadata.album import save_meta
         with self.lib.database.connect() as c:
             for tid,primary in [('a','Lead'),('b','Lead'),('c','Other'),('d','Lead')]:
-                self.lib.indexer.index_track(c,dict(id=tid,root=self.root,rel=tid+'.flac',artist='Lead',albumartist=primary,
+                self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=tid+'.flac',artist='Lead',albumartist=primary,
                     album=tid,album_id=tid,codec='FLAC',available=int(tid!='d'),tags=json.dumps([['ARTIST','Lead'],['ALBUMARTIST',primary],['RELEASETYPE','EP'],['COMPOSER','Lead']])))
         identity=self.rows()['Lead']['id']
         save_meta(self.lib,'a',{'release_type':'Album'},{'release_type':'custom'})
@@ -177,7 +177,7 @@ class ArtistIdentityTests(unittest.TestCase):
         self.rules(separators=[' & '],aliases={'Lead alias':'Lead'},protected_names=['MYTH & ROID'])
         def add(tid,album,artists,albumartists=None,available=1,year='2024'):
             tags=[['ARTIST',v] for v in artists]+[['ALBUMARTIST',v] for v in (albumartists or [])]
-            row=dict(id=tid,root=self.root,rel=tid+'.flac',artist=' / '.join(artists),
+            row=dict(id=tid,library_id=self.root, rel=tid+'.flac',artist=' / '.join(artists),
                 albumartist=albumartists[0] if albumartists else ' / '.join(artists),tags=json.dumps(tags),
                 title=tid,album=album,album_id=album,date=year,available=available,source='mora',duration=50)
             with self.lib.database.connect() as c: self.lib.indexer.index_track(c,row)

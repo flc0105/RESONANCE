@@ -15,14 +15,14 @@ class GlobalSearchTests(unittest.TestCase):
         roots = [base / 'music', base / 'cd']
         for root in roots: root.mkdir()
         self.lib = Library(base/'data', base/'config.json')
-        self.lib.settings.set_config({'roots':[{'path':str(p)} for p in roots], 'artist_rules':{
+        self.lib.settings.set_config({'libraries':[{'path':str(p)} for p in roots], 'artist_rules':{
             'aliases':{'Jay Chou':'周杰伦','周杰倫':'周杰伦'}, 'separators':[' & '], 'protected_names':['MYTH & ROID']}})
-        self.roots = [r['id'] for r in self.lib.settings.roots()]
+        self.roots = [r['id'] for r in self.lib.settings.enabled_libraries()]
 
     def add(self, tid, title, artist, album, primary=None, aid=None, root=0, available=1, rel=None, date='2020', source='Qobuz'):
         primary = primary or artist; aid = aid or album; rel = rel or tid+'.flac'
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c, dict(id=tid, root=self.roots[root], rel=rel, title=title, artist=artist,
+            self.lib.indexer.index_track(c, dict(id=tid, library_id=self.roots[root], rel=rel, title=title, artist=artist,
                 albumartist=primary, album=album, album_id=aid, available=available, source=source,
                 tags=json.dumps([['ARTIST',artist],['ALBUMARTIST',primary]]), date=date, duration=120,
                 search=norm(' '.join([title,artist,album,primary,date,rel,source]))))
@@ -109,7 +109,7 @@ class GlobalSearchTests(unittest.TestCase):
             self.assertEqual({r['id'] for r in self.lib.albums.albums(q=q)['items']},{'one','two'})
             self.assertEqual({r['id'] for r in self.lib.tracks.tracks(q=q)['items']},{'a','b','c'})
             self.assertEqual({r['id'] for r in self.lib.tracks.tracks(q=q,favorite=True)['items']},{'a','gone'})
-            self.assertEqual(self.lib.tracks.tracks(q=q,root=self.roots[1])['total'],0)
+            self.assertEqual(self.lib.tracks.tracks(q=q,library_id=self.roots[1])['total'],0)
             self.assertEqual(self.lib.tracks.tracks(q=q,limit=1,offset=1)['total'],3)
             self.assertEqual({r['id'] for r in self.lib.tracks.random_tracks({'q':q},[],[],10)['items']},{'a','b','c'})
         identity=self.lib.artist_queries.facets('artist',q='Jay Chou')[0]['id']
@@ -143,7 +143,7 @@ class GlobalSearchTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks.tracks(q='周杰倫')['total'],0)
         self.assertEqual(self.lib.settings.config()['artist_rules']['aliases'],{'Jay Chou':'周杰伦','J Chou':'周杰伦','OtherAlias':'Other artist','Future Alias':'Dormant Name'})
         self.assertEqual(self.lib.settings.config()['artist_rules']['protected_names'],cfg['artist_rules']['protected_names'])
-        self.assertEqual(self.lib.settings.config()['roots'],cfg['roots'])
+        self.assertEqual(self.lib.settings.config()['libraries'],cfg['libraries'])
         with self.lib.database.connect() as c: self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM tracks ORDER BY id')],before)
         self.lib.lock.acquire()
         try:

@@ -23,12 +23,16 @@ onMounted(()=>refresh())
   <SettingField label="下一首预转码"><UiCheckbox :disabled="busy" v-model="config.prefetch">启用</UiCheckbox></SettingField>
   <SettingField label="自动清理过期缓存"><UiCheckbox :disabled="busy" v-model="config.auto_clean">启用</UiCheckbox></SettingField>
   <template v-if="stats">
-    <SettingField label="转码缓存"><div class="cache-summary"><span>{{fileSize(stats.bytes)}} · {{stats.files}} 个缓存</span><small class="muted">{{stats.running}} 转码中 · {{stats.queued}} 等待 · {{stats.protected}} 受保护</small></div></SettingField>
-    <SettingField label="转码环境"><span :class="stats.ffmpeg&&stats.ffprobe?'muted':'error-text'">{{stats.ffmpeg&&stats.ffprobe?'FFmpeg Ready':'FFmpeg / FFprobe 未就绪'}}</span></SettingField>
+    <SettingField label="转码缓存" class="cache-status-field"><div class="cache-summary"><span>{{fileSize(stats.bytes)}} · {{stats.files}} 个缓存</span><small class="muted">{{stats.running}} 转码中 · {{stats.queued}} 等待 · {{stats.protected}} 受保护</small></div></SettingField>
+    <SettingField label="转码环境" class="cache-status-field"><span :class="stats.ffmpeg&&stats.ffprobe?'muted':'error-text'">{{stats.ffmpeg&&stats.ffprobe?'FFmpeg Ready':'FFmpeg / FFprobe 未就绪'}}</span></SettingField>
   </template>
   <template #footer><button class="btn" :disabled="working" @click="refresh()">刷新缓存统计</button><button class="btn" :disabled="working" @click="refresh(true)">清理未使用缓存</button><button class="btn primary" :disabled="!canSave" @click="emit('save')">保存设置</button></template>
 </SettingsPanel></template>
 
 <style scoped>
-.cache-summary{display:grid;gap:3px;line-height:1.5;overflow-wrap:anywhere}
+.cache-status-field{align-items:start;font-size:13px;line-height:1.5}
+.cache-status-field :deep(.setting-control-label){font-size:inherit;line-height:inherit}
+.cache-status-field :deep(.setting-control){font-size:inherit;line-height:inherit}
+.cache-summary{display:grid;gap:3px;line-height:inherit;overflow-wrap:anywhere}
+.cache-summary small{font-size:12px;line-height:1.55}
 </style>

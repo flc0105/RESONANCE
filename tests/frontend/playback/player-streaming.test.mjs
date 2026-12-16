@@ -12,6 +12,7 @@ import {FADE_MS} from '../../../frontend/src/features/playback/playback-fade.js'
 import {ListeningSession} from '../../../frontend/src/features/playback/listening.js'
 import {playbackPersistence} from '../../../frontend/src/app/session/session-state.js'
 import {webcrypto} from 'node:crypto'
+import {createRequire} from 'node:module'
 const text=(await readFile(new URL('../../../frontend/src/features/playback/browser-player.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export const useBrowserPlayer=','const usePlayer=')+'\nreturn usePlayer'
 const prepareText=(await readFile(new URL('../../../frontend/src/features/playback/stream-resource.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace('export async function','async function')+'\nreturn prepareStream'
 const loadSource=async path=>(await readFile(new URL('../../../frontend/src/'+path,import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
@@ -19,11 +20,11 @@ const networkText=await loadSource('features/playback/playback-source.js')+'\nre
 const localText=await loadSource('features/offline/playback.js')+'\nreturn {createLocalPlayback,createCachedNetworkPlayback,clearPlaybackCache}'
 const probes=new WeakMap()
 const measure=p=>measureOutput(()=>p.transportSnapshot(),probes.get(p))
-function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure,outputContext}={}){
+function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=false,withoutFeature=false,randomTracks,storageFailure,outputContext,framework}={}){
  let state,now=0;const outputEvents=[],notices=[];const requests=[],gates=new Map(),released=[],timers=[],fallbacks=[],clearedTimers=new Set();let watchStops=0;const storage=stored
  class FakeAudio extends EventTarget{constructor(){super();this.paused=true;this.currentTime=0;this.duration=120;this.readyState=4;this.networkState=1;this.buffered={length:0};this.playbackRate=1;this.ended=false;this.src=''}pause(){this.paused=true;this.dispatchEvent(new Event('pause'))}play(){outputEvents.push(['play',this.src]);this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve()}load(){this.currentTime=0;if(this.src)this.dispatchEvent(new Event('loadedmetadata'))}getAttribute(){return this.src}removeAttribute(){this.src=''}canPlayType(){return 'probably'}}
- const api=async(path,method,body)=>{requests.push({path,body,method});if(method==='HEAD'){const g=gates.get(path+':HEAD');if(g)await g;return {}};if(path==='/tracks/random')return randomTracks(body);if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
- const defineStore=(_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state}
+ const api=async(path,method,body)=>{requests.push({path,body,method});if(path==='/quality-profiles')return {settings:{...quality.defaultStreaming},ffmpeg:false,ffprobe:false};if(method==='HEAD'){const g=gates.get(path+':HEAD');if(g)await g;return {}};if(path==='/tracks/random')return randomTracks(body);if(body&&path==='/stream/prepare'){const g=gates.get(body.track_id+':'+body.quality);if(g&&!body.prefetch)await g;return {state:'ready',track_id:body.track_id,quality:body.quality,mode:'direct',source:{size:1000},stream:{mime:'audio/flac',size:1000},url:'/api/stream/'+body.track_id+'?quality='+body.quality}}return {}}
+ const defineStore=framework?.defineStore||((_name,opt)=>()=>{if(state)return state;state=opt.state();for(const [name,get] of Object.entries(opt.getters))Object.defineProperty(state,name,{get:()=>get(state)});for(const [name,action] of Object.entries(opt.actions))state[name]=action.bind(state);return state})
  const lib=()=>({notify:m=>notices.push(m),recordPlay:async body=>{requests.push({path:'/play-events',body})}});const listeners={};const win={addEventListener(name,fn){listeners[name]=fn},removeEventListener(name,fn){if(listeners[name]===fn)delete listeners[name]}};const devices=new EventTarget();const nav={mediaDevices:devices};const local={get length(){return storage.size},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k),setItem:(k,v)=>{if(storageFailure?.(k,v))throw new Error('QuotaExceededError');storage.set(k,v)},removeItem:k=>storage.delete(k)}
  if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})
  const interval=(fn,ms)=>{timers.push({fn,ms});return timers.length},clear=id=>{if(id!=null)clearedTimers.add(id)}
@@ -32,10 +33,10 @@ function setup({offline=false,stored=new Map(),localGate,localFail=false,temp=fa
  function choose(value){network.configurePlaybackSource(feature?(value?feature.createLocalPlayback:feature.createCachedNetworkPlayback):undefined)}
  choose(offline)
  const audio=new FakeAudio()
- const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback','useLibrary',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,()=>()=>watchStops++,win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now}),lib)
+ const usePlayer=new Function('defineStore','defaultStreaming',...Object.keys(queueState),...Object.keys(rollingQueue),'localStorage','window','watch','document','browserStorage','playbackPersistence','createPlaybackSource','networkQuality','savedQuality','createBrowserPlayback','useLibrary',text)(defineStore,quality.defaultStreaming,...Object.values(queueState),...Object.values(rollingQueue),local,win,framework?.watch||(()=>()=>watchStops++),win,()=>local,playbackPersistence,network.createPlaybackSource,network.networkQuality,network.savedQuality,options=>createBrowserPlayback({...options,audio,navigator:nav,window:win,now:()=>now}),lib)
  const init=p=>{p.init();probes.set(p,()=>probeOutput({AudioContext:outputContext?.(outputEvents)}));return p};const p=init(usePlayer());return {advance(seconds,mediaSeconds=seconds){now+=seconds*1000;audio.currentTime+=mediaSeconds;audio.dispatchEvent(new Event('timeupdate'))},p,audio,devices,outputEvents,notices,requests,gates,released,timers,listeners,storage,fallbacks,clearedTimers,watchStops:()=>watchStops,remount(value){offline=value;choose(value);state=null;return init(usePlayer())}}
 }
-const a={id:'a',duration:120,codec:'FLAC',size:1000},b={id:'b',duration:120,codec:'FLAC',size:1000}
+const a={id:'a',library_id:'A',duration:120,codec:'FLAC',size:1000},b={id:'b',library_id:'B',duration:120,codec:'FLAC',size:1000}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
 test('switch quality preserves position and paused state',async()=>{const {p,audio}=setup();p.playList([a,b]);await tick();p.seek(42);p.pause();await p.setQuality('aac256');assert.equal(audio.currentTime,42);assert.equal(p.position,42);assert.equal(audio.paused,true);assert.equal(p.resource.quality,'aac256');p.reset()})
 test('old asynchronous preparation cannot replace newly selected track',async()=>{const {p,audio,gates}=setup();await p.setQuality('aac256');let release;gates.set('a:aac256',new Promise(r=>release=r));p.playList([a,b]);p.select(1);await tick();release();await tick();assert.equal(p.current.id,'b');assert.equal(p.resource.track_id,'b');assert.match(audio.src,/\/b\?/);p.reset()})
@@ -319,4 +320,63 @@ test('transcode initial prepare 404 retains resource-unavailable feedback withou
 test('Original recovery ignores late missing-file response and permission refusal does not probe',async()=>{
  const {p,audio,gates,requests}=setup();p.playTrack([a]);await tick();let reject;gates.set('/stream/a:HEAD',new Promise((_,r)=>reject=r));audio.dispatchEvent(new Event('error'));await tick();assert.equal(requests.filter(x=>x.method==='HEAD').length,1);await p.resume();reject(Object.assign(Error('Not found'),{status:404}));await tick();assert.equal(p.playing,true);assert.equal(p.error,'');assert.equal(p.resourceError,null)
  p.pause();audio.play=()=>Promise.reject(Object.assign(Error('Denied'),{name:'NotAllowedError'}));await p.resume();assert.match(p.error,/播放未开始/);await tick();assert.equal(requests.filter(x=>x.method==='HEAD').length,1);p.error='';await p.resume();assert.match(p.error,/播放未开始/);p.disposeMode()
+})
+
+test('library allowlist removes current and deleted library queue entries from persistence',async()=>{
+ const {p,storage,audio}=setup();p.restoreSession();p.playList([a,b]);await tick();assert.equal(audio.paused,false);p.retainEnabledLibraries(['B']);assert.deepEqual(p.queue.map(t=>t.id),['b']);assert.equal(p.current,null);assert.equal(p.playing,false);assert.equal(audio.paused,true);assert.equal(audio.src,'');const reloaded=setup({stored:storage});reloaded.p.restoreSession();assert.deepEqual(reloaded.p.queue.map(t=>t.id),['b']);p.reset();reloaded.p.reset()
+})
+
+ test('all Online queue entrances obey latest enabled libraries, including late random results',async()=>{
+ let release;const {p}=setup({randomTracks:()=>new Promise(r=>release=r)});p.restoreSession();p.retainEnabledLibraries(['A','B']);p.playList([a]);await tick()
+ const request=p.startRandom({});p.retainEnabledLibraries(['A']);release({items:[b],total:1});await request;assert.deepEqual(p.queue.map(t=>t.id),['a'])
+ p.add([b]);assert.deepEqual(p.queue.map(t=>t.id),['a']);p.playList([b]);assert.deepEqual(p.queue.map(t=>t.id),['a']);p.playTrack([b]);assert.deepEqual(p.queue.map(t=>t.id),['a'])
+ p.retainEnabledLibraries([]);p.add([a,b]);assert.deepEqual(p.queue,[]);p.retainEnabledLibraries(['B']);p.playList([a,b],1);assert.equal(p.current.id,'b');assert.deepEqual(p.queue.map(t=>t.id),['b']);p.disposeMode()
+ })
+
+ test('same allowlist does not cancel a valid random request; disable invalidates pending refill',async()=>{
+ let release,calls=0;const {p}=setup({randomTracks:()=>{calls++;return new Promise(r=>release=r)}});p.restoreSession();p.retainEnabledLibraries(['A','B']);const first=p.startRandom({});p.retainEnabledLibraries(['B','A']);release({items:bigRows.slice(0,100),total:200});await first;assert.equal(p.queue.length,100)
+ for(let i=0;i<79;i++){p.next();await tick()}assert.equal(calls,2);const old=release;p.retainEnabledLibraries(['A']);old({items:[b],total:101});await tick();assert.ok(p.queue.every(t=>t.library_id==='A'));assert.equal(p.upNextIndices.length,20)
+ const refill=p.refillRandom();await tick();release({items:[b,{...a,id:'fresh'}],total:101});await refill;assert.ok(p.queue.some(t=>t.id==='fresh'));assert.ok(!p.queue.some(t=>t.id==='b'));p.disposeMode()
+ })
+ test('known allowlist filters persisted Online queue before restore and leaves Offline independent',async()=>{
+ const storage=new Map(),online=setup({stored:storage});online.p.restoreSession();online.p.playList([a,b],1);await tick();online.p.disposeMode()
+ const restored=setup({stored:storage});restored.p.retainEnabledLibraries(['A']);restored.p.restoreSession();assert.deepEqual(restored.p.queue.map(t=>t.id),['a']);assert.equal(restored.p.current,null);restored.p.disposeMode()
+ const local=setup({offline:true});local.p.retainEnabledLibraries([]);local.p.restoreSession([la,lb]);local.p.playList([la,lb]);await tick();assert.deepEqual(local.p.queue.map(t=>t.id),['a','b']);assert.equal(local.p.current.id,'a');assert.deepEqual(local.requests,[]);local.p.disposeMode()
+ })
+
+
+// Run the normal save path through real Vue/Pinia when the frontend dependencies
+// are installed. Only HTTP, the media element and browser storage are simulated.
+test('real Vue/Pinia: library save and refresh stop the currently playing disabled library',async t=>{
+ const require=createRequire(new URL('../../../frontend/package.json',import.meta.url))
+ let vue,piniaModule
+ try{vue=require('vue');piniaModule=require('pinia')}catch(e){if(e.code==='MODULE_NOT_FOUND'){t.skip('install frontend dependencies with npm ci to run the Vue/Pinia integration');return}throw e}
+ const {createPinia,setActivePinia,disposePinia,defineStore}=piniaModule,{watch,ref,reactive,readonly}=vue
+ const pinia=createPinia();setActivePinia(pinia)
+ const {p:browser,audio,storage}=setup({framework:{defineStore,watch}})
+ let libraries=[{id:'A',enabled:true},{id:'B',enabled:true}]
+ const api=async(path,method,body)=>{
+  if(path==='/settings'&&method==='PATCH'){libraries=body.libraries;return {libraries,new_library_ids:[]}}
+  if(path==='/stats')return {libraries:libraries.filter(x=>x.enabled)}
+  if(path==='/playlists')return []
+  if(path==='/collection')return {favorites:[],album_favorites:[],counts:{}}
+  throw Error('Unexpected API '+path)
+ }
+ const make=async(path,args,expression)=>new Function(...Object.keys(args),(await loadSource(path))+'\nreturn '+expression)(...Object.values(args))
+ const useLibrary=await make('features/library/library.js',{defineStore,api},'useLibrary'),l=useLibrary(pinia)
+ const contract=await make('features/playback/playback-contract.js',{readonly},'{createPlaybackContract,playbackStateFields,playbackCommands}')
+ const controller=await make('features/playback/browser-controller.js',{createPlaybackContract:contract.createPlaybackContract,useBrowserPlayer:()=>browser},'createBrowserController')
+ const player=await make('features/playback/player.js',{reactive,readonly,...contract},'createPlayer')
+ const p=player({browser:controller(pinia,false)},null)
+ class EventSource{addEventListener(){}close(){}}
+ const create=await make('app/session/app-session.js',{watch,EventSource,api,window:{removeEventListener(){}},setTimeout,clearTimeout},'createOnlineSession')
+ const session=create({p,l,auth:ref(false),mustChange:ref(false),signal:new AbortController().signal,clearLibrarySession(){}})
+ try{
+  await session.accept({authenticated:true});assert.deepEqual([...browser.enabledLibraries],['A','B'])
+  await p.playList([a,b],1);await tick();assert.equal(browser.playing,true);assert.equal(audio.paused,false);assert.equal(browser.current.id,'b')
+  await l.saveLibraries([{id:'A',enabled:true},{id:'B',enabled:false}]);assert.deepEqual([...browser.enabledLibraries],['A']);assert.deepEqual(browser.queue.map(t=>t.id),['a']);assert.equal(browser.current,null);assert.equal(browser.playing,false);assert.equal(audio.paused,true);assert.equal(audio.src,'')
+  assert.deepEqual(JSON.parse(storage.get('resonance.playback.v1')).queue.map(t=>t.id),['a'])
+  await p.playList([a]);await tick();assert.equal(browser.playing,true)
+  libraries=[{id:'A',enabled:false},{id:'B',enabled:true}];await l.refresh();assert.deepEqual([...browser.enabledLibraries],['B']);assert.equal(browser.queue.length,0);assert.equal(audio.paused,true);assert.equal(audio.src,'')
+ }finally{session.dispose();p.disposeMode();disposePinia(pinia)}
 })

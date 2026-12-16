@@ -90,9 +90,9 @@ class Scanner:
         if not isinstance(selection, dict): raise ValueError('Invalid selection')
         if isinstance(selection.get('albumId'), str) and selection['albumId']:
             args = {'album': selection['albumId']}
-        elif isinstance(selection.get('rootId'), str) and selection['rootId'] and isinstance(selection.get('path'), str):
-            self.library.settings.get_root(selection['rootId'])
-            args = {'root': selection['rootId'], 'folder': selection['path']}
+        elif isinstance(selection.get('library_id'), str) and selection['library_id'] and isinstance(selection.get('path'), str):
+            self.library.settings.get_library(selection['library_id'])
+            args = {'library_id': selection['library_id'], 'folder': selection['path']}
         else: raise ValueError('Select an album or folder')
         with self.lock:
             if self.closed: raise ValueError('Scanner closed')
@@ -116,7 +116,7 @@ class Scanner:
                 page = self.library.tracks.tracks(**scan.selection, limit=PAGE_SIZE, offset=offset)
                 for t in page['items']:
                     if t['id'] not in seen and not hidden_media_path(t['rel']):
-                        tracks.append({key:t[key] for key in ('id','root','rel','title','source','codec')}); seen.add(t['id'])
+                        tracks.append({key:t[key] for key in ('id','library_id','rel','title','source','codec')}); seen.add(t['id'])
                 offset += len(page['items'])
                 if offset >= page['total'] or not page['items']: break
             with scan.lock: scan.total = len(tracks)

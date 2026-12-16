@@ -15,8 +15,9 @@ class GenericCatalogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             lib = Library(base/'data', base/'config.json')
+            with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
             svc = MetadataManager(lib)
-            row = dict(id='t1', root='r', rel='t1.flac', album_id='album', artist='Artist', albumartist='Artist',
+            row = dict(id='t1', library_id='r', rel='t1.flac', album_id='album', artist='Artist', albumartist='Artist',
                        album='Album', title='Song', disc=1, track=1, duration=100, source='fixture', codec='FLAC',
                        bits=24, rate=96000, channels=2, available=1, search='Song',
                        tags=json.dumps([('albumid','r1'), ('trackid','t1'), ('ISRC','JPABC2512345')]))

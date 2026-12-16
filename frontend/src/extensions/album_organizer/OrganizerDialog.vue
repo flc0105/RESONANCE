@@ -54,7 +54,7 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
     <template v-else>
       <div class="org-status"><span class="muted small">{{context.name||context.path||'音乐库'}}</span><button class="btn" :disabled="busy" @click="openSettings"><Settings2 class="ic"/>来源规则</button></div>
       <template v-if="scan">
-        <label>目标目录<MusicLibraryPicker :model-value="destination" :roots="scan.roots" :disabled="busy" @update:model-value="changeDestination"/></label>
+        <label>目标目录<MusicLibraryPicker :model-value="destination" :libraries="scan.libraries" :disabled="busy" @update:model-value="changeDestination"/></label>
         <div class="org-summary"><div><small>专辑</small><strong>{{scan.groups.length}}</strong></div><div><small>FLAC 文件</small><strong>{{count}}</strong></div><div><small>待确认</small><strong>{{unresolved}}</strong></div></div>
         <p v-for="message in (plan?.errors||scan.errors)" :key="message" class="error-text small">{{message}}</p>
         <p v-if="!scan.groups.length" class="muted">没有找到 FLAC 文件</p>

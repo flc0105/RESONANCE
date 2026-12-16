@@ -142,7 +142,7 @@ test('global playback toast is route independent and controllers have no diagnos
   const source=readFileSync(new URL('../../../frontend/src/features/playback/'+name+'.js',import.meta.url),'utf8')
   assert.doesNotMatch(source,/from ['"].*(?:audio-diagnostics|native-diagnostics|signal-spec|signal-observer)|describeSignalToast|refreshOutput|measurementInterrupted/)
  }
- const legacy=readFileSync(new URL('../../../frontend/src/audio-diagnostics.js',import.meta.url),'utf8');assert.doesNotMatch(legacy,/const lossy=.*\[/)
+ const diagnostics=readFileSync(new URL('../../../frontend/src/features/playback/audio-diagnostics.js',import.meta.url),'utf8');assert.doesNotMatch(diagnostics,/const lossy=.*\[/)
 })
 
 test('Browser source marks lossy even before playback, preserves actual resource and transport colors',()=>{

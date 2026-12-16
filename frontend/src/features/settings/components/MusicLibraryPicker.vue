@@ -4,25 +4,25 @@ import {ArrowUp,Folder,FolderOpen,HardDrive,ChevronRight,Check} from 'lucide-vue
 import UiDialog from '../../../shared/ui/UiDialog.vue'
 import {api,query} from '../../../core/http/api.js'
 
-// The caller supplies configured roots and owns the committed selection.
+// The caller supplies configured libraries and owns the committed selection.
 // Navigation is a draft until the user explicitly selects the current directory.
-const props=defineProps({modelValue:{type:Object,default:null},roots:{type:Array,required:true},disabled:Boolean})
+const props=defineProps({modelValue:{type:Object,default:null},libraries:{type:Array,required:true},disabled:Boolean})
 const emit=defineEmits(['update:modelValue'])
-const opened=ref(false),rootId=ref(''),rel=ref(''),rows=ref([]),busy=ref(false),error=ref(''),list=ref(null)
-const selectedRoot=computed(()=>props.roots.find(r=>r.id===props.modelValue?.rootId))
-const currentRoot=computed(()=>props.roots.find(r=>r.id===rootId.value))
-const selectionLabel=computed(()=>selectedRoot.value?(props.modelValue.rel?selectedRoot.value.path.replace(/\/$/,'')+'/'+props.modelValue.rel:selectedRoot.value.path):'选择音乐库')
+const opened=ref(false),library_id=ref(''),rel=ref(''),rows=ref([]),busy=ref(false),error=ref(''),list=ref(null)
+const selectedLibrary=computed(()=>props.libraries.find(r=>r.id===props.modelValue?.library_id))
+const currentLibrary=computed(()=>props.libraries.find(r=>r.id===library_id.value))
+const selectionLabel=computed(()=>selectedLibrary.value?(props.modelValue.rel?selectedLibrary.value.path.replace(/\/$/,'')+'/'+props.modelValue.rel:selectedLibrary.value.path):'选择音乐库')
 const crumbs=computed(()=>{const parts=rel.value.split('/').filter(Boolean);return parts.map((name,i)=>({name,rel:parts.slice(0,i+1).join('/')}))})
-const canConfirm=computed(()=>opened.value&&!!currentRoot.value?.online&&!busy.value&&!error.value)
+const canConfirm=computed(()=>opened.value&&!!currentLibrary.value?.online&&!busy.value&&!error.value)
 let controller=null,generation=0
 function resetRequest(){generation++;controller?.abort();controller=null;busy.value=false}
-function libraries(){resetRequest();rootId.value='';rel.value='';rows.value=[];error.value='';if(list.value)list.value.scrollTop=0}
-function openPicker(){if(props.disabled)return;libraries();opened.value=true}
-function close(){opened.value=false;libraries()}
+function showLibraries(){resetRequest();library_id.value='';rel.value='';rows.value=[];error.value='';if(list.value)list.value.scrollTop=0}
+function openPicker(){if(props.disabled)return;showLibraries();opened.value=true}
+function close(){opened.value=false;showLibraries()}
 async function browse(id,next=''){
-  if(!opened.value||!props.roots.find(r=>r.id===id)?.online)return
+  if(!opened.value||!props.libraries.find(r=>r.id===id)?.online)return
   resetRequest();const n=generation;controller=new AbortController();const signal=controller.signal
-  rootId.value=id;rel.value=next;rows.value=[];error.value='';busy.value=true
+  library_id.value=id;rel.value=next;rows.value=[];error.value='';busy.value=true
   if(list.value)list.value.scrollTop=0
   try{
     const data=await api('/folders/'+encodeURIComponent(id)+'?'+query({path:next}),'GET',undefined,signal)
@@ -30,8 +30,8 @@ async function browse(id,next=''){
   }catch(e){if(n===generation&&!signal.aborted)error.value=e.message}
   finally{if(n===generation&&!signal.aborted)busy.value=false}
 }
-function up(){if(!rootId.value)return;if(!rel.value)libraries();else return browse(rootId.value,crumbs.value.slice(0,-1).map(c=>c.name).join('/'))}
-function confirm(){if(!canConfirm.value||props.disabled)return;emit('update:modelValue',{rootId:rootId.value,rel:rel.value});close()}
+function up(){if(!library_id.value)return;if(!rel.value)showLibraries();else return browse(library_id.value,crumbs.value.slice(0,-1).map(c=>c.name).join('/'))}
+function confirm(){if(!canConfirm.value||props.disabled)return;emit('update:modelValue',{library_id:library_id.value,rel:rel.value});close()}
 onBeforeUnmount(resetRequest)
 </script>
 <template>
@@ -39,21 +39,21 @@ onBeforeUnmount(resetRequest)
   <UiDialog :model-value="opened" title="选择音乐库目录" dialog-class="music-library-picker-dialog" @update:model-value="close">
     <div class="ml-picker">
       <div class="ml-pathbar">
-        <button type="button" class="icon-btn" :disabled="!rootId" aria-label="上一级" title="上一级" @click="up"><ArrowUp class="ic"/></button>
+        <button type="button" class="icon-btn" :disabled="!library_id" aria-label="上一级" title="上一级" @click="up"><ArrowUp class="ic"/></button>
         <div class="ml-crumbs" aria-label="当前目录">
-          <button type="button" class="ml-crumb" :disabled="!rootId" @click="libraries">音乐库</button>
-          <template v-if="currentRoot"><ChevronRight class="ic"/><button type="button" class="ml-crumb" :title="currentRoot.name" :disabled="!rel" @click="browse(rootId)">{{currentRoot.name}}</button><template v-for="c in crumbs" :key="c.rel"><ChevronRight class="ic"/><button type="button" class="ml-crumb" :title="c.name" :disabled="c.rel===rel" @click="browse(rootId,c.rel)">{{c.name}}</button></template></template>
+          <button type="button" class="ml-crumb" :disabled="!library_id" @click="showLibraries">音乐库</button>
+          <template v-if="currentLibrary"><ChevronRight class="ic"/><button type="button" class="ml-crumb" :title="currentLibrary.name" :disabled="!rel" @click="browse(library_id)">{{currentLibrary.name}}</button><template v-for="c in crumbs" :key="c.rel"><ChevronRight class="ic"/><button type="button" class="ml-crumb" :title="c.name" :disabled="c.rel===rel" @click="browse(library_id,c.rel)">{{c.name}}</button></template></template>
         </div>
       </div>
       <div ref="list" class="ml-list" :aria-busy="busy">
-        <template v-if="!rootId">
-          <p v-if="!roots.length" class="ml-hint muted">暂无音乐库</p>
-          <button v-for="r in roots" :key="r.id" type="button" class="ml-row" :disabled="!r.online" :title="r.path" @click="browse(r.id)"><HardDrive class="ic"/><span class="ml-row-name">{{r.name}}</span><small v-if="!r.online" class="muted">离线</small><Check v-else-if="selectedRoot?.id===r.id" class="ic ml-selected"/><ChevronRight v-if="r.online" class="ic ml-arrow"/></button>
+        <template v-if="!library_id">
+          <p v-if="!props.libraries.length" class="ml-hint muted">暂无音乐库</p>
+          <button v-for="r in props.libraries" :key="r.id" type="button" class="ml-row" :disabled="!r.online" :title="r.path" @click="browse(r.id)"><HardDrive class="ic"/><span class="ml-row-name">{{r.name}}</span><small v-if="!r.online" class="muted">离线</small><Check v-else-if="selectedLibrary?.id===r.id" class="ic ml-selected"/><ChevronRight v-if="r.online" class="ic ml-arrow"/></button>
         </template>
         <p v-else-if="busy" class="ml-hint muted" role="status">正在读取…</p>
-        <div v-else-if="error" class="ml-hint"><p class="error-text" role="alert">{{error}}</p><button type="button" class="btn" @click="browse(rootId,rel)">重试</button></div>
+        <div v-else-if="error" class="ml-hint"><p class="error-text" role="alert">{{error}}</p><button type="button" class="btn" @click="browse(library_id,rel)">重试</button></div>
         <p v-else-if="!rows.length" class="ml-hint muted">没有子目录</p>
-        <button v-for="child in rows" :key="child.rel" type="button" class="ml-row" :title="child.name" @click="browse(rootId,child.rel)"><Folder class="ic"/><span class="ml-row-name">{{child.name}}</span><ChevronRight class="ic ml-arrow"/></button>
+        <button v-for="child in rows" :key="child.rel" type="button" class="ml-row" :title="child.name" @click="browse(library_id,child.rel)"><Folder class="ic"/><span class="ml-row-name">{{child.name}}</span><ChevronRight class="ic ml-arrow"/></button>
       </div>
     </div>
     <template #footer><button type="button" class="btn" @click="close">取消</button><button type="button" class="btn primary" :disabled="!canConfirm||disabled" @click="confirm">选择目录</button></template>

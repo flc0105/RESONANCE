@@ -2,23 +2,23 @@ import {validShuffleState} from '../../features/playback/queue-order.js'
 // Local UI/session state only; no API responses, audio blobs or stream URLs are cached.
 const QUEUE='resonance.playback.v1', POSITION='resonance.playback.position.v1'
 const FOLDER='resonance.folderLocation.v1', PANEL='resonance.nowPlayingVisible'
-const fields=['id','root','rel','title','artist','album','albumartist','album_id','date','disc','track','duration','codec','bits','rate','channels','bitrate','size','mtime','added_at','cover','source','available','item_id']
+const fields=['id','library_id','rel','title','artist','album','albumartist','album_id','date','disc','track','duration','codec','bits','rate','channels','bitrate','size','mtime','added_at','cover','source','available','item_id']
 const scalar=v=>typeof v==='string'||typeof v==='number'&&Number.isFinite(v)||typeof v==='boolean'||v===null
-function track(t){return t&&typeof t.id==='string'&&t.id?Object.fromEntries(fields.filter(k=>scalar(t[k])).map(k=>[k,t[k]])):null}
+function track(t,requiresLibrary){return t&&typeof t.id==='string'&&t.id&&(!requiresLibrary||typeof t.library_id==='string'&&t.library_id)?Object.fromEntries(fields.filter(k=>scalar(t[k])).map(k=>[k,t[k]])):null}
 const read=(s,k)=>{try{return JSON.parse(s.getItem(k))}catch{return null}}
 const write=(s,k,v)=>{try{s.setItem(k,JSON.stringify(v));return true}catch{return false}}
 const remove=(s,k)=>{try{s.removeItem(k)}catch{}}
 export function browserStorage(){try{return localStorage}catch{return null}}
 const position=(v,t)=>Math.min(Math.max(0,Number.isFinite(v)?v:0),Number.isFinite(t?.duration)&&t.duration>0?t.duration:Infinity)
-export function playbackPersistence(storage,scope=''){
+export function playbackPersistence(storage,scope='',{requiresLibrary=true}={}){
  const queueKey=QUEUE+scope,positionKey=POSITION+scope
  let revision=null
  function clear(){revision=null;remove(storage,queueKey);remove(storage,positionKey)}
  function load(){
   const data=read(storage,queueKey)
   if(!data||data.version!==1||typeof data.revision!=='string'||!Array.isArray(data.queue))return null
-  const queue=data.queue.map(track)
-  if(queue.some(t=>!t)||!Number.isInteger(data.index)||data.index< -1||data.index>=queue.length)return null
+  const queue=data.queue.map(t=>track(t,requiresLibrary))
+  if(queue.some(t=>!t)||!Number.isInteger(data.index)||data.index< -1||data.index>=queue.length){clear();return null}
   revision=data.revision
   const checkpoint=read(storage,positionKey)
   const valid=checkpoint?.revision===revision&&Number.isInteger(checkpoint.index)&&checkpoint.index>=-1&&checkpoint.index<queue.length&&checkpoint.id===(queue[checkpoint.index]?.id??null)
@@ -33,7 +33,7 @@ export function playbackPersistence(storage,scope=''){
  }
  function saveQueue(state,listening=null){
   if(!state.queue.length){clear();return true}
-  const queue=state.queue.map(track);if(queue.some(t=>!t)){revision=null;return false}
+  const queue=state.queue.map(t=>track(t,requiresLibrary));if(queue.some(t=>!t)){revision=null;return false}
   const next=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
   const data={version:1,revision:next,queue,...progress(state,listening),shuffle:!!state.shuffle,...(state.shuffle&&validShuffleState(state.shuffleOrder,state.shuffleCursor,queue.length,state.index)?{shuffleOrder:state.shuffleOrder}:{}),rollingSelection:state.rollingSelection,rollingTotal:state.rollingTotal}
   if(write(storage,queueKey,data)){revision=next;remove(storage,positionKey);return true}
@@ -43,8 +43,8 @@ export function playbackPersistence(storage,scope=''){
  function savePosition(state,listening){if(revision)write(storage,positionKey,{revision,...progress(state,listening)})}
  return {load,saveQueue,savePosition,clear}
 }
-export function rememberedFolder(storage){const v=read(storage,FOLDER);return typeof v?.root==='string'&&v.root&&typeof v.path==='string'?{root:v.root,path:v.path}:null}
-export function rememberFolder(storage,route){if(route.path==='/folders'&&typeof route.query?.root==='string'&&route.query.root){write(storage,FOLDER,{root:route.query.root,path:typeof route.query.path==='string'?route.query.path:''})}}
+export function rememberedFolder(storage){const v=read(storage,FOLDER);return typeof v?.library_id==='string'&&v.library_id&&typeof v.path==='string'?{library_id:v.library_id,path:v.path}:null}
+export function rememberFolder(storage,route){if(route.path==='/folders'&&typeof route.query?.library_id==='string'&&route.query.library_id){write(storage,FOLDER,{library_id:route.query.library_id,path:typeof route.query.path==='string'?route.query.path:''})}}
 export function folderRedirect(storage,route){if(route.path!=='/folders'||Object.keys(route.query||{}).length)return null;const folder=rememberedFolder(storage);return folder?{path:'/folders',query:folder}:null}
 export function clearFolder(storage){remove(storage,FOLDER)}
 export function readPanel(storage){return read(storage,PANEL)!==false}

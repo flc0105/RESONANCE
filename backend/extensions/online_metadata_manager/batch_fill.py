@@ -234,7 +234,7 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
     progress = {'hasSavedResult': (any(album['meta'].get(k) for k in FIELD_KEYS['album']) or
                     any(overlay['meta'].get(k) for overlay in overlays.values() for k in FIELD_KEYS['track']))} if include_saved_result else {}
     first = rows[0]
-    return dict(**progress, albumId=aid, title=first['album'], artist=first['albumartist'], root=first['root'], source=first['source'],
+    return dict(**progress, albumId=aid, title=first['album'], artist=first['albumartist'], library_id=first['library_id'], source=first['source'],
                 cover=next((r['cover'] for r in rows if r['cover']), None), tracks=len(rows), links=links, status=status,
                 cacheErrors={p: result.message for p, result in cache_failures.items() if status[p] == 'error'},
                 **({'storedIdentifiers':stored_only} if stored_only else {}),
@@ -266,7 +266,7 @@ def list_albums(service, params):
     for album in albums:
         for p in stored_providers:
             album['status'].setdefault(p, 'unbound')
-    return {'albums': albums, 'roots': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.settings.roots()],
+    return {'albums': albums, 'libraries': [{'id': r['id'], 'name': r.get('name') or r.get('path')} for r in service.library.settings.enabled_libraries()],
             'profile': profile, 'providerDetails':details}
 
 

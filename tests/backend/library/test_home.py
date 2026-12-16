@@ -12,11 +12,12 @@ class HomeTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         base=Path(self.tmp.name)
         self.lib=Library(base/'data',base/'config.json')
+        with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         self.home=self.lib.home
 
     def add(self, id, artist, album, added_at, available=1):
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id=id,root='root',rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
+            self.lib.indexer.index_track(c,dict(id=id,library_id='root', rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
 
     def play(self,id,seconds,days=0,session=None):
         import time
@@ -109,9 +110,11 @@ class HomeTests(unittest.TestCase):
             c.execute('CREATE TABLE play_events(session_id TEXT PRIMARY KEY,track_id TEXT NOT NULL,listened REAL NOT NULL,played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
             c.execute("INSERT INTO play_events VALUES(?,?,?,datetime('now','-8 days'))",(key,'a',30))
         base=Path(self.tmp.name);lib=Library(base/'data',base/'config.json');home=lib.home
+        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
         self.assertEqual(home.read('all')['summary'],{'seconds':30,'plays':1});self.assertEqual(home.read('7')['summary'],{'seconds':0,'plays':0})
         self.assertEqual(lib.collections.state()['counts'],{'a':1})
         lib=Library(base/'data',base/'config.json');self.assertEqual(lib.home.read('all')['summary'],{'seconds':30,'plays':1})
+        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
         with lib.database.connect() as c:
             r=c.execute('SELECT * FROM listening_segments').fetchone();self.assertEqual(r['started_at'],r['ended_at']);self.assertEqual(r['seconds'],30)
             self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])

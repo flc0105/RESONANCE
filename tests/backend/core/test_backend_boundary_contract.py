@@ -91,6 +91,7 @@ class BackendBoundaryContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             lib = Library(base/'data', base/'config.json')
+            with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
             streaming = Streaming(lib.data, lib.tracks, lib.settings)
             try:
                 waveforms = Waveforms(lib.data, lib.tracks, lib.settings)
@@ -128,12 +129,13 @@ class BackendBoundaryContractTests(unittest.TestCase):
     def test_album_and_track_filters_use_domain_arguments_and_literal_search(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp);lib=Library(base/'data',base/'config.json')
+            with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
             with lib.database.connect() as c:
                 for tid,album_id,artist,albumartist,search in (
                     ('1','a','Singer','Singer','literal 100%_'),
                     ('2','b','Singer','Other','literal 100ab'),
                     ('3','c','Other','Other','other')):
-                    lib.indexer.index_track(c,dict(id=tid,root='r',rel=tid+'.flac',title=search,
+                    lib.indexer.index_track(c,dict(id=tid,library_id='r', rel=tid+'.flac',title=search,
                         album=album_id,album_id=album_id,artist=artist,albumartist=albumartist,
                         search=search,tags='[]',available=1))
             self.assertEqual([t['id'] for t in lib.tracks.tracks(q='100%_')['items']],['1'])

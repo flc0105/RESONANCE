@@ -61,8 +61,7 @@ class LibraryDiscovery:
             c.execute('BEGIN')
             d=dict(repo.stats(c))
             d['artists']=artist_repo.count(c)
-            d['created_at']=repo.created_at(c)
-        return dict(d,roots=self.settings.roots())
+            return dict(d,libraries=self.settings.enabled_libraries(c))
 
 
     def sources(self):
