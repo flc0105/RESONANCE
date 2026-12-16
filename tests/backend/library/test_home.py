@@ -102,22 +102,34 @@ class HomeTests(unittest.TestCase):
             row=c.execute('SELECT listened,counted_at FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertEqual(row['listened'],80);self.assertAlmostEqual(row['counted_at'],cutoff-20,places=5)
 
-    def test_legacy_history_preserved_without_inventing_intervals(self):
+    def test_stored_history_preserved_without_inventing_intervals(self):
+        import time
         self.add('a','A','one',100);key=str(uuid.uuid4())
-        # Construct exactly the pre-upgrade statistics schema in a disposable DB.
+        at=time.time()-8*86400
+        with self.lib.database.connect() as c:
+            c.execute("INSERT INTO play_events(session_id,track_id,listened,played_at,counted_at) VALUES(?,?,?,datetime(?,'unixepoch'),?)",(key,'a',30,at,at))
+            c.execute('INSERT INTO listening_segments VALUES(?,?,?,?,?)',(key,key,at,at,30))
+        base=Path(self.tmp.name);lib=Library(base/'data',base/'config.json')
+        self.assertEqual(lib.home.read('all')['summary'],{'seconds':30,'plays':1})
+        self.assertEqual(lib.home.read('7')['summary'],{'seconds':0,'plays':0})
+        self.assertEqual(lib.collections.state()['counts'],{'a':1})
+        with lib.database.connect() as c:
+            r=c.execute('SELECT * FROM listening_segments').fetchone()
+            self.assertEqual((r['started_at'],r['ended_at'],r['seconds']),(at,at,30))
+            self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
+
+    def test_obsolete_listening_schema_rejected(self):
+        import sqlite3
+        from backend.collections.schema import initialize
         with self.lib.database.connect() as c:
             c.execute('DROP TABLE listening_segments');c.execute('DROP TABLE play_events')
             c.execute('CREATE TABLE play_events(session_id TEXT PRIMARY KEY,track_id TEXT NOT NULL,listened REAL NOT NULL,played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
-            c.execute("INSERT INTO play_events VALUES(?,?,?,datetime('now','-8 days'))",(key,'a',30))
-        base=Path(self.tmp.name);lib=Library(base/'data',base/'config.json');home=lib.home
-        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
-        self.assertEqual(home.read('all')['summary'],{'seconds':30,'plays':1});self.assertEqual(home.read('7')['summary'],{'seconds':0,'plays':0})
-        self.assertEqual(lib.collections.state()['counts'],{'a':1})
-        lib=Library(base/'data',base/'config.json');self.assertEqual(lib.home.read('all')['summary'],{'seconds':30,'plays':1})
-        with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
-        with lib.database.connect() as c:
-            r=c.execute('SELECT * FROM listening_segments').fetchone();self.assertEqual(r['started_at'],r['ended_at']);self.assertEqual(r['seconds'],30)
-            self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
+            c.execute('INSERT INTO play_events(session_id,track_id,listened) VALUES(?,?,?)',('old','a',30))
+        with self.assertRaises(sqlite3.OperationalError):
+            initialize(self.lib.database)
+        with self.lib.database.connect() as c:
+            self.assertNotIn('counted_at',[r['name'] for r in c.execute('PRAGMA table_info(play_events)')])
+            self.assertEqual(c.execute('SELECT listened FROM play_events').fetchone()[0],30)
 
     def test_threshold_crossing_inside_30_day_window(self):
         import time
