@@ -18,6 +18,23 @@ class ApiTests(unittest.TestCase):
     def dispatch(self, extension, action, params, headers=None, client=None):
         return (client or self.c).post('/api/extensions/dispatch',json=dict(extension=extension,action=action,params=params),headers=headers)
 
+    def test_duplicate_finder_dispatch_and_clear(self):
+        import time
+        h={'Authorization':'Bearer '+self.token};extension='duplicate_audio_finder'
+        def call(action,params):
+            r=self.dispatch(extension,action,params,headers=h)
+            self.assertEqual(r.status_code,200,r.json)
+            return r.json['data']
+        self.assertIsNone(call('scan.current',{}))
+        report=call('scan.start',{'selection':{'albumId':self.track['album_id']},'checks':['identity','streaminfo']})
+        deadline=time.monotonic()+5
+        while report['state']=='running' and time.monotonic()<deadline:
+            time.sleep(.02);report=call('scan.report',{'scanId':report['id'],'kind':'streaminfo'})
+        self.assertEqual(report['state'],'complete',report)
+        self.assertEqual(report['track_total'],1);self.assertEqual(report['counts']['streaminfo']['groups'],0)
+        self.assertIsNone(call('scan.clear',{'scanId':report['id']}))
+        self.assertIsNone(call('scan.current',{}))
+
     def test_waveform_requires_auth_and_keeps_audio_unchanged(self):
         from unittest.mock import patch
         url='/api/waveform/'+self.track['id']; h={'Authorization':'Bearer '+self.token}
@@ -253,7 +270,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.dispatch('demo','track.info',params).status_code,401)
         self.c.post('/api/login',json={'username':'admin','password':self.initial},headers=self.h)
         self.assertEqual(self.dispatch('demo','track.info',params,self.h).status_code,403)
-        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','audio_integrity','mora_tag_validator','apple_artist_artwork','qobuz_downloader','album_organizer','online_metadata_manager','netease_lyrics','flac_manager','audio_visualizer'])
+        self.assertEqual(self.c.get('/api/extensions',headers=h).json,['demo','audio_integrity','duplicate_audio_finder','mora_tag_validator','apple_artist_artwork','qobuz_downloader','album_organizer','online_metadata_manager','netease_lyrics','flac_manager','audio_visualizer'])
         with patch.object(self.lib.tracks,'track',wraps=self.lib.tracks.track) as track:
             result=self.dispatch('demo','track.info',params,h)
             self.assertEqual(result.status_code,200); track.assert_called_once_with(self.track['id'])

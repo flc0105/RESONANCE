@@ -27,7 +27,7 @@
 | Node.js | 20.19+ 或 22.12+，推荐 LTS |
 | npm | 安装并构建前端依赖 |
 | FFmpeg / FFprobe | 音频编码识别、转码及部分音频校验功能 |
-| FLAC CLI | 音频完整性检查 |
+| FLAC CLI | 音频完整性检查、实时 PCM MD5 |
 
 首次安装需要访问 PyPI 和 npm registry。原始音频播放由浏览器原生媒体引擎提供。
 
@@ -236,7 +236,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 创作者保留结构化多值，普通字符串按艺术家分隔规则及受保护名称解析，规范化后去重并保留原拼写；手动输入保留用户确认的名称边界。ISRC 校验 12 字符标准录音编码，优先采用 mora 原始 ISRC 标签，其次采用标准 ISRC 标签。
 
-专辑详情展示有效 Genre、音源、音质、介绍、日期、Release Type、曲目总数、时长及版权。Track Credits 在同一列表展示 Primary Artist、完整 Credits、Record Label 和 Copyright，长名单在播放详情内容区手动纵向滚动，左右留白对称，右侧细滚动条在桌面悬停时淡色显示，短名单保持居中。Composer 展示优先采用 Credits 中明确的 Composer，缺少该职责时读取原始 COMPOSER 标签；Track Credits 不采用独立创作者字段。版权展示按曲目外置、专辑外置及原始 COPYRIGHT 回退。作曲家关系索引继续采用独立 Composer 的有效值，Genre 用于流派关系索引。
+专辑详情展示有效 Genre、音源、音质、介绍、日期、Release Type、曲目总数、时长及版权。Track Credits 在同一列表展示 Primary Artist、完整 Credits、Record Label 和 Copyright，长名单在播放详情内容区手动纵向滚动，左右留白对称，右侧细滚动条在桌面悬停时淡色显示，短名单保持居中。Composer 展示优先采用 Credits 中明确的 Composer，缺少该职责时读取原始 COMPOSER 标签；Track Credits 不采用独立创作者字段。版权展示按曲目外置、专辑外置及原始 COPYRIGHT 回退。作曲家关系索引继续采用独立 Composer 的有效值，Genre 用于流派关系索引。Track Credits 中的 Composer 姓名可通过已有作曲家身份进入可见的作曲家详情；优先使用当前曲目的索引关系，其余姓名按已有别名和姓名规则匹配其他曲目的作曲家身份。
 
 ### Online Metadata Manager
 
@@ -362,6 +362,7 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 |---|---|---|
 | Demo | `demo` | 示例曲目信息对话框、页面及目录库 |
 | Audio Integrity Checker | `audio_integrity` | FLAC 音频帧和 PCM MD5 检查 |
+| Duplicate Audio Finder | `duplicate_audio_finder` | 按同名、ISRC 和 PCM 内容检查重复音源 |
 | mora Tag Validator | `mora_tag_validator` | mora 标签、Padding 及 Block 结构验证 |
 | Apple Music Artist Artwork | `apple_artist_artwork` | 搜索、预览及保存艺术家图片 |
 | Qobuz Downloader | `qobuz_downloader` | 下载、标签写入及专辑归档 |
@@ -389,6 +390,18 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 
 - **音频完整性检查**：使用 FLAC CLI 检查音频帧及 STREAMINFO PCM MD5。缺少 CLI 时检查文件头，音频数据校验显示待确认。
 - **mora 标签检查**：通过原始 mora 标记识别适用曲目，核对有序标签模板、Padding 和 Metadata Block 结构。报告展示实际值、期望值与差异；FLAC Manager 的 Structure Validation 提供同一规则的文件检查。
+
+### Duplicate Audio Finder
+
+在 EXTENSIONS 导航打开 Duplicate Audio Finder，或从专辑、目录菜单选择「重复音源检查」。可扫描全部启用音乐库、单个音乐库、当前专辑或目录及子目录，比较范围内可用的已索引曲目。
+
+- **同名**：索引 Artist 与 Title 均完全相等。
+- **ISRC**：原始标签（含 mora ISRC）或已采用的外置 ISRC 存在相同有效值，保留各来源及冲突信息。
+- **PCM MD5**：FLAC 的 STREAMINFO 声明和实际解码摘要分别分组，匹配同时要求采样率、位深、声道数及总采样数相等。文件头未提供有效 MD5 时仍可实时计算。实时解码使用服务端 FLAC CLI（macOS / Linux）。
+
+默认执行同名、ISRC 和 STREAMINFO 检查；可开启全范围实时 PCM MD5，或在结果组中发起实时 PCM 比较。各证据独立匹配，展开结果可查看文件、音频规格、署名标识和摘要，播放或打开曲目、专辑及所在目录。
+
+扫描只读音乐文件和曲库索引，结果及摘要保留在当前插件实例内存。停止时保留已完成结果；离开页面请求停止任务，返回后可继续查看报告。重新扫描、清除结果、停用插件或重启服务释放旧报告。
 
 ### Apple Music Artist Artwork
 

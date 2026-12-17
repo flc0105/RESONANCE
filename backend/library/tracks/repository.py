@@ -51,6 +51,12 @@ def maintenance_track(c,id):
 def composer_identities(c,id):
     return c.execute('SELECT a.id,a.name FROM artists a JOIN track_composers m ON m.artist_id=a.id WHERE m.track_id=?',(id,))
 
+
+def visible_composer_identities(c):
+    return c.execute(f"""SELECT a.id,a.name FROM artists a WHERE EXISTS (
+        SELECT 1 FROM track_composers m JOIN tracks t ON t.id=m.track_id
+        WHERE m.artist_id=a.id AND t.available=1 AND {enabled_library('t')})""")
+
 def related_identity(c,id):
     return c.execute(f'SELECT artist,title FROM tracks WHERE {enabled_library()} AND id=?',(id,)).fetchone()
 

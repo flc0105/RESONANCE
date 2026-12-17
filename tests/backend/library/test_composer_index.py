@@ -43,6 +43,39 @@ class ComposerIndexTests(unittest.TestCase):
         self.assertNotIn('Other',{r['name']:r for r in self.lib.artist_queries.facets('artist','all')})
         self.assertEqual([r['id'] for r in self.lib.artist_queries.facets('composer',q='tK')],[tk['id']])
 
+    def test_credits_link_to_existing_composers_across_tracks(self):
+        self.add('a','Singer','Original & Shared')
+        self.add('b','Other Singer','Catalog Composer')
+        self.add('c','Performer Only','Unavailable Composer')
+        self.add('d','Other Singer','Hidden Composer')
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET available=0 WHERE id='c'")
+            c.execute("INSERT INTO library(id,name,path,enabled,position) VALUES('hidden','Hidden','/hidden',0,1)")
+            c.execute("UPDATE tracks SET library_id='hidden' WHERE id='d'")
+        group={'Composer':['Shared','catalog composer','New Composer','Singer','Unavailable Composer','Hidden Composer'], 'Vocals':['Singer']}
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'credits':group},'sources':{'credits':'apple'}}])
+        before=self.composers()
+        self.assertEqual(set(before),{'Original','Shared','Catalog Composer'})
+        detail=self.lib.tracks.track('a',True)
+        self.assertEqual(detail['credits']['composer'],group['Composer'])
+        self.assertEqual(detail['composer_links'],[
+            {'text':'Shared','id':before['Shared']['id']},
+            {'text':'catalog composer','id':before['Catalog Composer']['id']}])
+        self.assertEqual(self.lib.artist_queries.artist_detail(before['Catalog Composer']['id'],'composer')['artist']['name'],'Catalog Composer')
+        self.assertEqual([x['id'] for x in self.lib.tracks.tracks(composer_id=before['Catalog Composer']['id'])['items']],['b'])
+        self.assertEqual(self.composers(),before)
+        self.assertEqual(detail['track_meta']['meta']['composer'],['Original','Shared'])
+        self.assertEqual(detail['track_meta']['meta']['credits'],group)
+        # Explicit aliases use the same existing identity, without changing the display text.
+        self.lib.settings.set_artist_aliases(before['Catalog Composer']['id'],['別名'])
+        group['Composer']=['別名']
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'credits':group},'sources':{'credits':'apple'}}])
+        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],[{'text':'別名','id':before['Catalog Composer']['id']}])
+        # Tag fallback also links to a visible composer elsewhere when the outer field differs.
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'composer':['Different']},'sources':{'composer':'custom'}}])
+        self.add('e','Other Singer','Original')
+        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],[{'text':'Original','id':self.composers()['Original']['id']}])
+
     def test_effective_overlay_refresh_and_restart(self):
         self.add('a','Artist','One');self.add('b','Artist','one');old=self.composers()['One']['id']
         save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'composer':[]},'sources':{'composer':'custom'}},{'id':'b','meta':{'composer':['Two']},'sources':{'composer':'mora'}}])

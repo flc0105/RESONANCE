@@ -54,8 +54,7 @@ class TrackService:
             result=self.public_tracks(c,[row],raw)[0]
             if raw and row['available'] and result['credits']['composer']:
                 composer_index.refresh(c,self.artists)
-                identities={track_meta.name_key(r['name']):r['id'] for r in repo.composer_identities(c,id)}
-                result['composer_links']=[{'text':name,'id':identities[track_meta.name_key(self.artists.rules.canonical(name))]} for name in result['credits']['composer'] if track_meta.name_key(self.artists.rules.canonical(name)) in identities]
+                result['composer_links']=self._composer_links(c,id,result['credits']['composer'])
         if raw and result['codec']=='FLAC' and result['available']:
             # Read only the stored FLAC metadata; no PCM decoding or source writes.
             try:
@@ -65,6 +64,32 @@ class TrackService:
             except (OSError, ValueError, KeyError, MutagenError):
                 pass  # Keep the indexed information usable when the file is unavailable.
         return result
+
+
+    def _composer_links(self,c,id,names):
+        # Credits can name a composer whose indexed works belong to other tracks.
+        # Prefer the current track's identity, then an existing visible composer page.
+        canonical = [(name,self.artists.rules.canonical(name)) for name in names]
+        local = {}
+        for row in repo.composer_identities(c,id):
+            local.setdefault(track_meta.name_key(row['name']),[]).append(row)
+        missing = {track_meta.name_key(name) for _,name in canonical} - local.keys()
+        other = {}
+        if missing:
+            for row in repo.visible_composer_identities(c):
+                key = track_meta.name_key(row['name'])
+                if key in missing:
+                    other.setdefault(key,[]).append(row)
+        links = []
+        for text,name in canonical:
+            key = track_meta.name_key(name)
+            candidates = local.get(key) or other.get(key,[])
+            match = next((row for row in candidates if row['name']==name),None)
+            if match is None and len(candidates)==1:
+                match = candidates[0]
+            if match is not None:
+                links.append({'text':text,'id':match['id']})
+        return links
 
 
     def related_tracks(self,id):
