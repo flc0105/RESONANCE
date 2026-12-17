@@ -56,10 +56,10 @@ class MoraCreditsTests(unittest.TestCase):
             sources={k:'mora' if k!='credits' else 'apple' for k in old}
             save_meta(lib,'album',{}, {},[dict(id='a',meta=old,sources=sources)])
             params={'albumId':'album','provider':'mora','url':url,'field':'credits'}
-            self.assertEqual(svc.metadata_context(params)['providers'],['apple','mora'])
+            self.assertEqual(svc.metadata_context(params)['providers'],['apple','mora','qobuz'])
             self.assertEqual(svc.metadata_context(params)['preferredProvider'],'apple')
             self.assertEqual(svc.get_settings({})['profile'],POLICY_PRESET)
-            self.assertEqual(svc.get_settings({})['fieldProviders']['track']['credits'],['apple','mora'])
+            self.assertEqual(svc.get_settings({})['fieldProviders']['track']['credits'],['apple','mora','qobuz'])
             with patch('backend.extensions.catalog.mora.metadata',side_effect=AssertionError('network forbidden')), \
                  patch.object(svc.metadata,'adapter',side_effect=AssertionError('other provider adapter forbidden')):
                 result=svc.fetch_metadata(params)

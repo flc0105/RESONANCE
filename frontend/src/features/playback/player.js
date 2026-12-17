@@ -85,7 +85,7 @@ export function createPlayer(controllers,storage){
     throw e
    }
   },
-  sessionEvents(onListening){return Object.assign({},...Object.values(controllers).map(c=>c.events?.(onListening)))},
+  sessionEvents(onListening,reconnect){return Object.assign({},...Object.values(controllers).map(c=>c.events?.(onListening,reconnect)))},
   transportConnected(){for(const c of Object.values(controllers))c.connected?.()},
   transportDisconnected(){for(const c of Object.values(controllers))c.disconnected?.()},
   leaveMode(){invalidate();for(const c of Object.values(controllers))c.detach()},

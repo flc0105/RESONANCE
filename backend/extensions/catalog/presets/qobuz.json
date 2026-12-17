@@ -32,6 +32,7 @@
       "lyricist": null,
       "arranger": null,
       "producer": null,
+      "credits": {"handler": "qobuz.credits_value"},
       "genre": null,
       "copyright": "copyright",
       "isrc": "isrc",

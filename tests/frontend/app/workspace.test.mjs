@@ -51,6 +51,19 @@ test('SSE snapshots restore active scans, completion refreshes, and reconnect do
  second.onerror();assert.equal(timers[1].delay,1000);session.dispose();await timers[1].fn();assert.equal(sources.length,2);assert.equal(second.closed,true)
 })
 
+test('consumer renewal replaces the exact shared EventSource through normal reconnect and ignores old events',async()=>{
+ const sources=[],timers=[],calls=[];let renew
+ class EventSource{constructor(url){this.url=url;this.handlers=new Map();sources.push(this)}addEventListener(n,fn){this.handlers.set(n,fn)}emit(n,v){this.handlers.get(n)?.({data:JSON.stringify(v)})}close(){this.closed=true}}
+ const create=instantiate(await code('app/session/app-session.js'),{watch:()=>()=>{},EventSource,api:async(path)=>{calls.push(path);return {authenticated:true}},setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},window:{removeEventListener(){}}},'createOnlineSession')
+ const p={init(){},sessionEvents(_,fn){renew=fn;return {'test.position':{receive:v=>calls.push(v)}}},transportConnected(){calls.push('open')},transportDisconnected(){calls.push('closed')},restoreSession(){}}
+ const l={invalidateRefresh(){},resetLibrarySnapshot(){},refresh:async()=>{},notify(){},fail:e=>assert.fail(e.message)}
+ const session=create({p,l,auth:{value:false},mustChange:{value:false},signal:new AbortController().signal,clearLibrarySession(){}});await session.accept({authenticated:true})
+ const old=sources[0];old.onopen();assert.equal(renew(),true);assert.equal(renew(),false);assert.equal(old.closed,true);assert.equal(timers.length,1)
+ old.onerror();old.emit('test.position','old');assert.equal(timers.length,1);assert.ok(!calls.includes('old'))
+ await timers[0].fn();assert.equal(sources.length,2);const fresh=sources[1];fresh.onopen();fresh.emit('test.position','new');assert.equal(calls.at(-1),'new');assert.equal(calls.filter(x=>x==='/session').length,1)
+ session.dispose();assert.equal(renew(),false);assert.equal(fresh.closed,true)
+})
+
 test('one library snapshot state rejects superseded SSE, settings and parallel refresh results',async()=>{
  const requests=[],writes=[],sources=[],applied=[],queue=['A','B']
  const api=(path,method,data)=>path==='/settings'?new Promise((resolve,reject)=>writes.push({resolve,reject,method,data})):path==='/stats'?new Promise((resolve,reject)=>requests.push({resolve,reject})):Promise.resolve(path==='/playlists'?[]:{favorites:[],album_favorites:[],counts:{}})

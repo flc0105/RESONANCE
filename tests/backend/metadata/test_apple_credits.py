@@ -107,7 +107,7 @@ class AppleCreditsTests(unittest.TestCase):
             self.assertTrue(cfg['identity']['managedCache'])
             self.assertEqual(cfg['mapping']['track']['credits']['resource'],'tracks_en')
             self.assertTrue(registry.supports('mora','track','credits'))
-            self.assertFalse(registry.supports('qobuz','track','credits'))
+            self.assertTrue(registry.supports('qobuz','track','credits'))
             params={'albumId':'album','provider':'apple','url':'123','field':'credits'}
             # Missing optional fields do not alter cache identity or trigger acquisition.
             for locale in ('ja', 'en-US'):

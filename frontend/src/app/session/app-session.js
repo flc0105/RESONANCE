@@ -23,7 +23,7 @@ export function useAppSession({p,l,storage,onKey},createSession=createOnlineSess
 export function createOnlineSession(ctx,onAccess){
   const {p,l,auth,mustChange,signal,expire,onKey}=ctx
   let active=null
-  const events=p.sessionEvents(value=>{l.counts[value.id]=Math.max(l.counts[value.id]||0,value.count);l.listeningRevision++})
+  const events=p.sessionEvents(value=>{l.counts[value.id]=Math.max(l.counts[value.id]||0,value.count);l.listeningRevision++},renewEvents)
   function stop(){
     if(!active)return
     const current=active;active=null
@@ -45,21 +45,25 @@ export function createOnlineSession(ctx,onAccess){
       const scan=JSON.parse(event.data);l.notify('扫描结束：'+scan.processed+' 个文件');sync(current)
     })
     source.addEventListener('collection.changed',()=>{if(valid())sync(current)})
-    source.onerror=()=>{
-      if(!valid())return
-      source.close();current.source=null;p.transportDisconnected()
-      // Reconnect only after a transport failure, never query scan status.
-      const delay=current.delay;current.delay=Math.min(delay*2,30000)
-      current.retry=setTimeout(async()=>{
+    source.onerror=()=>disconnect(current,source)
+  }
+  // Consumers can request renewal of an apparently open but unusable stream.
+  // All renewals share the normal auth check, backoff and source ownership.
+  function renewEvents(){const current=active;return current?.source?disconnect(current,current.source):false}
+  function disconnect(current,source){
+    if(active!==current||current.source!==source||signal.aborted)return false
+    source.close();current.source=null;p.transportDisconnected()
+    const delay=current.delay;current.delay=Math.min(delay*2,30000)
+    current.retry=setTimeout(async()=>{
+      if(active!==current||signal.aborted)return
+      try{
+        const status=await api('/session','GET',undefined,current.controller.signal)
         if(active!==current||signal.aborted)return
-        try{
-          const status=await api('/session','GET',undefined,current.controller.signal)
-          if(active!==current||signal.aborted)return
-          if(!status.authenticated||status.must_change_password){expire();return}
-        }catch(e){if(active!==current||signal.aborted)return}
-        connect(current)
-      },delay)
-    }
+        if(!status.authenticated||status.must_change_password){expire();return}
+      }catch(e){if(active!==current||signal.aborted)return}
+      connect(current)
+    },delay)
+    return true
   }
   function sync(current){
     l.invalidateRefresh()

@@ -63,7 +63,7 @@ export function createNativeController(pinia){
   },toast(){return store.error},
   get presentation(){return {preparation:'',notice:null}},
   get output(){const rt=store.native.runtime,label=nativeOutputLabel(rt);return {label,status:rt?.exclusive?'Exclusive':'',title:rt?.hardware?.name||store.native.settings.device||'Native',sidebarTitle:'Native',sidebarDetail:label}},
-  events(onListening){return {'native.state':{receive:connection.state,snapshot:true},'native.position':{receive:connection.position,snapshot:true},'native.listening':{receive:onListening,snapshot:false}}},connected:connection.connected,disconnected:connection.disconnected
+  events(onListening,reconnect){connection.setReconnect(reconnect);return {'native.state':{receive:connection.state,snapshot:true},'native.position':{receive:connection.position,snapshot:true},'native.listening':{receive:onListening,snapshot:false}}},connected:connection.connected,disconnected:connection.disconnected
  }
 }
 

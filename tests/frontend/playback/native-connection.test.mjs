@@ -17,14 +17,14 @@ const tick=()=>new Promise(r=>setImmediate(r))
 const nativePath=(controller,...args)=>signalPath({playbackTarget:'native',diagnosticFacts:controller.diagnosticFacts},...args)
 const browserPath=(controller,...args)=>signalPath({playbackTarget:'browser',diagnosticFacts:controller.diagnosticFacts},...args)
 function fixture(realDiagnostics=false){
- const requests=[],timers=new Set(),notices=[]
+ const requests=[],timers=new Set(),notices=[];let clock=0
  function defineStore(id,{state,actions,getters}){return()=>{const store={...state(),$patch(v){Object.assign(this,v)},$reset(){Object.assign(this,state())}};for(const [k,fn] of Object.entries(actions))store[k]=fn.bind(store);for(const [k,fn] of Object.entries(getters))Object.defineProperty(store,k,{get:()=>fn(store)});return store}}
  const api=(path,method,data,signal)=>new Promise((resolve,reject)=>requests.push({path,method,data,signal,resolve,reject}))
- const create=(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn)})
+ const create=(store,request)=>createNativeConnection(store,request,{interval:fn=>{timers.add(fn);return fn},clear:fn=>timers.delete(fn),now:()=>clock})
  const {useNativePlayer,resetNative,nativeRequest}=load('features/playback/native-player.js',{defineStore,api,queueState,currentTrack,upNextIndices,upNextTracks,queuePosition,queueView},'{useNativePlayer,resetNative,nativeRequest}')
  const store=useNativePlayer();let connection
  const controller=load('features/playback/native-controller.js',{useLibrary:()=>({notify:m=>notices.push(m)}),classifySpec,createPlaybackContract,useNativePlayer:()=>store,resetNative,nativeRequest,createNativeConnection:(...args)=>connection=create(...args),nativeSignalPath:realDiagnostics?nativeSignalPath:()=>['native'],nativeOutputLabel},'createNativeController')()
- return {store,connection,controller,requests,timers,notices,reset:()=>controller.clear()}
+ return {store,connection,controller,requests,timers,notices,reset:()=>controller.clear(),advance(ms){for(let end=clock+ms;clock<end;){clock=Math.min(clock+1000,end);for(const fn of [...timers])fn()}}}
 }
 test('logout aborts old attachment, ignores its response and drops queued commands even after reattach',async()=>{
  const {store,controller,connection:c,requests,timers,reset}=fixture();c.attach();c.seed(snapshot('one',1));const a=controller.commands.setVolume(.7),b=controller.commands.seek(22);await tick()
@@ -44,7 +44,7 @@ test('command acknowledged after newer SSE remains successful without overwritin
  const {store,controller,connection:c,requests}=fixture();c.attach();c.seed(snapshot('one',1,{playing:true}));const task=controller.commands.pause();await tick();c.state(snapshot('one',3,{playing:false,position:20}));requests[0].resolve(snapshot('one',2,{playing:false,position:19}));assert.equal((await task).revision,2);assert.equal(store.position,20);c.detach()
 })
 test('fallback polls deduplicate and detached SSE and timers do not update state',async()=>{
- const {store,connection:c,requests,timers}=fixture();c.attach();c.seed(snapshot('one',1));assert.equal(timers.size,0);c.disconnected();assert.equal(timers.size,1);for(const fn of timers){fn();fn()}assert.equal(requests.length,1);const old=requests[0];c.detach();c.state(snapshot('two',2));old.resolve(snapshot('two',2));await tick();assert.equal(store.epoch,'one');assert.equal(timers.size,0)
+ const {store,connection:c,requests,timers,advance}=fixture();c.attach();c.seed(snapshot('one',1));assert.equal(timers.size,0);c.disconnected();assert.equal(timers.size,1);advance(3000);for(const fn of timers)fn();assert.equal(requests.length,1);const old=requests[0];c.detach();c.state(snapshot('two',2));old.resolve(snapshot('two',2));await tick();assert.equal(store.epoch,'one');assert.equal(timers.size,0)
 })
 test('actual controller input policies, public read-only contract and diagnostic ownership',async()=>{
  const calls=[],base={volume:.8,position:4,queue:[],seek:v=>calls.push(['browser.seek',v]),seekCommit:()=>{},setVolume:v=>calls.push(['browser.volume',v]),error:'',privateMethod:()=>assert.fail('private')}
@@ -62,15 +62,15 @@ test('shared UI and session do not import or inspect a concrete playback target'
 })
 
 
-test('healthy SSE has no idle/paused polling; only real failure starts one fallback, reconnect stops it',async()=>{
- const {store,connection:c,requests,timers}=fixture();c.connected();c.attach();const initial=c.refresh();requests[0].resolve(snapshot('one',1,{playing:false}));await initial
+test('healthy SSE has no idle/paused polling; reconnect retains recovery until the complete read succeeds',async()=>{
+ const {store,connection:c,requests,timers,advance}=fixture();c.connected();c.attach();const initial=c.refresh();requests[0].resolve(snapshot('one',1,{playing:false}));await initial
  assert.equal(timers.size,0);assert.equal(requests.length,1)
  // Neither a paused snapshot nor hours without any Native events creates a timer.
- c.state(snapshot('one',2,{playing:false}));assert.equal(timers.size,0);assert.equal(requests.length,1)
- c.disconnected();c.disconnected();assert.equal(timers.size,1);const fallback=[...timers][0];fallback();fallback();assert.equal(requests.length,2)
- const old=requests[1];c.connected();assert.equal(timers.size,0);assert.equal(old.signal.aborted,true);assert.equal(requests.length,3)
+ c.state(snapshot('one',2,{playing:false}));advance(3600000);assert.equal(timers.size,0);assert.equal(requests.length,1)
+ c.disconnected();c.disconnected();assert.equal(timers.size,1);const fallback=[...timers][0];advance(3000);fallback();assert.equal(requests.length,2)
+ const old=requests[1];c.connected();assert.equal(timers.size,1);assert.equal(old.signal.aborted,true);assert.equal(requests.length,3)
  requests[2].resolve(snapshot('two',1,{position:8}));await tick();old.resolve(snapshot('one',200,{position:90}));await tick();assert.equal(store.epoch,'two');assert.equal(store.position,8)
- fallback();c.connected();assert.equal(requests.length,3);c.detach();assert.equal(timers.size,0)
+ fallback();c.connected();assert.equal(requests.length,3);assert.equal(timers.size,0);c.detach();assert.equal(timers.size,0)
 })
 
 test('connection failure before Native entry is remembered, Browser/Native detach clears the fallback',()=>{
@@ -83,7 +83,7 @@ test('new epoch notification supersedes an old REST read; no stale snapshot can 
 })
 
 test('public Player click path uses the exact attached Native connection; initial state, play, pause and SSE update',async()=>{
- const {store,controller,requests,timers}=fixture();const createPlayer=load('features/playback/player.js',{reactive:x=>x,playbackStateFields:['queue','current','playing','position','error'],playbackCommands:['playTrack','toggle','pause','playList']},'createPlayer')
+ const {store,controller,requests,timers,advance}=fixture();const createPlayer=load('features/playback/player.js',{reactive:x=>x,playbackStateFields:['queue','current','playing','position','error'],playbackCommands:['playTrack','toggle','pause','playList']},'createPlayer')
  const p=createPlayer({native:controller},{getItem:()=> 'native'});p.init();p.transportConnected();const restore=p.restoreSession();assert.equal(requests[0].method,'GET');requests[0].resolve(snapshot('one',1));await restore
  assert.equal(timers.size,0);assert.equal(store.command,undefined);assert.equal(store.playTrack,undefined)
  // Same expression as TrackTable.vue: p.playTrack(props.items,i).
@@ -91,7 +91,7 @@ test('public Player click path uses the exact attached Native connection; initia
  requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await play;assert.equal(p.current.id,'a');assert.equal(p.playing,true)
  // Same expression as PlayerControls.vue when a current track exists.
  const pause=p.current?p.toggle():p.next();await tick();assert.equal(requests[2].data.action,'toggle');requests[2].resolve(snapshot('one',3,{queue:[t],index:0,playing:false}));await pause;assert.equal(p.playing,false)
- const events=p.sessionEvents(()=>{});events['native.state'].receive(snapshot('one',4,{queue:[t],index:0,playing:true}));events['native.position'].receive(snapshot('one',5,{position:17}));assert.equal(p.playing,true);assert.equal(p.position,17);assert.equal(timers.size,0);p.clearSession();assert.equal(timers.size,0)
+ const events=p.sessionEvents(()=>{});events['native.state'].receive(snapshot('one',4,{queue:[t],index:0,playing:true}));events['native.position'].receive(snapshot('one',5,{position:17}));assert.equal(p.playing,true);assert.equal(p.position,17);assert.equal(timers.size,1);advance(2000);assert.equal(requests.length,3);p.clearSession();assert.equal(timers.size,0)
 })
 
 test('uninitialized Native command and failed initial state read surface a visible error rather than silently dropping the click',async()=>{
@@ -140,7 +140,7 @@ test('real Pinia/Vue public player consumers share a connection and dispatch pla
   root.init();root.transportConnected();const restore=root.restoreSession();requests[0].resolve(snapshot('one',1));await restore
   const seen=[];stop=watch(()=>child.current?.id,id=>seen.push(id))
   const t={id:'a',available:1},task=child.playTrack([t],0);await tick();assert.equal(requests[1].data.action,'play_list');assert.equal(requests[1].data.epoch,'one')
-  requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await task;await nextTick();assert.equal(child.playing,true);assert.deepEqual(seen,['a']);assert.equal(timers.size,0);assert.ok(isReadonly(child.queue));assert.ok(isReadonly(child.current));assert.ok(isReadonly(child.queueView));child.queue.push({id:'forbidden'});child.current.id='forbidden';assert.equal(child.queue.length,1);assert.equal(child.current.id,'a')
+  requests[1].resolve(snapshot('one',2,{queue:[t],index:0,playing:true}));await task;await nextTick();assert.equal(child.playing,true);assert.deepEqual(seen,['a']);assert.equal(timers.size,1);assert.ok(isReadonly(child.queue));assert.ok(isReadonly(child.current));assert.ok(isReadonly(child.queueView));child.queue.push({id:'forbidden'});child.current.id='forbidden';assert.equal(child.queue.length,1);assert.equal(child.current.id,'a')
  }finally{stop();root.disposeMode();disposePinia(pinia)}
 })
 
@@ -214,4 +214,94 @@ test('browser restoration filters only confirmed enabled library snapshots',asyn
  const factory=load('features/playback/browser-controller.js',{createPlaybackContract:()=>({}),useBrowserPlayer:()=>store},'createBrowserController');
  const browser=factory(null,false);await browser.enter();assert.deepEqual(calls,['restore']);browser.retainEnabledLibraries([]);assert.deepEqual(calls,['restore',[]]);await browser.enter();assert.deepEqual(calls,['restore',[],'restore',[]]);browser.clear();calls.length=0;await browser.enter();assert.deepEqual(calls,['restore']);
  const offline=factory(null,true);calls.length=0;offline.retainEnabledLibraries([]);await offline.enter();assert.deepEqual(calls,['restore']);
+})
+
+// The server clock advanced in the reported incident while the original
+// EventSource remained unusable. Verify renewal, not repeated REST samples.
+test('restart retry renews the old event source and resumes push-driven lyrics',async()=>{
+ const {store,connection:c,controller,requests,timers,advance}=fixture()
+ const track={id:'a',available:1},base={queue:[track],index:0,playing:false,position:1}
+ let renewals=0;controller.events(()=>{},()=>{renewals++;c.disconnected();return true})
+ c.connected();c.attach();c.seed(snapshot('old',12,base))
+ const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+ const useSyncedLyrics=load('features/playback/synced-lyrics.js',{ref,computed,onScopeDispose:()=>{}},'useSyncedLyrics')
+ const lyrics=useSyncedLyrics({target:ref('a'),isCurrent:ref(true),player:store,workspace:{lyrics:async()=>({lines:[{time_ms:1000,text:'old'},{time_ms:8000,text:'one'},{time_ms:10000,text:'two'},{time_ms:12000,text:'three'}]})},session:{override:ref(null)}})
+ await lyrics.loadLyrics('a');assert.equal(lyrics.active.value,0)
+ const first=controller.commands.toggle();await tick();assert.equal(requests[0].data.epoch,'old');requests[0].reject(Error('Native 播放会话已变化，请重试'));await tick()
+ requests[1].resolve(snapshot('new',0,{...base,generation:0}));assert.equal(await first,null);assert.equal(store.epoch,'new');assert.equal(renewals,1)
+ const retry=controller.commands.toggle();await tick();assert.equal(requests[2].data.epoch,'new');requests[2].resolve(snapshot('new',1,{...base,playing:true,error:''}));await retry
+ assert.equal(store.position,1);assert.equal(store.playing,true)
+ advance(1000);assert.equal(requests.length,3)
+ c.connected();assert.equal(requests.length,4);assert.equal(requests[3].method,'GET')
+ requests[3].resolve(snapshot('new',22,{...base,playing:true,position:8.331672,error:''}));await tick();assert.equal(lyrics.active.value,1)
+ c.position({epoch:'new',generation:1,revision:23,position:8.68});assert.equal(store.position,8.68)
+ advance(1000);c.position({epoch:'new',generation:1,revision:27,position:10.107628});assert.equal(lyrics.active.value,2)
+ advance(1000);c.position({epoch:'new',generation:1,revision:31,position:11.519964});advance(1000);c.position({epoch:'new',generation:1,revision:35,position:12.963263});assert.equal(lyrics.active.value,3)
+ for(let rev=36;rev<46;rev++){advance(1000);c.position({epoch:'new',generation:1,revision:rev,position:rev-22})}
+ assert.equal(requests.length,4);assert.equal(renewals,1);assert.equal(timers.size,1)
+ c.state(snapshot('new',46,{...base,position:23}));assert.equal(timers.size,0);advance(10000);assert.equal(requests.length,4)
+ assert.deepEqual(requests.filter(r=>r.method==='POST').map(r=>r.data.epoch),['old','new']);c.detach()
+})
+
+test('unknown epoch position triggers full recovery; failed read retries without an SSE state frame',async()=>{
+ const {store,connection:c,requests,timers,advance}=fixture();c.connected();c.attach();c.seed(snapshot('old',90,{playing:false}))
+ const frame={epoch:'new',generation:1,revision:3,position:6};c.position(frame);c.position({...frame,revision:4,position:7});assert.equal(requests.length,1);assert.equal(store.epoch,'old')
+ requests[0].reject(Error('temporarily offline'));await tick();c.position({...frame,revision:5});assert.equal(requests.length,1);assert.equal(timers.size,1)
+ advance(3000);assert.equal(requests.length,2);requests[1].resolve(snapshot('new',6,{position:8,playing:true}));await tick();assert.equal(store.epoch,'new');assert.equal(store.position,8)
+ c.position({...frame,revision:7,position:9});assert.equal(store.position,9)
+ c.position({epoch:'old',generation:1,revision:1000,position:90});c.state(snapshot('old',1001));assert.equal(requests.length,2);assert.equal(store.position,9);c.detach()
+})
+
+test('missed generation transition recovers with one read and ignores late old-generation frames',async()=>{
+ const {store,connection:c,requests,advance}=fixture();c.connected();c.attach();c.seed(snapshot('one',6,{generation:1,playing:true,position:12}))
+ c.position({epoch:'one',generation:2,revision:10,position:3});c.position({epoch:'one',generation:2,revision:11,position:4});assert.equal(requests.length,1);assert.equal(store.generation,1);assert.equal(store.position,12)
+ requests[0].resolve(snapshot('one',12,{generation:2,playing:true,position:5}));await tick();assert.equal(store.generation,2);assert.equal(store.position,5)
+ c.position({epoch:'one',generation:1,revision:99,position:59});assert.equal(store.position,5);assert.equal(requests.length,1)
+ advance(1000);c.position({epoch:'one',generation:2,revision:13,position:6});assert.equal(store.position,6);assert.equal(requests.length,1);c.detach()
+})
+
+test('reconnect read failure keeps recovery alive while paused and a hung read cannot block later sync',async()=>{
+ const {store,connection:c,requests,timers,advance}=fixture();c.connected();c.attach();c.seed(snapshot('one',1,{playing:false}));c.disconnected();c.connected();assert.equal(requests.length,1)
+ requests[0].reject(Error('reconnect failed'));await tick();assert.equal(timers.size,1)
+ advance(3000);assert.equal(requests.length,2);const hung=requests[1]
+ advance(8000);await tick();assert.equal(hung.signal.aborted,true);assert.equal(timers.size,1)
+ advance(1000);assert.equal(requests.length,3);requests[2].resolve(snapshot('two',1,{playing:false,position:12}));await tick();assert.equal(store.epoch,'two');assert.equal(store.position,12);assert.equal(timers.size,0)
+ hung.resolve(snapshot('one',900,{position:99}));await tick();assert.equal(store.epoch,'two');assert.equal(store.position,12);c.detach()
+})
+
+test('rejected stale positions request transport renewal, never recurring playback REST reads',async()=>{
+ const {store,connection:c,requests,advance}=fixture();let renewals=0,available=true
+ c.setReconnect(()=>{if(!available)return false;available=false;renewals++;c.disconnected();return true})
+ c.connected();c.attach();c.seed(snapshot('one',6,{playing:true,position:2}));c.position({epoch:'one',generation:1,revision:7,position:3})
+ for(let i=0;i<3;i++){advance(1000);c.position({epoch:'one',generation:1,revision:6,position:2});c.position({epoch:'one',generation:1,revision:7,position:3})}
+ assert.equal(renewals,1);assert.equal(requests.length,0);assert.equal(store.position,3)
+ advance(15000);assert.equal(renewals,1);assert.equal(requests.length,0)
+ available=true;c.connected();assert.equal(requests.length,1);requests[0].resolve(snapshot('one',15,{playing:true,position:7}));await tick()
+ for(let rev=16;rev<25;rev++){advance(1000);c.position({epoch:'one',generation:1,revision:rev,position:rev-8})}
+ assert.equal(renewals,1);assert.equal(requests.length,1);c.detach()
+})
+
+test('a hung initial state read terminates and releases its attachment timer',async()=>{
+ const {store,connection:c,requests,timers,advance}=fixture();c.connected();c.attach();const initial=c.synchronize();assert.equal(requests.length,1)
+ advance(8000);assert.equal(requests[0].signal.aborted,true);assert.equal(await initial,null);assert.match(store.error,/无法同步 Native/);assert.equal(timers.size,0)
+ const retry=c.synchronize();requests[1].resolve(snapshot('one',1,{playing:false}));assert.equal((await retry).epoch,'one');assert.equal(timers.size,0);c.detach()
+})
+
+
+test('command rejection with a failed refresh recovers the paused epoch without replaying the command',async()=>{
+ const {store,connection:c,controller,requests,timers,advance}=fixture();c.connected();c.attach();c.seed(snapshot('old',7,{playing:false}))
+ const first=controller.commands.toggle();await tick();requests[0].reject(Error('Native 播放会话已变化，请重试'));await tick();requests[1].reject(Error('state unavailable'));assert.equal(await first,null);assert.equal(timers.size,1)
+ advance(3000);assert.equal(requests.length,3);assert.equal(requests[2].method,'GET');requests[2].resolve(snapshot('new',1,{playing:false}));await tick();assert.equal(store.epoch,'new');assert.equal(timers.size,0)
+ assert.equal(requests.filter(r=>r.method==='POST').length,1);c.detach()
+})
+
+test('reconnect snapshot observes remote pause and stops the monitor',async()=>{
+ const {store,connection:c,requests,timers,advance}=fixture();c.setReconnect(()=>{c.disconnected();return true});c.connected();c.attach();c.seed(snapshot('one',1,{playing:true}));advance(3000);assert.equal(requests.length,0)
+ c.connected();assert.equal(requests.length,1);requests[0].resolve(snapshot('one',10,{playing:false,position:12}));await tick();assert.equal(store.playing,false);assert.equal(store.position,12);assert.equal(timers.size,0);advance(10000);assert.equal(requests.length,1);c.detach()
+})
+
+test('normal reconnect during an old command resync does not renew the already replaced source',async()=>{
+ const {connection:c,controller,store,requests}=fixture();let renewals=0;c.setReconnect(()=>{renewals++;return true});c.connected();c.attach();c.seed(snapshot('old',7))
+ const first=controller.commands.toggle();await tick();requests[0].reject(Error('old epoch'));await tick();c.disconnected();c.connected();assert.equal(requests.length,3);assert.equal(requests[1].signal.aborted,true)
+ requests[2].resolve(snapshot('new',2));assert.equal(await first,null);assert.equal(store.epoch,'new');assert.equal(renewals,0);c.detach()
 })

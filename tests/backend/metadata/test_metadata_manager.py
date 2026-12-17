@@ -93,7 +93,7 @@ class MetadataManagerTests(unittest.TestCase):
         self.svc.save_settings({'profile':profile})
         apple = {'data':[{'id':'123','type':'albums','attributes':{'url':'https://music.apple.com/jp/album/a/123','name':'Album','artistName':'A','trackCount':1,'copyright':'Apple rights','recordLabel':'Apple label','genreNames':['Rock']},'relationships':{'tracks':{'data':[{'id':'1','type':'songs','attributes':{'name':'T','discNumber':1,'trackNumber':1,'durationInMillis':1000,'composerName':'Apple Composer','releaseDate':'2022-01-12','isrc':'JPABC2512345','genreNames':['Rock']}}]}}}]}
         mora_data = {'title':'Album','artistName':'A','packageId':'CAT','master':'mora rights','labelcompanyname':'mora label','trackList':[{'musicId':'1','title':'T','trackNo':1,'duration':1,'composer':'mora Composer','lyrics':'mora Writer','arranger':'mora Arranger','producer':'mora Producer','master':'mora track rights','startDate':'2022-01-12'}]}
-        qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'copyright':'Qobuz track rights','isrc':'USABC2512345','release_date_original':'2022-01-12'}]}}
+        qobuz_data = {'id':'qid','title':'Album','artist':{'name':'A'},'copyright':'Qobuz rights','label':{'name':'Qobuz label'},'genre':{'name':'Rock'},'tracks':{'items':[{'id':1,'title':'T','media_number':1,'track_number':1,'duration':1,'composer':{'name':'Qobuz Composer'},'performers':'Qobuz Composer, Composer, Lyricist','copyright':'Qobuz track rights','isrc':'USABC2512345','release_date_original':'2022-01-12'}]}}
         from backend.library.sources import MORA_ISRC
         with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([(MORA_ISRC,'JP-ABC-25-12345'),('ISRC','USABC2512345')]),'t'))
@@ -106,7 +106,7 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
              patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
-                field_providers = ['apple','mora'] if field=='credits' else providers
+                field_providers = providers
                 self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], field_providers+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('genre','track_genre','composer','lyricist','arranger','producer','isrc') else []))
                 for provider in field_providers:
                     with self.subTest(field=field,provider=provider):
@@ -129,10 +129,10 @@ class MetadataManagerTests(unittest.TestCase):
                             supported = self.svc.metadata.registry.supports(provider,"track",key)
                             self.assertEqual(result['trackFieldSupported'],supported)
                             self.assertTrue(result['trackCredits'][0]['matched'])
-                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'credits':{'Composer':['mora Composer'],'Lyricist':['mora Writer'],'Arranger':['mora Arranger'],'Producer':['mora Producer']} if provider=='mora' else {},'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else ({} if key=='credits' else [])
+                            expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'credits':{'Composer':['mora Composer'],'Lyricist':['mora Writer'],'Arranger':['mora Arranger'],'Producer':['mora Producer']} if provider=='mora' else {'Composer':['Qobuz Composer'],'Lyricist':['Qobuz Composer']} if provider=='qobuz' else {},'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else ({} if key=='credits' else [])
                             self.assertEqual(result['trackCredits'][0][key],expected)
             for search in (apple_search,mora_search,qobuz_search):
-                self.assertEqual(search.call_count,len(fields)-(search is qobuz_search))
+                self.assertEqual(search.call_count,len(fields))
             for search in (apple_search,qobuz_search):
                 self.assertEqual(search.call_args.args,('A Album',))
                 self.assertEqual(search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
