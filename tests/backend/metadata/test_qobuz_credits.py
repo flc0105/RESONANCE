@@ -150,13 +150,37 @@ class QobuzCreditsTests(unittest.TestCase):
         self.assertEqual(self.extract('A, Composer - A, Composer - a, Composer').value,
                          {'Composer': ['A', 'a']})
 
+    def test_open_role_vocabulary(self):
+        for raw, expected in (
+            ('A, Flute', {'Flute': ['A']}),
+            ('A, Composer - B, Flute', {'Composer': ['A'], 'Flute': ['B']}),
+            ('A, Composer, Flute', {'Composer': ['A'], 'Flute': ['A']}),
+            ('A, Flute, Composer', {'Flute': ['A'], 'Composer': ['A']}),
+            ('A, FutureRole, New Role (Live)', {'FutureRole': ['A'], 'New Role (Live)': ['A']}),
+            ('A, Composer, Flute, Guitar', {'Composer': ['A'], 'Flute': ['A'], 'Guitar': ['A']}),
+            ('Composer, Flute', {'Flute': ['Composer']}),
+            ('A, Flute - B, New Role - A, B, Flute, AnotherRole',
+             {'Flute': ['A', 'B'], 'New Role': ['B'], 'AnotherRole': ['A', 'B']}),
+            ('A, B, Composer - A, FutureRole - B, Flute',
+             {'Composer': ['A', 'B'], 'FutureRole': ['A'], 'Flute': ['B']}),
+            ('A, Flute, AssociatedPerformer, with - B with A, New Role',
+             {'Flute': ['A'], 'AssociatedPerformer': ['A'], 'New Role': ['B with A']}),
+            ('A, B, Composer', {'B': ['A'], 'Composer': ['A']}),
+            ('A, Composer - A, Flute - A, Flute - a, Flute',
+             {'Composer': ['A'], 'Flute': ['A', 'a']}),
+        ):
+            with self.subTest(raw=raw):
+                result = self.extract(raw)
+                self.assertEqual(result.status, 'available', result.message)
+                self.assertEqual(result.value, expected)
+
     def test_missing_and_invalid_attributions_fail_only_the_field(self):
         for raw in (None, '', '  ', 'Not Applicable, Composer, Lyricist'):
             self.assertEqual(self.extract(raw).status, 'missing')
-        for raw in ([], 42, 'A, FutureRole', 'A, FutureRole, Composer',
-                    'A, Composer, FutureRole', 'A, B, Composer', 'Earth, Wind & Fire, Composer',
-                    'A, Composer, with', 'A, with', 'A, Composer - B', 'A (CV: B, Composer',
-                    'A, Composer - ', 'A, Composer - B, FutureRole'):
+        for raw in ([], 42, 'A, B, Composer - B, Composer',
+                    'A, B, Composer - A, B - B, Vocalist',
+                    'A, Composer, with', 'A, with', 'A, with, Composer',
+                    'A, Composer - B', 'A (CV: B, Composer', 'A, Composer - '):
             with self.subTest(raw=raw):
                 result = self.extract(raw)
                 self.assertEqual(result.status, 'unavailable')
@@ -171,19 +195,24 @@ class QobuzCreditsTests(unittest.TestCase):
         raw = json.dumps({'tracks': {'items': [
             dict(id=1, title='A', track_number=1, media_number=1, duration=100, performers='X, Composer'),
             dict(id=2, title='B', track_number=2, media_number=1, duration=100, performers='Y, FutureRole'),
+            dict(id=3, title='C', track_number=3, media_number=1, duration=100, performers='Z, with'),
         ]}})
-        rows = match('qobuz', {'raw': raw, 'catalogs': []}, [local('a','A',1),local('b','B',2),local('c','C',3)],
+        rows = match('qobuz', {'raw': raw, 'catalogs': []}, [local('a','A',1),local('b','B',2),local('c','C',3),local('d','D',4)],
                      field='credits', registry=self.registry)
         self.assertEqual(rows[0]['credits'], {'Composer':['X']})
-        self.assertEqual(rows[1]['fieldResult'].status, 'unavailable')
-        self.assertEqual(rows[1]['credits'], {})
-        self.assertFalse(rows[2]['matched'])
-        self.assertEqual(rows[2]['fieldResult'].reason, 'track_unmatched')
+        self.assertEqual(rows[1]['fieldResult'].status, 'available')
+        self.assertEqual(rows[1]['credits'], {'FutureRole':['Y']})
+        self.assertEqual(rows[2]['fieldResult'].status, 'unavailable')
+        self.assertEqual(rows[2]['credits'], {})
+        self.assertFalse(rows[3]['matched'])
+        self.assertEqual(rows[3]['fieldResult'].reason, 'track_unmatched')
 
     def test_manual_cached_adoption_and_unchanged_auto_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); lib = Library(base/'data', base/'config.json')
             title, performers, expected = next(case for case in CASES if case[0] == 'ninelie')
+            performers += ' - Aimer, FutureRole'
+            expected = dict(expected, FutureRole=['Aimer'])
             with lib.database.connect() as c:
                 c.execute('INSERT INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)',
                           ('root','root',str(base/'music')))
@@ -244,7 +273,7 @@ from backend.extensions.catalog.track_credits import match
 from backend.extensions.catalog.mapping import extract
 import json, sys
 r=preset_registry()
-assert extract(r.get('qobuz'),'track','credits',{'performers':'C, Composer'}).value=={'Composer':['C']}
+assert extract(r.get('qobuz'),'track','credits',{'performers':'C, Flute, Composer'}).value=={'Flute':['C'],'Composer':['C']}
 raw=json.dumps({'tracks':{'items':[dict(id=1,title='Song',track_number=1,media_number=1,duration=100,performers='C, Composer')]}})
 row=dict(id='t',title='Song',disc=1,track=1,duration=100,tags='[]',codec='FLAC')
 assert match('qobuz',{'raw':raw,'catalogs':[]},[row],field='credits',registry=r)[0]['credits']=={'Composer':['C']}

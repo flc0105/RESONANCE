@@ -1,93 +1,5 @@
 """Decode Qobuz's performers text into its native role-to-names credits."""
 
-# Exact role spellings observed in catalog responses. Keep this vocabulary
-# local to Qobuz: spacing variants and compound roles are distinct source keys.
-_ROLES = frozenset('''MainArtist
-Composer
-Producer
-Lyricist
-RecordingEngineer
-ComposerLyricist
-MixingEngineer
-Arranger
-AssociatedPerformer
-Vocalist
-MasteringEngineer
-RecordingArranger
-BackgroundVocalist
-WorkArranger
-RecordingSecondEngineer
-Engineer
-VocalEngineer
-StudioPersonnel
-Programmer
-AdditionalEngineer
-Other
-DrumProgrammer
-DigitalEditingEngineer
-Writer
-ProgrammingEngineer
-Recording Engineer
-Mastering Engineer
-Recording Arranger
-FeaturedArtist
-Main Artist
-Vocal
-Vocals
-MusicPublisher
-MixingSecondEngineer
-AdditionalProducer
-PrincipalDirectorofMusic
-Mixer
-Author
-Keyboards
-ImmersiveMixingEngineer
-Drums
-Programming
-Electric Guitar
-Synthesizer Programming
-StringArranger
-SoundEditor
-Drum Programming
-Unknown
-BassVocalist
-Mixing Engineer
-Bass Guitar
-Vocal Engineer
-ChoirArranger
-AdditionalVocalist
-Mix Engineer
-CoArranger
-Acoustic Guitar
-Conductor
-Principal Director of Music
-Background Vocalist
-Executive Producer
-All Instruments
-ExecutiveProducer
-Asst. Recording Engineer
-VocalProducer
-Chorus Master
-CoProducer
-Bass
-Concertmaster
-HornArranger
-Synth Bass
-Viola
-Violin
-Guitar
-Pedal Steel
-Director
-AssistantProducer
-Immersive Mix Engineer
-AssistantEngineer
-Piano
-Re-Mixer
-Slide Guitar
-Wurlitzer Organ
-Saxophones
-Electric Bass'''.splitlines())
-
 _BRACKETS = {'(': ')', '（': '）', '[': ']', '［': '］'}
 _CLOSING = frozenset(_BRACKETS.values())
 
@@ -117,41 +29,51 @@ def _split(text, separator):
     return parts
 
 
-def _attribution(segment):
+def _components(segment):
     parts = _split(segment, ', ')
-    # In the catalog, trailing "with" qualifies AssociatedPerformer. The
-    # separately credited combined name (e.g. Aimer with chelly) is untouched.
+    # A trailing "with" qualifies AssociatedPerformer, not a new role.
+    # Separately credited names such as Aimer with chelly remain literal.
     with_modifier = parts[-1] == 'with'
     if with_modifier:
         parts.pop()
-    start = len(parts)
-    while start and parts[start - 1] in _ROLES:
-        start -= 1
-    names, roles = parts[:start], parts[start:]
-    if not names or not roles or (with_modifier and 'AssociatedPerformer' not in roles):
-        raise ValueError(f'Qobuz Credits: unrecognized attribution: {segment}')
-    return names, roles
+    if len(parts) < 2 or 'with' in parts[1:]:
+        raise ValueError(f'Qobuz Credits: invalid attribution: {segment}')
+    return parts, with_modifier
 
 
 def value(row):
-    """Return one track's complete, validated-by-mapping Credits candidate.
+    """Decode open-ended role names without a role vocabulary.
 
-    A comma-separated name group is accepted only when every member also has
-    an individual attribution in this track. Otherwise its boundary (or an
-    unfamiliar role before a known role) is ambiguous: reject this field rather
-    than inventing people or returning a partial list.
+    The ordinary attribution is name, role[, role ...]. A leading group of
+    names is recognized only with independent single-person credits in this
+    track. A token without name evidence is a role by the ordinary grammar;
+    unescaped commas without independent evidence cannot be disambiguated.
     """
     raw = row.get('performers')
     if raw is None or isinstance(raw, str) and not raw.strip():
         return {}
     if not isinstance(raw, str):
         raise ValueError('Qobuz Credits: performers must be text')
-    entries = [_attribution(segment) for segment in _split(raw, ' - ')]
-    individual = {names[0] for names, _ in entries if len(names) == 1}
+    entries = [_components(segment) for segment in _split(raw, ' - ')]
+    heads = {parts[0] for parts, _ in entries}
+    # Two components necessarily mean one name and one role. Longer entries
+    # whose first role is not another credited name also establish evidence.
+    singles = [parts for parts, _ in entries if len(parts) == 2 or parts[1] not in heads]
+    individual = {parts[0] for parts in singles}
+    observed_roles = {role for parts in singles for role in parts[1:]}
     result = {}
-    for names, roles in entries:
-        if len(names) > 1 and not all(name in individual for name in names):
-            raise ValueError(f'Qobuz Credits: ambiguous comma-separated attribution: {", ".join(names)}')
+    for parts, with_modifier in entries:
+        boundary = 1
+        # Always leave at least one role. Do not split an uncorroborated name
+        # group, or use a token known as both a person and a role to guess it.
+        while boundary < len(parts) - 1 and parts[boundary] in heads:
+            boundary += 1
+        names, roles = parts[:boundary], parts[boundary:]
+        if boundary > 1 and (not all(name in individual for name in names)
+                             or any(name in observed_roles for name in names[1:])):
+            raise ValueError(f'Qobuz Credits: ambiguous comma-separated attribution: {", ".join(parts)}')
+        if with_modifier and 'AssociatedPerformer' not in roles:
+            raise ValueError(f'Qobuz Credits: invalid with modifier: {", ".join(parts)}')
         for name in names:
             if name.casefold() == 'not applicable':
                 continue
