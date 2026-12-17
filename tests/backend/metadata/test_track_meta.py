@@ -93,6 +93,29 @@ class TrackMetaTests(unittest.TestCase):
             self.assertTrue(result[0]['matched'])
             self.assertEqual(result[0][field], expected)
 
+    def test_manual_structured_credits_save_preserves_independent_fields(self):
+        original = {'Composer': ['Yuichi Ohno'], 'Vocals': ['reche'], 'Adapter': ['Earth, Wind & Fire']}
+        meta = {'composer': ['Independent'], 'credits': original}
+        sources = {'composer': 'mora', 'credits': 'apple'}
+        save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': meta, 'sources': sources}])
+        edited = {'Composer': ['大野裕一'], 'Arrangement': ['Earth, Wind & Fire', 'A & B'],
+                  'New Role': ['New Name']}
+        manual = dict(meta, credits=edited)
+        custom = dict(sources, credits='custom')
+        save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': manual, 'sources': custom}])
+        with self.lib.database.connect() as c:
+            self.assertEqual(saved(c, 'a'), {'meta': manual, 'sources': custom})
+        self.assertEqual(self.lib.tracks.track('a', True)['credits']['composer'], ['大野裕一'])
+        # Empty Credits is valid; empty role arrays are not.
+        with self.assertRaises(ValueError):
+            save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': dict(meta, credits={'Composer': []}), 'sources': custom}])
+        with self.lib.database.connect() as c:
+            self.assertEqual(saved(c, 'a')['meta'], manual)
+        save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': dict(meta, credits={}), 'sources': custom}])
+        with self.lib.database.connect() as c:
+            self.assertEqual(saved(c, 'a'), {'meta': dict(meta, credits={}), 'sources': custom})
+        self.assertEqual(self.lib.tracks.track('a', True)['credits']['composer'], ['Local', 'Earth, Wind & Fire'])
+
     def test_shared_overlay_atomic_save_and_reset(self):
         self.assertEqual(album_tracks(self.lib,'album')[0]['track_meta']['meta']['composer'],['Local','Earth, Wind & Fire'])
         with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)

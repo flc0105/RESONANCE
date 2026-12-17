@@ -1,3 +1,15 @@
+## 0.2.0 — Development patch 392: compact Credits editor and role management
+
+- Frontend full discovery: 559 passed, 2 skipped; album metadata suite: 79 passed. Exercises whole-object edits, stable role row identities, pending Tokens, rename/add/remove, empty Credits, duplicate/blank role validation, blocked save/navigation, reset, field switching and provider replacement. Existing v388/v389 and v390/v391 regression tests remain green.
+- Backend track metadata, Apple Credits and mora Credits suites: 41 passed, 12 subtests passed. Isolated SQLite verifies renamed and newly created roles, removed roles, custom source, independent composer preservation, empty Credits and invalid role arrays.
+- Chromium isolated layout fixture using current component/theme CSS: four cases pass at 900px and 375px, including long lists and dark theme; aligned action positions, reserved reset slot, no horizontal overflow, token wrapping. This is a static layout fixture, not a mounted Vue app. JS/SFC script and modified Python test syntax passed. Vue production build unavailable because offline npm install fails with ENOTCACHED for vue-router; Mac live UI not exercised. No backend implementation, database schema, Provider, acquisition policy or common Token component changes. Designated patch tool unavailable; verified isolated ZIP overlay.
+
+## 0.2.0 — Development patch 391: editable track Credits
+
+- Frontend full discovery: 557 passed, 2 skipped; album metadata suite: 77 passed. The added tests execute existing Token and dialog setup scripts, verify no-op source preservation, independent roles/tracks, pending input commit, role deletion/re-entry, reset, field switching, online replacement and clear. The existing Token IME and punctuation test remains green.
+- Backend track metadata, Apple Credits and mora Credits suites: 41 passed, 12 subtests passed. The new isolated SQLite test saves a manually edited structured Credits object as custom, preserves the independent composer, rejects empty role arrays atomically, and verifies explicit empty Credits and playback Tag fallback.
+- No backend implementation, provider, automatic acquisition policy, database schema or common Token component changes. Vue production build and live browser/Mac interaction not exercised: offline npm dependency installation fails with ENOTCACHED. The designated patch tool is not available; isolated ZIP overlay comparison is used.
+
 ## 0.2.0 — Development patch 390: independent mora Credits and playback source boundary
 
 - Backend metadata tests: 185 distinct tests passed across separate completed groups (71, 58, 39, 16 and one additional isolation test); a single discovery run timed out and is not counted as a completed run. Library composer/genre and backend boundary: 15 passed. Frontend full discovery: 555 passed, 2 skipped.

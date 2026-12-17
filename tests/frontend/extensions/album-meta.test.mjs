@@ -1088,3 +1088,67 @@ test('provider tabs show one status during repeated refresh, parallel lookup and
   assert.deepEqual(labels('mora'),['待保存']);const retry=vm.acceptField();assert.deepEqual(labels('apple'),['保存中…']);finishSave.resolve();await retry
  }finally{dispose()}
 })
+
+test('manual Credits edits preserve unrelated fields, punctuation, and source until actual change',()=>{
+ const original={Composer:['Yuichi Ohno','増田敦'],Vocals:['reche'],Adapter:['Earth, Wind & Fire']}
+ const t={meta:{credits:original,composer:['Independent']},sources:{credits:'apple',composer:'mora'},dirty:false}
+ trackDraft.editCredits(t,trackValue.copyTrackValue(original));assert.equal(t.dirty,false);assert.equal(t.sources.credits,'apple')
+ trackDraft.editCredits(t,{...original,Composer:['大野裕一','増田敦']});assert.equal(t.dirty,true);assert.equal(t.sources.credits,'custom')
+ assert.deepEqual(t.meta,{credits:{...original,Composer:['大野裕一','増田敦']},composer:['Independent']});assert.equal(t.sources.composer,'mora');assert.deepEqual(original.Composer,['Yuichi Ohno','増田敦'])
+ const {Vocals,...remaining}=t.meta.credits;trackDraft.editCredits(t,remaining);assert.equal(Object.hasOwn(t.meta.credits,'Vocals'),false)
+ trackDraft.editCredits(t,{...remaining,Vocals:['reche']});assert.deepEqual(t.meta.credits.Vocals,['reche'])
+ trackDraft.editCredits(t,{});assert.deepEqual(t.meta.credits,{});assert.equal(t.sources.credits,'custom')
+})
+
+function makeCreditsEditor(child,token,t){
+ const editor=make(child,{ref,nextTick:async()=>{},defineProps:()=>({get modelValue(){return trackDraft.trackValues(t,'credits')},label:t.title}),defineEmits:()=> (event,value)=>{assert.equal(event,'update:modelValue');trackDraft.editCredits(t,value)},defineExpose:()=>{}},'rows,error,publish,setEditor,setRoleInput,updateNames,commit,addRole,removeRole,roleKey')
+ function tokenFor(row){const props={get modelValue(){return row.names},label:row.role};const input=make(token,{ref,nextTick:async()=>{},defineProps:()=>props,defineEmits:()=> (event,names)=>editor.updateNames(row,names),defineExpose:()=>{}},'draft,commit,edit,remove,onKey');editor.setEditor(row.id,input);return input}
+ return {editor,tokenFor}
+}
+
+test('Credits editor commits every role through existing Token inputs and album save, without changing other tracks',async()=>{
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),child=await read('features/metadata/components/CreditsEditor.vue'),token=await read('shared/ui/UiTokenInput.vue'),calls=[]
+ const original={Composer:['Yuichi Ohno'],Vocals:['reche'],Drums:['比田井 修']}
+ const rows=[{id:'a',title:'Song',saved_track_meta:{meta:{credits:original,composer:['Independent']},sources:{credits:'apple',composer:'mora'}}},{id:'b',title:'Other',saved_track_meta:{meta:{credits:{Lyricist:['鹿乃']}},sources:{credits:'mora'}}}]
+ const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>null,api:async(...args)=>{calls.push(args);return args[1]==='GET'?rows:args[2]}},'loadTracks,trackRows,switchTab,switchTrackField,toggleCreditsEdit,editingCredits,setTokenEditor,save,resetTrackField,clearAll,applyEdits')
+ await vm.loadTracks();vm.switchTab('tracks');vm.switchTrackField('credits');const [a,b]=vm.trackRows.value
+ vm.toggleCreditsEdit(a);assert.equal(vm.editingCredits.value,'a');assert.equal(a.dirty,false)
+ const {editor,tokenFor}=makeCreditsEditor(child,token,a)
+ const [composerRow,vocalsRow,drumsRow]=editor.rows.value
+ const composer=tokenFor(composerRow),vocals=tokenFor(vocalsRow),drums=tokenFor(drumsRow);vm.setTokenEditor('a',editor)
+ await composer.edit(0);composer.draft.value='大野裕一';vocals.draft.value='A & B';drums.remove(0);assert.deepEqual(drumsRow.names,[]);assert.ok(editor.rows.value.includes(drumsRow));drums.draft.value='New drummer'
+ await vm.save();const payload=calls.at(-1)[2];assert.deepEqual(payload.track_changes,[{id:'a',meta:{composer:['Independent'],credits:{Composer:['大野裕一'],Vocals:['reche','A & B'],Drums:['New drummer']}},sources:{composer:'mora',credits:'custom'}}]);assert.equal(b.dirty,false);assert.deepEqual(original,{Composer:['Yuichi Ohno'],Vocals:['reche'],Drums:['比田井 修']})
+ assert.match(text,/<CreditsEditor v-if="trackField==='credits'&&editingCredits===t.id"/);assert.match(child,/<UiTokenInput/);assert.match(child,/@update:model-value="names=>updateNames\(row,names\)"/)
+ // Switching away commits pending edits and unmounts the editor. Reset does not resurrect Credits.
+ vocals.draft.value='Another';vm.switchTrackField('genre');assert.equal(vm.editingCredits.value,null);assert.deepEqual(a.meta.credits.Vocals,['reche','A & B','Another']);vm.setTokenEditor('a',null)
+ vm.switchTrackField('credits');vm.toggleCreditsEdit(a);vm.resetTrackField(a);assert.equal(vm.editingCredits.value,null);assert.equal(Object.hasOwn(a.meta,'credits'),false)
+ const replacement={Composer:['40mP'],Lyricist:['40mP']};vm.applyEdits({edits:[{operation:EditOperation.SET,scope:'track',field:'credits',trackId:'a',value:replacement,source:'mora'}]},'track','credits');assert.deepEqual(a.meta.credits,replacement);assert.equal(a.sources.credits,'mora')
+ vm.toggleCreditsEdit(a);vm.toggleCreditsEdit(b);assert.equal(vm.editingCredits.value,'b');vm.clearAll();assert.equal(vm.editingCredits.value,null);assert.deepEqual(a.meta,{})
+})
+
+test('Credits roles can be added, renamed, deleted; invalid names never overwrite another role',async()=>{
+ const child=await read('features/metadata/components/CreditsEditor.vue'),token=await read('shared/ui/UiTokenInput.vue')
+ const t={title:'Song',meta:{credits:{Composer:['A'],Vocals:['B']}},sources:{credits:'apple'},dirty:false}
+ const {editor,tokenFor}=makeCreditsEditor(child,token,t),[composer,vocals]=editor.rows.value
+ assert.equal(editor.commit(),true);assert.equal(t.dirty,false);assert.equal(t.sources.credits,'apple')
+ const voice=tokenFor(vocals);voice.draft.value='C';vocals.role='Composer';assert.equal(editor.commit(),false);assert.match(editor.error.value,/重复/);assert.deepEqual(t.meta.credits,{Composer:['A'],Vocals:['B']})
+ vocals.role='  Lead Vocals  ';assert.equal(editor.commit(),true);assert.equal(editor.error.value,'');assert.deepEqual(t.meta.credits,{Composer:['A'],'Lead Vocals':['B','C']});assert.equal(t.sources.credits,'custom')
+ await editor.addRole();const added=editor.rows.value.at(-1),names=tokenFor(added);names.draft.value='Earth, Wind & Fire';assert.equal(editor.commit(),false);assert.match(editor.error.value,/职责名称/)
+ added.role='Guitar';assert.equal(editor.commit(),true);assert.deepEqual(t.meta.credits.Guitar,['Earth, Wind & Fire'])
+ const before=trackValue.copyTrackValue(t.meta.credits);await editor.addRole();assert.equal(editor.commit(),true);assert.deepEqual(t.meta.credits,before)
+ voice.draft.value='Pending';editor.removeRole(composer.id);assert.deepEqual(t.meta.credits,{'Lead Vocals':['B','C','Pending'],Guitar:['Earth, Wind & Fire']})
+ editor.removeRole(vocals.id);editor.removeRole(added.id);assert.deepEqual(t.meta.credits,{});assert.equal(t.sources.credits,'custom')
+ // An initially empty or absent Credits field is editable, with no empty overlay on opening.
+ const empty={title:'Empty',meta:{},sources:{},dirty:false};const e=makeCreditsEditor(child,token,empty);await e.editor.addRole();assert.equal(e.editor.commit(),true);assert.equal(empty.dirty,false)
+ const row=e.editor.rows.value[0];row.role='Producer';const input=e.tokenFor(row);input.draft.value='New';assert.equal(e.editor.commit(),true);assert.deepEqual(empty.meta.credits,{Producer:['New']})
+})
+
+test('invalid Credits draft blocks save and navigation; reset remains available and empty tracks can open',async()=>{
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),child=await read('features/metadata/components/CreditsEditor.vue'),token=await read('shared/ui/UiTokenInput.vue'),calls=[]
+ const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album',album:'Album'}}),defineEmits:()=>()=>{},useExtensions:()=>null,api:async(...args)=>{calls.push(args);return args[1]==='GET'?[{id:'a',title:'Song',saved_track_meta:{meta:{credits:{Composer:['A']}},sources:{credits:'apple'}}},{id:'b',title:'Empty'}]:args[2]}},'loadTracks,trackRows,switchTab,switchTrackField,trackField,tab,toggleCreditsEdit,editingCredits,setTokenEditor,save,resetTrackField')
+ await vm.loadTracks();vm.switchTab('tracks');vm.switchTrackField('credits');const [a,b]=vm.trackRows.value
+ vm.toggleCreditsEdit(a);const {editor}=makeCreditsEditor(child,token,a);vm.setTokenEditor('a',editor);editor.rows.value[0].role=''
+ await vm.save();assert.equal(calls.filter(c=>c[1]==='PUT').length,0);vm.switchTrackField('genre');assert.equal(vm.trackField.value,'credits');vm.switchTab('album');assert.equal(vm.tab.value,'tracks');vm.toggleCreditsEdit(b);assert.equal(vm.editingCredits.value,'a')
+ vm.resetTrackField(a);assert.equal(vm.editingCredits.value,null);assert.equal(Object.hasOwn(a.meta,'credits'),false);vm.setTokenEditor('a',null);vm.toggleCreditsEdit(b);assert.equal(vm.editingCredits.value,'b')
+ const actions=text.match(/<div class="track-meta-row-actions">([\s\S]*?)<\/div>/)[1];assert.match(actions,/<Pencil/);assert.match(actions,/<RotateCcw/);assert.doesNotMatch(actions,/hasTrackValue/)
+})

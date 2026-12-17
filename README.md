@@ -240,7 +240,7 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 ### Online Metadata Manager
 
-Credits 是独立的结构化曲目字段（职责 → 人员名单），保留来源提供的所有职责，包括 Composer；与现有四个创作者字段互不覆盖。Apple Music 与 mora Provider 分别提供在线 Credits，可整组采用。Apple 使用同一 JP 商品的日文及英文完整曲目关系资源按身份关联，日文和英文商品响应按商品身份及语言缓存。mora 从自身商品的 composer、lyrics、arranger、producer 四个曲目字段生成 Composer、Lyricist、Arranger、Producer 职责，按受保护名称规则解析名单，忽略空值及 Not Applicable 占位值。各平台字段读取共享各自的原始商品响应；缓存缺失时获取，主动刷新时更新。未能可靠关联的曲目不采用；已保存值的查看不依赖插件。
+Credits 是独立的结构化曲目字段（职责 → 人员名单），保留来源提供的所有职责，包括 Composer；与现有四个创作者字段互不覆盖。Apple Music 与 mora Provider 分别提供在线 Credits，可整组采用。Apple 使用同一 JP 商品的日文及英文完整曲目关系资源按身份关联，日文和英文商品响应按商品身份及语言缓存。mora 从自身商品的 composer、lyrics、arranger、producer 四个曲目字段生成 Composer、Lyricist、Arranger、Producer 职责，按受保护名称规则解析名单，忽略空值及 Not Applicable 占位值。各平台字段读取共享各自的原始商品响应；缓存缺失时获取，主动刷新时更新。未能可靠关联的曲目不采用；已保存值的查看不依赖插件。 专辑元数据编辑器的制作人员默认展示名单，可按曲目展开编辑职责与人员。支持新增、重命名和移除职责，以及通过姓名 Token 添加、改名或移除人员；空名单不保存，重复职责名称需先修正。没有 Credits 的曲目也可手动建立名单。手动修改后的整组 Credits 来源为自定义，仍可通过获取字段整组采用平台数据。
 
 #### 获取与关联
 
