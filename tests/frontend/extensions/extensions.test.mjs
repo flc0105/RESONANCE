@@ -540,7 +540,7 @@ test('display name changes preserve all fixed IDs, actions, routes and plugin-ow
      await writeFile(new URL(path),JSON.stringify({...manifest,name:'测试 '+name}))
      changed.push({id,name})
    }
-   assert.equal(changed.length,11)
+   assert.equal(changed.length,12)
    const registry=await import(front.href+'registry.js')
    const input=await extensionEntries(front,back);await registry.loadExtensions(input)
    for(const {id,name} of changed){
@@ -585,8 +585,8 @@ test('display name changes preserve all fixed IDs, actions, routes and plugin-ow
    }finally{globalThis.fetch=oldFetch}
    const [path,manifest]=Object.entries(input.manifests)[0]
    const mismatched=await registry.readExtensionDeclarations(input.entries,{...input.manifests,[path]:{...manifest,id:'wrong_owner'}})
-   assert.match(mismatched.errors[manifest.id],/Invalid extension declaration/);assert.equal(mismatched.extensions.length,10)
+   assert.match(mismatched.errors[manifest.id],/Invalid extension declaration/);assert.equal(mismatched.extensions.length,11)
    const duplicate=await registry.readExtensionDeclarations(input.entries,{...input.manifests,[`other/${manifest.id}/extension.json`]:manifest})
-   assert.ok(duplicate.errors[manifest.id]);assert.equal(duplicate.extensions.length,10)
+   assert.ok(duplicate.errors[manifest.id]);assert.equal(duplicate.extensions.length,11)
  }finally{await rm(root,{recursive:true,force:true})}
 })

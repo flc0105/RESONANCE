@@ -73,7 +73,7 @@ path=lib.data/'extensions.json'
 plugins=Path('backend/extensions')
 paths=sorted(plugins.glob('*/extension.json'))
 original=ExtensionState(path,discover_extensions(),lib)
-assert len(original.available())==len(paths)==11, original.errors
+assert len(original.available())==len(paths)==12, original.errors
 # Compare actual harmless actions and all action/limit contracts across renames.
 probes={'demo':('library.list',{}),'online_metadata_manager':('settings.get',{}),'album_organizer':('settings.get',{}),'qobuz_downloader':('settings.get',{})}
 expected={id:original.dispatch(id,*probe) for id,probe in probes.items()}

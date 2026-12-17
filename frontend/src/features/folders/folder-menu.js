@@ -7,6 +7,7 @@ import {listenForMenuDismiss} from '../../shared/ui/dismiss-menu.js'
 export function useFolderMenu({l,p,downloads,extensions}){
 const folderExtensionActions=computed(()=>extensions?.actions(Mount.FOLDER_ACTIONS)||[])
 const primaryContext=computed(()=>menu.value?.track?{trackId:menu.value.track.id,track:menu.value.track}:{library_id:menu.value?.library_id,path:menu.value?.path,name:menu.value?.name})
+const fileExtensionActions=computed(()=>menu.value?.track?(extensions?.actions(Mount.FILE_ACTIONS,primaryContext.value)||[]):[])
 const primaryActions=computed(()=>menu.value?(extensions?.actions(menu.value.track?Mount.TRACK_ACTIONS:Mount.FOLDER_ACTIONS,primaryContext.value)||[]).filter(a=>a.placement==='primary'):[])
 const menu=ref(null),menuBox=ref(null)
 const menuWritable=computed(()=>!!l.stats.libraries.find(x=>x.id===menu.value?.library_id)?.online&&!l.scan?.running)
@@ -14,6 +15,7 @@ async function action(kind){const selection=menu.value;closeMenu();if(!selection
 async function scanFolder(){const selection=menu.value;closeMenu();if(!selection||selection.track||l.scan.running)return;try{await l.start(false,{library_id:selection.library_id,...(selection.path?{folder:selection.path}:{})})}catch(e){l.fail(e)}}
 function closeMenu(){menu.value=null}
 function extensionAction(action){const selection=menu.value;closeMenu();if(selection&&!selection.track)extensions.open(action,{library_id:selection.library_id,path:selection.path,name:selection.name})}
+function fileExtensionAction(action){const selection=menu.value;const context=primaryContext.value;closeMenu();if(selection?.track)extensions.open(action,context)}
 async function openMenu(event,selection){const box=event.currentTarget.getBoundingClientRect();const pointer=event.type==='contextmenu';menu.value={...selection,x:pointer?event.clientX:box.right,y:pointer?event.clientY:box.bottom};await nextTick();if(!menu.value||!menuBox.value)return;const rect=menuBox.value.getBoundingClientRect();menu.value={...menu.value,x:Math.max(8,Math.min(menu.value.x,window.innerWidth-rect.width-8)),y:Math.max(8,Math.min(menu.value.y,window.innerHeight-rect.height-8))};menuBox.value.querySelector('button')?.focus({preventScroll:true})}
 function folderMenu(e,id,rel,name){openMenu(e,{library_id:id,path:rel,name,directory:true,origin:e.currentTarget.classList.contains('node-line')?'tree':'path'})}
 function rowMenu(e,f,id){openMenu(e,{library_id:id,path:f.rel,name:f.name,directory:!!f.directory,track:f.track,origin:'row'})}
@@ -23,5 +25,5 @@ function dismissOnScroll(e){if(!(e.target instanceof Node)||!menuBox.value?.cont
 let stopDismiss
 onMounted(()=>{stopDismiss=listenForMenuDismiss({outside,escape:key});window.addEventListener('resize',closeMenu);window.addEventListener('scroll',dismissOnScroll,true)})
 function disposeMenu(){stopDismiss?.();window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',dismissOnScroll,true)}
-return {disposeMenu,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,folderMenu,rowMenu,folderExtensionActions,primaryContext,primaryActions,menuWritable}
+return {disposeMenu,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,folderMenu,rowMenu,folderExtensionActions,fileExtensionActions,fileExtensionAction,primaryContext,primaryActions,menuWritable}
 }

@@ -371,18 +371,25 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 | NetEase Cloud Music Lyrics | `netease_lyrics` | 在线歌词搜索、预览及保存 |
 | FLAC Manager | `flac_manager` | FLAC Metadata Block 查看、编辑及验证 |
 | Audio Visualizer | `audio_visualizer` | 随当前曲目播放进度显示源音频频谱 |
+| Spectrogram | `spectrogram` | 文件目录中查看 FLAC 整曲时频谱 |
 
 ### Audio Visualizer
 
 在 EXTENSIONS 导航中打开 Audio Visualizer，观看当前曲目的32频段柱状频谱。频谱使用品牌紫色渐变，显示范围为 −80 至 −15 dBFS，动画最高约 60 fps，界面随可用宽度调整布局与刻度密度，支持桌面和移动端。支持在线 Browser 和 Native 播放，共享源文件分析结果；频谱反映源音频，而非设备实际输出。进入页面及切换曲目时按需分析，暂停时停止动画，离开页面或隐藏标签页后释放页面数据。底部沿用正常 PlayBar。
 
-频谱分析使用 macOS / Linux 服务端的 FFmpeg、FFprobe 及 NumPy。NumPy 仅为该扩展的可选依赖，在项目 Python 环境中安装：
+频谱分析使用 macOS / Linux 服务端的 FFmpeg、FFprobe 及 NumPy。NumPy 为 Audio Visualizer 和 Spectrogram 的可选依赖，在项目 Python 环境中安装：
 
 ```bash
 .venv/bin/python -m pip install 'numpy>=1.24,<3'
 ```
 
 支持最长15分钟、最多8声道的音频，每次最多执行一个分析任务；分析超时或忙时可在页面重试。频谱使用 4096 点 Hann 窗分析（48 kHz 分析采样率，每 50 ms 一帧），以固定参考的 RMS dBFS 表达，数据只保留在本次页面中。
+
+### Spectrogram
+
+在文件目录中右键已索引、可用的 FLAC 文件，选择 Spectrogram。整曲图采用原始采样率、2048 点 Hann 窗及 Spek 式 FFT 长度归一化，在等长时间区间内平均对数频谱幅度，区间末尾不足一窗的采样也参与分析。频率轴上限为源采样率的一半，SoX 色谱固定为 −120 至 0 dBFS（满幅、频点对齐的正弦波约为 −12.05 dBFS）。服务端生成纯热图，浏览器按窗口尺寸绘制文字、坐标轴和色标；保存 PNG 时合成完整图形。默认分析第一声道，可切换其他声道、查看原始大小或保存 PNG。图形用于观察频率分布及截止，不自动判定音源品质。
+
+使用服务端已有 FFmpeg、NumPy 和 Pillow，按需解码，每次一个任务，支持 STREAMINFO 含总采样数、最长15分钟且不超过1.8亿采样点的 FLAC。分析结果只保留在打开的对话框中，不修改音频、曲库或缓存。关闭对话框释放浏览器图片；在途服务端分析受60秒处理时限约束。
 
 ### 音频检查
 

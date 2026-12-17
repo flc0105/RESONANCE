@@ -23,7 +23,7 @@ const {
   tracks,go,browse,retryGroup,load,retry,click,openFileOperation,
   fileOperationDone,layout,treeWidth,showTree,toggleTree,startResize,moveResize,stopResize,
   keyResize,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,
-  folderMenu,rowMenu,folderExtensionActions,primaryContext,primaryActions,menuWritable
+  folderMenu,rowMenu,folderExtensionActions,fileExtensionActions,fileExtensionAction,primaryContext,primaryActions,menuWritable
 }=useFolderPage({r,router,l,p,downloads,extensions})
 </script>
 <template>
@@ -80,6 +80,7 @@ const {
     <a v-if="menu.track&&menu.track.available!==0" :href="'/api/download/'+encodeURIComponent(menu.track.id)" download @click="closeMenu"><Download class="ic"/>下载</a>
     <RouterLink v-if="menu.track" :to="{path:'/info',query:{id:menu.track.id}}" @click="closeMenu"><Info class="ic"/>曲目信息</RouterLink>
     <RouterLink v-for="a in primaryActions" :key="a.key" :to="extensions.location(a,primaryContext)" @click="closeMenu"><component :is="a.icon==='file-audio'?FileAudio:Puzzle" class="ic"/>{{a.label}}</RouterLink>
+    <button v-for="a in fileExtensionActions" :key="a.key" @click="fileExtensionAction(a)"><Puzzle class="ic"/>{{a.label}}</button>
     <template v-if="!menu.track"><button v-for="a in folderExtensionActions.filter(a=>a.placement!=='primary')" :key="a.key" @click="extensionAction(a)"><Puzzle class="ic"/>{{a.label}}</button></template>
     </template>
   </div></Teleport>

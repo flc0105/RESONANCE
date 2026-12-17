@@ -2,6 +2,7 @@
   "mounts": {
     "ALBUM_ACTIONS": "album.actions",
     "FOLDER_ACTIONS": "folder.actions",
+    "FILE_ACTIONS": "file.actions",
     "TRACK_ACTIONS": "track.actions",
     "ARTIST_ACTIONS": "artist.actions",
     "LYRICS_ACTIONS": "lyrics.actions",

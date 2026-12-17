@@ -7,7 +7,7 @@ import {useFolderMenu} from './folder-menu.js'
 export function useFolderPage({r,router,l,p,downloads,extensions}){
 const items=ref([]),err=ref(''),busy=ref(false),fileList=ref(null)
 const fileOperation=ref(null)
-const {disposeMenu,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,folderMenu,rowMenu,folderExtensionActions,primaryContext,primaryActions,menuWritable}=useFolderMenu({l,p,downloads,extensions})
+const {disposeMenu,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,folderMenu,rowMenu,folderExtensionActions,fileExtensionActions,fileExtensionAction,primaryContext,primaryActions,menuWritable}=useFolderMenu({l,p,downloads,extensions})
 const loader=createFolderLoader(),folderSearch=createFolderSearch();provide('folderLoader',loader);provide('folderContext',menu)
 // Retry the same directory in both panes through the shared loader.
 const retrySignal=ref(null);provide('folderRetry',retrySignal)
@@ -168,5 +168,5 @@ async function fileOperationDone(result){
   l.notify(action==='mkdir'?'目录已创建':action==='rename'?'已重命名':'已移动')
 }
 onUnmounted(()=>{seq++;folderSearch.cancel();disposeMenu()})
-return {items,err,busy,fileList,fileOperation,retrySignal,currentLibrary,path,segments,parentPath,crumbs,searchInput,searchTerm,scope,allSearch,searchPath,groups,collapsed,displayGroups,count,searchedCount,pendingCount,allCollapsed,groupName,groupOffline,toggleGroup,toggleGroups,returnSnapshot,returnToSearch,search,exitSearch,setScope,tracks,go,browse,retryGroup,load,retry,click,openFileOperation,fileOperationDone,layout,treeWidth,showTree,toggleTree,startResize,moveResize,stopResize,keyResize,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,folderMenu,rowMenu,folderExtensionActions,primaryContext,primaryActions,menuWritable}
+return {items,err,busy,fileList,fileOperation,retrySignal,currentLibrary,path,segments,parentPath,crumbs,searchInput,searchTerm,scope,allSearch,searchPath,groups,collapsed,displayGroups,count,searchedCount,pendingCount,allCollapsed,groupName,groupOffline,toggleGroup,toggleGroups,returnSnapshot,returnToSearch,search,exitSearch,setScope,tracks,go,browse,retryGroup,load,retry,click,openFileOperation,fileOperationDone,layout,treeWidth,showTree,toggleTree,startResize,moveResize,stopResize,keyResize,menu,menuBox,closeMenu,action,scanFolder,extensionAction,openMenu,folderMenu,rowMenu,folderExtensionActions,fileExtensionActions,fileExtensionAction,primaryContext,primaryActions,menuWritable}
 }
