@@ -1,3 +1,7 @@
+## 0.2.0 — Development patch 389: exclusive provider tab status
+
+- A delayed second refresh on a previously refreshed linked product reproduced two simultaneous labels in v388 using the component script and actual template conditions. The same regression passes after making status branches mutually exclusive and tracking the actual association submission targets. Covers separate platforms, disabled submission during lookup, multi-provider save, failed save/unlink, and retry. Frontend full discovery: 555 passed, 2 skipped. No backend or cache changes. Live Vue rendering, production build and Mac UI not exercised.
+
 ## 0.2.0 — Development patch 388: same-product refresh confirmation
 
 - Regression test first failed on v387 (same linked ID, successful explicit refresh, save disabled), then passed with the fix. Failed refresh does not enable save; ordinary cache reads stay disabled, pending refresh survives same-product reread and platform switching, cancellation clears it, and successful confirmation uses the existing association endpoint. The refreshed Credits preview is adopted through the existing field action.

@@ -40,7 +40,7 @@ const local=ref(null),keyword=ref(''),url=ref(''),candidates=ref([]),metadata=re
 const copyStatus=ref('copy')
 const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
-const tabStates=new Map(),loadedProviders=new Set(),pending=ref({}),globalBusy=ref(false)
+const tabStates=new Map(),loadedProviders=new Set(),pending=ref({}),globalBusy=ref(false),submittingProviders=ref([])
 const anyBusy=computed(()=>globalBusy.value||Object.keys(pending.value).length>0)
 const searchOptions=computed(()=>{
   const title=(local.value?.album||'').trim(),artist=(local.value?.artist||'').trim()
@@ -79,7 +79,7 @@ async function request(action,params,retry=null){
   const p=params.provider, lookup=action===MetadataAction.SEARCH||action===MetadataAction.FETCH
   if(!valid()||globalBusy.value||(lookup?Object.hasOwn(pending.value,p):anyBusy.value))return null
   if(lookup){pending.value={...pending.value,[p]:true};patchTab(p,{error:'',retry:null})}
-  else {globalBusy.value=true;error.value=''}
+  else {globalBusy.value=true;submittingProviders.value=action===MetadataAction.ASSOCIATE?Object.keys(params.links):[];error.value=''}
   updateBusy();dismissNotice()
   let timer,abort,child
   try{
@@ -105,7 +105,7 @@ async function request(action,params,retry=null){
     return null
   }finally{
     clearTimeout(timer);if(abort)controller.signal.removeEventListener('abort',abort)
-    if(lookup){const next={...pending.value};delete next[p];pending.value=next}else globalBusy.value=false
+    if(lookup){const next={...pending.value};delete next[p];pending.value=next}else {submittingProviders.value=[];globalBusy.value=false}
     if(valid())updateBusy()
   }
 }
@@ -349,7 +349,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
   <div ref="top" class="organizer">
     <Teleport v-if="associationMode&&headerActions" :to="headerActions"><button type="button" class="icon-btn" title="一键搜索" aria-label="一键搜索" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/></button></Teleport>
     <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
-    <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
+    <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="submittingProviders.includes(p)" class="muted"> · 保存中…</small><small v-else-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-else-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 不提供 {{fieldLabels[field]}}</p>
     <div v-if="storedOnly" class="org-card">

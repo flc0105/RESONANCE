@@ -1061,3 +1061,30 @@ test('all catalog field adoption and association buttons share eligibility and t
  const vm=make(text,{ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'credits'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,p)=>{calls.push(action);if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['apple'],links:{}};if(action===MetadataAction.FETCH)return null}},'fetchMetadata,canAccept,actionStatus,committing')
  try{await mount();assert.equal(vm.canAccept.value,false);assert.match(vm.actionStatus.value,/请选择商品/);await vm.fetchMetadata('123');assert.equal(vm.canAccept.value,false);assert.match(vm.actionStatus.value,/未收到有效响应/);assert.equal(vm.committing.value,false)}finally{dispose()}
 })
+
+test('provider tabs show one status during repeated refresh, parallel lookup and association submission',async()=>{
+ const text=await read('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose,finishFetch,finishSave,holdFetch=false,holdSave=false
+ const vm=make(text,{ref,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'identifiers',initialProvider:'apple'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,p)=>{
+  if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:['apple','mora'],links:{apple:'123',mora:'m'},identifiers:{apple:{id:'123'},mora:{id:'m'}}}
+  if(action===MetadataAction.FETCH){if(holdFetch)await new Promise(resolve=>finishFetch=resolve);return {url:p.url,productRef:p.url,cacheOrigin:p.refresh?'online':'cache',meta:{}}}
+  if(action===MetadataAction.ASSOCIATE){if(holdSave)await new Promise((resolve,reject)=>finishSave={resolve,reject});return {association:true,links:p.links,identifiers:{}}}
+  throw Error('unexpected action')
+ }},"pending,associationMode,associationChanges,local,canAccept,committing,fetchMetadata,acceptField,switchProvider,unlink,submittingProviders:typeof submittingProviders==='undefined'?undefined:submittingProviders")
+ // Evaluate the actual Tab template's conditional chains against the live component state.
+ const tab=text.match(/class="org-inline org-provider-tabs"[^\n]*/)[0]
+ const branches=[...tab.matchAll(/<small v-(if|else-if)="([^"]+)" class="muted"> · ([^<]+)<\/small>/g)]
+ assert.ok(branches.length>=3)
+ function labels(p){let taken=false;const result=[];for(const [,kind,expr,label] of branches){if(kind==='if')taken=false;if(!taken&&new Function('p','pending','associationMode','associationChanges','local','submittingProviders',`return (${expr})`)(p,vm.pending.value,vm.associationMode,vm.associationChanges.value,vm.local.value,vm.submittingProviders?.value)){result.push(label);taken=true}}return result}
+ try{
+  await mount();assert.deepEqual(labels('apple'),['已关联']);assert.equal(vm.canAccept.value,false)
+  await vm.fetchMetadata('123',true);assert.deepEqual(labels('apple'),['待保存']);assert.equal(vm.canAccept.value,true)
+  holdFetch=true;const refresh=vm.fetchMetadata('123',true);assert.deepEqual(labels('apple'),['获取中…']);assert.deepEqual(labels('mora'),['已关联']);assert.equal(vm.canAccept.value,false)
+  finishFetch();await refresh;holdFetch=false;assert.deepEqual(labels('apple'),['待保存']);assert.equal(vm.canAccept.value,true)
+  await vm.switchProvider('mora');holdFetch=true;const other=vm.fetchMetadata('m',true);assert.deepEqual(labels('apple'),['待保存']);assert.deepEqual(labels('mora'),['获取中…']);finishFetch();await other;holdFetch=false
+  assert.deepEqual(labels('mora'),['待保存']);holdSave=true
+  const saving=vm.acceptField();assert.equal(vm.committing.value,true);assert.equal(vm.canAccept.value,false);assert.deepEqual(labels('apple'),['保存中…']);assert.deepEqual(labels('mora'),['保存中…']);finishSave.reject(Error('保存失败'));await saving
+  assert.equal(vm.canAccept.value,true);assert.deepEqual(labels('apple'),['待保存']);assert.deepEqual(labels('mora'),['待保存'])
+  const unlinking=vm.unlink();assert.deepEqual(labels('apple'),['待保存']);assert.deepEqual(labels('mora'),['保存中…']);finishSave.reject(Error('解除失败'));await unlinking
+  assert.deepEqual(labels('mora'),['待保存']);const retry=vm.acceptField();assert.deepEqual(labels('apple'),['保存中…']);finishSave.resolve();await retry
+ }finally{dispose()}
+})
