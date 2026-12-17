@@ -1166,8 +1166,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['meta']['release_date'],['2017-01-02'])
             self.assertNotIn('producer',saved(c,'b')['meta'])
-        self.assertEqual(self.lib.tracks.track('a',True)['credits']['producer'],['P','Q'])
-        self.assertEqual(self.lib.tracks.track('b',True)['credits']['producer'],['Local producer'])
+        self.assertEqual(self.lib.tracks.track('a',True)['track_meta']['meta']['producer'],['P','Q'])
+        self.assertEqual(self.lib.tracks.track('b',True)['track_meta']['meta']['producer'],['Local producer'])
         for network in self.network: network.assert_not_called()
 
     def test_missing_field_details_identify_scope_track_and_actual_providers(self):

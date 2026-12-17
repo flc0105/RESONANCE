@@ -44,10 +44,10 @@ class GenreTests(unittest.TestCase):
 
     def test_credits_and_strict_tags(self):
         self.add(row('a','one',[('ALBUMARTIST','Primary'),('ARTIST','Other'),('COMPOSER','A & B、a'),('LYRICIST','Writer'),('COPYRIGHT','Tag copyright'),('GENRE','Pop'),('TCOM','Wrong')]),row('b','one',[('ARTIST','Fallback'),('TCOM','Wrong'),('©wrt','Wrong'),('TCON','Wrong')]))
-        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'lyricist':['Writer'],'arranger':[],'producer':[],'copyright':['Tag copyright'],'record_label':[]})
-        self.assertEqual(self.lib.tracks.track('b',True)['credits'],dict(primary_artist=[],composer=[],lyricist=[],arranger=[],producer=[],copyright=[],record_label=[]))
+        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'copyright':['Tag copyright'],'record_label':[]})
+        self.assertEqual(self.lib.tracks.track('b',True)['credits'],dict(primary_artist=[],composer=[],copyright=[],record_label=[]))
         save_meta(self.lib,'one',{'copyright':'External copyright'},{'copyright':'apple'},[{'id':'a','meta':{'composer':['C'],'lyricist':[]},'sources':{'composer':'mora','lyricist':'custom'}}])
-        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['C'],'lyricist':[],'arranger':[],'producer':[],'copyright':['External copyright'],'record_label':[]})
+        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'copyright':['External copyright'],'record_label':[]})
         self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta']['genre'],['Pop'])
         self.assertEqual(track_tags(row('x','x',[('COMPOSER','A & B')],codec='MP3')), {})
         self.assertEqual(self.lib.tracks.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})
@@ -59,14 +59,17 @@ class GenreTests(unittest.TestCase):
         sources={'composer':'mora','lyricist':'mora','credits':'apple'}
         save_meta(self.lib,'one',{}, {},[{'id':'a','meta':changes,'sources':sources}])
         detail=self.lib.tracks.track('a',True)
-        self.assertEqual(detail['credits']['composer'],['Outer Composer'])
-        self.assertEqual(detail['credits']['lyricist'],['mora Writer'])
+        self.assertEqual(detail['credits']['composer'],['Detailed Composer'])
+        self.assertNotIn('lyricist',detail['credits'])
+        self.assertEqual(detail['track_meta']['meta']['lyricist'],['mora Writer'])
         self.assertEqual(detail['track_meta']['meta']['credits'],group)
         self.assertEqual(detail['track_meta']['sources']['credits'],'apple')
-        self.assertEqual([x['text'] for x in detail['composer_links']],['Outer Composer'])
+        self.assertEqual(detail['composer_links'],[])
         self.assertEqual([x['name'] for x in self.lib.artist_queries.facets('composer')],['Outer Composer'])
         # Display can fall back to the file without changing the explicit empty index overlay.
         changes['composer']=[];sources['composer']='custom'
+        group={'Lyrics':['AM Writer'],'Vocals':['Performer']}
+        changes['credits']=group
         save_meta(self.lib,'one',{}, {},[{'id':'a','meta':changes,'sources':sources}])
         detail=self.lib.tracks.track('a',True)
         self.assertEqual(detail['credits']['composer'],['A','B'])
@@ -74,6 +77,13 @@ class GenreTests(unittest.TestCase):
         self.assertEqual(detail['composer_links'],[])
         self.assertEqual(self.lib.artist_queries.facets('composer'),[])
         self.assertEqual(detail['track_meta']['meta']['credits'],group)
+        # An absent or incomplete group never reads the independent overlay.
+        for group in ({}, {'Songwriter':['Writer']}):
+            changes.update(composer=['Outer Composer'], credits=group)
+            save_meta(self.lib,'one',{}, {},[{'id':'a','meta':changes,'sources':sources}])
+            detail=self.lib.tracks.track('a',True)
+            self.assertEqual(detail['credits']['composer'],['A','B'])
+            self.assertEqual([x['name'] for x in self.lib.artist_queries.facets('composer')],['Outer Composer'])
 
     def test_first_open_existing_database_and_transaction_rollback(self):
         self.add(row('a','one',[('GENRE','Anime')]))

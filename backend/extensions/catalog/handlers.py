@@ -38,13 +38,14 @@ def create_adapter(name, data_dir):
     return _invoke(_ADAPTERS[name], data_dir)
 
 
-def register_handler(name, method, *, track_filter=None, settings=None, original_product=None):
+def register_handler(name, method, *, track_filter=None, settings=None, original_product=None, protected_names=False):
     if name in _HANDLERS or not callable(method):
         raise ValueError('无效或重复 Handler: '+name)
     handler = update_wrapper(partial(_invoke, method), method)
     handler.track_filter = track_filter
     handler.settings = settings
     handler.original_product = original_product
+    handler.protected_names = protected_names
     _HANDLERS[name] = handler
 
 
@@ -100,6 +101,9 @@ for _name, (_module, _entry) in {
     'ototoy.search': ('.ototoy', 'search'), 'ototoy.metadata': ('.ototoy', 'candidate'), 'ototoy.description': ('.ototoy', 'description'),
 }.items():
     register_handler(_name, partial(_call_implementation, _module, _entry))
+
+register_handler('mora.credits_value', partial(_call_implementation, '.mora', 'credits_value'),
+                 protected_names=True)
 
 register_handler('apple.metadata', partial(_call_implementation, '.apple', 'catalog_candidate'),
                  track_filter=partial(_call_implementation, '.apple', 'song_rows'))

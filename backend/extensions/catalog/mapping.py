@@ -45,17 +45,18 @@ def track_roots(cfg,data):
 def track_attrs(cfg,row): return root(row,cfg['response']['trackAttributes'])
 
 
-def resolve(rule, obj):
+def resolve(rule, obj, *, protected=()):
     if isinstance(rule,str): return path_value(obj,rule)
     if isinstance(rule,list):
         for candidate in rule:
-            value=resolve(candidate,obj)
+            value=resolve(candidate,obj,protected=protected)
             if value: return value
         return None
     if 'handler' in rule:
         handler=resolve_handler(rule['handler'])
-        if 'inputs' in rule: return handler(**{k:path_value(obj,p) for k,p in rule['inputs'].items()})
-        return handler(obj)
+        context = {'protected': protected} if handler.protected_names else {}
+        if 'inputs' in rule: return handler(**{k:path_value(obj,p) for k,p in rule['inputs'].items()}, **context)
+        return handler(obj, **context)
     return path_value(obj,rule['path'])
 
 
@@ -79,7 +80,7 @@ def extract(cfg,scope,field,obj,protected=(),*,resource_obj=None):
         if isinstance(rule,dict) and 'resource' in rule:
             if resource_obj is None: return field_result(FieldStatus.UNAVAILABLE,reason='resource_missing',message='缺少所需元数据资源')
             obj=resource_obj
-        raw=resolve(rule,obj)
+        raw=resolve(rule,obj,protected=protected)
         if raw is None or raw==[] or isinstance(raw,str) and not raw.strip():
             return field_result(FieldStatus.MISSING,reason='field_empty',message='该商品暂无此信息')
         try: value=normalize(scope,field,raw,protected)

@@ -82,6 +82,7 @@ def credits(row, track_metadata, album_metadata, protected=()):
     if 'copyright' not in copyright:
         rights = raw_values(row, 'copyright')
     label = [copyright['record_label']] if copyright.get('record_label') else []
-    composer = meta.get('composer') or track_tags(row, protected).get('composer', [])
+    # Playback uses the adopted Credits group, never the independent creator fields.
+    composer = meta.get('credits', {}).get('Composer') or track_tags(row, protected).get('composer', [])
     return {'primary_artist': raw_values(row, 'albumartist', vorbis=False),
-            'composer': composer, 'lyricist': meta.get('lyricist', []), 'arranger': meta.get('arranger', []), 'producer': meta.get('producer', []), 'copyright': meta.get('copyright') or rights, 'record_label': label}
+            'composer': composer, 'copyright': meta.get('copyright') or rights, 'record_label': label}

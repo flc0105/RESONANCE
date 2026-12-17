@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from backend.media.audio_info import tag_fields
+from backend.metadata.track import split_credit_names
 from backend.library.sources import mora_track_identity, mora_local_track_id
 from .identifiers import MORA_PAGE_HOSTS, validate_https_url, mora_product_url, mora_product_ref
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
@@ -82,6 +83,23 @@ def parse_metadata(text):
     if not isinstance(data, dict) or not data:
         raise ValueError('无效 mora 商品元数据')
     return data
+
+
+def credits_value(row, *, protected=()):
+    """Project only this mora track's four native credit fields."""
+    credits = {}
+    for field, role in (('composer', 'Composer'), ('lyrics', 'Lyricist'),
+                        ('arranger', 'Arranger'), ('producer', 'Producer')):
+        raw = row.get(field)
+        if raw is None:
+            continue
+        if not isinstance(raw, (str, list)):
+            raise ValueError('无效 mora 创作者名单: ' + field)
+        names = [name for name in split_credit_names(raw, protected)
+                 if name.casefold() != 'not applicable']
+        if names:
+            credits[role] = names
+    return credits
 
 
 def metadata(value):

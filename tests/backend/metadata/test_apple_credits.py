@@ -106,7 +106,8 @@ class AppleCreditsTests(unittest.TestCase):
             self.assertEqual(cfg['handlers']['resources'],{'album_en':'apple.album_en','tracks_en':'apple.tracks_en'})
             self.assertTrue(cfg['identity']['managedCache'])
             self.assertEqual(cfg['mapping']['track']['credits']['resource'],'tracks_en')
-            for provider in ('mora','qobuz'): self.assertFalse(registry.supports(provider,'track','credits'))
+            self.assertTrue(registry.supports('mora','track','credits'))
+            self.assertFalse(registry.supports('qobuz','track','credits'))
             params={'albumId':'album','provider':'apple','url':'123','field':'credits'}
             # Missing optional fields do not alter cache identity or trigger acquisition.
             for locale in ('ja', 'en-US'):
@@ -174,7 +175,7 @@ class AppleCreditsTests(unittest.TestCase):
             svc.save_metadata({'albumId':'album','meta':{},'sources':{},'track_changes':[row],
                                'links':{'apple':'123'},'expected_identifiers':{'apple':snapshot['apple']}})
             self.assertEqual(lib.tracks.track('a',True)['track_meta']['meta'],row['meta'])
-            self.assertEqual(lib.tracks.track('a',True)['credits']['composer'],['Independent'])
+            self.assertEqual(lib.tracks.track('a',True)['credits']['composer'],['鎖那'])
             self.assertEqual(lib.tracks.track('a')['track_meta']['sources'],row['sources'])
             with self.assertRaises(ValueError): save_meta(lib,'album',{}, {},[dict(row,sources={'composer':'mora','credits':['apple','mora']})])
             self.assertEqual(lib.tracks.track('a')['track_meta']['meta'],row['meta'])
@@ -208,7 +209,7 @@ meta={'composer':['Index'],'credits':{'Composer':['原名'],'Adapter':['別名']
 source={'composer':'custom','credits':'apple'}
 save_meta(lib,'album',{}, {},[dict(id='a',meta=meta,sources=source)])
 assert lib.tracks.track('a',True)['track_meta']==dict(meta=meta,sources=source)
-assert lib.tracks.track('a',True)['credits']['composer']==['Index']
+assert lib.tracks.track('a',True)['credits']['composer']==['原名']
 """
             run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=15)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)

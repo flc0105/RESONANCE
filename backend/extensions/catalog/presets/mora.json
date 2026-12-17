@@ -32,6 +32,7 @@
       "lyricist": "lyrics",
       "arranger": "arranger",
       "producer": "producer",
+      "credits": {"handler": "mora.credits_value"},
       "genre": null,
       "copyright": "master",
       "isrc": null,

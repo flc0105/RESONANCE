@@ -236,11 +236,11 @@ JSON 可选择路径匹配（音乐库 ID + 相对路径）或 Metadata 匹配�
 
 创作者保留结构化多值，普通字符串按艺术家分隔规则及受保护名称解析，规范化后去重并保留原拼写；手动输入保留用户确认的名称边界。ISRC 校验 12 字符标准录音编码，优先采用 mora 原始 ISRC 标签，其次采用标准 ISRC 标签。
 
-专辑详情展示有效 Genre、音源、音质、介绍、日期、Release Type、曲目总数、时长及版权。Track Credits 在同一列表展示 Primary Artist、创作者、完整 Credits（英文职责、日文资源姓名）、Record Label 和 Copyright，长名单在播放详情内容区手动纵向滚动，左右留白对称，右侧细滚动条在桌面悬停时淡色显示，短名单保持居中。Composer 展示优先采用 Credits 中明确的 Composer，其次采用独立 Composer 字段，最后使用原始 COMPOSER 标签；其他独立创作者字段与详细署名保持各自的名单。版权展示按曲目外置、专辑外置及原始 COPYRIGHT 回退。作曲家关系索引继续采用独立 Composer 的有效值，Genre 用于流派关系索引。
+专辑详情展示有效 Genre、音源、音质、介绍、日期、Release Type、曲目总数、时长及版权。Track Credits 在同一列表展示 Primary Artist、完整 Credits、Record Label 和 Copyright，长名单在播放详情内容区手动纵向滚动，左右留白对称，右侧细滚动条在桌面悬停时淡色显示，短名单保持居中。Composer 展示优先采用 Credits 中明确的 Composer，缺少该职责时读取原始 COMPOSER 标签；Track Credits 不采用独立创作者字段。版权展示按曲目外置、专辑外置及原始 COPYRIGHT 回退。作曲家关系索引继续采用独立 Composer 的有效值，Genre 用于流派关系索引。
 
 ### Online Metadata Manager
 
-Credits 是独立的结构化曲目字段（职责 → 人员名单），保留来源提供的所有职责，包括 Composer；与现有四个创作者字段互不覆盖。当前仅 Apple Music Provider 提供在线 Credits：以同一 JP 商品的日文及英文完整曲目关系资源按身份关联，日文和英文商品响应按商品身份及语言缓存。字段读取共享原始商品响应；缓存缺失时获取，主动刷新时更新双语响应。未能可靠关联的曲目不采用；已保存值的查看不依赖插件。
+Credits 是独立的结构化曲目字段（职责 → 人员名单），保留来源提供的所有职责，包括 Composer；与现有四个创作者字段互不覆盖。Apple Music 与 mora Provider 分别提供在线 Credits，可整组采用。Apple 使用同一 JP 商品的日文及英文完整曲目关系资源按身份关联，日文和英文商品响应按商品身份及语言缓存。mora 从自身商品的 composer、lyrics、arranger、producer 四个曲目字段生成 Composer、Lyricist、Arranger、Producer 职责，按受保护名称规则解析名单，忽略空值及 Not Applicable 占位值。各平台字段读取共享各自的原始商品响应；缓存缺失时获取，主动刷新时更新。未能可靠关联的曲目不采用；已保存值的查看不依赖插件。
 
 #### 获取与关联
 
