@@ -83,6 +83,11 @@ def random_candidates(c, selection, exclude, recent, limit):
     clauses,args=track_filters(q=selection.get('q',''),artist_id=selection.get('artist_id',''),
         source=selection.get('source',''),favorite=selection.get('favorite',False),composer_id=selection.get('composer_id',''))
     if selection.get('favorite'): clauses.append('available=1')
+    if 'browse_field' in selection:
+        from backend.library.discovery.browse_repository import matching
+        sql, params = matching(selection['browse_field'], selection['browse_value'])
+        clauses.append(f'id IN (SELECT track_id FROM ({sql}))')
+        args.extend(params)
     playlist=selection.get('playlist')
     if playlist:
         clauses.append('EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id=? AND i.track_id=tracks.id)')

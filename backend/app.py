@@ -13,6 +13,7 @@ from backend.api.home import create_blueprint as home_blueprint
 from backend.api.events import create_blueprint as events_blueprint
 from backend.api.search import create_blueprint as search_blueprint
 from backend.api.genres import create_blueprint as genres_blueprint
+from backend.api.browse import create_blueprint as browse_blueprint
 from backend.api.albums import create_blueprint as albums_blueprint
 from backend.api.tracks import create_blueprint as tracks_blueprint
 from backend.api.folders import create_blueprint as folders_blueprint
@@ -54,6 +55,7 @@ def create_app(test_config=None):
     app.register_blueprint(events_blueprint(lib.events, credentials, bearer))
     app.register_blueprint(search_blueprint(lib.discovery))
     app.register_blueprint(genres_blueprint(lib.discovery))
+    app.register_blueprint(browse_blueprint(lib.discovery))
     app.register_blueprint(albums_blueprint(lib.albums))
     app.register_blueprint(tracks_blueprint(lib.tracks, lib.maintenance))
     app.register_blueprint(folders_blueprint(lib))

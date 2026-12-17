@@ -127,10 +127,12 @@ class TrackService:
 
     def random_tracks(self, selection, exclude, recent, limit):
         """Bounded sample from the same available-track filters as library browsing."""
-        if not isinstance(selection,dict) or set(selection)-{'q','artist_id','composer_id','source','favorite','playlist'}:
+        if not isinstance(selection,dict) or set(selection)-{'q','artist_id','composer_id','source','favorite','playlist','browse_field','browse_value'}:
             raise ValueError('Invalid random selection')
         if any(not isinstance(v,str) for k,v in selection.items() if k!='favorite') or type(selection.get('favorite',False)) is not bool:
             raise ValueError('Invalid random selection')
+        if ('browse_field' in selection) != ('browse_value' in selection):
+            raise ValueError('Invalid browse selection')
         if type(limit) is not int or not 1<=limit<=100:
             raise ValueError('Invalid random limit')
         for ids in (exclude,recent):

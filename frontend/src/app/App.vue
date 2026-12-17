@@ -44,7 +44,7 @@ const pane=useSidebarPane(),{rightbarDesktop,sidebarView}=pane
 const playbackView=computed(()=>['/now-playing','/lyrics','/credits','/signal','/info'].includes(r.path))
 // Extension page layout controls its own content, not access to the shared sidebar.
 const extensionView=computed(()=>r.name==='extension-page'||r.meta?.extensionPage===true)
-const wide=computed(()=>playbackView.value||(r.path==='/home'&&(!isHome.value||!homePanel.value))||['/settings','/genres'].includes(r.path)||(extensionView.value&&!rightVisible.value))
+const wide=computed(()=>playbackView.value||(r.path==='/home'&&(!isHome.value||!homePanel.value))||['/settings','/genres','/browse'].includes(r.path)||(extensionView.value&&!rightVisible.value))
 const canToggleRight=computed(()=>!wide.value||isHome.value||extensionView.value)
 const searchControls=useShellSearch({offline,r,router})
 const session=workspace.useSession({p,l,storage,onKey:searchControls.key})

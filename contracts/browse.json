@@ -1,0 +1,10 @@
+{
+  "fields": [
+    {"id": "release_type", "label": "发行类别", "icon": "Disc3", "scope": "album", "field": "release_type"},
+    {"id": "record_label", "label": "唱片公司", "icon": "Building2", "scope": "album", "field": "record_label"},
+    {"id": "lyrics", "label": "作词", "icon": "PenLine", "scope": "credits", "roles": ["Lyrics", "Lyricist"]},
+    {"id": "vocals", "label": "演唱", "icon": "MicVocal", "scope": "credits", "roles": ["Vocals", "Lead Vocals"]}
+  ],
+  "defaultFields": ["release_type", "record_label", "lyrics", "vocals"],
+  "creditRoleIcon": "UserRound"
+}

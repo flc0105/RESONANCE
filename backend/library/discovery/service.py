@@ -3,7 +3,7 @@ from backend.library.artists import repository as artist_repo
 from backend.core.text import norm
 from backend.library.indexes.genres import service as genre_index
 from backend.library.indexes.genres import repository as genre_repo
-from backend.library.discovery import repository as repo
+from backend.library.discovery import repository as repo, browse_repository as browse
 
 
 class LibraryDiscovery:
@@ -33,6 +33,29 @@ class LibraryDiscovery:
                 rows = repo.genre_tracks(c, key, sort, limit, offset)
                 result = {'items':self.tracks.public_tracks(c,rows), 'total':genre['tracks']}
             return dict(result, genre=genre)
+
+
+    def browse_fields(self):
+        with self.database.connect() as c:
+            return browse.catalog(c)
+
+    def browse_values(self, field):
+        with self.database.connect() as c:
+            return browse.values(c, field)
+
+    def browse_results(self, field, value, scope='albums', limit=100, offset=0, sort=''):
+        if scope not in ('albums', 'tracks'):
+            raise ValueError('Invalid browse scope')
+        with self.database.connect() as c:
+            c.execute('BEGIN')
+            counts = browse.counts(c, field, value)
+            if scope == 'albums':
+                ids = browse.album_ids(c, field, value)
+                result = self.albums.album_page(c, album_ids=ids, limit=limit, offset=offset, sort=sort)
+            else:
+                rows = browse.tracks(c, field, value, sort, limit, offset)
+                result = {'items': self.tracks.public_tracks(c, rows), 'total': counts['tracks']}
+            return dict(result, counts=counts)
 
 
     def global_search(self, q, category='all', limit=100, offset=0):
