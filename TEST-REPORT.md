@@ -1,3 +1,9 @@
+## 0.2.0 — Development patch 401: separate metadata cache database
+
+- Backend full suite: 584 passed, 44 skipped, 241 subtests passed. Frontend: 574 passed, 2 skipped. New coverage rejects the obsolete main-cache schema without migrating it, verifies the separate cache schema, keeps a library write reservation throughout cache deletion, rolls back a second-delete failure, and confirms compact online Apple serialization and dual-language rollback.
+- External offline migration tested on copies of the supplied 66,072,576-byte library: compact only to 39,329,792 bytes; combined split to a 13,422,592-byte library and 25,915,392-byte cache. All 835 snapshots preserved, 414 Apple rows compacted by 25,535,415 raw bytes; other provider payloads byte-identical, all keys/context/timestamps unchanged, and all 23 non-cache tables and schema objects unchanged. Integrity checks passed. Actual Library and Metadata Manager reopened the migrated copy and read all 835 cache rows. Lexical whitespace compaction retains escaped quotes, spaces inside strings, numeric spelling and repeated keys. External migration fixtures cover compact then split, existing target rejection, malformed JSON rollback and failure after copying to the attached database. The offline split uses a rollback-journal transaction across both files; runtime uses only the new cache database. Previous standalone Apple refresh utility adapted separately and verified preview-only on the migrated copy (no network).
+- No frontend or Provider mapping changes. Production HTTP deployment and Mac execution not tested; existing environment dependency skips retained. Designated apply_rch_patch.py unavailable; isolated ZIP overlay verified.
+
 ## 0.2.0 — Development patch 400: duplicate track row alignment
 
 - Frontend full suite: 574 passed, 2 skipped; duplicate finder and batch metadata focused tests: 26 passed. Component setup, identity and action/evidence template bindings are unchanged.

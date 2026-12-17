@@ -178,7 +178,7 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'cache')
             self.assertEqual(network.call_count,2)
-            with self.lib.database.connect() as c:c.execute('DELETE FROM metadata_cache')
+            with self.svc.metadata.cache.db() as c:c.execute('DELETE FROM metadata_cache')
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(network.call_count,4)
             self.assertEqual([call.args[1].split('l=')[-1] for call in network.call_args_list],['ja','en-US']*2)

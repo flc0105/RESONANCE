@@ -269,7 +269,7 @@ def cached_product_facts(metadata, cfg, ref, raw, context):
     return (title if isinstance(title, str) else '', artist if isinstance(artist, str) else '', catalogs)
 
 
-def cached_product_summary(metadata, c, provider, link):
+def cached_product_summary(metadata, provider, link):
     """Return available facts for a saved association without online lookup."""
     from .. import cache_repository
     from .identifiers import cache_identity
@@ -277,11 +277,12 @@ def cached_product_summary(metadata, c, provider, link):
         identity = cache_identity(provider, link, metadata.registry)
     except (ValueError, TypeError, KeyError):
         return {}
-    for snapshot in cache_repository.product_snapshots(c, *identity):
-        try:
-            title, artist, _ = cached_product_facts(metadata, metadata.registry.get(provider), identity[1], snapshot['raw'], snapshot['context'])
-        except (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError, OverflowError):
-            continue  # A damaged snapshot must not hide another usable one.
-        if title or artist:
-            return dict(title=title, artist=artist)
+    with metadata.cache.db() as c:
+        for snapshot in cache_repository.product_snapshots(c, *identity):
+            try:
+                title, artist, _ = cached_product_facts(metadata, metadata.registry.get(provider), identity[1], snapshot['raw'], snapshot['context'])
+            except (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError, OverflowError):
+                continue  # A damaged snapshot must not hide another usable one.
+            if title or artist:
+                return dict(title=title, artist=artist)
     return {}

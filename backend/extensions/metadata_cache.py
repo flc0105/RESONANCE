@@ -7,7 +7,7 @@ from threading import RLock
 from datetime import datetime, timezone
 from pathlib import Path
 from backend.extensions import cache_repository as repo
-from backend.extensions.cache_schema import initialize
+from backend.extensions.cache_schema import initialize, enable_wal
 
 
 _ACTIVITY_LOCK = RLock()
@@ -24,10 +24,10 @@ def read_raw(path, limit):
 
 class MetadataCache:
     def __init__(self, data_dir):
-        self.path = Path(data_dir).resolve() / 'library.sqlite3'
-        if self.path.is_file():
-            with self.db():
-                pass
+        self.path = Path(data_dir).resolve() / 'metadata_cache.sqlite3'
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as c:
+            enable_wal(c)
 
     @contextmanager
     def using(self, provider, ref):
@@ -49,9 +49,10 @@ class MetadataCache:
 
     @contextmanager
     def db(self):
-        # Keep the same database/timeout policy as SQLiteDatabase.connect. No legacy reads.
+        # The cache owns its connection and transaction, independent of the library.
         try:
-            c = sqlite3.connect(self.path.as_uri()+'?mode=rw', uri=True, timeout=30)
+            c = sqlite3.connect(self.path.as_uri()+'?mode=rwc', uri=True, timeout=30)
+            c.row_factory = sqlite3.Row
             try:
                 with c:
                     initialize(c)

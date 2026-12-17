@@ -125,7 +125,7 @@ class MetadataManager:
                 for p in identifiers:
                     if rows and p in providers: continue
                     fields=[k for k,v in saved['sources'].items() if v==p and k in saved['meta']]
-                    summary=cached_product_summary(self.metadata,c,p,links[p]) if p in links else {}
+                    summary=cached_product_summary(self.metadata,p,links[p]) if p in links else {}
                     stored_details[p]=dict(summary,fields=fields)
         if not rows and (params.get('field') != 'identifiers' or include_tracks or not identifiers): raise KeyError('专辑不存在')
         release=LocalRelease(rows[0]['albumartist'] if rows else (old['albumartist'] if old else ''),

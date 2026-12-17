@@ -9,3 +9,7 @@ CREATE TABLE IF NOT EXISTS metadata_cache(
 def initialize(c):
     if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='metadata_cache'").fetchone():
         c.execute(METADATA_SCHEMA)
+
+
+def enable_wal(c):
+    c.execute('PRAGMA journal_mode=WAL')

@@ -59,8 +59,8 @@ class MetadataBatchFillTests(unittest.TestCase):
         return self.svc.fill_apply(dict(albumId='album',fields=plan['fields'],signature=plan['signature'],**kw))
 
     def db_state(self):
-        with self.lib.database.connect() as c:
-            return tuple([tuple(r) for r in c.execute('SELECT * FROM '+table+' ORDER BY 1,2')] for table in ('album_meta','track_meta','metadata_cache','tracks'))
+        with self.lib.database.connect() as c, self.cache.db() as cache_c:
+            return tuple([tuple(r) for r in (cache_c if table=='metadata_cache' else c).execute('SELECT * FROM '+table+' ORDER BY 1,2')] for table in ('album_meta','track_meta','metadata_cache','tracks'))
 
     def test_original_mora_product_and_audio_differences_are_read_only(self):
         from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT

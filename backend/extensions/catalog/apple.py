@@ -131,7 +131,7 @@ class AppleMetadata:
             rel.pop('next', None)
             if page.get('next'):
                 rel['next'] = page['next']
-        raw = json.dumps(data, ensure_ascii=False, indent=2)+'\n'
+        raw = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
         return self.summarize(aid, data, raw, product=product)
 
     @staticmethod

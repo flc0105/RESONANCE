@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT N
 def validate_schema(c):
     """Reject partial or obsolete schemas before creating any objects."""
     objects = {r[0] for r in c.execute('SELECT name FROM sqlite_master')}
-    if objects & {'albums', 'album_track_insert', 'album_track_update', 'album_track_delete', 'library_meta', 'accessible_tracks', 'disabled_library_roots'}:
+    if objects & {'albums', 'album_track_insert', 'album_track_update', 'album_track_delete', 'library_meta', 'accessible_tracks', 'disabled_library_roots', 'metadata_cache'}:
         raise sqlite3.OperationalError('Obsolete library schema; run the one-time migration')
     if not objects & {'library', 'tracks'}:
         return

@@ -38,8 +38,49 @@ class PersistedAssociationTests(unittest.TestCase):
         cache.save('apple','123','catalog','jp',b'{"test":1}')
         reopened=Library(self.data,self.data/'config.json')
         with reopened.database.connect() as c:
+            self.assertIsNone(c.execute("SELECT name FROM sqlite_master WHERE name='metadata_cache'").fetchone())
+        self.assertEqual(cache.path, self.data/'metadata_cache.sqlite3')
+        with cache.db() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],1)
+            self.assertEqual({r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")},{'metadata_cache'})
         self.assertEqual(MetadataCache(self.data).load('apple','123','catalog','jp')[0],b'{"test":1}')
+
+    def test_old_main_cache_schema_is_rejected_without_migration(self):
+        import sqlite3
+        from backend.extensions.cache_schema import METADATA_SCHEMA
+        with self.lib.database.connect() as c:
+            c.execute(METADATA_SCHEMA)
+            c.execute("INSERT INTO metadata_cache VALUES('apple','old','jp','ja',X'7B7D','{}','old')")
+        with self.assertRaisesRegex(sqlite3.OperationalError, 'Obsolete library schema'):
+            Library(self.data,self.data/'config.json')
+        self.assertFalse((self.data/'metadata_cache.sqlite3').exists())
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute('SELECT product_ref FROM metadata_cache').fetchone()[0],'old')
+
+    def test_cache_cleanup_rollback_and_library_write_reservation(self):
+        import sqlite3
+        from backend.extensions import cache_repository
+        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        cache=svc.metadata.cache
+        for ref in ('a','b'):
+            cache.save('retired',ref,'','',b'{}')
+        rows=svc.cache_list({})['products']
+        selection={'products':[{k:r[k] for k in ('provider','ref','signature')} for r in rows]}
+        original=cache_repository.delete_product
+        calls=[]
+        def delete(c, provider, ref):
+            with sqlite3.connect(self.lib.database.path,timeout=0) as other:
+                with self.assertRaisesRegex(sqlite3.OperationalError,'locked'):
+                    other.execute('BEGIN IMMEDIATE')
+            calls.append(ref)
+            if len(calls)==2: raise RuntimeError('injected second delete failure')
+            return original(c,provider,ref)
+        with patch.object(cache_repository,'delete_product',side_effect=delete):
+            with self.assertRaisesRegex(RuntimeError,'injected'):
+                svc.cache_clean(selection)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(len(svc.cache_list({})['products']),2)
+        self.assertEqual(svc.cache_clean(selection)['snapshots'],2)
 
     def test_obsolete_file_cache_is_never_loaded_or_migrated(self):
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)
@@ -52,7 +93,7 @@ class PersistedAssociationTests(unittest.TestCase):
             with self.assertRaises(CatalogError) as err:svc.metadata.candidate(params,{},cache_only=True)
             self.assertEqual(err.exception.code,'cache_missing')
         self.assertEqual(legacy.read_bytes(),raw)
-        with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],0)
+        with svc.metadata.cache.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],0)
 
     def test_links_are_confirmed_atomic_reused_after_restart_and_relocated(self):
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)
@@ -101,10 +142,11 @@ class PersistedAssociationTests(unittest.TestCase):
             with self.lib.database.connect() as c:c.execute("UPDATE album_meta SET identifiers=? WHERE album_id='local'",(json.dumps({'apple':{'id':'128'}}),))
             with self.assertRaises(ValueError):svc.cache_clean(selection('128'))
             rows={r['ref']:r for r in svc.cache_list({})['products']};self.assertEqual(svc.cache_clean(selection('127','129','1'))['snapshots'],4)
-        with self.lib.database.connect() as c:
+        with cache.db() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref='127'").fetchone()[0],0)
             self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref='128'").fetchone()[0],2)
             self.assertEqual(c.execute("SELECT count(*) FROM metadata_cache WHERE product_ref IN ('129','1')").fetchone()[0],0)
+        with self.lib.database.connect() as c:
             self.assertEqual(json.loads(c.execute("SELECT meta FROM album_meta WHERE album_id='local'").fetchone()[0])['copyright'],'Rights')
 
     def test_pending_qobuz_and_mora_native_product_remain_protected(self):

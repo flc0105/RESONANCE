@@ -93,7 +93,7 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'cache');factory.assert_not_called()
         # Corruption is not a hit and another token cannot silently reuse this scope.
         cache=CatalogCache(self.lib.data);key=scope(CFG);self.assertEqual(cache.cached(AID,key)[1],response()[1])
-        with self.lib.database.connect() as c:c.execute("UPDATE metadata_cache SET raw=? WHERE provider='qobuz' AND scope=?",(b'{}',key))
+        with cache.cache.db() as c:c.execute("UPDATE metadata_cache SET raw=? WHERE provider='qobuz' AND scope=?",(b'{}',key))
         with patch('backend.extensions.catalog.qobuz.Client') as factory:
             factory.return_value.__enter__.return_value.catalog.return_value=response()
             self.assertEqual(self.call('metadata.fetch',self.params)['cacheOrigin'],'online');factory.assert_called_once()

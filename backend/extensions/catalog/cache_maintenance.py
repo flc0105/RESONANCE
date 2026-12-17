@@ -68,17 +68,17 @@ def product_signature(rows, reason):
     return hashlib.sha256(json.dumps([reason, evidence], ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
 
-def inspect_products(metadata, c, active):
+def inspect_products(metadata, library_c, cache_c, active):
     registry = metadata.registry
-    protected, uncertain = saved_references(c, registry)
-    native, catalogs = native_references(c, registry)
+    protected, uncertain = saved_references(library_c, registry)
+    native, catalogs = native_references(library_c, registry)
     protected.update(native | active)
     try:
         protected.update(pending_products(metadata.data_dir))
     except ERRORS:
         uncertain.add('qobuz')
     products, unverified = [], []
-    for (provider, ref), group in groupby(repo.snapshots(c), key=lambda row: (row['provider'], row['product_ref'])):
+    for (provider, ref), group in groupby(repo.snapshots(cache_c), key=lambda row: (row['provider'], row['product_ref'])):
         rows = list(group)
         if (provider, ref) in protected:
             continue
@@ -118,8 +118,9 @@ def inspect_products(metadata, c, active):
 def list_products(metadata, database):
     with database.connect() as c:
         c.execute('BEGIN')
-        with metadata.cache.protection() as active:
-            return inspect_products(metadata, c, active)
+        with metadata.cache.protection() as active, metadata.cache.db() as cache_c:
+            cache_c.execute('BEGIN')
+            return inspect_products(metadata, c, cache_c, active)
 
 
 def clean_products(metadata, database, params):
@@ -137,11 +138,14 @@ def clean_products(metadata, database, params):
         keys[key] = item['signature']
     with database.connect() as c:
         c.execute('BEGIN IMMEDIATE')
-        with metadata.cache.protection() as active:
-            current = {(r['provider'], r['ref']): r for r in inspect_products(metadata, c, active)['products']}
+        # Keep the library write reservation through the cache commit: no new
+        # saved association or native tag can appear between recheck and deletion.
+        with metadata.cache.protection() as active, metadata.cache.db() as cache_c:
+            cache_c.execute('BEGIN IMMEDIATE')
+            current = {(r['provider'], r['ref']): r for r in inspect_products(metadata, c, cache_c, active)['products']}
             if any(k not in current or current[k]['signature'] != sig for k, sig in keys.items()):
                 raise ValueError('商品缓存或关联已变化，请刷新后重试')
-            count = sum(repo.delete_product(c, *k) for k in keys)
+            count = sum(repo.delete_product(cache_c, *k) for k in keys)
             size = sum(current[k]['bytes'] for k in keys)
-            c.commit()  # Keep new cache users outside the verification/commit window.
+            cache_c.commit()  # Keep new cache users outside the verification/commit window.
     return dict(products=len(keys), snapshots=count, bytes=size)

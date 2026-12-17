@@ -112,7 +112,7 @@ class AppleCreditsTests(unittest.TestCase):
             # Missing optional fields do not alter cache identity or trigger acquisition.
             for locale in ('ja', 'en-US'):
                 svc.metadata.cache.save('apple','123','jp',locale,json.dumps(apple_response([apple_song('1','A',1),apple_song('2','B',2)])))
-            with lib.database.connect() as c:
+            with svc.metadata.cache.db() as c:
                 initial = [tuple(r) for r in c.execute("SELECT * FROM metadata_cache ORDER BY locale")]
             def catalog(region,path,deadline):
                 self.assertEqual(region,'jp')
@@ -135,7 +135,7 @@ class AppleCreditsTests(unittest.TestCase):
                 svc.fetch_metadata(dict(params,field='track_genre'))
                 svc.fetch_metadata(dict(params,field='composer'))
                 self.assertEqual(fetch.call_count,0)
-                with lib.database.connect() as c:
+                with svc.metadata.cache.db() as c:
                     self.assertEqual([tuple(r) for r in c.execute("SELECT * FROM metadata_cache ORDER BY locale")], initial)
                 # Refresh the already-linked product through the association dialog, then confirm the same ID.
                 refreshed=svc.fetch_metadata(dict(params,field='identifiers',refresh=True))
@@ -156,9 +156,13 @@ class AppleCreditsTests(unittest.TestCase):
                 self.assertEqual(fetch.call_count,4)
                 svc.fetch_metadata(dict(params,refresh=True))
                 self.assertEqual(fetch.call_count,6)
-            with lib.database.connect() as c:
+            with svc.metadata.cache.db() as c:
                 self.assertEqual({tuple(r) for r in c.execute("SELECT scope,locale FROM metadata_cache WHERE provider='apple'")},
                                  {(CACHE_SCOPE,locale) for locale in LOCALES})
+            # New online responses are compact without losing JSON content.
+            for locale in LOCALES:
+                raw, _ = svc.metadata.cache.load('apple','123',CACHE_SCOPE,locale)
+                self.assertEqual(raw, json.dumps(json.loads(raw),ensure_ascii=False,separators=(',', ':')).encode())
             before=[svc.metadata.cache.load('apple','123',CACHE_SCOPE,locale) for locale in LOCALES]
             with patch.object(svc.metadata.adapter('apple').client,'catalog',side_effect=[localized('ja-JP'),ValueError('English failed')]):
                 with self.assertRaises(ValueError): svc.fetch_metadata(dict(params,refresh=True))

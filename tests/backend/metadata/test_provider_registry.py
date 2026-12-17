@@ -482,7 +482,7 @@ class OtotoySupplementalTests(unittest.TestCase):
             self.assertNotIn('ototoy',ctx['providers'])
             save_meta(self.lib,'album',{'description':'Manual'},{'description':'custom'})
             self.assertEqual(self.svc.metadata_context(params)['storedOnlyDetails']['ototoy'],dict(title='Album',artist='Artist',fields=[]))
-            with self.lib.database.connect() as c:
+            with self.svc.metadata.cache.db() as c:
                 c.execute('DELETE FROM metadata_cache WHERE provider=?',('ototoy',))
             self.assertEqual(self.svc.metadata_context(params)['storedOnlyDetails']['ototoy'],dict(fields=[]))
             self.assertEqual(self.svc.metadata_context(params)['identifiers'],{'ototoy':{'id':self.pid}})
