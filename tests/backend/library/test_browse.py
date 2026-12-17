@@ -31,7 +31,7 @@ class BrowseTests(unittest.TestCase):
 
     def test_catalog_and_counts(self):
         catalog=self.d.browse_fields()
-        self.assertEqual(catalog['defaults'],['release_type','record_label','lyrics','vocals'])
+        self.assertEqual(catalog['defaults'],['release_type','record_label','lyrics','vocals','release_year','audio_spec','source'])
         self.assertEqual(catalog['fields'][0]['icon'],'Disc3')
         ids={f['id'] for f in catalog['fields']}
         self.assertIn('credits:Guitar "special"',ids)
@@ -71,6 +71,84 @@ class BrowseTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.lib.tracks.random_tracks(selection,[],[],1)
         self.assertEqual(self.d.browse_results('lyrics',"Alice' OR 1=1 --",'tracks')['total'],0)
 
+    def fact_fixture(self):
+        with self.lib.database.connect() as c:
+            # Mixed specs in a single album, an arbitrary source, and disabled/offline rows.
+            rows = [
+                ('a1', 16, 44100, 'mora', '2010-03-01', [['YEAR','2010']]),
+                ('a2', 24, 96000, 'mora', '', []),
+                ('b1', 16, 44100, 'New Store / 日本', '2018-02-01', [['DATE','2018-02-01']]),
+                ('c1', 32, 384000, 'Disabled', '1999', [['YEAR','1999']]),
+                ('d1', 24, 192000, 'Offline', '2000', [['YEAR','2000']]),
+                ('e1', 0, 48000, 'Unknown', '', [])]
+            for tid,bits,rate,source,date,tags in rows:
+                c.execute('UPDATE tracks SET bits=?,rate=?,source=?,date=?,tags=? WHERE id=?',
+                          (bits,rate,source,date,json.dumps(tags),tid))
+            c.execute("UPDATE tracks SET rel='Folder (2001)/e1.flac' WHERE id='e1'")
+            metadata.upsert_album(c,'a',{'release_date':'2024-07-10'},{'release_date':'apple'},{})
+            metadata.upsert_album(c,'b',{'record_label':'Label & Co.'},{'record_label':'apple'},{})
+            # Track release date is not an album release date.
+            metadata.upsert_track(c,'b1',{'meta':{'release_date':['2002-01-01']},'sources':{'release_date':'apple'}})
+
+    def test_dynamic_facts_and_shared_membership(self):
+        self.fact_fixture()
+        expected_values = {
+            'release_year': [('2018',1,1),('2024',2,1)],
+            'audio_spec': [('16bit/44.1kHz',2,2),('24bit/96kHz',1,1)],
+            'source': [('mora',2,1),('New Store / 日本',1,1),('Unknown',1,1)]}
+        for field, rows in expected_values.items():
+            self.assertCountEqual(self.d.browse_values(field),
+                [dict(value=v,tracks=t,albums=a) for v,t,a in rows])
+        for field,value,expected in [
+            ('release_year','2024',{'a1','a2'}),('release_year','2018',{'b1'}),
+            ('audio_spec','16bit/44.1kHz',{'a1','b1'}),('audio_spec','24bit/96kHz',{'a2'}),
+            ('source','New Store / 日本',{'b1'}),('source','mora',{'a1','a2'}),('source','Unknown',{'e1'})]:
+            with self.subTest(field=field,value=value):
+                result=self.d.browse_results(field,value,'tracks',limit=1)
+                self.assertEqual(result['total'],len(expected))
+                self.assertEqual({self.d.browse_results(field,value,'tracks',limit=1,offset=i)['items'][0]['id'] for i in range(len(expected))},expected)
+                albums=self.d.browse_results(field,value,'albums')
+                self.assertEqual({a['id'] for a in albums['items']},{i[0] for i in expected})
+                self.assertEqual(albums['counts'],result['counts'])
+                if field=='release_year':
+                    self.assertEqual({a['year'] for a in albums['items']},{value})
+                sample=self.lib.tracks.random_tracks({'browse_field':field,'browse_value':value},[],[],100)
+                self.assertEqual(sample['total'],len(expected))
+                self.assertEqual({t['id'] for t in sample['items']},expected)
+                excluded=next(iter(expected))
+                sample=self.lib.tracks.random_tracks({'browse_field':field,'browse_value':value},[excluded],[],100)
+                self.assertEqual({t['id'] for t in sample['items']},expected-{excluded})
+        self.assertEqual(self.d.browse_results('release_year','2010','tracks')['total'],0)
+        self.assertEqual(self.d.browse_results('source',"' OR 1=1 --",'tracks')['total'],0)
+
+    def test_fact_fallback_and_live_updates(self):
+        self.fact_fixture()
+        with self.lib.database.connect() as c:
+            before='\n'.join(c.iterdump())
+        for field in ('release_year','audio_spec','source'):
+            self.d.browse_values(field)
+        self.d.browse_results('release_year','2024','albums')
+        self.lib.tracks.random_tracks({'browse_field':'audio_spec','browse_value':'24bit/96kHz'},[],[],100)
+        with self.lib.database.connect() as c:
+            self.assertEqual('\n'.join(c.iterdump()),before)
+            # Removing adopted date exposes a single ranked album tag year, even for its untagged track.
+            metadata.upsert_album(c,'a',{}, {}, {})
+            c.execute("UPDATE tracks SET tags=?,date=? WHERE id='a2'",(json.dumps([['DATE','2009-01-01']]),'2009-01-01'))
+            c.execute("UPDATE tracks SET bits=20,rate=11025,source='New Platform' WHERE id='e1'")
+        self.assertEqual(self.d.browse_values('release_year'),[{'value':'2010','tracks':2,'albums':1},{'value':'2018','tracks':1,'albums':1}])
+        self.assertEqual(self.d.browse_results('audio_spec','20bit/11.025kHz','tracks')['items'][0]['id'],'e1')
+        self.assertEqual(self.d.browse_results('source','New Platform','tracks')['total'],1)
+        self.assertEqual(self.d.browse_results('source','Unknown','tracks')['total'],0)
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET bits=NULL,rate=NULL,source='' WHERE id='e1'")
+        self.assertNotIn('20bit/11.025kHz', {r['value'] for r in self.d.browse_values('audio_spec')})
+        self.assertNotIn('New Platform', {r['value'] for r in self.d.browse_values('source')})
+        self.assertNotIn('', {r['value'] for r in self.d.browse_values('source')})
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE library SET enabled=0 WHERE id='on'")
+        for field in ('release_year','audio_spec','source'):
+            self.assertEqual(self.d.browse_values(field),[])
+
     def test_http(self):
         try:
             from flask import Flask
@@ -80,6 +158,13 @@ class BrowseTests(unittest.TestCase):
         from backend.api.http import install_http_handlers
         app = Flask(__name__); install_http_handlers(app); app.register_blueprint(create_blueprint(self.d)); self.client = app.test_client()
         self.assertEqual(self.client.get('/api/browse/fields').status_code,200)
+        self.fact_fixture()
+        for field,value,total in [('release_year','2024',2),('audio_spec','16bit/44.1kHz',2),('source','New Store / 日本',1)]:
+            self.assertEqual(self.client.get('/api/browse/values',query_string={'field':field}).status_code,200)
+            self.assertEqual(self.client.get('/api/browse/results',query_string={'field':field,'value':value,'scope':'tracks'}).json['total'],total)
+        # Restore the fixture label used by the original HTTP regression.
+        with self.lib.database.connect() as c:
+            metadata.upsert_album(c,'a',{'release_date':'2024-07-10','record_label':'Label & Co.'},{'release_date':'apple','record_label':'apple'},{})
         self.assertEqual(self.client.get('/api/browse/values',query_string={'field':'lyrics'}).status_code,200)
         self.assertEqual(self.client.get('/api/browse/results',query_string={'field':'record_label','value':'Label & Co.','scope':'tracks'}).json['total'],3)
         for url,query in [('/api/browse/values',{'field':'bad'}),('/api/browse/results',{'field':'lyrics','value':''}),('/api/browse/results',{'field':'lyrics','value':'Alice','scope':'bad'})]:
@@ -91,8 +176,11 @@ class BrowseTests(unittest.TestCase):
               'defaultFields':['outer'],'creditRoleIcon':'UserRound'}
         fields,_,_=browse.read_contract(data)
         with self.lib.database.connect() as c:
-            sql,args=browse_repository.membership(fields['outer']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Outer Only'})
+            sql,args=browse_repository.membership(c, fields['outer']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Outer Only'})
             metadata.upsert_album(c,'a',{'genre':['Rock','Pop']},{'genre':'custom'},{})
-            sql,args=browse_repository.membership(fields['genres']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Rock','Pop'})
+            sql,args=browse_repository.membership(c, fields['genres']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Rock','Pop'})
+        for scope,field in [('album_fact','source'),('track_fact','release_year'),('track_fact','arbitrary_sql')]:
+            bad={'fields':[dict(id='bad',label='Bad',icon='Tag',scope=scope,field=field)],'defaultFields':['bad'],'creditRoleIcon':'UserRound'}
+            with self.assertRaises(ValueError):browse.read_contract(bad)
         data['fields'][0]['field']='not_a_field'
         with self.assertRaises(ValueError):browse.read_contract(data)

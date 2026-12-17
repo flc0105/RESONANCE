@@ -20,6 +20,8 @@ class Dimension:
 
 
 _ROLE_PREFIX = 'credits:'
+_FACT_FIELDS = {'album_fact': frozenset({'release_year'}),
+                'track_fact': frozenset({'audio_spec', 'source'})}
 
 
 def valid_text(value, maximum):
@@ -41,7 +43,7 @@ def read_contract(data):
                 raise ValueError('Invalid browse roles')
             dimension = Dimension(item['id'], item['label'], item['icon'], scope, roles=tuple(roles))
         else:
-            allowed = {'album': ALBUM_FIELDS, 'track': TRACK_FIELDS - {'credits'}}.get(scope, ())
+            allowed = {'album': ALBUM_FIELDS, 'track': TRACK_FIELDS - {'credits'}, **_FACT_FIELDS}.get(scope, ())
             if not isinstance(item['field'], str) or item['field'] not in allowed:
                 raise ValueError('Invalid browse metadata field')
             dimension = Dimension(item['id'], item['label'], item['icon'], scope, field=item['field'])

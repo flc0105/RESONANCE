@@ -4,6 +4,7 @@ from backend.core.text import norm
 from backend.library.indexes.genres import service as genre_index
 from backend.library.indexes.genres import repository as genre_repo
 from backend.library.discovery import repository as repo, browse_repository as browse
+from backend.library.discovery.browse import dimension
 
 
 class LibraryDiscovery:
@@ -52,6 +53,11 @@ class LibraryDiscovery:
             if scope == 'albums':
                 ids = browse.album_ids(c, field, value)
                 result = self.albums.album_page(c, album_ids=ids, limit=limit, offset=offset, sort=sort)
+                selected = dimension(field)
+                if selected.scope == 'album_fact' and selected.field == 'release_year':
+                    # Keep year cards consistent with the selected release year.
+                    for item in result['items']:
+                        item['year'] = value
             else:
                 rows = browse.tracks(c, field, value, sort, limit, offset)
                 result = {'items': self.tracks.public_tracks(c, rows), 'total': counts['tracks']}

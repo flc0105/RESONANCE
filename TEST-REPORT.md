@@ -1,3 +1,9 @@
+## 0.2.0 — Development patch 406: Browse release year and audio facts
+
+- Related backend suites: 49 passed, 1 skipped, 44 subtests passed (Browse, library dates, random tracks, discovery, source/artwork, library domains, global search, genres and Spectrogram). Tests cover adopted album date over tag year, album-wide tag fallback, no directory fallback, mixed track specs, arbitrary source labels, missing facts, disabled/unavailable tracks, live edits, unchanged database dump, album/track membership, pagination and random exclusions. HTTP fixture skipped because Flask is unavailable. Full backend attempt timed out before completion; no full-suite pass claimed.
+- Full frontend Node suite: 585 passed, 2 skipped. New scope, URL, search, dynamic values, icons and saved preferences tests. Production build attempted, Vite unavailable; live browser, Mac/Safari and actual user library not verified.
+- No database schema, cache, scanner, playback or new dependency changes. Existing source page retained. Independent ZIP overlay verified; designated apply_rch_patch.py unavailable.
+
 ## 0.2.0 — Development patch 405: Metadata browse
 
 - Backend full suite: 595 passed, 45 skipped, 251 subtests passed; unchanged v404 in this environment: 591 passed, 44 skipped, 251 subtests passed. Focused browse, random and persistence-boundary tests: 14 passed, 1 skipped. New HTTP fixture skipped because Flask is unavailable; installation attempt failed (no package available). SQL is owned by the discovery repository, not the service. Coverage includes disabled/unavailable tracks, literal names, deduplication across roles, exact membership across album/track results and random samples, pagination, metadata edits, configurable scalar/array fields and input validation.

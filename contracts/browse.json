@@ -3,8 +3,11 @@
     {"id": "release_type", "label": "发行类别", "icon": "Disc3", "scope": "album", "field": "release_type"},
     {"id": "record_label", "label": "唱片公司", "icon": "Building2", "scope": "album", "field": "record_label"},
     {"id": "lyrics", "label": "作词", "icon": "PenLine", "scope": "credits", "roles": ["Lyrics", "Lyricist"]},
-    {"id": "vocals", "label": "演唱", "icon": "MicVocal", "scope": "credits", "roles": ["Vocals", "Lead Vocals"]}
+    {"id": "vocals", "label": "演唱", "icon": "MicVocal", "scope": "credits", "roles": ["Vocals", "Lead Vocals"]},
+    {"id": "release_year", "label": "发行年份", "icon": "Calendar", "scope": "album_fact", "field": "release_year"},
+    {"id": "audio_spec", "label": "音频规格", "icon": "AudioLines", "scope": "track_fact", "field": "audio_spec"},
+    {"id": "source", "label": "音源", "icon": "Database", "scope": "track_fact", "field": "source"}
   ],
-  "defaultFields": ["release_type", "record_label", "lyrics", "vocals"],
+  "defaultFields": ["release_type", "record_label", "lyrics", "vocals", "release_year", "audio_spec", "source"],
   "creditRoleIcon": "UserRound"
 }

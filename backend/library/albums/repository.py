@@ -6,8 +6,8 @@ from backend.core.text import norm
 
 from backend.library.search_filter import metadata_search_filter
 
-def album_year_key(raw_tags, date, rel):
-    """Rank a display year without changing stored dates or album identities."""
+def album_tag_year_key(raw_tags, date):
+    """Rank tag-derived years independently of directory naming."""
     def year(value):
         match = re.match(r'^([0-9]{4})(?=$|[-/. T])', str(value or '').strip())
         return match[1] if match and match[1] != '0000' else ''
@@ -23,6 +23,13 @@ def album_year_key(raw_tags, date, rel):
                 return str(rank) + result
     if result := year(date):
         return '3' + result
+    return None
+
+
+def album_year_key(raw_tags, date, rel):
+    """Rank a display year without changing stored dates or album identities."""
+    if result := album_tag_year_key(raw_tags, date):
+        return result
     # Same closest-directory fallback as source detection; never inspect filenames.
     for part in reversed(PurePosixPath(rel).parts[:-1]):
         for result in re.findall(r'\(([0-9]{4})\)', part):

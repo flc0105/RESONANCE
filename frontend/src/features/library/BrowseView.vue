@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,onBeforeUnmount} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calendar,Tag,Guitar,SlidersHorizontal,ChevronRight,ChevronUp,ChevronDown,ListStart,ListPlus,Plus} from 'lucide-vue-next'
+import {Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calendar,Tag,Guitar,AudioLines,Database,SlidersHorizontal,ChevronRight,ChevronUp,ChevronDown,ListStart,ListPlus,Plus} from 'lucide-vue-next'
 import {api,query} from '../../core/http/api'
 import {browserStorage} from '../../app/session/session-state.js'
 import {useLibrary} from './library'
@@ -21,7 +21,7 @@ import AlbumCard from './components/AlbumCard.vue'
 import TrackTable from './components/TrackTable.vue'
 
 const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),storage=browserStorage()
-const icons={Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calendar,Tag,Guitar}
+const icons={Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calendar,Tag,Guitar,AudioLines,Database}
 const fieldIcon=f=>Object.hasOwn(icons,f?.icon)?icons[f.icon]:Shapes
 const catalog=ref(null),preferred=ref(readBrowseFields(storage)),catalogError=ref(''),catalogBusy=ref(false)
 const chosen=computed(()=>catalog.value?selectedBrowseFields(catalog.value,preferred.value):[])
@@ -75,7 +75,7 @@ async function act(kind){
  }catch(e){if(current())l.fail(e)}finally{acting.value=false}
 }
 const settingsOpen=ref(false),draft=ref([]),fieldSearch=ref('')
-const fieldSource=f=>f.scope==='credits'?'Credits · '+f.roles.join(' / '):(f.scope==='album'?'Album Meta':'Track Meta')+' · '+f.field.split('_').map(word=>word[0].toUpperCase()+word.slice(1)).join(' ')
+const fieldSource=f=>f.scope==='credits'?'Credits · '+f.roles.join(' / '):({album:'Album Meta',track:'Track Meta',album_fact:'Album Meta / Tags',track_fact:'Library'}[f.scope])+' · '+f.field.split('_').map(word=>word[0].toUpperCase()+word.slice(1)).join(' ')
 const availableFields=computed(()=>{const q=fieldSearch.value.trim().toLocaleLowerCase();return (catalog.value?.fields||[]).filter(f=>!draft.value.includes(f.id)&&[f.label,fieldSource(f)].some(s=>s.toLocaleLowerCase().includes(q)))})
 const draftFields=computed(()=>draft.value.map(id=>catalog.value?.fields.find(f=>f.id===id)).filter(Boolean))
 function openSettings(){draft.value=[...chosen.value];fieldSearch.value='';settingsOpen.value=true}

@@ -34,3 +34,19 @@ test('browse route and group playback use the same selection and existing compon
  assert.match(view,/fetchLibraryPages\(\(offset,limit\)=>api\(resultPath\(offset,limit,'tracks'\)\)/)
  assert.match(view,/<AlbumCard v-for=/);assert.match(view,/<TrackTable v-else-if=/)
 })
+
+test('library fact scopes, dynamic values and saved field choices',async()=>{
+ const contract=JSON.parse(await readFile(new URL('../../../contracts/browse.json',import.meta.url),'utf8'))
+ const fields=Object.fromEntries(contract.fields.map(f=>[f.id,f]))
+ assert.equal(browseScope(fields.release_year),'albums')
+ assert.equal(browseScope(fields.audio_spec),'tracks');assert.equal(browseScope(fields.source),'tracks')
+ assert.deepEqual(selectedBrowseFields({fields:contract.fields,defaults:contract.defaultFields},['lyrics','source']),['lyrics','source'])
+ assert.deepEqual(selectedBrowseFields({fields:contract.fields,defaults:contract.defaultFields},null),contract.defaultFields)
+ const rows=[{value:'16bit/44.1kHz',tracks:5,albums:2},{value:'20bit/11.025kHz',tracks:1,albums:1}]
+ assert.deepEqual(browseValues(rows,'11.025','count','tracks'),[rows[1]])
+ assert.deepEqual(browseLocation('audio_spec',rows[0].value),{path:'/browse',query:{field:'audio_spec',value:rows[0].value}})
+ assert.deepEqual(browseLocation('source','New Store / 日本'),{path:'/browse',query:{field:'source',value:'New Store / 日本'}})
+ const view=await readFile(new URL('../../../frontend/src/features/library/BrowseView.vue',import.meta.url),'utf8')
+ assert.match(view,/const icons=.*AudioLines,Database/)
+ assert.match(view,/album_fact:'Album Meta \/ Tags',track_fact:'Library'/)
+})

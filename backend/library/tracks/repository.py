@@ -85,7 +85,7 @@ def random_candidates(c, selection, exclude, recent, limit):
     if selection.get('favorite'): clauses.append('available=1')
     if 'browse_field' in selection:
         from backend.library.discovery.browse_repository import matching
-        sql, params = matching(selection['browse_field'], selection['browse_value'])
+        sql, params = matching(c, selection['browse_field'], selection['browse_value'])
         clauses.append(f'id IN (SELECT track_id FROM ({sql}))')
         args.extend(params)
     playlist=selection.get('playlist')
