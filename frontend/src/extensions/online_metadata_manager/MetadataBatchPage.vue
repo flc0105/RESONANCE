@@ -148,13 +148,13 @@ function fieldName(s,k){return metadataFields[s].find(f=>f.key===k)?.label||k}
 const planned=computed(()=>plans.value.map(p=>{
   const inScope=w=>fields.value[w.scope].includes(w.field)
   const visible=p.writes.filter(inScope),unfilled=p.skipped.filter(inScope)
-  return {...p,visible,unfilled,groups:groupWrites(visible),missingGroups:groupWrites(unfilled)}
+  const used=new Set(visible.map(w=>w.source))
+  const conflicts=(p.isrcConflicts||[]).filter(t=>used.has(t.provider)).map(t=>({...t,albumTitle:p.title,albumId:p.albumId,providerLabel:providerNames.value[t.provider]||t.provider}))
+  return {...p,visible,unfilled,conflicts,groups:groupWrites(visible),missingGroups:groupWrites(unfilled)}
 }))
 const activePlans=computed(()=>planned.value.filter(p=>p.visible.length))
-const previewConflicts=computed(()=>activePlans.value.flatMap(p=>{
-  const used=new Set(p.visible.map(w=>w.source))
-  return (p.isrcConflicts||[]).filter(t=>used.has(t.provider)).map(t=>({...t,albumTitle:p.title,albumId:p.albumId,providerLabel:providerNames.value[t.provider]||t.provider}))
-}))
+const previewConflictPlans=computed(()=>activePlans.value.filter(p=>p.conflicts.length))
+const previewConflicts=computed(()=>previewConflictPlans.value.flatMap(p=>p.conflicts))
 const previewCounts=computed(()=>Object.fromEntries(scopes.map(s=>[s,planned.value.reduce((n,p)=>n+p.visible.filter(w=>w.scope===s).length,0)])))
 const totalWrites=computed(()=>previewCounts.value.album+previewCounts.value.track)
 const totalSkipped=computed(()=>planned.value.reduce((n,p)=>n+p.unfilled.length,0))
@@ -266,9 +266,19 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfi
     <template v-else>
       <div class="batch-scopes"><section v-for="s in scopes" :key="s" :class="{'batch-scope-open':scopeExpanded[s]}"><div class="batch-scope-head"><UiCheckbox :model-value="previewFields[s].length>0&&fields[s].length===previewFields[s].length" :indeterminate="fields[s].length>0&&fields[s].length<previewFields[s].length" @update:model-value="v=>toggleScope(s,v)"><strong>{{scopeNames[s]}}</strong></UiCheckbox><button class="batch-scope-toggle icon-btn" type="button" :aria-expanded="scopeExpanded[s]" :aria-label="`${scopeExpanded[s]?'收起':'展开'} ${scopeNames[s]} 字段`" @click="toggleScopeExpanded(s)"><small>{{fields[s].length}} / {{previewFields[s].length}}</small><ChevronDown class="ic"/></button></div><div class="batch-fields"><UiCheckbox v-for="k in previewFields[s]" :key="k" :model-value="fields[s].includes(k)" @update:model-value="v=>toggleField(s,k,v)"><span class="batch-choice-name">{{fieldName(s,k)}}</span><small class="muted batch-choice-count">{{fieldCount(s,k)}}</small></UiCheckbox></div></section></div>
       <p class="batch-preview-total"><strong>{{activePlans.length}} 张专辑 · {{totalWrites}} 个字段</strong> <span class="muted">Album {{previewCounts.album}} · Track {{previewCounts.track}}<template v-if="totalSkipped"> · 未补全 {{totalSkipped}} 项</template></span></p>
-      <p v-if="previewConflicts.length" class="error-text" role="status">ISRC 不一致（{{previewConflicts.length}} 项），写入前需确认。</p>
-      <details v-for="p in planned" :key="p.albumId" class="batch-detail batch-album-detail" :open="planned.length===1">
-        <summary class="batch-album-summary"><span class="batch-summary-title"><strong>{{p.title}}</strong><small class="muted">{{p.artist}}</small></span><span class="batch-summary-count"><small>{{p.visible.length}} 项可补全</small><small v-if="p.unfilled.length">{{p.unfilled.length}} 项未补全</small></span></summary>
+      <div v-if="previewConflicts.length" class="batch-conflict-banner" role="status">
+        <strong class="batch-conflict-warning">ISRC 不一致（{{previewConflicts.length}} 项），写入前需确认。</strong>
+        <small>{{previewConflictPlans.length}} 张专辑：<template v-for="(p,i) in previewConflictPlans" :key="p.albumId">{{i?'、':''}}{{p.title}}（{{p.conflicts.length}} 项）</template></small>
+      </div>
+      <details v-for="p in planned" :key="p.albumId" class="batch-detail batch-album-detail" :class="{'batch-album-conflict':p.conflicts.length}" :open="planned.length===1">
+        <summary class="batch-album-summary"><span class="batch-summary-title"><strong>{{p.title}}</strong><small class="muted">{{p.artist}}</small><small v-if="p.conflicts.length" class="batch-conflict-label batch-conflict-warning">ISRC 不一致 · {{p.conflicts.length}} 项</small></span><span class="batch-summary-count"><small>{{p.visible.length}} 项可补全</small><small v-if="p.unfilled.length">{{p.unfilled.length}} 项未补全</small></span></summary>
+        <section v-if="p.conflicts.length" class="batch-conflict-detail" aria-label="写入前需确认的 ISRC 不一致">
+          <header><strong class="batch-conflict-warning">ISRC 不一致</strong><small class="muted">写入前需确认</small></header>
+          <div v-for="(t,i) in p.conflicts" :key="i" class="batch-conflict-track">
+            <div class="batch-track-heading"><span class="batch-track-number">{{t.disc||1}}-{{t.track||'—'}}</span><strong>{{t.title||'—'}}</strong></div>
+            <dl class="batch-conflict-values"><dt>原始标签</dt><dd>{{t.tagIsrc}}</dd><dt>{{t.providerLabel}}</dt><dd>{{t.remoteIsrc}}</dd></dl>
+          </div>
+        </section>
         <p v-for="(message,provider) in p.isrcErrors" :key="provider" class="error-text" role="alert">{{providerNames[provider]||provider}}：{{message}}</p>
         <details v-if="p.isrcDiagnostics?.length" class="batch-isrc-detail batch-result-section" :open="planned.length===1&&tab==='isrcMismatch'">
           <summary class="batch-result-title"><strong>ISRC 比较</strong><small>{{p.isrcDiagnostics.length}} 首</small></summary>
@@ -374,5 +384,9 @@ onMounted(()=>reload(true));onBeforeUnmount(()=>{stop.value=true;finishIsrcConfi
 
 .batch-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}.batch-query{display:flex;align-items:center;gap:8px;flex:1 1 280px;min-width:0}.batch-query .batch-search{min-width:0;flex:1 1 120px}.batch-query :deep(.ui-select){width:auto;flex:0 1 138px;min-width:100px;max-width:40%;height:38px;min-height:38px;gap:6px;padding-inline:9px;font-size:13px}.batch-query :deep(.ui-select>span){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.batch-toolbar .batch-select{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:0 1 auto;min-width:0}.batch-toolbar .batch-select>.muted{margin:0;white-space:nowrap}.batch-toolbar .batch-select .btn,.batch-toolbar .batch-select :deep(.ui-checkbox){white-space:nowrap;flex:none}.cache-bottom{flex-wrap:nowrap}.cache-selected-summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;min-width:0}.cache-selected-summary small{margin:0;white-space:normal}.cache-bottom .batch-bottom-actions{margin-left:auto}
 @media(max-width:740px){.batch-toolbar{gap:6px 8px}.batch-query{gap:6px;flex-basis:240px}.batch-query :deep(.ui-select){height:36px;min-height:36px;max-height:36px;padding-block:0;box-sizing:border-box}.batch-toolbar .batch-select{gap:6px}.batch-toolbar .batch-select .btn,.batch-toolbar .batch-select :deep(.ui-checkbox){height:34px;min-height:34px}.batch-toolbar .batch-select>.muted{font-size:11px}.cache-bottom{flex-wrap:nowrap}.cache-selected-summary{gap:2px 8px}}
+
+.batch-conflict-banner{display:grid;gap:5px;padding:10px 12px;margin:10px 0 12px;border:1px solid color-mix(in srgb,#c34d47 45%,var(--line));background:color-mix(in srgb,#c34d47 6%,var(--surface));border-radius:8px;overflow-wrap:anywhere;font-size:13px}
+.batch-conflict-warning{color:#a52e2b;color:light-dark(#a52e2b,#ff9b98)}.batch-conflict-banner small{color:var(--muted);line-height:1.5}.batch-album-conflict{border-color:color-mix(in srgb,#c34d47 50%,var(--line));border-left:3px solid #c34d47}.batch-conflict-label{justify-self:start;font-weight:600;line-height:1.5}.batch-conflict-detail{margin:10px 12px;border:1px solid color-mix(in srgb,#c34d47 28%,var(--line));border-radius:7px;overflow:hidden}.batch-conflict-detail header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;background:color-mix(in srgb,#c34d47 5%,var(--surface));font-size:12px}.batch-conflict-track{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start;gap:8px 16px;padding:10px;border-top:1px solid var(--line);min-width:0}.batch-conflict-track .batch-track-heading{flex-wrap:wrap}.batch-conflict-values{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 10px;margin:0;font-size:12px}.batch-conflict-values dt{color:var(--muted);overflow-wrap:anywhere}.batch-conflict-values dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;user-select:text}
+@media(max-width:600px){.batch-conflict-track{grid-template-columns:minmax(0,1fr);gap:6px}}
 </style>
 

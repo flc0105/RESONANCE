@@ -302,3 +302,19 @@ test('batch toolbar control typography stays uniform on mobile and tabs scroll w
  assert.ok(rules('.batch-tabs').some(rule=>rule.includes('flex-wrap:nowrap')&&rule.includes('overflow-x:auto')&&rule.includes('scrollbar-width:none')))
  assert.ok(rules('.batch-tabs::-webkit-scrollbar').some(rule=>rule.includes('display:none')))
 })
+
+test('batch preview card conflicts are scoped to album and selected write providers, including duplicate album titles',async()=>{
+ const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
+ const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'plans,planned,previewConflictPlans,previewConflicts,fields,providerDetails,toggleField')
+ const write=(field,source)=>({scope:'album',field,source,value:'value'}),conflict=(provider,id)=>({provider,id,title:'Track '+id,disc:1,track:2,tagIsrc:'JPABC2512345',remoteIsrc:'USABC2512345'})
+ const p=(albumId,writes,isrcConflicts)=>({albumId,title:'Same name',artist:albumId,writes,skipped:[],isrcConflicts})
+ vm.providerDetails.value=[{id:'apple',label:'Apple Music',enabled:true},{id:'mora',label:'mora',enabled:true}]
+ vm.plans.value=[p('a',[write('description','apple'),write('record_label','mora')],[conflict('apple','t1'),conflict('mora','t2')]),p('b',[write('description','apple')],[conflict('apple','t3')]),p('c',[write('description','apple')],[conflict('mora','t4')]),p('d',[],[conflict('apple','t5')])]
+ vm.fields.value={album:['description','record_label'],track:[]}
+ assert.deepEqual(vm.planned.value.map(p=>[p.albumId,p.conflicts.length]),[['a',2],['b',1],['c',0],['d',0]])
+ assert.deepEqual(vm.previewConflictPlans.value.map(p=>p.albumId),['a','b']);assert.deepEqual(vm.previewConflicts.value.map(c=>[c.albumId,c.id,c.providerLabel]),[['a','t1','Apple Music'],['a','t2','mora'],['b','t3','Apple Music']])
+ vm.toggleField('album','description',false);assert.deepEqual(vm.previewConflicts.value.map(c=>c.id),['t2']);assert.deepEqual(vm.previewConflictPlans.value.map(p=>p.albumId),['a'])
+ vm.toggleField('album','record_label',false);assert.equal(vm.previewConflicts.value.length,0);assert.equal(vm.previewConflictPlans.value.length,0)
+ vm.toggleField('album','description',true);assert.deepEqual(vm.previewConflicts.value.map(c=>c.id),['t1','t3'])
+ assert.match(text,/batch-album-conflict':p\.conflicts\.length/);assert.match(text,/v-for="\(t,i\) in p\.conflicts"/);assert.match(text,/\{\{t\.tagIsrc\}\}/);assert.match(text,/\{\{t\.remoteIsrc\}\}/)
+})
