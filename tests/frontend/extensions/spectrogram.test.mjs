@@ -7,6 +7,8 @@ import {loadExtensions,registeredActions} from '../../../frontend/src/extensions
 import {extensionEntries} from '../fixtures/extension-fixture.mjs'
 await loadExtensions(await extensionEntries())
 const read=path=>readFile(new URL('../../../frontend/src/'+path,import.meta.url),'utf8')
+const measureText=(label,size)=>label.length*size*.7
+const layout=(facts,width,zoomed,height)=>chartLayout(facts,width,zoomed,measureText,height)
 const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
 
@@ -37,7 +39,7 @@ test('only the selected available FLAC in the file directory receives the action
 async function dialogFixture(){
   const source=(await read('extensions/spectrogram/SpectrogramDialog.vue')).match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
   const calls=[],released=[],created=[];let mount,dispose
-  const deps={ref,computed,chartLayout,useId:()=>'test',ResizeObserver:class{observe(){}disconnect(){}},window:{innerHeight:1000,addEventListener(){},removeEventListener(){}},defineProps:()=>({context:{trackId:'T',track:{id:'T'}}}),ID:'spectrogram',onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,
+  const deps={ref,computed,chartLayout,createChartTextMeasurer:()=>measureText,useId:()=>'test',ResizeObserver:class{observe(){}disconnect(){}},window:{innerHeight:1000,addEventListener(){},removeEventListener(){}},defineProps:()=>({context:{trackId:'T',track:{id:'T'}}}),ID:'spectrogram',onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,
     dispatch:(...args)=>{const d=deferred();calls.push({...d,args});return d.promise},URL:{createObjectURL:blob=>{created.push(blob);return 'blob:'+created.length},revokeObjectURL:url=>released.push(url)}}
   const state=new Function(...Object.keys(deps),source+'\nreturn {result,channel,busy,error,image,load,choose,channelOptions}')(...Object.values(deps))
   return {state,calls,released,created,mount:()=>mount(),dispose:()=>dispose()}
@@ -61,19 +63,52 @@ test('failed analysis can retry without retaining an image',async()=>{
 
 test('responsive rulers retain Nyquist, whole seconds, 10 dB and native image dimensions',()=>{
   const facts={...data(0),duration:233.4}
-  const desktop=chartLayout(facts,1170,false)
+  const desktop=layout(facts,1170,false)
   assert.equal(desktop.frequencies.at(-1).label,'48 kHz')
   assert.equal(desktop.frequencies[1].label,'5 kHz')
   assert.equal(desktop.times[1].label,'0:20')
   assert.equal(desktop.times.at(-1).label,'3:53')
   assert.equal(desktop.levels.length,13)
-  assert.ok(chartLayout(facts,1170,false,499).height<=499)
+  assert.ok(layout(facts,1170,false,499).height<=499)
   assert.equal(desktop.levels[1].label,'-10 dB')
-  const mobile=chartLayout({...facts,rate:44100},280,false)
+  const mobile=layout({...facts,rate:44100},280,false)
   assert.equal(mobile.width,280)
-  assert.equal(mobile.frequencies.at(-1).label,'22.05 kHz')
+  assert.equal(mobile.frequencies.at(-1).label,'22 kHz')
   assert.ok(mobile.times.length<desktop.times.length)
-  const native=chartLayout(facts,280,true)
+  const native=layout(facts,280,true)
   assert.equal(native.plotWidth,1200);assert.equal(native.plotHeight,1025)
-  assert.equal(chartLayout({...facts,duration:.03},1170,false).times.at(-1).label,'0:00.030')
+  assert.equal(layout({...facts,duration:.03},1170,false).times.at(-1).label,'0:00.030')
+})
+
+
+test('Spek-style frequency rulers retain exact Nyquist positions and adapt to plot height',()=>{
+  const facts={...data(0),duration:233.4}
+  for(const [rate,step,top] of [[44100,2000,'22 kHz'],[48000,2000,'24 kHz'],[88200,5000,'44 kHz'],[96000,5000,'48 kHz'],[176400,10000,'88 kHz'],[192000,10000,'96 kHz']]){
+    const desktop=layout({...facts,rate},1170,false,650)
+    assert.equal(desktop.frequencies[1].value,step)
+    assert.equal(desktop.frequencies.at(-1).label,top)
+    assert.equal(desktop.frequencies.at(-1).value,rate/2)
+    assert.equal(desktop.frequencies.at(-1).position,desktop.plotHeight)
+    assert.equal(new Set(desktop.frequencies.map(t=>t.label)).size,desktop.frequencies.length)
+    assert.ok(desktop.frequencies.slice(1).every((t,i)=>t.position-desktop.frequencies[i].position>=18))
+  }
+  const narrow=layout({...facts,rate:44100},260,false,260)
+  assert.ok(narrow.frequencies.length<layout({...facts,rate:44100},1170,false,650).frequencies.length)
+  assert.equal(narrow.frequencies.at(-1).value,22050)
+})
+
+test('axis gutters follow measured label widths, including wide fonts and fractional low-rate labels',()=>{
+  const facts={...data(0),duration:233.4}
+  const wide=(label,size)=>label.length*size*.9
+  for(const rate of [8000,11025,44100,48000,96000,192000])for(const [width,height,zoomed] of [[260,260,false],[1170,650,false],[260,260,true]]){
+    const chart=chartLayout({...facts,rate},width,zoomed,wide,height)
+    for(const t of chart.frequencies)assert.ok(chart.left-9-wide(t.label,chart.fontSize)>=8)
+    for(const t of chart.levels)assert.ok(chart.barX+chart.barWidth+7+wide(t.label,chart.fontSize)<=chart.width-8)
+    for(const t of chart.times){
+      const x=chart.left+t.position,half=wide(t.label,chart.fontSize)/2
+      assert.ok(x-half>=0&&x+half<=chart.width)
+    }
+    assert.ok(chart.plotWidth>0)
+    if(zoomed){assert.equal(chart.plotWidth,facts.width);assert.equal(chart.plotHeight,facts.height)}
+  }
 })

@@ -19,21 +19,53 @@ function timeLabel(value,step){
   return `${time(units/scale)}.${String(units%scale).padStart(decimals,'0')}`
 }
 
+const CHART_FONT='system-ui, -apple-system, BlinkMacSystemFont, sans-serif'
+
+// Use the same browser font as the SVG, including platform-specific glyph widths.
+export function createChartTextMeasurer(){
+  const context=document.createElement('canvas').getContext('2d')
+  return (label,size)=>{
+    context.font=`${size}px ${CHART_FONT}`
+    const metrics=context.measureText(label)
+    return Math.max(metrics.width,metrics.actualBoundingBoxLeft+metrics.actualBoundingBoxRight)
+  }
+}
+function frequencyLabel(value,nyquist){
+  // Spek-style whole-kHz endpoint for normal music rates; its position remains exact.
+  const khz=value===nyquist&&nyquist>=20000?Math.round(value/1000):Number((value/1000).toFixed(4))
+  return `${khz} kHz`
+}
+
 // Layout is in CSS pixels, not baked into the source image. Resizing never re-runs FFT.
-export function chartLayout(facts,availableWidth,zoomed,availableHeight=Infinity){
-  const width=zoomed?facts.width+147:Math.max(240,Math.floor(availableWidth))
-  const compact=width<540,left=compact?64:65,right=compact?76:82,top=compact?53:40,bottom=32
+export function chartLayout(facts,availableWidth,zoomed,measureText,availableHeight=Infinity){
+  const fitWidth=Math.max(240,Math.floor(availableWidth))
+  const compact=!zoomed&&fitWidth<540,top=compact?65:48,bottom=36,fontSize=compact?11:12
+  const nyquist=facts.rate/2,barWidth=12,barGap=12,padding=8
+  const labelWidth=label=>Math.ceil(measureText(label,fontSize))
+  const levelLabel=v=>`${-v} dB`
+  const freqLabel=v=>frequencyLabel(v,nyquist)
+  // Include possible fractional low-rate labels, not just the rounded Nyquist label.
+  const frequencySamples=[freqLabel(0),freqLabel(nyquist)]
+  for(const step of FREQ_STEPS){
+    if(step>=nyquist)break
+    if(step<nyquist/12)continue
+    for(let i=1;i*step<nyquist;i++)frequencySamples.push(freqLabel(i*step))
+  }
+  const left=Math.max(48,Math.max(...frequencySamples.map(labelWidth))+9+padding)
+  const right=barGap+barWidth+7+Math.max(labelWidth(levelLabel(0)),labelWidth(levelLabel(-facts.minDb)))+padding
+  const width=zoomed?facts.width+left+right:fitWidth
   const plotWidth=width-left-right
   const plotHeight=zoomed?facts.height:Math.max(180,Math.min(Math.max(260,Math.round(plotWidth*.62)),availableHeight-top-bottom))
   const height=top+plotHeight+bottom
-  const nyquist=facts.rate/2
-  const freqStep=stepFor(FREQ_STEPS,Math.max(nyquist>=20000?5000:0,nyquist/Math.max(1,Math.floor(plotHeight/42))))
-  const timeStep=stepFor(TIME_STEPS,facts.duration/Math.max(1,Math.floor(plotWidth/60)))
+  const freqStep=stepFor(FREQ_STEPS,nyquist/Math.max(1,Math.min(12,Math.floor(plotHeight/28))))
+  let timeStep=stepFor(TIME_STEPS,facts.duration/Math.max(1,Math.floor(plotWidth/60)))
+  const timeGap=Math.max(43,labelWidth(timeLabel(0,timeStep))+10,labelWidth(timeLabel(facts.duration,timeStep))+10)
+  timeStep=stepFor(TIME_STEPS,facts.duration/Math.max(1,Math.floor(plotWidth/Math.max(60,timeGap))))
   const dbStep=plotHeight>=260?10:20
-  return {width,height,left,top,plotWidth,plotHeight,fontSize:compact?11:12,barX:left+plotWidth+12,barWidth:12,
-    frequencies:ticks(nyquist,freqStep,plotHeight,17,v=>`${Number((v/1000).toFixed(4))} kHz`),
-    times:ticks(facts.duration,timeStep,plotWidth,43,v=>timeLabel(v,timeStep)),
-    levels:ticks(-facts.minDb,dbStep,plotHeight,17,v=>`${-v} dB`)}
+  return {width,height,left,top,plotWidth,plotHeight,fontSize,fontFamily:CHART_FONT,barX:left+plotWidth+barGap,barWidth,
+    frequencies:ticks(nyquist,freqStep,plotHeight,18,freqLabel),
+    times:ticks(facts.duration,timeStep,plotWidth,timeGap,v=>timeLabel(v,timeStep)),
+    levels:ticks(-facts.minDb,dbStep,plotHeight,18,levelLabel)}
 }
 
 // Export the same SVG rulers and heatmap as a self-contained image, without external URLs.
