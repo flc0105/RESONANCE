@@ -2,7 +2,7 @@ import {readFeatureSource,featureScript} from '../fixtures/feature-page-fixture.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,normalizeHomeLayout,readHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
+import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,visibleHomeRegions,homeDataNeeds,normalizeHomeLayout,readHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
 import {byteSize} from '../../../frontend/src/shared/format/media.js'
 import {fetchLibraryPages} from '../../../frontend/src/features/library/library-position.js'
 const file=await readFeatureSource('features/home/HomeView.vue')
@@ -15,8 +15,8 @@ function fixture({distributions=false,at=Date.now()}={}){
   function advance(ms){time+=ms;for(const [id,t] of [...timers])if(t.at<=time){timers.delete(id);t.fn()}}
   const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playTrack(items){if(this.current?.id===items[0]?.id)played.push('pause');else played.push(items)},toggle:()=>played.push('pause')}
   const api=(path,method,data,signal)=>new Promise((resolve,reject)=>requests.push({path,signal,resolve,reject}))
-  const args={ListeningCalendar:{},SourceDistribution:{},GenreRank:{},HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,normalizeHomeLayout,readHomeLayout:()=>normalizeHomeLayout(distributions?{}:{sources:false,audioSpecs:false,libraryGenres:false}),byteSize,browserStorage:()=>null,onMounted:fn=>mounted.push(fn),document:{hidden:false,addEventListener(){},removeEventListener(){}},Clock:'Clock',HardDrive:'HardDrive',LibraryBig:'LibraryBig',Music2:'Music2',fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:fn=>cleanup.push(fn),window:{addEventListener(){},removeEventListener(){}},Date:clock,setTimeout:setTimer,clearTimeout:clearTimer,useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
-  const vm=new Function(...Object.keys(args),setup+'\nreturn {layout,charts,calendarSelection,calendarYearOptions,calendarKey,chooseCalendar,visibleShelves,selectedActivity,showRankings,stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime,carousel,recentItems,canPrev,canNext}')(...Object.values(args))
+  const args={ListeningCalendar:{},SourceDistribution:{},GenreRank:{},HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,visibleHomeRegions,homeDataNeeds,normalizeHomeLayout,readHomeLayout:()=>normalizeHomeLayout(distributions?{}:{sources:false,audioSpecs:false,libraryGenres:false}),byteSize,browserStorage:()=>null,onMounted:fn=>mounted.push(fn),document:{hidden:false,addEventListener(){},removeEventListener(){}},Clock:'Clock',HardDrive:'HardDrive',LibraryBig:'LibraryBig',Music2:'Music2',fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:fn=>cleanup.push(fn),window:{addEventListener(){},removeEventListener(){}},Date:clock,setTimeout:setTimer,clearTimeout:clearTimer,useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
+  const vm=new Function(...Object.keys(args),setup+'\nreturn {layout,renderRegions,charts,calendarSelection,calendarYearOptions,calendarKey,chooseCalendar,visibleShelves,selectedActivity,showRankings,stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime,carousel,recentItems,canPrev,canNext}')(...Object.values(args))
   return {vm,requests,route,played,p,l,watches,advance,mount:()=>mounted.forEach(fn=>fn()),dispose:()=>cleanup.forEach(fn=>fn())}
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve))
@@ -249,4 +249,35 @@ test('delayed play batches refresh only overlapping calendar ranges and never li
 test('calendar visibility changes reject in-flight year responses and reload only selected calendar',async()=>{
  const {vm,requests,watches,dispose}=fixture();vm.layout.value=normalizeHomeLayout({calendar:true,sources:false,audioSpecs:false,libraryGenres:false});const initial=vm.load();await settle(requests);await initial
  const n=requests.length;vm.chooseCalendar('2025');const old=requests[n];watches.find(([source])=>typeof source==='function'&&String(source).includes('l.enabledLibraryIds'))[1]();assert.equal(old.signal.aborted,true);old.resolve({calendar:{days:[{date:'old',seconds:999}],years:[2025]}});await flush();assert.equal(vm.data.value.calendar,undefined);await settle(requests,n+1);assert.equal(vm.data.value.calendar.days[0].date,'2025');assert.equal(requests.slice(n+1).filter(r=>params(r).get('calendar')==='1').length,1);dispose()
+})
+
+test('hidden regions never request dedicated data on initial load, retry, refresh, period changes or midnight',async()=>{
+ const {vm,requests,watches,advance,mount,dispose}=fixture({at:new Date(2026,11,31,23,59,59).getTime()});vm.layout.value=normalizeHomeLayout({listening:false,calendar:false,distribution:false,shelves:['added'],rankEnabled:['genres','composer-ranking']});mount()
+ const initial=vm.load();await settle(requests);await initial;assert.equal(requests.length,1);assert.deepEqual(vm.renderRegions.value,['stats','shelves']);assert.equal(vm.summary.value,undefined);assert.deepEqual(vm.charts.value,[])
+ changePeriod(vm,watches,'all');vm.chooseCalendar('2026');await vm.load();assert.equal(requests.length,1)
+ advance(2000);listening(watches)();await settle(requests,1);assert.equal(requests.length,1)
+ watches.find(([source])=>typeof source==='function'&&String(source).includes('l.revision'))[1]();advance(150);await settle(requests,1);assert.equal(requests.length,2)
+ watches.find(([source])=>Array.isArray(source)&&source.some(fn=>String(fn).includes('l.albumFavoriteRevision')))[1]();advance(150);await settle(requests,2);assert.equal(requests.length,2)
+ watches.find(([source])=>typeof source==='function'&&String(source).includes('l.enabledLibraryIds'))[1]();await settle(requests,2);assert.equal(requests.length,3)
+ for(const request of requests){const q=params(request);assert.equal(q.get('shelves'),'added');for(const field of ['summary','rankings','calendar','sources','audioSpecs','libraryGenres','composers'])assert.equal(q.get(field),'0');assert.equal(q.get('rank_keys'),'')}
+ dispose()
+})
+test('region sorting never queries, hidden parent retains children, and enabling queries only its demand',async()=>{
+ const {vm,requests,watches,dispose}=fixture({distributions:true});vm.layout.value=normalizeHomeLayout({calendar:true});const initial=vm.load();await settle(requests);await initial;const n=requests.length
+ changeLayout(vm,watches,{regionOrder:['distribution','calendar','listening']});assert.deepEqual(vm.renderRegions.value,['stats','shelves','distribution','calendar','listening']);assert.equal(requests.length,n)
+ changeLayout(vm,watches,{listening:false,distribution:false,calendar:false});assert.deepEqual(vm.renderRegions.value,['stats','shelves']);assert.equal(vm.summary.value,undefined);assert.equal(vm.data.value.calendar,undefined);assert.equal(vm.data.value.sources,undefined);assert.deepEqual(vm.items('artists'),[]);assert.equal(requests.length,n)
+ changeLayout(vm,watches,{rankEnabled:['genres'],sources:false,distributionOrder:['libraryGenres','audioSpecs','sources']});assert.equal(requests.length,n)
+ changeLayout(vm,watches,{distribution:true});await settle(requests,n);assert.equal(requests.length,n+1);assert.deepEqual(vm.charts.value.map(c=>c.id),['libraryGenres','audioSpecs']);assert.equal(params(requests[n]).get('sources'),'0');assert.equal(params(requests[n]).get('summary'),'0')
+ changeLayout(vm,watches,{listening:true});await settle(requests,n+1);assert.equal(requests.length,n+4);assert.ok(requests.slice(n+1).every(r=>params(r).get('rank_keys')==='genres'&&params(r).get('summary')==='1'&&params(r).get('calendar')==='0'))
+ changeLayout(vm,watches,{sources:false,audioSpecs:false,libraryGenres:false});assert.deepEqual(vm.renderRegions.value,['stats','shelves','listening']);assert.equal(requests.length,n+4);dispose()
+})
+test('hidden and immediately reenabled region ignores previous generation but retains shared response fields',async()=>{
+ const {vm,requests,watches,dispose}=fixture({distributions:true});vm.layout.value=normalizeHomeLayout({calendar:true,listening:false,shelves:['added']});const initial=vm.load();requests[0].resolve(resultFor(requests[0]));await flush()
+ const old=requests[1];assert.equal(params(old).get('calendar'),'1');assert.equal(params(old).get('libraryGenres'),'1')
+ changeLayout(vm,watches,{calendar:false});changeLayout(vm,watches,{calendar:true});assert.equal(old.signal.aborted,false)
+ old.resolve({...resultFor(old),calendar:{days:[{date:'obsolete',seconds:99}],years:[1999]}});await flush();assert.equal(vm.data.value.calendar,undefined);assert.equal(vm.data.value.libraryGenres.total,4)
+ assert.equal(params(requests[2]).get('calendar'),'1');assert.equal(params(requests[2]).get('libraryGenres'),'0');await settle(requests,2);await initial;assert.equal(vm.data.value.calendar.days[0].date,'rolling');assert.equal(requests.length,3);dispose()
+})
+test('direct ranking detail remains accessible when its home region is hidden',async()=>{
+ const {vm,route,watches,requests,dispose}=fixture();vm.layout.value=normalizeHomeLayout({listening:false,distribution:false,calendar:false,shelves:['added']});route.query.section='genres';watches.find(([source])=>source===vm.section)[1]('genres');assert.deepEqual(vm.renderRegions.value,['listening']);assert.equal(params(requests[0]).get('section'),'genres');requests[0].resolve({summary:{seconds:5,plays:1},genres:{items:[{id:'rock'}]}});await flush();assert.equal(vm.summary.value.seconds,5);assert.equal(vm.items('genres')[0].id,'rock');route.query={};watches.find(([source])=>source===vm.section)[1]('');await settle(requests,1);assert.equal(vm.summary.value,undefined);assert.deepEqual(vm.renderRegions.value,['stats','shelves']);assert.ok(requests.slice(1).every(r=>params(r).get('summary')==='0'));dispose()
 })

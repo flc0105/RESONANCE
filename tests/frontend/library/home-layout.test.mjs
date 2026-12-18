@@ -2,15 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFeatureSource,featureScript} from '../fixtures/feature-page-fixture.mjs'
 import {browseLocation} from '../../../frontend/src/features/library/browse-state.js'
-import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,moveDistribution,visibleRanks,toggleRank,moveRank,normalizeHomeLayout,chooseHomeStat,toggleHomeShelf,moveHomeShelf,readHomeLayout,saveHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
+import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,HOME_REGIONS,homeRegions,regionEnabled,visibleHomeRegions,homeDataNeeds,toggleHomeRegion,moveHomeRegion,toggleDistribution,moveDistribution,visibleRanks,toggleRank,moveRank,normalizeHomeLayout,chooseHomeStat,toggleHomeShelf,moveHomeShelf,readHomeLayout,saveHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
 import {calendarWeeks,listeningLevel,listeningDayLabel} from '../../../frontend/src/features/home/listening-calendar.js'
 
 test('home layout has four unique slots, six configurable shelves and independent optional regions',()=>{
- const defaults=normalizeHomeLayout();assert.deepEqual(defaults,{distributionOrder:HOME_DISTRIBUTIONS.map(s=>s.id),shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['favorites','artists','albums','tracks'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:false,sources:true,audioSpecs:true,libraryGenres:true})
+ const defaults=normalizeHomeLayout();assert.deepEqual(defaults,{regionOrder:['stats','shelves','listening','calendar','distribution'],listening:true,distribution:true,distributionOrder:HOME_DISTRIBUTIONS.map(s=>s.id),shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['favorites','artists','albums','tracks'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:false,sources:true,audioSpecs:true,libraryGenres:true})
  assert.equal(HOME_STATS.length,9);assert.equal(HOME_SHELVES.length,6)
  assert.deepEqual(chooseHomeStat(defaults,0,'artists').stats,['artists','favorites','albums','tracks'])
  assert.deepEqual(chooseHomeStat(defaults,1,'duration').stats,['favorites','duration','albums','tracks'])
- assert.deepEqual(normalizeHomeLayout({stats:['size','size','invalid'],rankings:false,calendar:true,sources:'true'}),{distributionOrder:HOME_DISTRIBUTIONS.map(s=>s.id),shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['size','favorites','artists','albums'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:true,sources:true,audioSpecs:true,libraryGenres:true})
+ assert.deepEqual(normalizeHomeLayout({stats:['size','size','invalid'],rankings:false,calendar:true,sources:'true'}),{regionOrder:['stats','shelves','listening','calendar','distribution'],listening:true,distribution:true,distributionOrder:HOME_DISTRIBUTIONS.map(s=>s.id),shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['size','favorites','artists','albums'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:true,sources:true,audioSpecs:true,libraryGenres:true})
  assert.deepEqual(chooseHomeStat(defaults,-1,'size'),defaults)
 })
 test('home layout save and reset are isolated; storage failure is reported',()=>{
@@ -148,4 +148,74 @@ test('calendar keeps fixed geometry even for a 54-week leap year and an empty pe
  assert.equal(rolling.findIndex(w=>w.month==='1月'),2);assert.equal(year.findIndex(w=>w.month==='1月'),0)
  assert.match(source,/--columns:54/);assert.doesNotMatch(source,/var\(--weeks\)|v-if="weeks.length" class="calendar-layout"/)
  assert.match(source,/class="calendar-status empty-state"/);assert.match(source,/grid-template-columns:repeat\(var\(--columns\),var\(--cell\)\)/)
+})
+
+test('region contract fixes mandatory regions, normalizes order, and preserves child choices when hidden',()=>{
+ const defaults=normalizeHomeLayout()
+ assert.deepEqual(HOME_REGIONS.map(r=>r.id),['stats','shelves','listening','calendar','distribution'])
+ let layout=normalizeHomeLayout({regionOrder:['calendar','shelves','invalid','distribution','calendar','stats'],calendar:true,listening:false,distribution:false,rankEnabled:['genres'],sources:false})
+ assert.deepEqual(homeRegions(layout).map(r=>r.id),['stats','shelves','calendar','distribution','listening'])
+ assert.deepEqual(visibleHomeRegions(layout).map(r=>r.id),['stats','shelves','calendar'])
+ assert.deepEqual(homeDataNeeds(layout),{fields:['added','played'],ranks:[],calendar:true})
+ assert.deepEqual(toggleHomeRegion(layout,'stats',false),layout);assert.deepEqual(toggleHomeRegion(layout,'shelves',false),layout)
+ assert.deepEqual(moveHomeRegion(layout,'calendar',-1),layout);assert.deepEqual(moveHomeRegion(layout,'stats',1),layout)
+ layout=moveHomeRegion(layout,'listening',-1);layout=toggleHomeRegion(layout,'listening',true);layout=toggleHomeRegion(layout,'distribution',true)
+ assert.deepEqual(layout.regionOrder,['stats','shelves','calendar','listening','distribution'])
+ assert.deepEqual(homeDataNeeds(layout),{fields:['added','played','audioSpecs','libraryGenres'],ranks:['summary','genres'],calendar:true})
+ assert.deepEqual(layout.rankEnabled,['genres']);assert.equal(layout.sources,false)
+ assert.deepEqual(normalizeHomeLayout(layout),layout);assert.deepEqual(normalizeHomeLayout({stats:false,shelves:false}),defaults)
+ for(const chart of HOME_DISTRIBUTIONS)layout=toggleDistribution(layout,chart.id,false)
+ assert.equal(regionEnabled(layout,HOME_REGIONS.find(r=>r.id==='distribution')),true)
+ assert.ok(!visibleHomeRegions(layout).some(r=>r.id==='distribution'))
+ assert.deepEqual(homeDataNeeds(layout).fields,['added','played'])
+ assert.deepEqual(homeDataNeeds(normalizeHomeLayout({stats:['composers'],listening:false,distribution:false})).fields,['composers','added','played'])
+ assert.deepEqual(homeDataNeeds(normalizeHomeLayout({rankEnabled:[]})).ranks,['summary'])
+ const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}
+ assert.ok(saveHomeLayout(storage,layout));assert.deepEqual(readHomeLayout(storage),layout)
+ assert.ok(saveHomeLayout(storage,defaults));assert.deepEqual(readHomeLayout(storage),defaults)
+})
+
+test('settings dialog shares one draft across registered tabs, cancel, save and reset',async()=>{
+ const source=await readFeatureSource('features/settings/components/HomeLayoutSettingsDialog.vue')
+ const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)},props={modelValue:false},events=[],watches=[]
+ const ref=value=>({value}),computed=fn=>({get value(){return fn()}}),watch=(...args)=>watches.push(args)
+ const deps={ref,computed,watch,defineProps:()=>props,defineEmits:()=> (...args)=>events.push(args),browserStorage:()=>storage,HOME_REGIONS,homeRegions,regionEnabled,toggleHomeRegion,moveHomeRegion,normalizeHomeLayout,chooseHomeStat,readHomeLayout,saveHomeLayout}
+ const vm=new Function(...Object.keys(deps),featureScript(source)+'\nreturn {draft,tab,tabs,group,selectTab,save,close,reset}')(...Object.values(deps))
+ assert.deepEqual(vm.tabs.map(t=>t.id),['regions','stats','shelves','listening','distribution'])
+ const open=()=>watches[0][1](true);open();vm.draft.value=toggleHomeRegion(vm.draft.value,'listening',false);vm.selectTab('listening');vm.draft.value=vm.group.value.toggle(vm.draft.value,'genres',true);vm.selectTab('stats');vm.draft.value=chooseHomeStat(vm.draft.value,0,'composers');vm.close();assert.equal(map.size,0)
+ open();assert.equal(vm.tab.value,'regions');assert.equal(vm.draft.value.listening,true)
+ vm.draft.value=toggleHomeRegion(vm.draft.value,'listening',false);vm.selectTab('listening');vm.draft.value=vm.group.value.toggle(vm.draft.value,'genres',true);vm.save();assert.equal(readHomeLayout(storage).listening,false);assert.ok(readHomeLayout(storage).rankEnabled.includes('genres'))
+ open();vm.reset();assert.equal(vm.draft.value.listening,true);assert.equal(readHomeLayout(storage).listening,false);vm.save();assert.equal(map.size,0);assert.equal(events.length,3)
+ assert.match(source,/v-for="\(region,i\) in regions"/);assert.match(source,/home-settings-body\{min-height:0;overflow:auto/)
+})
+
+
+test('region cards open settings independently of aligned visibility and sorting controls',async()=>{
+ const source=await readFeatureSource('features/settings/components/HomeLayoutSettingsDialog.vue')
+ const card=source.match(/<article v-for="\(region,i\) in regions"[\s\S]*?<\/article>/)[0]
+ assert.match(card,/<LockKeyhole v-if="region.fixed"[^>]*aria-label="固定显示"/)
+ assert.match(card,/<button v-if="region.settings" type="button" class="home-region-open"[^>]*@click="selectTab\(region.id\)"><\/button>/)
+ assert.doesNotMatch(card,/home-region-detail|home-region-fixed|<template v-else>/)
+ const actions=card.match(/<div class="home-region-actions">([\s\S]*?)<\/div>/)[1]
+ assert.equal((actions.match(/<UiCheckbox\b/g)||[]).length,1)
+ assert.equal((actions.match(/<IconButton\b/g)||[]).length,2)
+ assert.match(actions,/:disabled="region.fixed"/)
+ assert.match(actions,/:disabled="region.fixed\|\|i===fixedCount"/)
+ assert.match(actions,/:disabled="region.fixed\|\|i===regions.length-1"/)
+ assert.doesNotMatch(actions,/selectTab/)
+ assert.match(source,/\.home-region-open\{position:absolute;inset:0;z-index:1/)
+ assert.match(source,/\.home-region-actions\{[^}]*z-index:2;[^}]*grid-template-columns:repeat\(3,30px\)[^}]*pointer-events:none/)
+ assert.match(source,/\.home-region-actions>\*\{pointer-events:auto\}/)
+ assert.match(source,/\.home-setting-row:not\(:last-child\)\{border-bottom:1px solid var\(--line\)\}/)
+ assert.doesNotMatch(source,/\.home-setting-row\{[^}]*border-bottom/)
+ assert.equal(HOME_REGIONS.find(r=>r.id==='calendar').settings,undefined)
+})
+
+test('personalization uses a full-width label column and right-aligned actions without changing other panels',async()=>{
+ const source=await readFeatureSource('features/settings/SettingsView.vue')
+ assert.match(source,/<SettingsPanel v-if="workspace.online" title="个性化" class="personalization-panel">/)
+ assert.equal((source.match(/class="personalization-panel"/g)||[]).length,1)
+ assert.match(source,/\.personalization-panel :deep\(\.setting-control-row\)\{grid-template-columns:minmax\(0,1fr\) auto\}/)
+ assert.match(source,/\.personalization-panel :deep\(\.setting-control\)\{justify-self:end\}/)
+ for(const action of ['navigationOpen','mobileNavigationOpen','homeLayoutOpen'])assert.match(source,new RegExp(`@click="${action}=true">自定义…`))
 })

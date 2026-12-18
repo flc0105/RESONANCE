@@ -279,6 +279,24 @@ class HomeTests(unittest.TestCase):
             self.assertEqual(set(self.home.read(rank_keys=(),summary=True)),{'summary'})
             summary.assert_called_once();artists.assert_not_called()
 
+    def test_disabled_home_regions_do_not_execute_specialized_queries(self):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        from backend.library.home import service
+        self.add('x','A','one',1,genres=['Genre'])
+        with ExitStack() as stack:
+            # A disabled projection must not even execute its repository or index refresh.
+            blocked = [(service.repo, name) for name in ('summary','artists','albums','tracks','composers','genres','played','favorites','random_albums','rediscover','anniversary')]
+            blocked += [(self.home,'calendar'),(service.discovery_repo,'sources'),
+                        (service.browse_repository,'values'),(service.genre_repo,'track_distribution'),
+                        (service.artist_repo,'count'),(service.genre_index,'refresh'),(service.composer_index,'refresh')]
+            for obj, name in blocked:
+                stack.enter_context(patch.object(obj, name, side_effect=AssertionError(f'Unexpected hidden query: {name}')))
+            result=self.home.read(shelves=('added',),rankings=False,summary=False,rank_keys=(),
+                                  calendar=False,sources=False,audioSpecs=False,libraryGenres=False,composers=False)
+            self.assertEqual(set(result),{'added'})
+            self.assertEqual(len(result['added']['items']),1)
+
     def test_calendar_natural_year_leap_future_and_cross_year(self):
         from datetime import datetime
         from zoneinfo import ZoneInfo

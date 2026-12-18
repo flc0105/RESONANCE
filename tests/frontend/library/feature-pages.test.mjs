@@ -1,4 +1,4 @@
-import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,normalizeHomeLayout,readHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
+import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,visibleHomeRegions,homeDataNeeds,normalizeHomeLayout,readHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -59,7 +59,7 @@ test('artist aliases retain page ownership and cannot apply a stale response to 
 test('home view disposal aborts the current request and disconnects its carousel observer',async()=>{
  const text=await readFeatureSource('features/home/HomeView.vue'),watches=[],requests=[],observed=[];let dispose,disconnected=0
  class ResizeObserver{constructor(callback){this.callback=callback}observe(node){observed.push(node)}disconnect(){disconnected++}}
- const vm=make(featureScript(text),{ListeningCalendar:{},SourceDistribution:{},GenreRank:{},HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,normalizeHomeLayout,readHomeLayout,browserStorage:()=>null,onMounted:()=>{},ref,computed,watch:(...args)=>watches.push(args),nextTick:async()=>{},onBeforeUnmount:fn=>dispose=fn,useRoute:()=>({query:{}}),useLibrary:()=>({favorites:[],stats:{}}),usePlayer:()=>({}),api:(path,method,body,signal)=>new Promise(resolve=>requests.push({signal,resolve})),query:http.query,ResizeObserver},'{carousel,load,data}')
+ const vm=make(featureScript(text),{ListeningCalendar:{},SourceDistribution:{},GenreRank:{},HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,visibleRanks,visibleHomeRegions,homeDataNeeds,normalizeHomeLayout,readHomeLayout,browserStorage:()=>null,onMounted:()=>{},ref,computed,watch:(...args)=>watches.push(args),nextTick:async()=>{},onBeforeUnmount:fn=>dispose=fn,useRoute:()=>({query:{}}),useLibrary:()=>({favorites:[],stats:{}}),usePlayer:()=>({}),api:(path,method,body,signal)=>new Promise(resolve=>requests.push({signal,resolve})),query:http.query,ResizeObserver},'{carousel,load,data}')
  const element={scrollLeft:0,clientWidth:100,scrollWidth:200};vm.carousel.value=element;watches.find(([source])=>source===vm.carousel)[1](element);assert.deepEqual(observed,[element])
  const pending=vm.load();dispose();assert.equal(requests[0].signal.aborted,true);assert.equal(disconnected,1);requests[0].resolve({summary:{seconds:42}});await pending;assert.deepEqual(vm.data.value,{})
 })

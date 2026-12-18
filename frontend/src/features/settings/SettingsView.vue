@@ -68,7 +68,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
     </div>
     <div v-show="activeTab==='appearance'" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" class="settings-stack settings-tab-panel">
       <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField><SettingField label="播放进度条"><template #default="{id}"><UiSelect :id="id" aria-label="播放进度条" v-model="seekBarStyle" :options="[{value:'default',label:'普通'},{value:'waveform',label:'波形'}]"/></template></SettingField></SettingsPanel>
-      <SettingsPanel v-if="workspace.online" title="个性化"><SettingField label="侧栏导航" description="自定义导航入口的显示与顺序"><template #default="{id}"><button :id="id" class="btn" @click="navigationOpen=true">自定义…</button></template></SettingField><SettingField label="手机底部导航" description="自定义中间两个入口，仅手机端生效"><template #default="{id}"><button :id="id" class="btn" @click="mobileNavigationOpen=true">自定义…</button></template></SettingField><SettingField label="首页布局" description="自定义统计数字及首页显示区域"><template #default="{id}"><button :id="id" class="btn" @click="homeLayoutOpen=true">自定义…</button></template></SettingField></SettingsPanel>
+      <SettingsPanel v-if="workspace.online" title="个性化" class="personalization-panel"><SettingField label="侧栏导航" description="自定义导航入口的显示与顺序"><template #default="{id}"><button :id="id" class="btn" @click="navigationOpen=true">自定义…</button></template></SettingField><SettingField label="手机底部导航" description="自定义中间两个入口，仅手机端生效"><template #default="{id}"><button :id="id" class="btn" @click="mobileNavigationOpen=true">自定义…</button></template></SettingField><SettingField label="首页布局" description="自定义统计数字及首页显示区域"><template #default="{id}"><button :id="id" class="btn" @click="homeLayoutOpen=true">自定义…</button></template></SettingField></SettingsPanel>
     </div>
     <div v-if="visible.server" v-show="activeTab==='extensions'" id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" class="settings-stack settings-tab-panel">
       <ExtensionSettings/>
@@ -98,5 +98,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
 <style scoped>
 .settings-tabs{margin-bottom:16px;border-bottom:1px solid var(--line)}
 .settings-tab-panel{min-width:0}
+.personalization-panel :deep(.setting-control-row){grid-template-columns:minmax(0,1fr) auto}
+.personalization-panel :deep(.setting-control){justify-self:end}
 .root-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
 </style>
