@@ -1,3 +1,10 @@
+## 0.2.0 — Development patch 424: Track display settings
+
+- Full frontend Node suite: 645 total, 643 passed, 2 skipped, 0 failed. Added coverage for separate album/ordinary column preferences, shared reactive state, album-only table/list switching, fixed list layout, the four existing optional columns, and all TrackTable page entry points.
+- Focused session-state and track-display tests: 20 passed. Extension/album action regressions: 45 passed. Changed JavaScript and all seven changed Vue `<script setup>` blocks pass Node syntax checks; Vue template tag nesting was statically checked.
+- Production build attempted but blocked because frontend dependencies are not installed (`vite: not found`; Vue, Vue SFC compiler and lucide-vue-next are unavailable). Actual Vue compilation, browser rendering and live-library interaction remain unverified in this environment.
+- No backend, API, database, metadata schema or dependency changes. The designated `apply_rch_patch.py` validator could not be located in the supplied project, conversation Files library, accessible Spaces or filesystem; no claim of validator or RCH ZIP verification.
+
 ## 0.2.0 — Development patch 412: Listening calendar proportions
 
 - Full frontend Node suite: 606 passed, 2 skipped. Real Vue component runtime harness with project CSS and fixture API: 1480/1280/900/780/600/390/320 px, all square cells, horizontal and vertical gaps and corner radius each 20% of cell size (within 0.2 percentage points), grid fill within 2 CSS px after padding at non-scrolling widths, narrow internal scrolling, no page overflow; date hover/click and home shelf settings passed.

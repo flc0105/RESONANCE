@@ -83,7 +83,7 @@ test('TrackTable mount forwards the clicked row without changing the playing tra
   const deps={Mount,ref,computed:fn=>({get value(){return fn()}}),watch:()=>{},onMounted:()=>{},onUnmounted:()=>{},nextTick:async()=>{},
     getWorkspace:()=>({}),useExtensions:()=>({actions:mount=>registeredActions(['demo'],mount),open:(...args)=>opened.push(args)}),
     defineProps:()=>({items:[{id:'A'},{id:'B'}]}),defineEmits:()=> (...args)=>calls.push(args),
-    usePlayer:()=>({current:{id:'A'},add:(...args)=>calls.push(args)}),useLibrary:()=>({notify:(...args)=>calls.push(args)})}
+    usePlayer:()=>({current:{id:'A'},add:(...args)=>calls.push(args)}),useLibrary:()=>({notify:(...args)=>calls.push(args)}),useTrackDisplayPreferences:()=>({columns:{value:['artist','quality','duration','plays']},view:{value:'table'}})}
   const state=new Function(...Object.keys(deps),source+'\nreturn {menu,openMenu,extensionAction,extensionActions}')(...Object.values(deps))
   let focused=0;const button={getBoundingClientRect:()=>({right:100,bottom:100}),focus:()=>focused++}
   await state.openMenu({currentTarget:button},{id:'B',title:'B'},1)

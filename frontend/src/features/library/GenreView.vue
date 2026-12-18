@@ -12,6 +12,7 @@ import {genreSpans,genreColumns} from './genre-layout'
 import AlbumCard from './components/AlbumCard.vue'
 import TrackTable from './components/TrackTable.vue'
 import TrackFilterMenu from '../../shared/ui/TrackFilterMenu.vue'
+import TrackDisplaySettings from './components/TrackDisplaySettings.vue'
 import Cover from './components/Cover.vue'
 const r=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer()
 const key=computed(()=>typeof r.query.key==='string'?r.query.key:null)
@@ -52,7 +53,7 @@ onBeforeUnmount(()=>{serial++;observer?.disconnect()})
     </RouterLink>
   </div>
   <template v-else>
-    <div class="genre-toolbar"><UiChoiceGroup class="genre-tabs" label="流派范围" variant="primary" :items="[{id:'albums',label:'专辑'+(genre?' · '+genre.albums:'')},{id:'tracks',label:'曲目'+(genre?' · '+genre.tracks:'')}]" :model-value="scope" @update:model-value="selectScope"/><div class="genre-actions"><TrackFilterMenu :sort="sort" :sort-options="sortOptions" @change="changeSort"/><button v-if="scope==='tracks'" class="btn primary" :disabled="busy||playing||!total" @click="play"><Play class="ic"/>播放</button></div></div>
+    <div class="genre-toolbar"><UiChoiceGroup class="genre-tabs" label="流派范围" variant="primary" :items="[{id:'albums',label:'专辑'+(genre?' · '+genre.albums:'')},{id:'tracks',label:'曲目'+(genre?' · '+genre.tracks:'')}]" :model-value="scope" @update:model-value="selectScope"/><div class="genre-actions"><TrackFilterMenu :sort="sort" :sort-options="sortOptions" @change="changeSort"/><TrackDisplaySettings v-if="scope==='tracks'" scope="library"/><button v-if="scope==='tracks'" class="btn primary" :disabled="busy||playing||!total" @click="play"><Play class="ic"/>播放</button></div></div>
     <div v-if="scope==='albums'" class="album-grid"><AlbumCard v-for="a in items" :key="a.id" :album="a"/></div><TrackTable v-else :items="items"/>
   </template>
   <div v-if="error" class="notice error-text">{{error}} <button class="btn" @click="load()">重试</button></div><div v-else-if="busy" class="empty-state">正在加载…</div><div v-else-if="!items.length" class="empty-state">{{key===null?'暂无流派':scope==='albums'?'暂无专辑':'暂无曲目'}}</div>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters} from '../../../frontend/src/app/session/session-state.js'
+import {playbackPersistence,rememberFolder,folderRedirect,clearFolder,readPanel,savePanel,readHomePanel,saveHomePanel,initialListFilters,canSaveListFilters,withoutListSort,readListFilters,saveListFilters,readAlbumTrackView,saveAlbumTrackView,readTrackColumns,saveTrackColumns,TRACK_TABLE_COLUMN_IDS} from '../../../frontend/src/app/session/session-state.js'
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),m}}
 const a={id:'a',library_id:'A',title:'A',duration:300,added_at:1600000000123,codec:'FLAC',tags:[['ARTIST','A']],url:'private'},b={id:'b',library_id:'B',title:'B',duration:180}
 test('queue, duplicates, cursor, modes survive reload; resource URLs and raw tags are excluded',()=>{
@@ -67,4 +67,37 @@ test('existing offline downloads need no server library identity; online still d
  const s=storage(),offline=()=>playbackPersistence(s,'.offline',{requiresLibrary:false}),old={id:'downloaded',root:'old-library',duration:120};
  const p=offline(),state={queue:[old],index:0,position:2};assert.equal(p.saveQueue(state),true);p.savePosition({...state,position:12});
  const restored=offline().load();assert.equal(restored.queue[0].id,'downloaded');assert.equal(restored.position,12);assert.equal('root' in restored.queue[0],false);assert.equal(playbackPersistence(s).saveQueue(state),false);
+})
+
+
+test('album and ordinary track tables keep independent visible-column preferences',()=>{
+ const s=storage(),defaults=['artist','quality','duration','plays']
+ assert.equal(readAlbumTrackView(s),'table')
+ assert.deepEqual(TRACK_TABLE_COLUMN_IDS,defaults)
+ assert.deepEqual(readTrackColumns(s,'album'),defaults)
+ assert.deepEqual(readTrackColumns(s,'library'),defaults)
+ assert.equal(saveAlbumTrackView(s,'list'),true)
+ assert.equal(saveTrackColumns(s,'album',['quality','plays']),true)
+ assert.equal(saveTrackColumns(s,'library',['artist']),true)
+ assert.equal(readAlbumTrackView(s),'list')
+ assert.deepEqual(readTrackColumns(s,'album'),['quality','plays'])
+ assert.deepEqual(readTrackColumns(s,'library'),['artist'])
+ assert.equal(saveAlbumTrackView(s,'grid'),false)
+ assert.equal(saveTrackColumns(s,'search',['artist']),false)
+ assert.equal(saveTrackColumns(s,'album',['artist','new-column']),true)
+ assert.deepEqual(readTrackColumns(s,'album'),['artist'])
+ assert.deepEqual(readTrackColumns(s,'library'),['artist'])
+})
+test('track display preferences restore current defaults for malformed or unavailable storage',()=>{
+ const s=storage(),defaults=['artist','quality','duration','plays']
+ s.setItem('resonance.albumTrackView','compact')
+ s.setItem('resonance.trackColumns.album','{')
+ s.setItem('resonance.trackColumns.library',JSON.stringify(['not-a-column','plays','artist']))
+ assert.equal(readAlbumTrackView(s),'table')
+ assert.deepEqual(readTrackColumns(s,'album'),defaults)
+ assert.deepEqual(readTrackColumns(s,'library'),['artist','plays'])
+ assert.equal(readAlbumTrackView(null),'table')
+ assert.deepEqual(readTrackColumns(null,'album'),defaults)
+ assert.equal(saveAlbumTrackView(null,'list'),false)
+ assert.equal(saveTrackColumns(null,'library',[]),false)
 })

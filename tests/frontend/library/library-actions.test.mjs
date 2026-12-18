@@ -28,7 +28,7 @@ test('album menu retains all original actions and uses the current album route',
  }
  const template=text.slice(text.indexOf('<template><section'),text.indexOf('<template v-else><div class="section-head"'))
  assert.match(template,/<UiActionMenu :key="route.params.id" outlined :items="albumActions"/)
- assert.match(template,/<div class="section-title album-track-toolbar"><h2>曲目<\/h2><TrackFilterMenu show-favorite :favorite-only="favoriteOnly" :sort="sort" :sort-options="sortOptions" @change="setFilter"/)
+ assert.match(template,/<div class="section-title album-track-toolbar"><h2>曲目<\/h2><div class="track-toolbar-actions"><TrackFilterMenu show-favorite :favorite-only="favoriteOnly" :sort="sort" :sort-options="sortOptions" @change="setFilter"\/><TrackDisplaySettings scope="album"\/><\/div><\/div>/)
  assert.doesNotMatch(template,/collection-filter|flac-manage-entry|<UiCheckbox|<UiSelect/)
 })
 

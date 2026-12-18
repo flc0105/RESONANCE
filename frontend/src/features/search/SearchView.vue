@@ -9,6 +9,7 @@ import {useSearchPage} from './search-page.js'
 import ArtistCard from '../library/components/ArtistCard.vue'
 import AlbumCard from '../library/components/AlbumCard.vue'
 import TrackTable from '../library/components/TrackTable.vue'
+import TrackDisplaySettings from '../library/components/TrackDisplaySettings.vue'
 const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),cache=inject(searchCacheKey)
 const {
   view,groups,playingAll,keyword,category,labels,units,tabs,
@@ -26,8 +27,8 @@ const {
   <template v-else>
    <section v-for="kind in visibleGroups" :key="kind" class="search-result-group" :aria-busy="groups[kind].busy">
     <div class="section-title search-group-title"><h2>{{labels[kind]}} <span v-if="groups[kind].loaded" class="track-heading-count">{{groups[kind].total}}</span></h2>
-     <button v-if="category==='all'&&groups[kind].total>0" class="search-more-link" type="button" @click="choose(kind)">查看全部<ChevronRight class="ic"/></button>
-     <button v-else-if="category==='tracks'&&groups[kind].total" type="button" class="btn primary" :disabled="playingAll||groups[kind].busy" @click="playAll"><Play class="ic"/>{{playingAll?'正在准备…':'播放全部'}}</button>
+     <div class="search-group-actions"><TrackDisplaySettings v-if="kind==='tracks'&&groups[kind].total>0" scope="library"/><button v-if="category==='all'&&groups[kind].total>0" class="search-more-link" type="button" @click="choose(kind)">查看全部<ChevronRight class="ic"/></button>
+     <button v-else-if="category==='tracks'&&groups[kind].total" type="button" class="btn primary" :disabled="playingAll||groups[kind].busy" @click="playAll"><Play class="ic"/>{{playingAll?'正在准备…':'播放全部'}}</button></div>
     </div>
     <div v-if="kind==='artists'&&displayItems(kind).length" class="album-grid search-artist-grid"><ArtistCard v-for="a in displayItems(kind)" :key="a.id" :artist="a" scope="all" @changed="l.revision++"/></div>
     <div v-else-if="kind==='albums'&&displayItems(kind).length" class="album-grid"><AlbumCard v-for="a in displayItems(kind)" :key="a.id" :album="a"/></div>

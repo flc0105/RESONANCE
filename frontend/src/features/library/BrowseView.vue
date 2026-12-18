@@ -19,6 +19,7 @@ import PlayMenu from '../../shared/ui/PlayMenu.vue'
 import UiActionMenu from '../../shared/ui/UiActionMenu.vue'
 import AlbumCard from './components/AlbumCard.vue'
 import TrackTable from './components/TrackTable.vue'
+import TrackDisplaySettings from './components/TrackDisplaySettings.vue'
 
 const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),storage=browserStorage()
 const icons={Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calendar,Tag,Guitar,AudioLines,Database}
@@ -113,7 +114,7 @@ onBeforeUnmount(()=>{disposed=true;serial++;catalogRequest?.abort();request?.abo
   </template>
   <template v-else-if="field&&value!==null">
     <div class="browse-toolbar browse-detail-toolbar"><UiChoiceGroup class="browse-tabs" label="结果范围" variant="primary" :items="[{id:'albums',label:'专辑'+(counts?' · '+counts.albums:'')},{id:'tracks',label:'曲目'+(counts?' · '+counts.tracks:'')}]" :model-value="scope" @update:model-value="selectScope"/>
-      <div class="browse-actions"><UiSelect :model-value="resultSort" :options="resultSortOptions" aria-label="结果排序" @update:model-value="changeResultSort"/><PlayMenu :disabled="busy||acting||!counts?.tracks" @play="act('play')" @shuffle="act('shuffle')"/><UiActionMenu outlined :items="actions" label="分类曲目操作" :disabled="busy||acting||!counts?.tracks" @select="act"/></div>
+      <div class="browse-actions"><UiSelect :model-value="resultSort" :options="resultSortOptions" aria-label="结果排序" @update:model-value="changeResultSort"/><TrackDisplaySettings v-if="scope==='tracks'" scope="library"/><PlayMenu :disabled="busy||acting||!counts?.tracks" @play="act('play')" @shuffle="act('shuffle')"/><UiActionMenu outlined :items="actions" label="分类曲目操作" :disabled="busy||acting||!counts?.tracks" @select="act"/></div>
     </div>
     <div v-if="scope==='albums'" class="album-grid"><AlbumCard v-for="a in items" :key="a.id" :album="a"/></div><TrackTable v-else-if="items.length" :items="items"/>
     <p v-if="!busy&&!error&&!items.length" class="empty-state">{{scope==='albums'?'暂无专辑':'暂无曲目'}}</p>

@@ -87,3 +87,20 @@ export function withoutListSort(route){
  const {sort,...query}=route.query
  return {path:route.path,query,hash:route.hash||'',replace:true}
 }
+
+
+// Track-table display preferences are browser-local and separate for album and ordinary lists.
+export const TRACK_TABLE_COLUMN_IDS=Object.freeze(['artist','quality','duration','plays'])
+const TRACK_COLUMNS_KEY='resonance.trackColumns', ALBUM_TRACK_VIEW_KEY='resonance.albumTrackView'
+const trackColumnScopes=new Set(['album','library'])
+export function readAlbumTrackView(storage){const value=read(storage,ALBUM_TRACK_VIEW_KEY);return value==='list'||value==='table'?value:'table'}
+export function saveAlbumTrackView(storage,value){return (value==='list'||value==='table')&&write(storage,ALBUM_TRACK_VIEW_KEY,value)}
+export function readTrackColumns(storage,scope){
+ if(!trackColumnScopes.has(scope))return [...TRACK_TABLE_COLUMN_IDS]
+ const value=read(storage,TRACK_COLUMNS_KEY+'.'+scope)
+ return Array.isArray(value)?TRACK_TABLE_COLUMN_IDS.filter(id=>value.includes(id)):[...TRACK_TABLE_COLUMN_IDS]
+}
+export function saveTrackColumns(storage,scope,columns){
+ if(!trackColumnScopes.has(scope)||!Array.isArray(columns))return false
+ return write(storage,TRACK_COLUMNS_KEY+'.'+scope,TRACK_TABLE_COLUMN_IDS.filter(id=>columns.includes(id)))
+}
