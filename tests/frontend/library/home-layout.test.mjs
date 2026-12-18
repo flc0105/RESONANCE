@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_RANKS,HOME_CHARTS,visibleRanks,toggleRank,moveRank,normalizeHomeLayout,chooseHomeStat,toggleHomeShelf,moveHomeShelf,readHomeLayout,saveHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
+import {readFeatureSource,featureScript} from '../fixtures/feature-page-fixture.mjs'
+import {browseLocation} from '../../../frontend/src/features/library/browse-state.js'
+import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,moveDistribution,visibleRanks,toggleRank,moveRank,normalizeHomeLayout,chooseHomeStat,toggleHomeShelf,moveHomeShelf,readHomeLayout,saveHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
 import {calendarWeeks,listeningLevel,listeningDayLabel} from '../../../frontend/src/features/home/listening-calendar.js'
 
 test('home layout has four unique slots, six configurable shelves and independent optional regions',()=>{
- const defaults=normalizeHomeLayout();assert.deepEqual(defaults,{shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['favorites','artists','albums','tracks'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:false,sources:false,audioSpecs:false})
+ const defaults=normalizeHomeLayout();assert.deepEqual(defaults,{distributionOrder:HOME_DISTRIBUTIONS.map(s=>s.id),shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['favorites','artists','albums','tracks'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:false,sources:true,audioSpecs:true,libraryGenres:true})
  assert.equal(HOME_STATS.length,9);assert.equal(HOME_SHELVES.length,6)
  assert.deepEqual(chooseHomeStat(defaults,0,'artists').stats,['artists','favorites','albums','tracks'])
  assert.deepEqual(chooseHomeStat(defaults,1,'duration').stats,['favorites','duration','albums','tracks'])
- assert.deepEqual(normalizeHomeLayout({stats:['size','size','invalid'],rankings:false,calendar:true,sources:'true'}),{shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['size','favorites','artists','albums'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:true,sources:false,audioSpecs:false})
+ assert.deepEqual(normalizeHomeLayout({stats:['size','size','invalid'],rankings:false,calendar:true,sources:'true'}),{distributionOrder:HOME_DISTRIBUTIONS.map(s=>s.id),shelfOrder:HOME_SHELVES.map(s=>s.id),shelves:['added','played'],stats:['size','favorites','artists','albums'],rankOrder:HOME_RANKS.map(r=>r.id),rankEnabled:['artists','albums','tracks'],calendar:true,sources:true,audioSpecs:true,libraryGenres:true})
  assert.deepEqual(chooseHomeStat(defaults,-1,'size'),defaults)
 })
 test('home layout save and reset are isolated; storage failure is reported',()=>{
@@ -41,8 +43,8 @@ test('shelf preferences preserve canonical order, reject unknown ids and never r
  assert.ok(saveHomeLayout(storage,defaults));assert.deepEqual(readHomeLayout(storage),defaults)
 })
 
-test('rank registry supports independent visibility, order and reset; charts default off',()=>{
- const defaults=normalizeHomeLayout();assert.deepEqual(visibleRanks(defaults),['artists','albums','tracks']);assert.equal(HOME_CHARTS.length,3)
+test('rank registry supports independent visibility, order and reset; calendar defaults off and distributions default on',()=>{
+ const defaults=normalizeHomeLayout();assert.deepEqual(visibleRanks(defaults),['artists','albums','tracks']);assert.equal(HOME_CHARTS.length,4)
  let next=toggleRank(defaults,'artists',false);next=toggleRank(next,'genres',true);next=moveRank(next,'genres',-1);next=moveRank(next,'genres',-1);next=moveRank(next,'genres',-1)
  assert.deepEqual(visibleRanks(next),['genres','albums','tracks']);assert.deepEqual(visibleRanks(normalizeHomeLayout({...next,rankings:false})),['genres','albums','tracks']);assert.equal(Object.hasOwn(normalizeHomeLayout({rankings:false}),'rankings'),false)
  assert.deepEqual(normalizeHomeLayout(next),next)
@@ -52,18 +54,70 @@ test('shelf order survives toggles and storage; hidden rows keep their positions
  let layout=normalizeHomeLayout();layout=moveHomeShelf(layout,'played',-1);assert.deepEqual(layout.shelves,['played','added']);layout=toggleHomeShelf(layout,'played',false);layout=toggleHomeShelf(layout,'played',true);assert.deepEqual(layout.shelves,['played','added']);assert.deepEqual(normalizeHomeLayout(layout),layout);assert.deepEqual(moveHomeShelf(layout,'played',-1),layout)
 })
 
-test('genre arcs have valid non-overlapping dash geometry for tiny, full and other segments',async()=>{
- const {genreSegments}=await import('../../../frontend/src/features/home/genre-ring.js');const full=genreSegments([{id:'a',seconds:100,total_seconds:100}]);assert.equal(full[0].dash,'100 0');assert.equal(full[0].offset,0);const rows=genreSegments([{id:'a',seconds:90,total_seconds:100},{id:'b',seconds:4.1},{id:'c',seconds:.1}]);assert.equal(rows.at(-1).name,'其他');assert.ok(Math.abs(rows.reduce((sum,row)=>sum+row.length,0)-100)<1e-8);for(const row of rows){const [dash,gap]=row.dash.split(' ').map(Number);assert.ok(dash>0&&gap>=0);assert.ok(dash>=row.length*.85-1e-9);assert.ok(row.length-dash<=.45+1e-9);assert.ok(Number.isFinite(row.offset))}assert.deepEqual(genreSegments([]),[])
+test('genre ring preserves full circles, shares, remainder and empty states',async()=>{
+ const {genreSegments}=await import('../../../frontend/src/features/home/genre-ring.js')
+ const full=genreSegments([{id:'a',seconds:100,total_seconds:100}]);assert.equal(full[0].length,100);assert.equal((full[0].path.match(/A /g)||[]).length,4);assert.equal((full[0].path.match(/M /g)||[]).length,2)
+ const rows=genreSegments([{id:'a',seconds:90,total_seconds:100},{id:'b',seconds:4.1},{id:'c',seconds:.1}]);assert.equal(rows.at(-1).name,'其他');assert.ok(Math.abs(rows.reduce((sum,row)=>sum+row.length,0)-100)<1e-8);assert.deepEqual(genreSegments([]),[]);assert.deepEqual(genreSegments([{id:'a',seconds:0}]),[])
+ for(const row of rows){assert.ok(!/NaN|Infinity/.test(row.path));assert.ok(row.path.endsWith('Z'));assert.equal((row.path.match(/A /g)||[]).length,6)}
+})
+
+test('all six genre sectors use adaptive rounded corners within their angular bounds',async()=>{
+ const {genreSegments}=await import('../../../frontend/src/features/home/genre-ring.js')
+ const rows=[46.8,23.7,19.6,4.9,4.7,.3].map((seconds,i)=>({id:i,seconds,total_seconds:100}))
+ const segments=genreSegments(rows)
+ let start=-Math.PI/2
+ for(const row of segments){
+  const span=2*Math.PI*row.length/100,gap=Math.min(2*Math.PI*.008,span*.15)
+  const arcs=[...row.path.matchAll(/A ([^ ]+) ([^ ]+) 0 ([01]) ([01]) ([^ ]+) ([^ ]+)/g)].map(match=>match.slice(1).map(Number))
+  assert.equal(arcs.length,6);const corner=arcs[1][0];assert.ok(corner>0&&corner<=7);assert.ok([1,2,4,5].every(i=>arcs[i][0]===corner));const outer=arcs[0][0],inner=arcs[3][0];assert.ok(outer<=55&&inner>=41);assert.ok(Math.abs((outer+inner)/2-48)<1e-9)
+  if(row.length>=19.6){assert.equal(outer,55);assert.equal(inner,41)}
+  if(row.length===.3){assert.ok(outer-inner<1)}
+  assert.ok(2*Math.asin(corner/(outer-corner))<span-gap);assert.ok(2*Math.asin(corner/(inner+corner))<span-gap)
+  // End of the outer corner lies on the end boundary of its own sector.
+  const angle=Math.atan2(arcs[1][5]-60,arcs[1][4]-60),expected=start+span-gap/2
+  assert.ok(Math.abs(Math.atan2(Math.sin(angle-expected),Math.cos(angle-expected)))<1e-9)
+  start+=span
+ }
+ assert.equal(segments[0].color,'#7774e3');assert.ok(Math.abs(start-3*Math.PI/2)<1e-9)
 })
 
 
-test('genre ring keeps uniform narrow gaps and tiny slices for the reported six genres',async()=>{
- const {genreSegments}=await import('../../../frontend/src/features/home/genre-ring.js')
- const rows=[46.8,23.7,19.6,4.9,4.7,.3].map((seconds,i)=>({id:i,seconds,total_seconds:100}))
- let end=0
- for(const row of genreSegments(rows)){
-  const dash=Number(row.dash.split(' ')[0]),start=-row.offset
-  assert.ok(start>=end-1e-9);assert.ok(dash>0);assert.ok(row.length-dash<=.45+1e-9);end=start+dash
+test('distribution preferences default to three cards and preserve visibility and order',()=>{
+ const layout=normalizeHomeLayout({sources:false,distributionOrder:['libraryGenres','invalid','libraryGenres']})
+ assert.deepEqual(layout.distributionOrder,['libraryGenres','sources','audioSpecs']);assert.equal(layout.sources,false);assert.equal(layout.audioSpecs,true);assert.equal(layout.libraryGenres,true)
+ const moved=moveDistribution(layout,'audioSpecs',-1);assert.deepEqual(moved.distributionOrder,['libraryGenres','audioSpecs','sources']);assert.deepEqual(normalizeHomeLayout(moved),moved)
+})
+test('natural leap year retains all weeks while future cells stay blank',()=>{
+ const days=Array.from({length:366},(_,i)=>({date:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10),seconds:i<60?0:null}))
+ const weeks=calendarWeeks(days);assert.equal(weeks.length,53);assert.equal(weeks.flatMap(w=>w.days).filter(Boolean).length,60);assert.ok(weeks.some(w=>w.month==='12月'));assert.equal(weeks.flatMap(w=>w.days).filter(Boolean).at(-1).date,'2024-02-29')
+})
+
+
+test('distribution cards show only the six largest groups without changing full-library percentages or browse links',async()=>{
+ const source=await readFeatureSource('features/home/SourceDistribution.vue')
+ const setup=featureScript(source)
+ const rows=Array.from({length:9},(_,i)=>({id:'g'+i,name:'group '+i,count:i+1}))
+ const computed=fn=>({get value(){return fn()}})
+ const create=(chart,distribution)=>new Function('computed','defineProps','browseLocation',setup+'\nreturn {rows,previewRows,total,percent,target,more}') (computed,()=>({chart,distribution}),browseLocation)
+ assert.deepEqual(HOME_DISTRIBUTIONS.map(c=>c.label),['音源','音频规格','流派'])
+ for(const chart of HOME_DISTRIBUTIONS){
+  const genre=chart.id==='libraryGenres',vm=create(chart,genre?{total:20,items:rows}:rows)
+  assert.deepEqual(vm.previewRows.value.map(r=>r.count),[9,8,7,6,5,4]);assert.equal(vm.rows.value.length,9)
+  assert.equal(vm.total.value,genre?20:45);assert.equal(vm.percent(9),genre?45:20)
+  assert.deepEqual(vm.more.value,chart.field?browseLocation(chart.field):chart.path)
+  assert.deepEqual(vm.target(rows[0]),genre?{path:'/genres',query:{key:'g0',scope:'tracks'}}:chart.field?browseLocation(chart.field,rows[0].name,'tracks'):{path:'/tracks',query:{source:rows[0].name}})
+  assert.equal(create(chart,genre?{total:20,items:rows.slice(0,3)}:rows.slice(0,3)).previewRows.value.length,3)
+  assert.equal(create(chart,null).previewRows.value.length,0)
  }
- assert.ok(end<100)
+ assert.match(source,/v-for="row in previewRows"/);assert.doesNotMatch(source,/source-total|曲目可属于多个流派|overflow-y:auto/)
+})
+
+test('calendar keeps fixed geometry even for a 54-week leap year and an empty pending range',async()=>{
+ const source=await readFeatureSource('features/home/ListeningCalendar.vue')
+ const days=(start,n)=>Array.from({length:n},(_,i)=>({date:new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10),seconds:0}))
+ const rolling=calendarWeeks(days('2025-12-19',365)),year=calendarWeeks(days('2026-01-01',365)),leap=calendarWeeks(days('2028-01-01',366))
+ assert.equal(rolling.length,53);assert.equal(year.length,53);assert.equal(leap.length,54)
+ assert.equal(rolling.findIndex(w=>w.month==='1月'),2);assert.equal(year.findIndex(w=>w.month==='1月'),0)
+ assert.match(source,/--columns:54/);assert.doesNotMatch(source,/var\(--weeks\)|v-if="weeks.length" class="calendar-layout"/)
+ assert.match(source,/class="calendar-status empty-state"/);assert.match(source,/grid-template-columns:repeat\(var\(--columns\),var\(--cell\)\)/)
 })

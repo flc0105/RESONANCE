@@ -99,3 +99,9 @@ def calendar_segments(c, start, end):
     return c.execute(f"""SELECT s.started_at,s.ended_at,s.seconds FROM listening_segments s
         JOIN play_events e ON e.session_id=s.session_id JOIN tracks t ON t.id=e.track_id AND {enabled_library('t')}
         WHERE s.ended_at>=? AND s.started_at<=? AND {QUALIFIED}""", (start,end))
+
+
+def calendar_first(c, end):
+    return c.execute(f"""SELECT min(s.started_at) FROM listening_segments s
+        JOIN play_events e ON e.session_id=s.session_id JOIN tracks t ON t.id=e.track_id AND {enabled_library('t')}
+        WHERE s.started_at<=? AND s.seconds>0 AND {QUALIFIED}""", (end,)).fetchone()[0]

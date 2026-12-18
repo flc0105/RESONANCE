@@ -1,13 +1,14 @@
 """Home activity and listening summaries from the existing library index."""
 import time
 from bisect import bisect_right
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from backend.library.discovery import repository as discovery_repo
 from backend.library.discovery import browse_repository
 from backend.library.artists import repository as artist_repo
 from backend.library.indexes.composers import service as composer_index
 from backend.library.home import repository as repo
+from backend.library.indexes.genres import repository as genre_repo, service as genre_index
 
 
 class Home:
@@ -24,7 +25,10 @@ class Home:
         self.artist_artwork = artist_artwork
         self.artists = artists
 
-    def read(self, period='30', section='', limit=12, offset=0, *, shelves=(), rankings=True, summary=None, rank_keys=None, calendar=False, sources=False, audioSpecs=False, composers=False, timezone='UTC'):
+    def read(self, period='30', section='', limit=12, offset=0, *, shelves=(),
+             rankings=True, summary=None, rank_keys=None, calendar=False,
+             calendar_range='rolling', sources=False, audioSpecs=False,
+             libraryGenres=False, composers=False, timezone='UTC'):
         summary = rankings if summary is None else summary
         rank_keys = self.DEFAULT_RANKS if rank_keys is None else tuple(rank_keys)
         if any(key not in self.RANKS for key in rank_keys) or len(set(rank_keys)) != len(rank_keys):
@@ -42,9 +46,18 @@ class Home:
         except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
             raise ValueError('Invalid home timezone') from exc
         today = datetime.fromtimestamp(end, zone).date()
+        if calendar_range != 'rolling':
+            valid = (isinstance(calendar_range, str) and len(calendar_range) == 4
+                     and calendar_range.isascii() and calendar_range.isdecimal()
+                     and 1 <= int(calendar_range) <= today.year)
+            if not valid:
+                raise ValueError('Invalid home calendar range')
         with self.database.connect() as c:
             needs_composers = section == 'composer-ranking' or (not section and (composers or (rankings and 'composer-ranking' in rank_keys)))
-            c.execute('BEGIN IMMEDIATE' if needs_composers else 'BEGIN')
+            needs_genres = section == 'genres' or (not section and (libraryGenres or (rankings and 'genres' in rank_keys)))
+            c.execute('BEGIN IMMEDIATE' if needs_composers or needs_genres else 'BEGIN')
+            if needs_genres:
+                genre_index.refresh(c, self.artists.rules.protected)
             if needs_composers:
                 composer_index.refresh(c, self.artists)
             result = {}
@@ -54,9 +67,13 @@ class Home:
                 if composers:
                     result['composers'] = artist_repo.count(c, composer=True)
                 charts = {
-                    'calendar': (calendar, lambda: self.calendar(c, today, zone, end)),
+                    'calendar': (calendar, lambda: self.calendar(c, today, zone, end, calendar_range)),
                     'sources': (sources, lambda: [dict(name=r['name'], count=r['count']) for r in discovery_repo.sources(c)]),
                     'audioSpecs': (audioSpecs, lambda: [dict(name=r['value'], count=r['tracks']) for r in browse_repository.values(c, 'audio_spec')]),
+                    'libraryGenres': (libraryGenres, lambda: {
+                        'total': discovery_repo.stats(c)['tracks'],
+                        'items': genre_repo.track_distribution(c),
+                    }),
                 }
                 for key, (enabled, read) in charts.items():
                     if enabled:
@@ -101,20 +118,33 @@ class Home:
 
 
     @staticmethod
-    def calendar(c, today, zone, end):
-        # 365 local calendar days; use local midnights rather than 86400s steps (DST).
-        days = [today-timedelta(days=364-i) for i in range(366)]
-        bounds = [datetime(d.year,d.month,d.day,tzinfo=zone).timestamp() for d in days]
-        totals = [0.0]*365
+    def calendar(c, today, zone, end, calendar_range):
+        # Use local midnights rather than 86400s steps (DST).
+        if calendar_range == 'rolling':
+            first, stop = today - timedelta(days=364), today + timedelta(days=1)
+        else:
+            year = int(calendar_range)
+            first, stop = date(year, 1, 1), date(year + 1, 1, 1)
+        size = (stop - first).days
+        days = [first + timedelta(days=i) for i in range(size + 1)]
+        bounds = [datetime(d.year, d.month, d.day, tzinfo=zone).timestamp() for d in days]
+        totals = [0.0] * size
+        now = end
+        end = min(end, bounds[-1])
         for row in repo.calendar_segments(c, bounds[0], end):
             lo, hi, seconds = row['started_at'], row['ended_at'], row['seconds']
-            i = max(0,bisect_right(bounds,lo)-1)
+            i = max(0, bisect_right(bounds, lo) - 1)
             if hi == lo:
-                if bounds[0] <= lo <= end and i < 365:
+                if bounds[0] <= lo <= end and i < size:
                     totals[i] += seconds
                 continue
-            while i < 365 and bounds[i] < min(hi,end):
-                overlap = max(0,min(hi,end,bounds[i+1])-max(lo,bounds[i]))
-                totals[i] += seconds*overlap/(hi-lo)
+            while i < size and bounds[i] < min(hi, end):
+                overlap = max(0, min(hi, end, bounds[i+1]) - max(lo, bounds[i]))
+                totals[i] += seconds * overlap / (hi - lo)
                 i += 1
-        return [dict(date=d.isoformat(),seconds=round(n,3)) for d,n in zip(days,totals)]
+        earliest = repo.calendar_first(c, now)
+        first_year = datetime.fromtimestamp(earliest, zone).year if earliest is not None else today.year
+        return {
+            'days': [dict(date=d.isoformat(), seconds=round(n, 3) if d <= today else None) for d, n in zip(days, totals)],
+            'years': list(range(today.year, first_year - 1, -1)),
+        }

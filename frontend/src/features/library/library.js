@@ -2,7 +2,7 @@ import {defineStore} from 'pinia'
 import {api} from '../../core/http/api'
 let noticeTimer,errorTimer
 export const useLibrary=defineStore('library',{
- state:()=>({stats:{tracks:0,albums:0,artists:0,libraries:[]},playlists:[],favorites:[],albumFavorites:[],counts:{},favoriteBusy:{},albumFavoriteBusy:{},albumFavoriteRevision:0,collectionRevision:0,listeningRevision:0,scan:{running:false},revision:0,refreshGeneration:0,libraryWrite:null,enabledLibraryIds:null,notice:'',noticeAction:null,error:'',dialog:null}),
+ state:()=>({stats:{tracks:0,albums:0,artists:0,libraries:[]},playlists:[],favorites:[],albumFavorites:[],counts:{},favoriteBusy:{},albumFavoriteBusy:{},albumFavoriteRevision:0,collectionRevision:0,listeningRevision:0,listeningIntervals:[],scan:{running:false},revision:0,refreshGeneration:0,libraryWrite:null,enabledLibraryIds:null,notice:'',noticeAction:null,error:'',dialog:null}),
  actions:{
   resetLibrarySnapshot(){this.libraryWrite=null;this.invalidateRefresh();this.enabledLibraryIds=null},
   invalidateRefresh(){this.refreshGeneration++},
@@ -50,6 +50,6 @@ export const useLibrary=defineStore('library',{
   async create(name){const p=await api('/playlists','POST',{name});await this.refreshAfterPlaylistWrite(p);return p},
   async toggleFavorite(id){if(this.favoriteBusy[id])return;this.favoriteBusy[id]=true;try{const value=!this.favorites.includes(id);await api('/favorites/'+encodeURIComponent(id),'PUT',{favorite:value});this.favorites=value?[...this.favorites,id]:this.favorites.filter(x=>x!==id);this.collectionRevision++;this.notify(value?'已收藏':'已取消收藏')}catch(e){this.fail(e)}finally{delete this.favoriteBusy[id]}},
   async toggleAlbumFavorite(id){if(this.albumFavoriteBusy[id])return;this.albumFavoriteBusy[id]=true;try{const value=!this.albumFavorites.includes(id);await api('/albums/'+encodeURIComponent(id)+'/favorite','PUT',{favorite:value});this.albumFavorites=value?[...this.albumFavorites,id]:this.albumFavorites.filter(x=>x!==id);this.albumFavoriteRevision++;this.notify(value?'已收藏专辑':'已取消收藏专辑')}catch(e){this.fail(e)}finally{delete this.albumFavoriteBusy[id]}},
-  async recordPlay(event){const r=await api('/play-events','POST',event);this.counts[r.id]=Math.max(this.counts[r.id]||0,r.count);this.listeningRevision++;return r}
+  async recordPlay(event){const r=await api('/play-events','POST',event);this.counts[r.id]=Math.max(this.counts[r.id]||0,r.count);this.listeningIntervals=event.segments.map(({start,end})=>({start,end}));this.listeningRevision++;return r}
  }
 })

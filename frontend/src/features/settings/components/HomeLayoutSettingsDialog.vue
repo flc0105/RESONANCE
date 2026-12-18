@@ -6,7 +6,7 @@ import UiDialog from '../../../shared/ui/UiDialog.vue'
 import UiSelect from '../../../shared/ui/UiSelect.vue'
 import UiCheckbox from '../../../shared/ui/UiCheckbox.vue'
 import {browserStorage} from '../../../app/session/session-state.js'
-import {HOME_STATS,HOME_SHELVES,HOME_RANKS,HOME_CHARTS,toggleRank,moveRank,normalizeHomeLayout,chooseHomeStat,toggleHomeShelf,moveHomeShelf,readHomeLayout,saveHomeLayout} from '../../home/home-layout.js'
+import {HOME_STATS,HOME_SHELVES,HOME_RANKS,HOME_CHARTS,HOME_DISTRIBUTIONS,moveDistribution,toggleRank,moveRank,normalizeHomeLayout,chooseHomeStat,toggleHomeShelf,moveHomeShelf,readHomeLayout,saveHomeLayout} from '../../home/home-layout.js'
 const props=defineProps({modelValue:Boolean})
 const emit=defineEmits(['update:modelValue'])
 const storage=browserStorage(),draft=ref(normalizeHomeLayout()),error=ref('')
@@ -14,7 +14,8 @@ watch(()=>props.modelValue,open=>{if(open){draft.value=readHomeLayout(storage);e
 const groups=computed(()=>[
   {title:'专辑分类',description:'选择在首页显示的分类，至少保留一项。',order:draft.value.shelfOrder,definitions:HOME_SHELVES,enabled:draft.value.shelves,toggle:toggleHomeShelf,move:moveHomeShelf,required:id=>draft.value.shelves.length===1&&draft.value.shelves.includes(id)},
   {title:'聆听排行',order:draft.value.rankOrder,definitions:HOME_RANKS,enabled:draft.value.rankEnabled,toggle:toggleRank,move:moveRank,required:()=>false},
-  {title:'扩展统计',order:HOME_CHARTS.map(c=>c.id),definitions:HOME_CHARTS,enabled:HOME_CHARTS.filter(c=>draft.value[c.id]).map(c=>c.id),toggle:(layout,id,value)=>({...layout,[id]:value}),required:()=>false}
+  {title:'聆听日历',order:['calendar'],definitions:HOME_CHARTS,enabled:draft.value.calendar?['calendar']:[],toggle:(layout,id,value)=>({...layout,[id]:value}),required:()=>false},
+  {title:'曲库分布',order:draft.value.distributionOrder,definitions:HOME_DISTRIBUTIONS,enabled:HOME_DISTRIBUTIONS.filter(c=>draft.value[c.id]).map(c=>c.id),toggle:(layout,id,value)=>({...layout,[id]:value}),move:moveDistribution,required:()=>false}
 ])
 function label(group,id){return group.definitions.find(item=>item.id===id).label}
 function close(){emit('update:modelValue',false)}

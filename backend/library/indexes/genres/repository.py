@@ -33,13 +33,16 @@ def clear_dirty(c, aid):
     return c.execute('DELETE FROM genre_dirty WHERE album_id=?', (aid,))
 
 
+GENRE_NAMES = '''names AS (
+       SELECT genre_key,name,external FROM album_genres UNION ALL SELECT genre_key,name,external FROM track_genres
+    ), spellings AS (SELECT genre_key,name,max(external) AS priority,sum(external) AS saved_count,count(*) AS n FROM names GROUP BY genre_key,name),
+    ranked AS (SELECT *,row_number() OVER(PARTITION BY genre_key ORDER BY priority DESC,saved_count DESC,n DESC,name COLLATE BINARY) AS rank FROM spellings)'''
+
+
 def list_genres(c):
     # Source preference and frequency select the display spelling. Cover rank uses
     # distinct matching tracks, with an album-level membership preferred.
-    return [dict(r) for r in c.execute(f'''WITH names AS (
-       SELECT genre_key,name,external FROM album_genres UNION ALL SELECT genre_key,name,external FROM track_genres
-    ), spellings AS (SELECT genre_key,name,max(external) AS priority,sum(external) AS saved_count,count(*) AS n FROM names GROUP BY genre_key,name),
-    ranked AS (SELECT *,row_number() OVER(PARTITION BY genre_key ORDER BY priority DESC,saved_count DESC,n DESC,name COLLATE BINARY) AS rank FROM spellings),
+    return [dict(r) for r in c.execute(f'''WITH {GENRE_NAMES},
     ac AS (SELECT genre_key,count(*) AS albums FROM album_genres GROUP BY genre_key),
     tc AS (SELECT genre_key,count(*) AS tracks FROM track_genres GROUP BY genre_key),
     candidates AS (SELECT genre_key,album_id,1 AS album_match,0 AS track_count FROM album_genres UNION ALL
@@ -51,3 +54,13 @@ def list_genres(c):
     FROM ranked r LEFT JOIN ac USING(genre_key) LEFT JOIN tc USING(genre_key)
     LEFT JOIN cover_rank cr ON cr.genre_key=r.genre_key AND cr.rank=1 WHERE r.rank=1 ORDER BY r.genre_key''')]
 
+
+
+def track_distribution(c):
+    # The index has one membership per (track_id, genre_key); use the same spelling as browsing.
+    return [dict(r) for r in c.execute(f'''WITH {GENRE_NAMES}, counts AS (
+        SELECT g.genre_key, count(*) AS count FROM track_genres g
+        JOIN tracks t ON t.id=g.track_id WHERE {enabled_library('t')} AND t.available=1
+        GROUP BY g.genre_key)
+        SELECT r.genre_key AS id,r.name,counts.count FROM ranked r JOIN counts USING(genre_key)
+        WHERE r.rank=1 ORDER BY counts.count DESC,r.genre_key''')]

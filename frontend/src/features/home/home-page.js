@@ -2,7 +2,7 @@ import {computed,ref,watch,nextTick,onMounted,onBeforeUnmount} from 'vue'
 import {Heart,Users,Disc3,Music,Clock,HardDrive,LibraryBig,Music2} from 'lucide-vue-next'
 import {api,query} from '../../core/http/api.js'
 import {useHomeCarousel} from './home-carousel.js'
-import {HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,visibleRanks,normalizeHomeLayout} from './home-layout.js'
+import {HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_DISTRIBUTIONS,visibleRanks,normalizeHomeLayout} from './home-layout.js'
 import {byteSize} from '../../shared/format/media.js'
 
 export function useHomePage({l,p,route,layout=ref(normalizeHomeLayout())}){
@@ -30,7 +30,11 @@ const visibleShelves=computed(()=>layout.value.shelves.map(id=>HOME_SHELVES.find
 const selectedActivity=computed(()=>layout.value.shelves.includes(activity.value)?activity.value:layout.value.shelves[0])
 const showRankings=computed(()=>!section.value||!isActivity.value)
 const rankKinds=computed(()=>section.value?[section.value]:visibleRanks(layout.value))
-const charts=computed(()=>HOME_CHARTS.filter(chart=>layout.value[chart.id]))
+const charts=computed(()=>layout.value.distributionOrder.filter(id=>layout.value[id]).map(id=>HOME_DISTRIBUTIONS.find(chart=>chart.id===id)))
+const calendarSelection=ref('rolling'),calendarYears=ref([]),calendarRanges=new Set(['rolling'])
+const calendarEntry=range=>`calendar/${range}`
+const calendarRange=key=>key.startsWith('calendar/')?key.slice(9):null
+const calendarKey=computed(()=>calendarEntry(calendarSelection.value))
 // The same preview queue stores shelves, charts and individual ranking fields.
 // Rank entries are scoped to a period, so late responses cannot replace another period.
 const rankEntry=(range,field)=>`rank/${range}/${field}`
@@ -39,12 +43,13 @@ const rankField=key=>key.split('/')[2]
 const rankFields=()=>['summary',...visibleRanks(layout.value)]
 const rankEntries=range=>rankFields().map(field=>rankEntry(range,field))
 const allRankEntries=()=>periods.flatMap(([range])=>rankEntries(range))
-const analytics=[...HOME_CHARTS.map(c=>c.id),'composers']
-const enabled=()=>[...layout.value.shelves,...analytics.filter(key=>key==='composers'?layout.value.stats.includes(key):layout.value[key]),...allRankEntries()]
+const analytics=[...HOME_DISTRIBUTIONS.map(c=>c.id),'composers']
+const enabled=()=>[...layout.value.shelves,...analytics.filter(key=>key==='composers'?layout.value.stats.includes(key):layout.value[key]),...allRankEntries(),...(layout.value.calendar?[...calendarRanges].map(calendarEntry):[])]
 const activeKey=key=>enabled().includes(key)
 const data=computed(()=>section.value?detail.value:Object.fromEntries([
   ...[...layout.value.shelves,...analytics].filter(key=>key in preview.value).map(key=>[key,preview.value[key]]),
-  ...rankFields().filter(field=>rankEntry(period.value,field) in preview.value).map(field=>[field,preview.value[rankEntry(period.value,field)]])
+  ...rankFields().filter(field=>rankEntry(period.value,field) in preview.value).map(field=>[field,preview.value[rankEntry(period.value,field)]]),
+  ...(layout.value.calendar&&calendarKey.value in preview.value?[['calendar',preview.value[calendarKey.value]]]:[])
 ]))
 const items=key=>data.value[key]?.items||[]
 const recentItems=computed(()=>items(section.value||selectedActivity.value))
@@ -54,6 +59,9 @@ const summary=computed(()=>data.value.summary)
 const pending=new Map(),failed=new Set(),lastStarted=new Map(),stale=new Map(),states=ref({}),detailBusy=ref(false)
 const timezone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
 const now=()=>Date.now()
+const localDate=()=>new Date(now())
+let calendarZone=timezone(),calendarDate=localDate().toDateString()
+const calendarYearOptions=computed(()=>[...new Set([localDate().getFullYear(),...calendarYears.value,...(calendarSelection.value==='rolling'?[]:[Number(calendarSelection.value)])])].sort((a,b)=>b-a))
 const paused=()=>disposed||!!section.value||(typeof document!=='undefined'&&document.hidden)
 const loading=key=>states.value[key]!=='ready'&&states.value[key]!=='error'
 const busy=computed(()=>section.value?detailBusy.value:loading(selectedActivity.value))
@@ -83,6 +91,29 @@ function invalidateRanks(delay=0,interval=0){
       defer(key,dueAt(key,delay,interval))
     }
   }
+}
+function invalidateCalendars(ranges,delay=0,interval=0){
+  if(!layout.value.calendar)return
+  for(const range of ranges){
+    const key=calendarEntry(range)
+    if(!activeKey(key))continue
+    if(key===calendarKey.value)mark([key],delay,interval)
+    else if(states.value[key]==='ready'||homeRequest?.keys.includes(key))defer(key,dueAt(key,delay,interval))
+  }
+}
+function refreshSelectedCalendar(){
+  const key=calendarKey.value
+  if(stale.has(key)){const due=stale.get(key);stale.delete(key);enqueue(key,due)}
+}
+function chooseCalendar(range){
+  range=String(range)
+  syncCalendarDate()
+  if(!layout.value.calendar||(range!=='rolling'&&!calendarYearOptions.value.includes(Number(range))))return
+  if(range===calendarSelection.value){schedule();return}
+  const old=calendarKey.value
+  if(pending.has(old)&&states.value[old]==='ready')defer(old,pending.get(old))
+  calendarSelection.value=range;calendarRanges.add(range)
+  refreshSelectedCalendar();mark([calendarKey.value].filter(key=>failed.has(key)));markMissing();schedule()
 }
 function refreshSelectedRanks(){
   for(const key of rankEntries(period.value))if(stale.has(key)){
@@ -117,24 +148,43 @@ function runHome(){
       if(!due.length)break
       const shelves=due.filter(key=>HOME_ACTIVITY.includes(key)),current=selectedActivity.value
       const currentRanks=due.filter(key=>rankRange(key)===period.value)
+      const calendarRead=due.includes(calendarKey.value)?calendarKey.value:due.find(key=>calendarRange(key))
       const reads=due.filter(key=>analytics.includes(key)&&key!=='composers')
+      if(calendarRead)reads.push(calendarRead)
       const background=due.find(key=>rankRange(key))
       // Current shelf, remaining shelves, selected rankings, charts, then other periods.
       const keys=firstPaint&&shelves.includes(current)?[current]:shelves.length?shelves:currentRanks.length?currentRanks:reads.length?reads:due.includes('composers')?['composers']:due.filter(key=>background&&rankRange(key)===rankRange(background))
       if(!keys.length)break
       const controller=new AbortController(),range=rankRange(keys[0])||period.value,rankKeys=keys.filter(key=>rankRange(key)).map(rankField),job={controller,keys};homeRequest=job
+      const requestedCalendar=keys.find(key=>calendarRange(key))
       for(const key of keys){pending.delete(key);stale.delete(key);lastStarted.set(key,now())}
       try{
-        const result=await api('/home?'+query({period:range,shelves:keys.filter(key=>HOME_ACTIVITY.includes(key)).join(','),rankings:rankKeys.length?'1':'0',summary:rankKeys.includes('summary')?'1':'0',rank_keys:rankKeys.filter(field=>field!=='summary').join(','),...Object.fromEntries(HOME_CHARTS.map(chart=>[chart.id,keys.includes(chart.id)?'1':'0'])),composers:keys.includes('composers')?'1':'0',timezone:timezone()}),'GET',undefined,controller.signal)
+        const options={
+          period:range,
+          shelves:keys.filter(key=>HOME_ACTIVITY.includes(key)).join(','),
+          rankings:rankKeys.length?'1':'0',
+          summary:rankKeys.includes('summary')?'1':'0',
+          rank_keys:rankKeys.filter(field=>field!=='summary').join(','),
+          ...Object.fromEntries(HOME_DISTRIBUTIONS.map(chart=>[chart.id,keys.includes(chart.id)?'1':'0'])),
+          calendar:requestedCalendar?'1':'0',
+          calendar_range:requestedCalendar?calendarRange(requestedCalendar):'rolling',
+          composers:keys.includes('composers')?'1':'0',
+          timezone:timezone()
+        }
+        const result=await api('/home?'+query(options),'GET',undefined,controller.signal)
         if(!controller.signal.aborted&&!disposed&&homeRequest===job){
           for(const key of keys){if(!activeKey(key))continue
-            const field=rankRange(key)?rankField(key):key
+            const field=rankRange(key)?rankField(key):calendarRange(key)?'calendar':key
             if(!Object.hasOwn(result,field)){failed.add(key);if(states.value[key]!=='ready')states.value[key]='error';continue}
             preview.value[key]=result[field];states.value[key]='ready';failed.delete(key)
+            if(field==='calendar'){
+              calendarYears.value=result[field].years
+              if(calendarSelection.value!=='rolling'&&Number(calendarSelection.value)!==localDate().getFullYear()&&!calendarYears.value.includes(Number(calendarSelection.value)))chooseCalendar('rolling')
+            }
           }
           if(!failed.size&&!section.value)error.value=''
         }
-      }catch(e){if(!controller.signal.aborted&&!disposed){for(const key of keys){if(activeKey(key)){failed.add(key);if(states.value[key]!=='ready')states.value[key]='error'}}if(keys.some(key=>activeKey(key)&&(!rankRange(key)||rankRange(key)===period.value)))error.value=e.message||String(e)}}
+      }catch(e){if(!controller.signal.aborted&&!disposed){for(const key of keys){if(activeKey(key)){failed.add(key);if(states.value[key]!=='ready')states.value[key]='error'}}if(keys.some(key=>activeKey(key)&&(!rankRange(key)||rankRange(key)===period.value)&&(!calendarRange(key)||key===calendarKey.value)))error.value=e.message||String(e)}}
       finally{if(homeRequest===job)homeRequest=null}
       if(firstPaint){firstPaint=false;await yieldPaint()}
     }
@@ -156,14 +206,14 @@ async function loadDetail({append=false}={}){
 }
 function load(options={}){
   if(section.value){if(options.reset)detail.value={};return loadDetail(options)}
-  error.value='';mark([...failed]);markMissing()
+  syncCalendarDate();error.value='';mark([...failed]);markMissing()
   // A manual retry of a refresh failure should also retry a retained cache.
   return runHome()
 }
 function enter(key){
   error.value='';detailRequest?.abort();detail.value={};detailBusy.value=false
   if(key){if(layout.value.shelves.includes(key))activity.value=key;cancelHome();clearTimeout(timer);loadDetail()}
-  else{refreshSelectedRanks();mark([...failed].filter(key=>!rankRange(key)||rankRange(key)===period.value));markMissing();schedule()}
+  else{syncCalendarDate();refreshSelectedRanks();refreshSelectedCalendar();mark([...failed].filter(key=>(!rankRange(key)||rankRange(key)===period.value)&&(!calendarRange(key)||key===calendarKey.value)));markMissing();schedule()}
 }
 watch(section,enter,{immediate:true})
 watch(period,()=>{
@@ -177,27 +227,66 @@ watch(period,()=>{
 watch(layout,()=>{
   if(activity.value!==selectedActivity.value)activity.value=selectedActivity.value
   for(const key of new Set([...Object.keys(states.value),...pending.keys(),...(homeRequest?.keys||[])]))if(!activeKey(key))discard(key)
+  if(!layout.value.calendar){calendarRanges.clear();calendarRanges.add('rolling');calendarSelection.value='rolling';calendarYears.value=[]}
   // Do not abort a shared request just because one of its fields was hidden.
   // Its still-enabled results are useful, and newly enabled fields are queued once.
   markMissing();schedule()
 })
 // Collection snapshots may also contain library metadata edits, so keep the
 // general revision as a conservative fallback; listening has its own cadence.
-watch(()=>l.revision,()=>{mark(enabled().filter(key=>!rankRange(key)),150);invalidateRanks(150);schedule()})
-watch(()=>l.listeningRevision,()=>{mark(['played'],0,30000);mark(['rediscover',...HOME_CHARTS.filter(c=>c.listening).map(c=>c.id)],0,60000);invalidateRanks(0,60000);schedule()})
+watch(()=>l.revision,()=>{mark(enabled().filter(key=>!rankRange(key)&&!calendarRange(key)),150);invalidateCalendars(calendarRanges,150);invalidateRanks(150);schedule()})
+// Acknowledged batches can be delivered late. Compare their actual intervals to
+// each visited range rather than assuming every play happened today.
+function affectedCalendarRanges(intervals){
+  const today=localDate(),year=today.getFullYear()
+  if(!intervals?.length)return ['rolling',String(year),...(today.getMonth()===0&&today.getDate()===1?[String(year-1)]:[])]
+  const rollingStart=new Date(today);rollingStart.setHours(0,0,0,0);rollingStart.setDate(rollingStart.getDate()-364)
+  const tomorrow=new Date(today);tomorrow.setHours(24,0,0,0)
+  const affected=[...calendarRanges].filter(range=>{
+    const start=range==='rolling'?rollingStart:new Date(Number(range),0,1)
+    const end=range==='rolling'?tomorrow:new Date(Number(range)+1,0,1)
+    return intervals.some(segment=>segment.start<end.getTime()/1000&&segment.end>start.getTime()/1000)
+  })
+  // Newly imported older listening may extend the selectable years even when
+  // it does not overlap the selected heatmap.
+  if(calendarYears.value.length&&intervals.some(segment=>new Date(segment.start*1000).getFullYear()<calendarYears.value.at(-1)))affected.push(calendarSelection.value)
+  return affected
+}
+watch(()=>l.listeningRevision,()=>{
+  mark(['played'],0,30000);mark(['rediscover'],0,60000);syncCalendarDate()
+  invalidateCalendars(affectedCalendarRanges(l.listeningIntervals),0,60000)
+  invalidateRanks(0,60000);schedule()
+},{flush:'sync'})
 watch([()=>l.albumFavoriteRevision,()=>JSON.stringify(l.albumFavorites||[])],()=>{mark(['favorites','rediscover'],150);schedule()})
 watch(()=>JSON.stringify(l.enabledLibraryIds??null),()=>{
   // A visibility change must never render stale albums from a disabled library.
   cancelHome();for(const key of new Set([...Object.keys(states.value),...pending.keys(),...enabled()]))discard(key)
+  calendarRanges.clear();calendarRanges.add(calendarSelection.value);calendarYears.value=[]
   detailRequest?.abort();detail.value={};firstPaint=true;mark(enabled())
   if(section.value)loadDetail();else schedule()
 },{flush:'sync'})
+function syncCalendarDate(){
+  const zone=timezone(),date=localDate(),stamp=date.toDateString()
+  if(zone!==calendarZone){
+    calendarZone=zone;cancelHome()
+    for(const range of calendarRanges)discard(calendarEntry(range))
+    calendarRanges.clear();calendarRanges.add(calendarSelection.value);calendarYears.value=[]
+    mark([calendarKey.value])
+  }
+  if(stamp!==calendarDate){
+    const previousYear=new Date(calendarDate).getFullYear(),year=date.getFullYear()
+    calendarDate=stamp
+    calendarYears.value=[...new Set([year,...calendarYears.value])]
+    mark(['random','rediscover','anniversary'])
+    invalidateCalendars(['rolling',String(year),String(previousYear)])
+  }
+}
 function refreshDate(){
   clearTimeout(midnightTimer);if(disposed)return
-  const date=new Date();date.setHours(24,0,0,0)
-  midnightTimer=setTimeout(()=>{mark(['random','rediscover','anniversary','calendar']);schedule();refreshDate()},Math.max(1,date.getTime()-now()))
+  const date=localDate();date.setHours(24,0,0,0)
+  midnightTimer=setTimeout(()=>{syncCalendarDate();schedule();refreshDate()},Math.max(1,date.getTime()-now()))
 }
-function visibilityChanged(){if(!paused())schedule()}
+function visibilityChanged(){if(!paused()){syncCalendarDate();refreshDate();schedule()}}
 onMounted(()=>{if(typeof document!=='undefined'){document.addEventListener('visibilitychange',visibilityChanged);refreshDate()}})
 onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);clearTimeout(midnightTimer);homeRequest?.controller.abort();detailRequest?.abort();if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibilityChanged);disposeCarousel()})
 const count=n=>Number(n||0).toLocaleString('en-US')
@@ -218,5 +307,5 @@ function rankName(key,t){return t[rankDefinition(key)?.name||'title']}
 function rankTarget(key,t){const rank=rankDefinition(key);return rank?.kind==='donut'?{path:'/genres',query:{key:t.id}}:'/'+(rank?.target||key)+'/'+t.id}
 function play(t){p.playTrack([t])}
 function ratio(key,t){return 100*t.seconds/Math.max(1,items(key)[0]?.seconds||0)}
-return {stats,titles,rankDefinition,charts,loading,periods,period,activity,visibleShelves,selectedActivity,showRankings,data,busy,rankBusy,shelfFailed,rankFailed,rankLoading,rankError,error,section,isActivity,rankKinds,items,recentItems,summary,carousel,canPrev,canNext,updateArrows,slide,chooseActivity,more,load,count,duration,activityTime,rankName,rankTarget,play,ratio}
+return {stats,titles,rankDefinition,charts,calendarSelection,calendarYearOptions,calendarKey,chooseCalendar,loading,periods,period,activity,visibleShelves,selectedActivity,showRankings,data,busy,rankBusy,shelfFailed,rankFailed,rankLoading,rankError,error,section,isActivity,rankKinds,items,recentItems,summary,carousel,canPrev,canNext,updateArrows,slide,chooseActivity,more,load,count,duration,activityTime,rankName,rankTarget,play,ratio}
 }

@@ -22,6 +22,49 @@ class ControllerLayoutTests(unittest.TestCase):
 
 
 @unittest.skipUnless(importlib.util.find_spec('flask'), 'Flask required')
+class HomeRequestTests(unittest.TestCase):
+    def test_home_query_projection_defaults_and_validation(self):
+        from flask import Flask
+        from unittest.mock import Mock
+        from backend.api.home import create_blueprint
+        from backend.api.http import install_http_handlers
+
+        app = Flask(__name__)
+        service = Mock()
+        service.read.return_value = {'ok': True}
+        app.register_blueprint(create_blueprint(service))
+        install_http_handlers(app)
+        client = app.test_client()
+        defaults = dict(period='30', section='', limit=100, offset=0, shelves=(),
+                        rankings=True, summary=True, rank_keys=None, calendar=False, calendar_range='rolling',
+                        sources=False, audioSpecs=False, libraryGenres=False, composers=False, timezone='UTC')
+        cases = [
+            ('', {}),
+            ('?rankings=0', {'rankings': False, 'summary': False}),
+            ('?rankings=0&summary=1&rank_keys=', {'rankings': False, 'rank_keys': ()}),
+            ('?summary=0&rank_keys=artists,,genres', {'summary': False, 'rank_keys': ('artists', 'genres')}),
+            ('?period=7&section=genres&limit=24&offset=12&calendar=1&sources=1&audioSpecs=1&composers=1&timezone=Asia/Shanghai',
+             dict(period='7', section='genres', limit=24, offset=12, calendar=True,
+                  sources=True, audioSpecs=True, composers=True, timezone='Asia/Shanghai')),
+            ('?rankings=0&calendar=1&calendar_range=2024&libraryGenres=1', dict(rankings=False,summary=False,calendar=True,calendar_range='2024',libraryGenres=True)),
+            ('?shelves=added,played', {'shelves': ('added', 'played')}),
+        ]
+        for query, overrides in cases:
+            with self.subTest(query=query):
+                service.reset_mock()
+                response = client.get('/api/home' + query)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json, {'ok': True})
+                service.read.assert_called_once_with(**(defaults | overrides))
+        for name in ('rankings', 'summary', 'calendar', 'sources', 'audioSpecs', 'libraryGenres', 'composers'):
+            for value in ('', 'true', '2'):
+                with self.subTest(name=name, value=value):
+                    service.reset_mock()
+                    self.assertEqual(client.get(f'/api/home?{name}={value}').status_code, 400)
+                    service.read.assert_not_called()
+
+
+@unittest.skipUnless(importlib.util.find_spec('flask'), 'Flask required')
 class BackendBlueprintTests(unittest.TestCase):
     def setUp(self):
         # Do not mask other import failures as a missing Flask dependency.

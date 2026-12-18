@@ -6,7 +6,7 @@ export function calendarWeeks(days){
   for(const day of days){
     const date=new Date(day.date+'T00:00:00Z'),weekday=date.getUTCDay()
     if(!weeks.length||weekday===0)weeks.push({days:Array(7).fill(null),month:''})
-    const week=weeks.at(-1);week.days[weekday]=day
+    const week=weeks.at(-1);week.days[weekday]=day.seconds===null?null:day
     if((weeks.length===1&&!week.month)||date.getUTCDate()===1)week.month=`${date.getUTCMonth()+1}月`
   }
   return weeks

@@ -15,9 +15,9 @@ class HomeTests(unittest.TestCase):
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         self.home=self.lib.home
 
-    def add(self, id, artist, album, added_at, available=1):
+    def add(self, id, artist, album, added_at, available=1, genres=()):
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id=id,library_id='root', rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary']])))
+            self.lib.indexer.index_track(c,dict(id=id,library_id='root', rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary'], *[['GENRE',g] for g in genres]])))
 
     def play(self,id,seconds,days=0,session=None):
         import time
@@ -226,7 +226,7 @@ class HomeTests(unittest.TestCase):
             c.execute("INSERT INTO listening_segments VALUES('point','point',?,?,30)",(midnight,midnight))
         with patch('backend.library.home.service.time.time',return_value=now):
             result=self.home.read(calendar=True,timezone='America/Los_Angeles',rankings=False,shelves=('added',))
-            days=result['calendar'];self.assertEqual(len(days),365)
+            days=result['calendar']['days'];self.assertEqual(len(days),365);self.assertEqual(result['calendar']['years'],[2026])
             self.assertEqual(days[-1]['date'],'2026-03-09')
             self.assertEqual(days[-3:],[{'date':'2026-03-07','seconds':30},{'date':'2026-03-08','seconds':120},{'date':'2026-03-09','seconds':60}])
             self.assertEqual(sum(d['seconds'] for d in days),210)
@@ -257,18 +257,15 @@ class HomeTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.home.read(section='added',shelves=('random',))
 
     def test_selected_ranks_and_audio_spec_reuse(self):
-        self.add('x','A','one',1);self.add('y','B','two',2);self.play('x',60);self.play('y',90)
+        self.add('x','A','one',1,genres=['Genre']);self.add('y','B','two',2,genres=['Genre','Other']);self.play('x',60);self.play('y',90)
         with self.lib.database.connect() as c:
-            c.execute("INSERT INTO track_genres VALUES('x','one','g','Genre',0)")
-            c.execute("INSERT INTO track_genres VALUES('y','two','g','Genre',0)")
-            c.execute("INSERT INTO track_genres VALUES('y','two','h','Other',0)")
             c.execute("INSERT INTO track_meta(track_id,meta,sources) VALUES('x',?, '{}')",(json.dumps({'composer':['Writer']}),))
         result=self.home.read(rank_keys=('genres','composer-ranking'),audioSpecs=True)
         self.assertEqual(set(result),{'summary','genres','composer-ranking','audioSpecs'})
         self.assertEqual([(r['name'],r['seconds'],r['total_seconds']) for r in result['genres']['items']],[('Genre',150,240),('Other',90,240)])
         self.assertEqual([(r['name'],r['seconds']) for r in result['composer-ranking']['items']],[('Writer',60)])
         self.assertEqual(result['audioSpecs'],[{'name':'24bit/96kHz','count':2}])
-        self.assertEqual(self.home.read(section='genres',limit=1,offset=1)['genres']['items'][0]['id'],'h')
+        self.assertEqual(self.home.read(section='genres',limit=1,offset=1)['genres']['items'][0]['id'],'other')
         self.assertEqual(self.home.read(rank_keys=()),{'summary':{'seconds':150,'plays':2}})
         with self.assertRaises(ValueError):self.home.read(rank_keys=('bad',))
 
@@ -281,3 +278,29 @@ class HomeTests(unittest.TestCase):
             artists.reset_mock()
             self.assertEqual(set(self.home.read(rank_keys=(),summary=True)),{'summary'})
             summary.assert_called_once();artists.assert_not_called()
+
+    def test_calendar_natural_year_leap_future_and_cross_year(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+        zone=ZoneInfo('Asia/Shanghai')
+        midnight=datetime(2025,1,1,tzinfo=zone).timestamp()
+        now=datetime(2025,1,1,12,tzinfo=zone).timestamp()
+        self.add('a','A','one',10)
+        self.lib.listening.record('a',str(uuid.uuid4()),[segment(120,midnight+60)])
+        with patch('backend.library.home.service.time.time',return_value=now):
+            def calendar(range):return self.home.read(rankings=False,calendar=True,calendar_range=range,timezone='Asia/Shanghai')['calendar']
+            rolling=calendar('rolling');prior=calendar('2024');current=calendar('2025')
+            self.assertEqual(len(rolling['days']),365);self.assertEqual(rolling['days'][-1],{'date':'2025-01-01','seconds':60})
+            self.assertEqual(len(prior['days']),366);self.assertEqual(prior['days'][-1],{'date':'2024-12-31','seconds':60})
+            self.assertEqual(current['days'][0],{'date':'2025-01-01','seconds':60});self.assertTrue(all(d['seconds'] is None for d in current['days'][1:]));self.assertEqual(current['years'],[2025,2024]);self.assertEqual(prior['years'],current['years'])
+            for bad in ('2026','0','abcd','202','２０２４',''):
+                with self.assertRaises(ValueError):calendar(bad)
+
+    def test_library_genres_use_visible_track_denominator_and_canonical_memberships(self):
+        self.add('a','A','one',10,genres=['Rock','Pop']);self.add('b','B','two',20,genres=['rock']);self.add('c','C','three',30);self.add('d','D','four',40,available=0,genres=['Hidden'])
+        result=self.home.read(rankings=False,libraryGenres=True)
+        self.assertEqual(set(result),{'libraryGenres'});self.assertEqual(result['libraryGenres']['total'],3)
+        self.assertEqual(result['libraryGenres']['items'],[{'id':'rock','name':'Rock','count':2},{'id':'pop','name':'Pop','count':1}])
+        with self.lib.database.connect() as c:c.execute("UPDATE library SET enabled=0 WHERE id='root'")
+        self.assertEqual(self.home.read(rankings=False,libraryGenres=True)['libraryGenres'],{'total':0,'items':[]})
