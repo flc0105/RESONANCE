@@ -72,11 +72,13 @@ function play(i){p.playTrack(props.items,i)}
   <div class="album-track-copy">
    <div class="album-track-title-line">
     <button type="button" class="album-track-title" :disabled="t.available===0" :title="t.title" @click="play(i)">{{t.title}}</button>
-    <button v-if="t.available!==0&&t.related_count>0" type="button" class="icon-btn track-related" :title="'其他同名曲目 · '+t.related_count" :aria-label="'查看 '+t.title+' 的其他版本（'+t.related_count+'）'" :aria-expanded="menu?.kind==='related'&&menu?.i===i" @click="openMenu($event,t,i,'related')"><BookOpen class="ic"/></button>
    </div>
    <small v-if="trackArtistDiffers(t)||t.available===0" class="album-track-subtitle"><ArtistCredit v-if="trackArtistDiffers(t)" :track="t"/><span v-if="t.available===0">离线</span></small>
   </div>
-  <span class="album-track-duration">{{time(t.duration)}}</span>
+  <div class="album-track-meta">
+   <button v-if="t.available!==0&&t.related_count>0" type="button" class="icon-btn track-related" :title="'其他同名曲目 · '+t.related_count" :aria-label="'查看 '+t.title+' 的其他版本（'+t.related_count+'）'" :aria-expanded="menu?.kind==='related'&&menu?.i===i" @click="openMenu($event,t,i,'related')"><BookOpen class="ic" :stroke-width="1.6"/></button>
+   <span class="album-track-duration">{{time(t.duration)}}</span>
+  </div>
   <div class="album-track-actions"><TrackCollectionActions :track="t" compact only="favorite"/><button type="button" class="icon-btn track-more" aria-label="更多操作" title="更多操作" :aria-expanded="menu?.kind==='actions'&&menu?.i===i" @click="openMenu($event,t,i)"><Ellipsis class="ic"/></button></div>
  </div>
  <p v-if="!items.length" class="empty-state">暂无曲目</p>

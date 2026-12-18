@@ -44,14 +44,7 @@ export function genreSegments(rows){
     const length=100*row.seconds/total,span=turn*length/100
     const gap=entries.length===1?0:Math.min(turn*.008,span*.15)
     const path=ringPath(start+gap/2,start+span-gap/2)
-    const midAngle=start+span/2
     start+=span
-    return {...row,length,path,midAngle}
+    return {...row,length,path}
   })
-}
-
-export function genreSegmentOffset(row,distance=2){
-  const angle=Number(row?.midAngle)
-  if(!Number.isFinite(angle)||Number(row?.length)>=99.999)return ''
-  return `translate(${(Math.cos(angle)*distance).toFixed(2)} ${(Math.sin(angle)*distance).toFixed(2)})`
 }

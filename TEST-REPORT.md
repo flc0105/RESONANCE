@@ -1,3 +1,39 @@
+## 0.2.0 — Development patch 431: Restore the original Genre legend hover
+
+- Restored the legend CSS and reduced-motion rule byte-for-byte from v428 (identical in v427). The active sector rule is unchanged from v430. The script, template, geometry, tooltip, routing and track styles are unchanged.
+- Three relevant regressions passed; focused Home/Genre and Track Display suite: 26 passed, 1 failed, the same missing-v426-baseline geometry assertion recorded in v430. No new focused failures. Real-browser visual testing was not performed.
+
+## 0.2.0 — Development patch 430: Simplify Genre hover styling
+
+- Compared with v429, only Genre component styles change: brightness-only active sector, no saturation, outline, shadow or active legend background; active legend text color remains. The script and template, ring geometry, shared Tooltip, link navigation, track list/table and BookOpen are unchanged.
+- All source files were reconstructed for testing from v423 plus attached v424, v425, v427, v428 and v429 patches. The v426 ZIP is not attached, so the older `genre-ring.js` in this test baseline still exposes `midAngle`. Both before and after v430, the same existing geometry assertion fails. Focused suite: 26 passed, 1 failed (same pre-existing assertion). Full frontend Node suite with a writable TMPDIR: 651 total, 648 passed, 2 skipped, 1 failed (same assertion). These tests do not establish a complete v429 baseline or browser appearance. Production build was attempted but blocked by missing Vite. No real-browser visual verification.
+
+## 0.2.0 — Development patch 429: Fix Genre tooltip cursor and strengthen single-sector hover
+
+- Focused Home/Genre regression coverage verifies the actual `UiTooltip` anchor receives `cursor: default` through the explicit `anchorCursor` prop, not a class on the multi-root component; the active sector gets stronger brightness/saturation and an accent outline, the active legend gets a subtle background, and inactive sectors receive no opacity or transform changes.
+- The v428 List-mode BookOpen placement and 1.6 stroke-width remain unchanged; Table mode remains unchanged. Focused Home/Genre + Track Display tests: 27/27 passed. Full frontend Node suite: 651 total, 649 passed, 2 skipped, 0 failed. `node --check` passed for both modified test modules and extracted Vue `<script setup>` blocks; template tag nesting and Genre CSS brace/no-movement checks passed. `npm run build` was attempted but cannot run because Vite is absent (`vite: not found`); browser visual verification is therefore unavailable.
+
+## 0.2.0 — Development patch 428: Restrict genre hover to one sector and restore normal cursor
+
+- Focused Home/genre + Track Display tests: 27/27 passed. Added behavior-level coverage that moving between legend/ring indices activates exactly one segment at a time, clears selection outside indexed targets, keeps legend navigation, removes inactive-sector opacity changes, and applies the normal cursor to the Genre tooltip anchor.
+- Album List BookOpen now declares the same 1.6 stroke width as the Table icon; Table template and Table styling remain unchanged. Existing list placement and shared dimensions are preserved.
+- Full frontend Node suite: 651 total, 649 passed, 2 skipped, 0 failed. Focused Home/genre + Track Display tests: 27/27 passed.
+- `node --check` passed for both modified test modules and extracted Vue `<script setup>` blocks in GenreRank.vue and TrackTable.vue. Static Vue template tag-balance checks passed for both modified SFCs; shared `ui.css` brace balance passed (327 pairs). The Table branch of TrackTable.vue was compared against v427 and is unchanged; only the List-mode BookOpen receives an explicit 1.6 stroke-width.
+- Production build attempted from `frontend/` but blocked because Vite is not installed (`vite: not found`). Real-browser hover and visual verification remain unavailable in this environment. No backend, API, database, metadata schema or dependency changes.
+
+## 0.2.0 — Development patch 427: Restore genre donut layout and align BookOpen weight
+
+- Full frontend Node suite: 650 total, 648 passed, 2 skipped, 0 failed. Focused Home/genre + Track Display + shared Tooltip regression tests: 56/56 passed.
+- Regression coverage verifies the Genre tooltip anchor remains a full-width flex item inside the donut panel, the chart/legend keep their layout, ring and legend share hover state, legend RouterLink navigation remains intact, and sector geometry stays stationary. Album List BookOpen uses the same 15×15 SVG and 1.6 stroke width as the Table icon; TrackTable.vue and the Table icon rule are unchanged.
+- `node --check` passed for modified test modules and genre geometry module; extracted Vue `<script setup>` blocks passed syntax checks; GenreRank/UiTooltip template tag balance and shared CSS brace balance passed (327 pairs).
+- Production build attempted but blocked because frontend dependencies are not installed (`vite: not found`). Vue SFC compilation and real-browser app rendering/pointer verification remain unavailable. No backend, API, database, metadata schema or dependency changes.
+
+## 0.2.0 — Development patch 426: Album list related-version icon and restrained genre hover
+
+- Full frontend Node suite: 650 total, 648 passed, 2 skipped, 0 failed. Focused Home/genre and track-display tests: 26/26 passed, covering stationary genre geometry, shared ring/legend selection, tooltip gating/content, legend navigation preservation, list-only BookOpen placement/size and unchanged table-mode action placement.
+- `node --check` passed for the genre geometry module and both changed frontend test modules. Node syntax checks passed for `<script setup>` blocks in `GenreRank.vue`, `UiTooltip.vue` and `TrackTable.vue`; template tag-balance checks passed for `GenreRank.vue` and `UiTooltip.vue`; shared `ui.css` brace balance passed.
+- Production build attempted but blocked because frontend dependencies are not installed (`vite: not found`). Vue SFC compilation and real-browser pointer/visual verification were not available. No backend, API, database, metadata schema or dependency changes.
+
 ## 0.2.0 — Development patch 425: Album list spacing and genre hover
 
 - Full frontend Node suite: 649 total, 647 passed, 2 skipped, 0 failed. Focused Home/genre and track-display tests: 25/25 passed, covering ring segment midpoint/offset geometry, shared tooltip wiring, displayed genre name and playback duration, responsive album-list spacing, and centered number/play-icon placement.
