@@ -1,13 +1,21 @@
 <script setup>
 import {ref,useId,nextTick,onBeforeUnmount} from 'vue'
-const props=defineProps({label:{type:String,default:'Details'}})
-const id=useId(),anchor=ref(null),popup=ref(null),open=ref(false),position=ref({}),target=ref('body')
+const props=defineProps({label:{type:String,default:'Details'},followPointer:Boolean})
+const emit=defineEmits(['dismiss'])
+const id=useId(),anchor=ref(null),popup=ref(null),open=ref(false),position=ref({}),target=ref('body'),pointer=ref(null)
 let timer=null,pinned=false
 function cancel(){clearTimeout(timer);timer=null}
 function place(){
   const r=anchor.value?.getBoundingClientRect();if(!r)return
-  const w=document.documentElement.clientWidth,h=window.innerHeight,width=Math.min(270,w-16)
-  const height=popup.value?.offsetHeight||100,right=w-r.right-12,left=r.left-12
+  const w=document.documentElement.clientWidth,h=window.innerHeight
+  if(props.followPointer&&pointer.value){
+    const width=Math.min(190,Math.max(0,w-16)),height=popup.value?.offsetHeight||72
+    const left=Math.max(8,Math.min(pointer.value.x+14,w-width-8))
+    const top=pointer.value.y+height+14<=h-8?pointer.value.y+14:Math.max(8,pointer.value.y-height-12)
+    position.value={left:left+'px',top:top+'px',width:width+'px',maxHeight:Math.max(48,h-16)+'px'}
+    return
+  }
+  const width=Math.min(270,w-16),height=popup.value?.offsetHeight||100,right=w-r.right-12,left=r.left-12
   if(right>=width||left>=width){position.value={left:(right>=width?r.right+8:r.left-width-8)+'px',top:Math.max(8,Math.min(r.top,h-height-8))+'px',width:width+'px'}}
   else {const up=r.top>h-r.bottom;position.value={left:Math.max(8,Math.min(r.left,w-width-8))+'px',width:width+'px',maxHeight:Math.max(48,Math.min(180,up?r.top-14:h-r.bottom-14))+'px',...(up?{bottom:h-r.top+6+'px'}:{top:r.bottom+6+'px'})}}
 }
@@ -16,16 +24,17 @@ function key(e){if(e.key==='Escape'&&open.value){e.stopPropagation();dismiss()}}
 function listen(on){const fn=on?'addEventListener':'removeEventListener';document[fn]('pointerdown',outside,true);document[fn]('keydown',key,true);window[fn]('resize',place);window[fn]('scroll',scrolled,true)}
 function scrolled(e){if(!popup.value?.contains(e.target))place()}
 async function show(){cancel();if(open.value)return;target.value=anchor.value?.closest('dialog[open]')||'body';place();open.value=true;listen(true);await nextTick();if(open.value)place()}
-function dismiss(){cancel();pinned=false;if(!open.value)return;open.value=false;listen(false)}
+function dismiss(){cancel();pinned=false;pointer.value=null;if(!open.value)return;open.value=false;listen(false);emit('dismiss')}
 function leave(){cancel();if(!pinned)timer=setTimeout(()=>{if(!anchor.value?.matches(':focus-visible')&&!popup.value?.contains(document.activeElement))dismiss()},180)}
-function enter(e){if(e.pointerType==='mouse')show()}
+function move(e){if(!props.followPointer)return;pointer.value={x:e.clientX,y:e.clientY};if(open.value)place()}
+function enter(e){if(e.pointerType==='mouse'){move(e);show()}}
 function focused(e){if(e.target.matches(':focus-visible'))show()}
 function blur(e){if(!popup.value?.contains(e.relatedTarget)&&!anchor.value?.contains(e.relatedTarget))leave()}
-function tap(e){if(e.pointerType!=='mouse'){if(pinned)dismiss();else{pinned=true;show()}}}
+function tap(e){if(e.pointerType!=='mouse'){move(e);if(pinned)dismiss();else{pinned=true;show()}}}
 onBeforeUnmount(dismiss)
 </script>
 <template>
-  <div ref="anchor" class="ui-tooltip-anchor" tabindex="0" :aria-label="props.label" :aria-describedby="open?id:undefined" @pointerenter="enter" @pointerleave="leave" @focusin="focused" @focusout="blur" @pointerup="tap"><slot/></div>
+  <div ref="anchor" class="ui-tooltip-anchor" tabindex="0" :aria-label="props.label" :aria-describedby="open?id:undefined" @pointerenter="enter" @pointermove="move" @pointerleave="leave" @focusin="focused" @focusout="blur" @pointerup="tap"><slot/></div>
   <Teleport :to="target"><div v-if="open" :id="id" ref="popup" role="tooltip" class="ui-tooltip-content" :style="position" @pointerenter="cancel" @pointerleave="leave" @focusout="blur"><slot name="content"/></div></Teleport>
 </template>
 <style scoped>

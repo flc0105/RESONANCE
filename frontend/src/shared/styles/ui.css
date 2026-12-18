@@ -134,7 +134,7 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 .album-track-row.playing-row{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .album-track-play{position:relative;display:grid;place-items:center;width:36px;height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer}
 .album-track-play:disabled{cursor:default;opacity:.55}
-.album-track-play-icon{display:none;width:17px;height:17px}
+.album-track-play-icon{display:none;width:17px;height:17px}.album-track-number,.album-track-play-icon{grid-area:1 / 1}
 .album-track-play:hover .album-track-number,.album-track-play:focus-visible .album-track-number,.album-track-row.playing-row .album-track-number{opacity:0}
 .album-track-play:hover .album-track-play-icon,.album-track-play:focus-visible .album-track-play-icon,.album-track-row.playing-row .album-track-play-icon{display:block}
 .album-track-play:focus-visible,.album-track-title:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -145,16 +145,16 @@ html[data-theme="light"]{--media-glass-bg:rgba(255,255,255,.42);--media-glass-bo
 .album-track-title-line .track-related{flex:none;width:23px;height:25px;padding:3px;opacity:.75}
 .album-track-subtitle{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;color:var(--muted);font-size:11px;white-space:nowrap;text-overflow:ellipsis}
 .album-track-duration{color:var(--muted);font-size:12px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.album-track-actions{display:flex;align-items:center;justify-content:flex-end;gap:2px;white-space:nowrap}
+.album-track-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-left:2px;white-space:nowrap}
 .album-track-actions .track-collection-actions{gap:0}
 .album-track-actions .icon-btn{width:26px;height:28px;padding:4px;flex:0 0 26px}
 @media(max-width:740px){
  .track-display-popup .track-display-modes button{min-height:40px}
- .album-track-row{grid-template-columns:34px minmax(0,1fr) 43px auto;gap:6px;padding:4px 2px;min-height:46px}
+ .album-track-row{grid-template-columns:34px minmax(0,1fr) 43px auto;gap:6px;padding:4px 2px;min-height:46px}.album-track-actions{gap:4px;margin-left:1px}
  .album-track-play{width:30px}
  .album-track-actions .icon-btn{width:24px;flex-basis:24px}
 }
-@media(max-width:380px){.album-track-row{grid-template-columns:28px minmax(0,1fr) 38px auto;gap:4px}.album-track-play{width:26px}.album-track-actions{gap:0}.album-track-actions .icon-btn{width:22px;flex-basis:22px}}
+@media(max-width:380px){.album-track-row{grid-template-columns:28px minmax(0,1fr) 38px auto;gap:4px}.album-track-play{width:26px}.album-track-actions{gap:3px;margin-left:1px}.album-track-actions .icon-btn{width:22px;flex-basis:22px}}
 
 /* Album detail uses the same anchored action and filter controls as the library. */
 .album-track-toolbar{align-items:center;margin-bottom:12px}

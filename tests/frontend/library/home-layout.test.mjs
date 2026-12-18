@@ -61,6 +61,49 @@ test('genre ring preserves full circles, shares, remainder and empty states',asy
  for(const row of rows){assert.ok(!/NaN|Infinity/.test(row.path));assert.ok(row.path.endsWith('Z'));assert.equal((row.path.match(/A /g)||[]).length,6)}
 })
 
+test('genre ring exposes stable segment midpoints and a subtle radial hover offset',async()=>{
+ const {genreSegments,genreSegmentOffset}=await import('../../../frontend/src/features/home/genre-ring.js')
+ const [first,second]=genreSegments([{id:'a',seconds:25,total_seconds:100},{id:'b',seconds:25}])
+ assert.ok(Math.abs(first.midAngle+Math.PI/4)<1e-9)
+ assert.ok(Math.abs(second.midAngle-Math.PI/4)<1e-9)
+ assert.equal(genreSegmentOffset({midAngle:0,length:25}),'translate(2.00 0.00)')
+ assert.equal(genreSegmentOffset({midAngle:Math.PI/2,length:25}),'translate(0.00 2.00)')
+ assert.equal(genreSegmentOffset({midAngle:0,length:100}),'')
+ assert.equal(genreSegmentOffset({midAngle:NaN,length:10}),'')
+})
+
+test('home genre donut reuses the shared pointer tooltip and displays the hovered genre duration',async()=>{
+ const genre=await readFeatureSource('features/home/GenreRank.vue')
+ const tooltip=await readFeatureSource('shared/ui/UiTooltip.vue')
+ assert.match(genre,/<UiTooltip[^>]*follow-pointer/)
+ assert.match(genre,/activeGenre\?\.name/)
+ assert.match(genre,/duration\(activeGenre\.seconds\)/)
+ assert.match(genre,/<span>播放时长<\/span>/)
+ assert.match(genre,/@pointermove="selectSegment"/)
+ assert.match(genre,/@dismiss="activeIndex=null"/)
+ assert.match(genre,/genreSegmentOffset\(row\)/)
+ assert.match(tooltip,/followPointer:Boolean/)
+ assert.match(tooltip,/@pointermove="move"/)
+ assert.match(tooltip,/emit\('dismiss'\)/)
+ assert.match(tooltip,/pointer\.value=null/)
+})
+
+test('album list spacing separates duration, favorite and More actions without changing the responsive row grid',async()=>{
+ const css=await readFeatureSource('shared/styles/ui.css')
+ assert.match(css,/\.album-track-actions\{[^}]*gap:5px;margin-left:2px/)
+ assert.match(css,/\.album-track-actions\{gap:4px;margin-left:1px\}/)
+ assert.match(css,/\.album-track-actions\{gap:3px;margin-left:1px\}/)
+ assert.match(css,/grid-template-columns:28px minmax\(0,1fr\) 38px auto/)
+})
+
+test('album track number and hover play icon share the same centered grid cell',async()=>{
+ const css=await readFeatureSource('shared/styles/ui.css')
+ const table=await readFeatureSource('features/library/components/TrackTable.vue')
+ assert.match(css,/\.album-track-number,\.album-track-play-icon\{grid-area:1 \/ 1\}/)
+ assert.match(table,/<span class=\"album-track-number\">/)
+ assert.match(table,/<component :is=\"p\.current\?\.id===t\.id&&p\.playing\?Pause:Play\" class=\"ic album-track-play-icon\"\/>/)
+})
+
 test('all six genre sectors use adaptive rounded corners within their angular bounds',async()=>{
  const {genreSegments}=await import('../../../frontend/src/features/home/genre-ring.js')
  const rows=[46.8,23.7,19.6,4.9,4.7,.3].map((seconds,i)=>({id:i,seconds,total_seconds:100}))

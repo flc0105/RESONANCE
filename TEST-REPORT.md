@@ -1,3 +1,9 @@
+## 0.2.0 — Development patch 425: Album list spacing and genre hover
+
+- Full frontend Node suite: 649 total, 647 passed, 2 skipped, 0 failed. Focused Home/genre and track-display tests: 25/25 passed, covering ring segment midpoint/offset geometry, shared tooltip wiring, displayed genre name and playback duration, responsive album-list spacing, and centered number/play-icon placement.
+- Changed JavaScript and test syntax checks passed; both modified Vue `<script setup>` blocks pass Node syntax checks, and their template tag nesting checks passed. The shared stylesheet passes brace-balance checks. Existing tooltip consumers retain the default anchored mode; cursor-following behavior is opt-in.
+- Production build attempted but blocked because frontend dependencies are not installed (`vite: not found`). Vue SFC compilation and real-browser pointer/visual verification were not available. No backend, API, database, metadata schema or dependency changes.
+
 ## 0.2.0 — Development patch 424: Track display settings
 
 - Full frontend Node suite: 645 total, 643 passed, 2 skipped, 0 failed. Added coverage for separate album/ordinary column preferences, shared reactive state, album-only table/list switching, fixed list layout, the four existing optional columns, and all TrackTable page entry points.
