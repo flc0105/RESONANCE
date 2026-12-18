@@ -1,3 +1,9 @@
+## 0.2.0 — Development patch 407: Navigation personalization
+
+- Focused frontend: 54 passed. Full frontend Node suite: 591 passed, 2 skipped. Tests cover default order, all optional entries hidden, required route protection, group reorder, plugin disappearance and return, storage failures, normalization, reset, and mobile More route identity versus restoration visibility. Existing Browse and Spectrogram tests remain unchanged.
+- Real Vue dialog template and setup with actual shared dialog, checkbox, button and project CSS, mocked surrounding shell, icons and storage: Chromium at 1440/390/320 px. Verified required checkbox, cancel, reorder, save/readback, reset, Escape and failure feedback; scrollable content and footer remain within the viewport, no horizontal overflow. Not a full application mount.
+- Production build attempted; Vite not installed. Mac/Safari, real deployment and live playback not tested. No backend, database, routing table, playback engine or dependency changes. Independent ZIP overlay verified; designated apply_rch_patch.py unavailable.
+
 ## 0.2.0 — Development patch 406: Browse release year and audio facts
 
 - Related backend suites: 49 passed, 1 skipped, 44 subtests passed (Browse, library dates, random tracks, discovery, source/artwork, library domains, global search, genres and Spectrogram). Tests cover adopted album date over tag year, album-wide tag fallback, no directory fallback, mixed track specs, arbitrary source labels, missing facts, disabled/unavailable tracks, live edits, unchanged database dump, album/track membership, pagination and random exclusions. HTTP fixture skipped because Flask is unavailable. Full backend attempt timed out before completion; no full-suite pass claimed.

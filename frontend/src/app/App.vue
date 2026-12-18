@@ -3,6 +3,7 @@ import {artistCreditLookupKey,createArtistCreditLookup} from '../features/librar
 import {ref,watch,computed,onUnmounted,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {navigationGroups,mobileNavigation} from './nav'
+import {navigationPreferencesKey,NAVIGATION_STORAGE_KEY,readNavigationPreferences,saveNavigationPreferences,normalizeNavigationPreferences,visibleNavigationGroups} from './navigation-preferences.js'
 import {browserStorage,readPanel,savePanel,readHomePanel,saveHomePanel} from './session/session-state'
 import {usePlayer} from '../features/playback/player'
 import {useLibrary} from '../features/library/library'
@@ -60,11 +61,21 @@ onUnmounted(()=>artistCreditLookup.invalidate())
 
 const lyrics=useSidebarLyrics({p,workspace,ready,auth,mustChange,wide,rightVisible,rightbarDesktop,sidebarView,lyricSession})
 const groups=computed(()=>navigationGroups(extensions.pages()))
+const preferences=ref(readNavigationPreferences(storage))
+const visibleGroups=computed(()=>visibleNavigationGroups(groups.value,preferences.value,offline))
+function saveNavigation(value){
+  const next=normalizeNavigationPreferences(value)
+  if(!saveNavigationPreferences(storage,next))return false
+  preferences.value=next;return true
+}
+provide(navigationPreferencesKey,{groups,visibleGroups,preferences,save:saveNavigation})
+function syncNavigation(event){if(event.storageArea===storage&&(event.key===NAVIGATION_STORAGE_KEY||event.key===null))preferences.value=readNavigationPreferences(storage)}
+if(!offline){window.addEventListener('storage',syncNavigation);onUnmounted(()=>window.removeEventListener('storage',syncNavigation))}
 const navigationHistory=createNavigationHistory(router,{bounded:offline})
 onUnmounted(navigationHistory.dispose)
-const more=createMoreNavigation({storage,offline,router,getRoute:()=>r,getGroups:()=>groups.value,mobile,getPane:()=>main.value})
+const more=createMoreNavigation({storage,offline,router,getRoute:()=>r,getGroups:()=>groups.value,getVisibleGroups:()=>visibleGroups.value,mobile,getPane:()=>main.value})
 watch(()=>r.fullPath,more.routeChanged,{flush:'sync'})
 onUnmounted(more.dispose)
 searchControls.bindRoute()
 </script>
-<template><LoginShell v-if="!ready||!auth||mustChange" :session="session"/><div v-else class="app live-app" :class="{'wide-view':wide,'rightbar-hidden':wide||!rightVisible,'playback-view-active':playbackView,'folders-view-active':r.path==='/folders',[extensions.pages().find(page=>page.path===r.path)?.shellClass||'extension-shell-default']:true}"><ShellNavigation :groups="groups" :l="l" :offline="offline" :home-path="homePath"/><ShellHeader :offline="offline" :home-path="homePath" :page-title="pageTitle" :l="l" :can-toggle-right="canToggleRight" :is-home="isHome" :right-visible="rightVisible" :switch-mode="switchMode" :search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"/><main class="main" ref="main"><RouterView/></main><PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"/><PlayerBar/><MobileNavigation :mobile="mobile" :more="more"/><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.dismissError();l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>
+<template><LoginShell v-if="!ready||!auth||mustChange" :session="session"/><div v-else class="app live-app" :class="{'wide-view':wide,'rightbar-hidden':wide||!rightVisible,'playback-view-active':playbackView,'folders-view-active':r.path==='/folders',[extensions.pages().find(page=>page.path===r.path)?.shellClass||'extension-shell-default']:true}"><ShellNavigation :groups="visibleGroups" :l="l" :offline="offline" :home-path="homePath"/><ShellHeader :offline="offline" :home-path="homePath" :page-title="pageTitle" :l="l" :can-toggle-right="canToggleRight" :is-home="isHome" :right-visible="rightVisible" :switch-mode="switchMode" :search-controls="searchControls" :navigation-history="navigationHistory" @toggle-right="toggleRight"/><main class="main" ref="main"><RouterView/></main><PlaybackSidebar v-if="!wide&&rightVisible&&rightbarDesktop" :p="p" :pane="pane" :lyrics="lyrics"/><PlayerBar/><MobileNavigation :mobile="mobile" :more="more"/><UiToast :message="l.error||playbackToast||l.notice" :error="!!(l.error||p.error)" :action="l.error||p.error?null:l.noticeAction" @dismiss="l.error='';p.dismissError();l.dismissNotice()"/><AddToPlaylistDialog v-if="!offline"/><DownloadDialog v-if="DownloadDialog"/><ExtensionHost v-if="!offline"/></div></template>

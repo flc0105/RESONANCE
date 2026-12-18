@@ -8,7 +8,7 @@ export function isMoreRoute(path,groups,mobile){
   const paths=groups.flatMap(group=>group.items.map(([key])=>key))
   return paths.includes(path)||detailParents.some(parent=>paths.includes(parent)&&path.startsWith(parent+'/')&&path.slice(parent.length+1).length>0&&!path.slice(parent.length+1).includes('/'))
 }
-export function createMoreNavigation({storage,offline,router,getRoute,getGroups,mobile,getPane,
+export function createMoreNavigation({storage,offline,router,getRoute,getGroups,getVisibleGroups,mobile,getPane,
   isMobile=()=>matchMedia('(max-width:740px)').matches,eventTarget=window,schedule=setTimeout,unschedule=clearTimeout}){
   const key='resonance.mobileMore.v1'+(offline?'.offline':'')
   let saved={path:MENU,top:0,menuTop:0},pending=null,restoring=null
@@ -17,7 +17,7 @@ export function createMoreNavigation({storage,offline,router,getRoute,getGroups,
     if(typeof data?.path==='string'&&data.path.startsWith('/')&&!data.path.startsWith('//')&&!data.path.includes('\\'))saved={path:data.path,top:position(data.top),menuTop:position(data.menuTop)}
   }catch{}
   function valid(path){
-    try{return isMoreRoute(router.resolve(path).path,getGroups(),mobile)}catch{return false}
+    try{return isMoreRoute(router.resolve(path).path,getVisibleGroups(),mobile)}catch{return false}
   }
   function active(){return isMoreRoute(getRoute().path,getGroups(),mobile)}
   function target(){return active()||!valid(saved.path)?MENU:saved.path}

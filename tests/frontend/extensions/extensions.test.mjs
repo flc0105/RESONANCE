@@ -294,7 +294,8 @@ test('desktop and mobile navigation use the same declared context-free page cont
   const items=navigationGroups(registeredPages(['demo'])).at(-1)
   assert.equal(items.label,'EXTENSIONS');assert.deepEqual(items.items,[['/extensions/demo/library','Demo · 目录库','Puzzle']])
   assert.equal(navigationGroups([]).some(g=>g.label==='EXTENSIONS'),false)
-  for(const file of ['app/App.vue','app/MenuView.vue'])assert.match(await readFile(new URL('../../../frontend/src/'+file,import.meta.url),'utf8'),/computed\(\(\)=>navigationGroups\(extensions.pages\(\)\)\)/)
+  assert.match(await readFile(new URL('../../../frontend/src/app/App.vue',import.meta.url),'utf8'),/computed\(\(\)=>navigationGroups\(extensions.pages\(\)\)\)/)
+  assert.match(await readFile(new URL('../../../frontend/src/app/MenuView.vue',import.meta.url),'utf8'),/visibleGroups:groups\}=inject\(navigationPreferencesKey\)/)
 })
 
 const extensionItems=(demoEnabled=true,integrityEnabled=true)=>[
