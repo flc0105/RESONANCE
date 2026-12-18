@@ -45,7 +45,7 @@ onBeforeUnmount(()=>{observer?.disconnect();window.removeEventListener('scroll',
       <div ref="scroller" class="calendar-scroll" tabindex="0" aria-label="聆听日历，按周横向滚动" @scroll="onScroll">
         <div class="calendar-inner">
           <div class="calendar-months"><span v-for="month in months" :key="month.column" :style="{gridColumn:month.column}">{{month.label}}</span></div>
-          <div class="calendar-grid"><template v-for="(week,i) in weeks" :key="i"><template v-for="(day,j) in week.days" :key="j"><button v-if="day" type="button" class="calendar-day" :class="'level-'+listeningLevel(day.seconds)" :aria-label="listeningDayLabel(day)" :aria-pressed="selected===day.date" @pointerenter="showTooltip($event,day)" @pointerleave="hideTooltip" @focus="showTooltip($event,day)" @blur="hideTooltip" @click="selected=day.date"/><span v-else class="calendar-blank" aria-hidden="true"/></template></template></div>
+          <div class="calendar-grid"><template v-for="(week,i) in weeks" :key="i"><template v-for="(day,j) in week.days" :key="j"><button v-if="day && day.seconds!==null" type="button" class="calendar-day" :class="'level-'+listeningLevel(day.seconds)" :aria-label="listeningDayLabel(day)" :aria-pressed="selected===day.date" @pointerenter="showTooltip($event,day)" @pointerleave="hideTooltip" @focus="showTooltip($event,day)" @blur="hideTooltip" @click="selected=day.date"/><span v-else-if="day" class="calendar-future" aria-hidden="true"/><span v-else class="calendar-blank" aria-hidden="true"/></template></template></div>
         </div>
       </div>
       <div v-if="!weeks.length" class="calendar-status empty-state">{{busy?'正在加载…':'暂无聆听记录'}}</div>
@@ -79,8 +79,9 @@ onBeforeUnmount(()=>{observer?.disconnect();window.removeEventListener('scroll',
 .calendar-months{display:grid;grid-template-columns:repeat(var(--columns),var(--cell));gap:var(--gap);height:21px;align-items:start;font-size:11px;color:var(--muted);white-space:nowrap}
 .calendar-months span{width:max-content;overflow:visible;line-height:16px;pointer-events:none}
 .calendar-grid{display:grid;grid-template-columns:repeat(var(--columns),var(--cell));grid-template-rows:repeat(7,var(--cell));gap:var(--gap);grid-auto-flow:column;width:max-content}
-.calendar-day,.calendar-blank,.calendar-swatch{width:var(--cell);height:var(--cell);border-radius:var(--gap);padding:0;display:block;min-width:0;min-height:0;box-sizing:border-box}
+.calendar-day,.calendar-future,.calendar-blank,.calendar-swatch{width:var(--cell);height:var(--cell);border-radius:var(--gap);padding:0;display:block;min-width:0;min-height:0;box-sizing:border-box}
 .calendar-day{border:1px solid color-mix(in srgb,var(--text) 5%,transparent);touch-action:manipulation;cursor:pointer}
+.calendar-future{border:1px solid color-mix(in srgb,var(--muted) 30%,transparent);background:transparent}
 .level-0{background:var(--l0)}.level-1{background:var(--l1)}.level-2{background:var(--l2)}.level-3{background:var(--l3)}.level-4{background:var(--l4)}
 .calendar-day:hover,.calendar-day:focus-visible,.calendar-day[aria-pressed=true]{outline:1px solid var(--text);outline-offset:1px;z-index:1}
 .calendar-footer{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;margin:10px 2px 0 38px;min-height:19px}

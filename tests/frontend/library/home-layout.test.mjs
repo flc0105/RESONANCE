@@ -87,9 +87,37 @@ test('distribution preferences default to three cards and preserve visibility an
  assert.deepEqual(layout.distributionOrder,['libraryGenres','sources','audioSpecs']);assert.equal(layout.sources,false);assert.equal(layout.audioSpecs,true);assert.equal(layout.libraryGenres,true)
  const moved=moveDistribution(layout,'audioSpecs',-1);assert.deepEqual(moved.distributionOrder,['libraryGenres','audioSpecs','sources']);assert.deepEqual(normalizeHomeLayout(moved),moved)
 })
-test('natural leap year retains all weeks while future cells stay blank',()=>{
- const days=Array.from({length:366},(_,i)=>({date:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10),seconds:i<60?0:null}))
- const weeks=calendarWeeks(days);assert.equal(weeks.length,53);assert.equal(weeks.flatMap(w=>w.days).filter(Boolean).length,60);assert.ok(weeks.some(w=>w.month==='12月'));assert.equal(weeks.flatMap(w=>w.days).filter(Boolean).at(-1).date,'2024-02-29')
+test('natural year preserves future dates separately from out-of-range cells',()=>{
+ const makeDays=(year,count,elapsed)=>Array.from({length:count},(_,i)=>({date:new Date(Date.UTC(year,0,1+i)).toISOString().slice(0,10),seconds:i<elapsed?0:null}))
+ for(const [year,count,elapsed,columns] of [[2027,365,10,53],[2024,366,60,53],[2028,366,1,54],[2027,365,365,53]]){
+  const days=makeDays(year,count,elapsed),weeks=calendarWeeks(days),cells=weeks.flatMap(w=>w.days)
+  assert.equal(weeks.length,columns);assert.deepEqual(cells.filter(Boolean),days)
+  assert.equal(cells.filter(d=>d&&d.seconds!==null).length,elapsed)
+  assert.equal(cells.filter(d=>d&&d.seconds===null).length,count-elapsed)
+  assert.equal(cells.filter(d=>d===null).length,columns*7-count)
+  assert.ok(weeks.some(w=>w.month==='12月'))
+ }
+ const jan=calendarWeeks(makeDays(2027,365,10))
+ assert.equal(jan[0].days[4],null);assert.equal(jan[0].days[5].date,'2027-01-01')
+ assert.equal(jan[2].days[0].date,'2027-01-10');assert.equal(jan[2].days[0].seconds,0)
+ assert.equal(jan[2].days[1].date,'2027-01-11');assert.equal(jan[2].days[1].seconds,null)
+ assert.equal(jan.at(-1).days[5].date,'2027-12-31');assert.equal(jan.at(-1).days[6],null)
+ assert.deepEqual(calendarWeeks([]),[])
+})
+
+test('calendar future cells use a non-interactive outline and leave statistics and selection unchanged',async()=>{
+ const source=await readFeatureSource('features/home/ListeningCalendar.vue')
+ assert.match(source,/<button v-if="day && day.seconds!==null"[^>]*class="calendar-day"/)
+ assert.match(source,/<span v-else-if="day" class="calendar-future" aria-hidden="true"\/><span v-else class="calendar-blank" aria-hidden="true"\/>/)
+ assert.match(source,/\.calendar-day,\.calendar-future,\.calendar-blank,\.calendar-swatch\{width:var\(--cell\);height:var\(--cell\)/)
+ assert.match(source,/\.calendar-future\{border:1px solid color-mix\(in srgb,var\(--muted\) 30%,transparent\);background:transparent\}/)
+ const days=[{date:'2027-01-01',seconds:3600},{date:'2027-01-02',seconds:0},{date:'2027-01-03',seconds:null}]
+ const computed=fn=>({get value(){return fn()}}),ref=value=>({value}),noop=()=>{}
+ const create=new Function('computed','ref','watch','nextTick','onMounted','onBeforeUnmount','defineProps','defineEmits','calendarWeeks','listeningLevel','listeningDayLabel',featureScript(source)+'\nreturn {total,activeDays,selected,selectedDay,months}')
+ const vm=create(computed,ref,noop,noop,noop,noop,()=>({days,years:[2027],rangeKey:'2027'}),noop,calendarWeeks,listeningLevel,listeningDayLabel)
+ assert.equal(vm.total.value,3600);assert.equal(vm.activeDays.value,1)
+ vm.selected.value='2027-01-02';assert.deepEqual(vm.selectedDay.value,days[1])
+ vm.selected.value='2027-01-03';assert.equal(vm.selectedDay.value,undefined)
 })
 
 
