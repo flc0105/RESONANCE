@@ -1,14 +1,14 @@
 // Mobile More is a navigation tab, not a second router or a cache of page data.
+import {mobileRouteOwner,navigationRoutePath} from '../mobile-navigation-preferences.js'
 const MENU='/menu'
-const detailParents=['/albums','/artists','/composers','/playlists']
 const position=value=>Number.isFinite(value)?Math.max(0,value):0
 export function isMoreRoute(path,groups,mobile){
   if(path===MENU)return true
-  if(mobile.some(([key])=>key===path))return false
+  if(mobileRouteOwner(path,mobile))return false
   const paths=groups.flatMap(group=>group.items.map(([key])=>key))
-  return paths.includes(path)||detailParents.some(parent=>paths.includes(parent)&&path.startsWith(parent+'/')&&path.slice(parent.length+1).length>0&&!path.slice(parent.length+1).includes('/'))
+  return paths.includes(path)||paths.includes(navigationRoutePath(path))
 }
-export function createMoreNavigation({storage,offline,router,getRoute,getGroups,getVisibleGroups,mobile,getPane,
+export function createMoreNavigation({storage,offline,router,getRoute,getGroups,getVisibleGroups,getMobile,getPane,
   isMobile=()=>matchMedia('(max-width:740px)').matches,eventTarget=window,schedule=setTimeout,unschedule=clearTimeout}){
   const key='resonance.mobileMore.v1'+(offline?'.offline':'')
   let saved={path:MENU,top:0,menuTop:0},pending=null,restoring=null
@@ -17,9 +17,9 @@ export function createMoreNavigation({storage,offline,router,getRoute,getGroups,
     if(typeof data?.path==='string'&&data.path.startsWith('/')&&!data.path.startsWith('//')&&!data.path.includes('\\'))saved={path:data.path,top:position(data.top),menuTop:position(data.menuTop)}
   }catch{}
   function valid(path){
-    try{return isMoreRoute(router.resolve(path).path,getVisibleGroups(),mobile)}catch{return false}
+    try{return isMoreRoute(router.resolve(path).path,getVisibleGroups(),getMobile())}catch{return false}
   }
-  function active(){return isMoreRoute(getRoute().path,getGroups(),mobile)}
+  function active(){return isMoreRoute(getRoute().path,getGroups(),getMobile())}
   function target(){return active()||!valid(saved.path)?MENU:saved.path}
   function href(){return router.resolve(target()).href}
   // Pages with independent scrolling explicitly mark their primary content pane.
@@ -42,7 +42,7 @@ export function createMoreNavigation({storage,offline,router,getRoute,getGroups,
     // Async pages may not have their final height until their first request resolves.
     function apply(){
       if(restoring!==job)return
-      if(!isMobile()||getRoute().fullPath!==path||getPane()!==main){cancelRestore();return}
+      if(!isMobile()||getRoute().fullPath!==path||getPane()!==main||!valid(path)){cancelRestore();return}
       const pane=scrollPane()
       const max=Math.max(0,pane.scrollHeight-pane.clientHeight)
       if(max>=top||++job.attempts>=64){pane.scrollTop=Math.min(max,top);cancelRestore();return}

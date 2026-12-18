@@ -56,7 +56,7 @@ class Library:
         self.albums = AlbumService(self.database,self.artists)
         self.tracks = TrackService(self.database,self.artists,self.settings,self.albums)
         self.artist_queries = ArtistService(self.database,self.artists,self.artist_artwork,self.albums,self.tracks)
-        self.home = Home(self.database,self.albums,self.tracks,self.artist_artwork)
+        self.home = Home(self.database,self.albums,self.tracks,self.artist_artwork,self.artists)
         self.discovery = LibraryDiscovery(self.database,self.settings,self.artists,self.albums,self.tracks,self.artist_artwork)
         self.maintenance = TrackMaintenance(self.database, self.settings, self.tracks, self.artists, self.lock, self.events)
         self.waveforms = Waveforms(self.data,self.tracks,self.settings)

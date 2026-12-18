@@ -3,6 +3,7 @@ import {artistCreditLookupKey,createArtistCreditLookup} from '../features/librar
 import {ref,watch,computed,onUnmounted,provide} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {navigationGroups,mobileNavigation} from './nav'
+import {mobileNavigationPreferencesKey,MOBILE_NAVIGATION_STORAGE_KEY,readMobileNavigation,saveMobileNavigation,normalizeMobileNavigation,resolveMobileNavigation} from './mobile-navigation-preferences.js'
 import {navigationPreferencesKey,NAVIGATION_STORAGE_KEY,readNavigationPreferences,saveNavigationPreferences,normalizeNavigationPreferences,visibleNavigationGroups} from './navigation-preferences.js'
 import {browserStorage,readPanel,savePanel,readHomePanel,saveHomePanel} from './session/session-state'
 import {usePlayer} from '../features/playback/player'
@@ -24,7 +25,7 @@ import {useSidebarPane,useSidebarLyrics} from './shell/sidebar-state.js'
 import {useShellSearch} from './shell/search-state.js'
 import {createMoreNavigation} from './shell/more-navigation.js'
 import {createNavigationHistory} from './navigation-history.js'
-const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,mobile=mobileNavigation()
+const workspace=getWorkspace(),offline=!workspace.online,homePath=workspace.homePath,baseMobile=mobileNavigation()
 const DownloadDialog=workspace.downloads?.Dialog
 const p=usePlayer(),l=useLibrary(),r=useRoute(),router=useRouter();p.init()
 const playbackToast=computed(()=>p.toast()||'')
@@ -71,9 +72,19 @@ function saveNavigation(value){
 provide(navigationPreferencesKey,{groups,visibleGroups,preferences,save:saveNavigation})
 function syncNavigation(event){if(event.storageArea===storage&&(event.key===NAVIGATION_STORAGE_KEY||event.key===null))preferences.value=readNavigationPreferences(storage)}
 if(!offline){window.addEventListener('storage',syncNavigation);onUnmounted(()=>window.removeEventListener('storage',syncNavigation))}
+const mobilePreferences=ref(readMobileNavigation(storage))
+const mobile=computed(()=>resolveMobileNavigation(baseMobile,groups.value,mobilePreferences.value,offline))
+function saveMobile(value){
+  const next=normalizeMobileNavigation(value)
+  if(!saveMobileNavigation(storage,next))return false
+  mobilePreferences.value=next;return true
+}
+provide(mobileNavigationPreferencesKey,{groups,baseMobile,preferences:mobilePreferences,save:saveMobile})
+function syncMobile(event){if(event.storageArea===storage&&(event.key===MOBILE_NAVIGATION_STORAGE_KEY||event.key===null))mobilePreferences.value=readMobileNavigation(storage)}
+if(!offline){window.addEventListener('storage',syncMobile);onUnmounted(()=>window.removeEventListener('storage',syncMobile))}
 const navigationHistory=createNavigationHistory(router,{bounded:offline})
 onUnmounted(navigationHistory.dispose)
-const more=createMoreNavigation({storage,offline,router,getRoute:()=>r,getGroups:()=>groups.value,getVisibleGroups:()=>visibleGroups.value,mobile,getPane:()=>main.value})
+const more=createMoreNavigation({storage,offline,router,getRoute:()=>r,getGroups:()=>groups.value,getVisibleGroups:()=>visibleGroups.value,getMobile:()=>mobile.value,getPane:()=>main.value})
 watch(()=>r.fullPath,more.routeChanged,{flush:'sync'})
 onUnmounted(more.dispose)
 searchControls.bindRoute()

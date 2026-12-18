@@ -60,8 +60,9 @@ def all_identities(c):
 def identity_map(c):
     return c.execute('SELECT name,id FROM artists')
 
-def count(c):
-    return c.execute(f'''SELECT count(DISTINCT m.artist_id) FROM primary_track_artists m
+def count(c, composer=False):
+    table = "track_composers" if composer else "primary_track_artists"
+    return c.execute(f'''SELECT count(DISTINCT m.artist_id) FROM {table} m
         JOIN tracks AS t ON {enabled_library("t")} AND t.id=m.track_id WHERE t.available=1''').fetchone()[0]
 
 def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identities=None):

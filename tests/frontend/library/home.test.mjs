@@ -2,26 +2,51 @@ import {readFeatureSource,featureScript} from '../fixtures/feature-page-fixture.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,visibleRanks,normalizeHomeLayout,readHomeLayout} from '../../../frontend/src/features/home/home-layout.js'
+import {byteSize} from '../../../frontend/src/shared/format/media.js'
 import {fetchLibraryPages} from '../../../frontend/src/features/library/library-position.js'
 const file=await readFeatureSource('features/home/HomeView.vue')
 const setup=featureScript(file)
 function fixture(){
-  const requests=[],played=[],watches=[],route={query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+  const requests=[],played=[],watches=[],cleanup=[],route={query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+  let time=Date.now(),timerId=0;const timers=new Map()
+  const clock=class extends Date{static now(){return time}}
+  const setTimer=(fn,ms)=>{const id=++timerId;timers.set(id,{fn,at:time+ms});return id},clearTimer=id=>timers.delete(id)
+  function advance(ms){time+=ms;for(const [id,t] of [...timers])if(t.at<=time){timers.delete(id);t.fn()}}
   const l={favorites:['one'],stats:{artists:2,albums:3,tracks:4}},p={current:null,playing:false,playTrack(items){if(this.current?.id===items[0]?.id)played.push('pause');else played.push(items)},toggle:()=>played.push('pause')}
-  const api=(path,method,data,signal)=>new Promise(resolve=>requests.push({path,signal,resolve}))
-  const args={fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:()=>{},useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
-  const vm=new Function(...Object.keys(args),setup+'\nreturn {stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime,carousel,recentItems,canPrev,canNext}')(...Object.values(args))
-  return {vm,requests,route,played,p,watches}
+  const api=(path,method,data,signal)=>new Promise((resolve,reject)=>requests.push({path,signal,resolve,reject}))
+  const args={ListeningCalendar:{},SourceDistribution:{},GenreRank:{},HOME_LAYOUT_KEY,HOME_STATS,HOME_SHELVES,HOME_ACTIVITY,HOME_RANKS,HOME_CHARTS,visibleRanks,normalizeHomeLayout,readHomeLayout,byteSize,browserStorage:()=>null,onMounted:()=>{},Clock:'Clock',HardDrive:'HardDrive',LibraryBig:'LibraryBig',Music2:'Music2',fetchLibraryPages,computed,ref,watch:(...args)=>watches.push(args),nextTick:fn=>Promise.resolve().then(fn),onBeforeUnmount:fn=>cleanup.push(fn),window:{removeEventListener(){}},Date:clock,setTimeout:setTimer,clearTimeout:clearTimer,useRoute:()=>route,useLibrary:()=>l,usePlayer:()=>p,api,query:o=>new URLSearchParams(o).toString(),quality:()=>'',Heart:'Heart',Users:'Users',Disc3:'Disc3',Music:'Music'}
+  const vm=new Function(...Object.keys(args),setup+'\nreturn {layout,visibleShelves,selectedActivity,showRankings,stats,load,section,period,activity,items,summary,chooseActivity,more,play,data,error,busy,ratio,duration,rankTarget,activityTime,carousel,recentItems,canPrev,canNext}')(...Object.values(args))
+  return {vm,requests,route,played,p,l,watches,advance,dispose:()=>cleanup.forEach(fn=>fn())}
 }
-test('home loads real sections, paginates and ignores late responses',async()=>{
-  const {vm,requests,route}=fixture()
+const flush=()=>new Promise(resolve=>setImmediate(resolve))
+async function settle(requests,start=0){for(let i=start;i<requests.length;i++){requests[i].resolve(resultFor(requests[i]));await flush()}return requests.length}
+const params=request=>new URLSearchParams(request.path.split('?')[1])
+const resultFor=request=>{
+  const q=params(request),result={}
+  for(const key of (q.get('shelves')||'').split(',').filter(Boolean))result[key]={items:[{id:key}],more:true}
+  if(q.get('summary')==='1')result.summary={seconds:({7:7,30:30,all:90})[q.get('period')],plays:1}
+  if(q.get('rankings')==='1')for(const key of (q.get('rank_keys')||'').split(',').filter(Boolean))result[key]={items:[{id:key+'-'+q.get('period'),seconds:1}]}
+  if(q.get('calendar')==='1')result.calendar=[]
+  if(q.get('sources')==='1')result.sources=[]
+  if(q.get('audioSpecs')==='1')result.audioSpecs=[]
+  if(q.get('composers')==='1')result.composers=12
+  return result
+}
+test('home keeps preview and 24-item detail paging separate and ignores stale detail responses',async()=>{
+  const {vm,requests,route,watches,dispose}=fixture()
   assert.deepEqual(vm.stats.value.map(s=>[s.path,s.value]),[['/favorites',1],['/artists',2],['/albums',3],['/tracks',4]])
-  const first=vm.load();vm.period.value='7';const second=vm.load();assert.equal(requests[0].signal.aborted,true);assert.match(requests[1].path,/period=7/)
-  requests[1].resolve({summary:{seconds:60,plays:1},added:{items:[{id:'a'}]}});await second
-  requests[0].resolve({summary:{seconds:1000}});await first;assert.equal(vm.summary.value.seconds,60)
-  route.query.section='added';const page=vm.load({reset:true});requests[2].resolve({added:{items:[{id:'a'}],more:true}});await page
-  const next=vm.load({append:true});assert.match(requests[3].path,/offset=1/);requests[3].resolve({added:{items:[{id:'b'}],more:false}});await next;assert.deepEqual(vm.items('added').map(x=>x.id),['a','b'])
-  route.query.section=['added'];assert.equal(vm.section.value,'')
+  const initial=vm.load();assert.equal(params(requests[0]).get('shelves'),'added')
+  requests[0].resolve(resultFor(requests[0]));await flush()
+  await settle(requests,1);await initial
+  const n=requests.length;route.query.section='added';watches.find(([source])=>source===vm.section)[1]('added')
+  assert.equal(params(requests[n]).get('limit'),'24')
+  const page=vm.load({reset:true});assert.equal(requests[n].signal.aborted,true)
+  requests[n+1].resolve({added:{items:[{id:'a'}],more:true}});await page
+  requests[n].resolve({added:{items:[{id:'stale'}]}});await flush();assert.equal(vm.items('added')[0].id,'a')
+  const next=vm.load({append:true});assert.equal(params(requests[n+2]).get('offset'),'1');requests[n+2].resolve({added:{items:[{id:'b'}],more:false}});await next;assert.deepEqual(vm.items('added').map(x=>x.id),['a','b'])
+  route.query={};watches.find(([source])=>source===vm.section)[1]('');assert.equal(vm.items('added')[0].id,'added');assert.equal(requests.length,n+3)
+  route.query.section=['added'];assert.equal(vm.section.value,'');dispose()
 })
 test('home links use existing routes and playback uses the shared player',()=>{
   const {vm,p,played}=fixture();const t={id:'a',title:'Music'};vm.play(t);assert.deepEqual(played,[[t]]);p.current=t;p.playing=true;vm.play(t);assert.equal(played[1],'pause');assert.equal(vm.rankTarget('albums',t),'/albums/a');assert.deepEqual(vm.more('tracks'),{path:'/home',query:{section:'tracks'}})
@@ -140,4 +165,53 @@ test('persisted qualifying batch precedes its tail even if storage enumerates th
  const calls=[],apiCalls=[],useLibrary=()=>({recordPlay:e=>new Promise(resolve=>calls.push({e,resolve}))}),api=(...args)=>{apiCalls.push(args);return new Promise(()=>{})}
  const tracker=new Function('ListeningSession','useLibrary','api',source+'\nreturn listeningTracker')(ListeningSession,useLibrary,api)(storage)
  tracker.activate();assert.equal(calls[0].e.segments[0].id,'first');tracker.pagehide();assert.deepEqual(apiCalls.map(x=>x[2].segments[0].id),['first']);calls[0].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(calls[1].e.segments[0].id,'last');calls[1].resolve();await new Promise(r=>setTimeout(r,0));assert.equal(values.size,0)
+})
+
+
+test('six equal shelves: current first, remaining batch, selected period, charts, composers, then other periods',async()=>{
+ const {vm,requests,dispose}=fixture();vm.layout.value=normalizeHomeLayout({shelves:HOME_ACTIVITY,stats:['composers','size','duration','libraries'],rankEnabled:[],calendar:true,sources:true})
+ vm.chooseActivity('random');assert.equal(vm.showRankings.value,true);const initial=vm.load();assert.equal(params(requests[0]).get('shelves'),'random');vm.chooseActivity('anniversary');assert.equal(requests.length,1)
+ await settle(requests);await initial
+ assert.equal(params(requests[1]).get('shelves'),HOME_ACTIVITY.filter(x=>x!=='random').join(','));assert.equal(params(requests[2]).get('period'),'30');assert.equal(params(requests[2]).get('summary'),'1');assert.equal(params(requests[2]).get('rank_keys'),'');assert.equal(params(requests[3]).get('calendar'),'1');assert.equal(params(requests[4]).get('composers'),'1');assert.deepEqual(requests.slice(5).map(r=>params(r).get('period')),['7','all']);assert.equal(vm.stats.value[0].value,12)
+ for(const key of HOME_ACTIVITY){vm.chooseActivity(key);assert.equal(vm.recentItems.value[0].id,key)}assert.equal(requests.length,7);dispose()
+})
+function changePeriod(vm,watches,value){vm.period.value=value;watches.find(([source])=>source===vm.period)[1]()}
+function changeLayout(vm,watches,value){vm.layout.value=normalizeHomeLayout(value);watches.find(([source])=>source===vm.layout)[1]()}
+function listening(watches){return watches.find(([source])=>typeof source==='function'&&String(source).includes('l.listeningRevision'))[1]}
+
+test('rank periods prefetch once, switch without requests or clearing, and show only correct-period data',async()=>{
+ const {vm,requests,watches,dispose}=fixture();const initial=vm.load();await settle(requests);await initial;assert.equal(requests.length,5)
+ for(const range of ['7','30','all','7','all','30']){changePeriod(vm,watches,range);assert.equal(vm.items('artists')[0].id,'artists-'+range);assert.equal(vm.summary.value.seconds,({7:7,30:30,all:90})[range])}assert.equal(requests.length,5);dispose()
+})
+test('rapid period changes retain the in-flight response in its own cache, never restart it',async()=>{
+ const {vm,requests,watches,dispose}=fixture();const initial=vm.load();requests[0].resolve(resultFor(requests[0]));await flush();requests[1].resolve(resultFor(requests[1]));await flush();assert.equal(params(requests[2]).get('period'),'30')
+ changePeriod(vm,watches,'7');changePeriod(vm,watches,'all');assert.equal(requests[2].signal.aborted,false);requests[2].resolve(resultFor(requests[2]));await flush();assert.equal(vm.summary.value,undefined);assert.equal(params(requests[3]).get('period'),'all');changePeriod(vm,watches,'30');assert.equal(vm.summary.value.seconds,30);await settle(requests,3);await initial;assert.equal(requests.length,5);changePeriod(vm,watches,'7');assert.equal(vm.summary.value.seconds,7);assert.equal(requests.length,5);dispose()
+})
+test('only missing ranking fields query; hiding and ordering never refetch existing data; summary cannot be hidden',async()=>{
+ const {vm,requests,watches,dispose}=fixture();const initial=vm.load();await settle(requests);await initial;const n=requests.length
+ changeLayout(vm,watches,{...vm.layout.value,rankEnabled:['artists','genres']});assert.equal(vm.items('artists')[0].id,'artists-30');assert.deepEqual(vm.items('albums'),[]);assert.equal(params(requests[n]).get('rank_keys'),'genres');assert.equal(params(requests[n]).get('summary'),'0');await settle(requests,n);assert.equal(requests.length,n+3);assert.ok(requests.slice(n).every(r=>params(r).get('rank_keys')==='genres'&&params(r).get('summary')==='0'))
+ changeLayout(vm,watches,{...vm.layout.value,rankOrder:['genres','artists'],shelfOrder:['played','added']});assert.deepEqual(vm.visibleShelves.value.map(s=>s.id),['played','added']);assert.equal(requests.length,n+3)
+ changeLayout(vm,watches,{...vm.layout.value,rankEnabled:[],rankings:false});assert.equal(vm.showRankings.value,true);assert.equal(vm.summary.value.seconds,30);assert.equal(requests.length,n+3);dispose()
+})
+test('listening refresh is limited to selected rank period; stale cached data stays visible and refreshes on selection',async()=>{
+ const {vm,requests,watches,advance,dispose}=fixture();vm.layout.value=normalizeHomeLayout({shelves:['random'],calendar:true});const initial=vm.load();await settle(requests);await initial;const n=requests.length
+ advance(15000);listening(watches)();assert.equal(requests.length,n);advance(45000);assert.equal(params(requests[n]).get('period'),'30');assert.equal(vm.summary.value.seconds,30);await settle(requests,n);assert.equal(requests.length,n+2);assert.equal(params(requests[n+1]).get('calendar'),'1');changePeriod(vm,watches,'7');assert.equal(vm.summary.value.seconds,7);assert.equal(params(requests[n+2]).get('period'),'7');await settle(requests,n+2);assert.equal(requests.length,n+3);dispose()
+})
+test('disabled shelves never query; hiding in-flight fields keeps valid response; visibility invalidates every range',async()=>{
+ const {vm,requests,watches,dispose}=fixture();vm.layout.value=normalizeHomeLayout({shelves:['random','favorites'],rankEnabled:[]});vm.chooseActivity('random');const initial=vm.load();requests[0].resolve(resultFor(requests[0]));await flush();assert.equal(params(requests[1]).get('shelves'),'favorites');changeLayout(vm,watches,{...vm.layout.value,shelves:['random']});assert.equal(requests[1].signal.aborted,false);await settle(requests,1);await initial;assert.deepEqual(vm.items('favorites'),[])
+ const n=requests.length;const visibility=watches.find(([source])=>typeof source==='function'&&String(source).includes('l.enabledLibraryIds'))[1];visibility();assert.equal(vm.summary.value,undefined);assert.deepEqual(vm.items('random'),[]);assert.equal(params(requests[n]).get('shelves'),'random');await settle(requests,n);assert.equal(requests.length,n+4);dispose()
+})
+test('failed prefetch does not erase current data; selecting failed period retries only its fields',async()=>{
+ const {vm,requests,watches,dispose}=fixture();const initial=vm.load();for(let i=0;i<3;i++){requests[i].resolve(resultFor(requests[i]));await flush()}requests[3].reject(new Error('offline'));await flush();await settle(requests,4);await initial;assert.equal(vm.summary.value.seconds,30);assert.equal(vm.error.value,'');changePeriod(vm,watches,'7');assert.equal(params(requests[5]).get('period'),'7');await settle(requests,5);assert.equal(vm.summary.value.seconds,7);dispose()
+})
+test('album detail routes remain accessible and titles remain shared',()=>{
+ const {vm,route,watches,dispose}=fixture();vm.chooseActivity('played');assert.equal(vm.selectedActivity.value,'played');changeLayout(vm,watches,{shelves:['random']});assert.equal(vm.selectedActivity.value,'random');route.query.section='favorites';assert.equal(vm.showRankings.value,false);assert.equal(vm.more('favorites').query.section,'favorites');assert.match(file,/class="shelf-title">\{\{titles\[selectedActivity\]\}\}/);dispose()
+})
+
+test('played and rediscover keep their original independent 30/60-second refresh cadence',async()=>{
+ const {vm,requests,watches,advance,dispose}=fixture();vm.layout.value=normalizeHomeLayout({shelves:['played','rediscover'],rankEnabled:[]});const initial=vm.load();await settle(requests);await initial;const n=requests.length
+ advance(15000);listening(watches)();assert.equal(requests.length,n);advance(15000);assert.equal(params(requests[n]).get('shelves'),'played');listening(watches)();await settle(requests,n);assert.equal(requests.length,n+1);advance(30000);assert.equal(params(requests[n+1]).get('shelves'),'rediscover,played');await settle(requests,n+1);assert.equal(params(requests[n+2]).get('period'),'30');assert.equal(requests.length,n+3);dispose()
+})
+test('library visibility rejects an old in-flight period before rebuilding all caches',async()=>{
+ const {vm,requests,watches,dispose}=fixture();const initial=vm.load();for(let i=0;i<2;i++){requests[i].resolve(resultFor(requests[i]));await flush()}const old=requests[2];const visibility=watches.find(([source])=>typeof source==='function'&&String(source).includes('l.enabledLibraryIds'))[1];visibility();assert.equal(old.signal.aborted,true);old.resolve({summary:{seconds:999},artists:{items:[{id:'old'}]}});await flush();assert.equal(vm.summary.value,undefined);assert.deepEqual(vm.items('artists'),[]);await settle(requests,3);await initial;assert.equal(vm.summary.value.seconds,30);assert.equal(vm.items('artists')[0].id,'artists-30');dispose()
 })

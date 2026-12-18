@@ -70,7 +70,7 @@ class RandomTracksTests(unittest.TestCase):
         before={t['id']:t['added_at'] for t in self.lib.tracks.tracks(limit=100)['items']};digests={f:hashlib.sha256(f.read_bytes()).digest() for f in music.rglob('*.flac')}
         self.lib.scanner.scan(force=True)
         after=self.lib.tracks.tracks(limit=100)['items'];self.assertEqual({t['id']:t['added_at'] for t in after},before)
-        self.assertEqual(sorted(a['count'] for a in self.lib.albums.albums()['items']),[1,3,10]);self.assertEqual(sorted(a['count'] for a in self.lib.home.read()['added']['items']),[1,3,10])
+        self.assertEqual(sorted(a['count'] for a in self.lib.albums.albums()['items']),[1,3,10]);self.assertEqual(sorted(a['count'] for a in self.lib.home.read(shelves=('added',))['added']['items']),[1,3,10])
         self.assertEqual({t['date'] for t in after if t['rel'].startswith('flowering')},{'2012-06-27','2012-11-07'})
         self.assertEqual(self.lib.collections.state()['favorites'],[track_id]);self.assertEqual(self.lib.playlists.get(pl)['items'][0]['id'],track_id)
         self.assertEqual({f:hashlib.sha256(f.read_bytes()).digest() for f in music.rglob('*.flac')},digests)

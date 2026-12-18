@@ -56,7 +56,7 @@ const groups=[{label:'LIBRARY',items:[['/home'],['/folders'],['/albums'],['/arti
 const mobile=[['/home'],['/folders'],['/lyrics'],['/menu']]
 const plugin='/extensions/qobuz_downloader/download'
 function moreFixture({offline=false,stored=new Map(),start=offline?'/downloads':'/home',onMobile=true}={}){
- let available=groups,hidden=[],small=onMobile,route,more,id=0,inner=null
+ let available=groups,hidden=[],small=onMobile,route,more,id=0,inner=null,tabs=offline?[['/downloads'],['/now-playing'],['/lyrics'],['/menu']]:mobile
  const timers=new Map(),eventTarget=new EventTarget()
  const resolve=fullPath=>({fullPath,path:fullPath.split(/[?#]/)[0],href:fullPath})
  route=resolve(start)
@@ -65,10 +65,10 @@ function moreFixture({offline=false,stored=new Map(),start=offline?'/downloads':
  const storage={getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)}
  function go(path){const from=route.fullPath;route=resolve(path);if(from!==path)more.routeChanged(path,from)}
  const router={resolve,push:async path=>go(path)}
- more=createMoreNavigation({storage,offline,router,getRoute:()=>route,getGroups:()=>available,getVisibleGroups:()=>available.map(g=>({...g,items:g.items.filter(n=>!hidden.includes(n[0]))})),mobile:offline?[['/downloads'],['/now-playing'],['/lyrics'],['/menu']]:mobile,getPane:()=>pane,isMobile:()=>small,eventTarget,schedule:fn=>{timers.set(++id,fn);return id},unschedule:id=>timers.delete(id)})
+ more=createMoreNavigation({storage,offline,router,getRoute:()=>route,getGroups:()=>available,getVisibleGroups:()=>available.map(g=>({...g,items:g.items.filter(n=>!hidden.includes(n[0]))})),getMobile:()=>tabs,getPane:()=>pane,isMobile:()=>small,eventTarget,schedule:fn=>{timers.set(++id,fn);return id},unschedule:id=>timers.delete(id)})
  function tick(){const first=timers.entries().next().value;if(first){timers.delete(first[0]);first[1]()}}
  const click=()=>more.open({button:0,preventDefault(){}})
- return {more,go,click,pane,tick,timers,eventTarget,stored,setInner:value=>inner=value,route:()=>route.fullPath,resize:v=>small=v,hide:path=>hidden.push(path),removePlugin:()=>available=available.filter(g=>g.label!=='EXTENSIONS')}
+ return {more,go,click,pane,tick,timers,eventTarget,stored,setInner:value=>inner=value,route:()=>route.fullPath,resize:v=>small=v,hide:path=>hidden.push(path),removePlugin:()=>available=available.filter(g=>g.label!=='EXTENSIONS'),setTabs:paths=>tabs=paths.map(path=>[path])}
 }
 test('More remembers a child route and its scroll; tapping active More returns to the menu scroll',async()=>{
  const f=moreFixture();await f.click();assert.equal(f.route(),'/menu');f.pane.scrollTop=120
@@ -122,4 +122,16 @@ test('More saves the outgoing independent panel and restores the newly mounted p
 test('More keeps hidden direct routes active but never restores a hidden entry or detail',async()=>{
  const f=moreFixture();f.go('/composers/a');f.pane.scrollTop=300;f.go('/home');f.hide('/composers');assert.equal(f.more.target(),'/menu');await f.click();assert.equal(f.route(),'/menu')
  f.go('/composers/a');assert.equal(f.more.active(),true);assert.equal(f.more.target(),'/menu');await f.click();assert.equal(f.route(),'/menu');f.more.dispose()
+})
+
+
+test('More reads live bottom tabs and never restores a promoted detail; demoted routes remain reachable',async()=>{
+ const f=moreFixture();f.go('/albums/a?sort=release');f.pane.scrollTop=380;f.go('/home');assert.equal(f.more.target(),'/albums/a?sort=release')
+ f.setTabs(['/home','/albums','/lyrics','/menu']);assert.equal(f.more.target(),'/menu');f.go('/albums/a');assert.equal(f.more.active(),false);await f.click();assert.equal(f.route(),'/menu')
+ f.go('/folders');assert.equal(f.more.active(),true);f.pane.scrollTop=210;f.go('/albums');assert.equal(f.more.target(),'/folders');await f.click();f.tick();assert.equal(f.pane.scrollTop,210)
+ f.setTabs(['/home','/folders','/lyrics','/menu']);assert.equal(f.more.active(),false);assert.equal(f.more.target(),'/menu');f.more.dispose()
+})
+test('More scroll restoration stops if the destination is promoted while waiting for content',async()=>{
+ const f=moreFixture();f.go('/artists/a');f.pane.scrollTop=450;f.go('/home');f.pane.scrollHeight=200;await f.click();f.tick();assert.equal(f.timers.size,1)
+ f.setTabs(['/home','/artists','/lyrics','/menu']);f.pane.scrollHeight=1000;f.tick();assert.equal(f.pane.scrollTop,0);assert.equal(f.timers.size,0);assert.equal(f.more.active(),false);f.more.dispose()
 })

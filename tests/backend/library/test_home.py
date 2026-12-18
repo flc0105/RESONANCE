@@ -25,23 +25,23 @@ class HomeTests(unittest.TestCase):
         return result,session
 
     def test_empty_home(self):
-        result=self.home.read()
+        result=self.home.read(shelves=('added','played'))
         self.assertEqual(result['summary'],{'seconds':0,'plays':0})
-        for k in self.home.SECTIONS:self.assertEqual(result[k],{'items':[],'more':False})
+        for k in ('added','played',*self.home.DEFAULT_RANKS):self.assertEqual(result[k],{'items':[],'more':False})
 
     def test_periods_aggregates_and_available(self):
         self.add('a','A','one',20);self.add('b','B','one',30);self.add('c','A','two',10);self.add('gone','A','two',40,0)
         self.play('a',60); self.play('b',100,10); self.play('c',90,40); self.play('gone',40)
-        r=self.home.read('30')
+        r=self.home.read('30',shelves=('added','played'))
         self.assertEqual(r['summary'],{'seconds':200,'plays':3})
         self.assertEqual([(x['id'],x['added_at'],x['count']) for x in r['added']['items']],[('one',30,2),('two',10,1)])
         self.assertEqual([(x['id'],x['count']) for x in r['played']['items']],[('one',2),('two',1)])
         self.assertEqual([(x['id'],x['seconds']) for x in r['tracks']['items']],[('b',100),('a',60)])
         self.assertEqual([(x['name'],x['seconds']) for x in r['artists']['items']],[('B',100),('A',60)])
         self.assertEqual([(x['id'],x['count'],x['seconds']) for x in r['albums']['items']],[('one',2,160)])
-        self.assertEqual(self.home.read('7')['summary']['seconds'],100)
-        self.assertEqual(self.home.read('all')['summary']['seconds'],290)
-        self.assertEqual(self.home.read('all')['albums']['items'][1]['id'],'two')
+        self.assertEqual(self.home.read('7',shelves=('added','played'))['summary']['seconds'],100)
+        self.assertEqual(self.home.read('all',shelves=('added','played'))['summary']['seconds'],290)
+        self.assertEqual(self.home.read('all',shelves=('added','played'))['albums']['items'][1]['id'],'two')
 
     def test_cumulative_event_idempotence(self):
         self.add('a','A','one',20);self.add('b','B','two',30)
@@ -51,13 +51,13 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(self.lib.listening.record('a',session,[first])['count'],1)
         self.assertEqual(self.lib.listening.record('a',session,[first,second])['count'],1)
         with self.assertRaises(ValueError):self.lib.listening.record('b',session,[second])
-        self.assertEqual(self.home.read()['summary'],{'seconds':100,'plays':1})
+        self.assertEqual(self.home.read(shelves=('added','played'))['summary'],{'seconds':100,'plays':1})
         self.assertEqual(self.lib.collections.state()['counts'],{'a':1})
 
     def test_more_and_filters(self):
         for i in range(14):self.add(str(i),'A','album'+str(i),i)
         self.add('extra','A','album13',100)
-        result=self.home.read();self.assertEqual(len(result['added']['items']),12);self.assertTrue(result['added']['more'])
+        result=self.home.read(shelves=('added','played'));self.assertEqual(len(result['added']['items']),12);self.assertTrue(result['added']['more'])
         page=self.home.read(section='added',limit=4,offset=12)
         self.assertEqual([x['id'] for x in page['added']['items']],['album1','album0']);self.assertFalse(page['added']['more'])
         with self.assertRaises(ValueError):self.home.read('bad')
@@ -68,7 +68,7 @@ class HomeTests(unittest.TestCase):
         self.add('d','A','three',120);self.add('gone','A','one',200,0)
         for _ in range(6):self.play('a',30,days=2)
         self.play('b',32,days=1);self.play('c',31,days=40)
-        r=self.home.read('7')
+        r=self.home.read('7',shelves=('added','played'))
         self.assertEqual([(x['id'],x['added_at']) for x in r['added']['items']],[('three',120),('two',110),('one',100)])
         self.assertEqual([x['id'] for x in r['played']['items']],['one','two'])
         self.assertEqual(r['played']['items'][0]['count'],2)
@@ -94,10 +94,10 @@ class HomeTests(unittest.TestCase):
         self.lib.listening.record('a',key,[first,later])
         self.lib.listening.record('b',str(uuid.uuid4()),[segment(8,now-1)])
         with patch('backend.library.home.service.time.time',return_value=now):
-            self.assertEqual(self.home.read('7')['summary'],{'seconds':30,'plays':0})
-            self.assertEqual(self.home.read('all')['summary'],{'seconds':80,'plays':1})
-            self.assertEqual([x['id'] for x in self.home.read('7')['played']['items']],['one'])
-            self.assertEqual([(x['id'],x['seconds']) for x in self.home.read('7')['tracks']['items']],[('a',30)])
+            self.assertEqual(self.home.read('7',shelves=('added','played'))['summary'],{'seconds':30,'plays':0})
+            self.assertEqual(self.home.read('all',shelves=('added','played'))['summary'],{'seconds':80,'plays':1})
+            self.assertEqual([x['id'] for x in self.home.read('7',shelves=('added','played'))['played']['items']],['one'])
+            self.assertEqual([(x['id'],x['seconds']) for x in self.home.read('7',shelves=('added','played'))['tracks']['items']],[('a',30)])
         with self.lib.database.connect() as c:
             row=c.execute('SELECT listened,counted_at FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertEqual(row['listened'],80);self.assertAlmostEqual(row['counted_at'],cutoff-20,places=5)
@@ -144,8 +144,8 @@ class HomeTests(unittest.TestCase):
             row=c.execute('SELECT counted_at,listened FROM play_events WHERE session_id=?',(key,)).fetchone()
             self.assertAlmostEqual(row['counted_at'],cutoff+5);self.assertEqual(row['listened'],55)
         with patch('backend.library.home.service.time.time',return_value=now):
-            self.assertEqual(self.home.read('30')['summary'],{'seconds':30,'plays':1})
-            self.assertEqual(self.home.read('7')['summary'],{'seconds':0,'plays':0})
+            self.assertEqual(self.home.read('30',shelves=('added','played'))['summary'],{'seconds':30,'plays':1})
+            self.assertEqual(self.home.read('7',shelves=('added','played'))['summary'],{'seconds':0,'plays':0})
 
     def test_history_gate_and_legacy_preservation(self):
         from listening_fixture import legacy_play
@@ -159,8 +159,8 @@ class HomeTests(unittest.TestCase):
         tail=segment(15);self.assertEqual(self.lib.listening.record('a',key,[tail])['count'],1)
         self.assertEqual(self.lib.listening.record('a',key,[first,second,tail])['count'],1)
         legacy_play(self.lib,'b',8,counted=False);legacy_play(self.lib,'c',2,counted=True)
-        self.assertAlmostEqual(self.home.read('all')['summary']['seconds'],32)
-        self.assertEqual({x['id'] for x in self.home.read('all')['played']['items']},{'one','three'})
+        self.assertAlmostEqual(self.home.read('all',shelves=('added','played'))['summary']['seconds'],32)
+        self.assertEqual({x['id'] for x in self.home.read('all',shelves=('added','played'))['played']['items']},{'one','three'})
         with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM play_events').fetchone()[0],3)
 
     def test_new_short_track_cannot_bypass_history_floor(self):
@@ -168,4 +168,116 @@ class HomeTests(unittest.TestCase):
         with self.lib.database.connect() as c:c.execute("UPDATE tracks SET duration=2 WHERE id='a'")
         self.assertEqual(self.lib.listening.record('a',str(uuid.uuid4()),[segment(2)])['count'],0)
         with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM play_events').fetchone()[0],0)
-        self.assertEqual(self.home.read('all')['summary'],{'seconds':0,'plays':0})
+        self.assertEqual(self.home.read('all',shelves=('added','played'))['summary'],{'seconds':0,'plays':0})
+
+
+    def test_personalized_shelves_and_stats(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        now=datetime(2026,6,15,12,tzinfo=timezone.utc).timestamp()
+        for name in ('old','recent','never','other','gone','hidden'):
+            self.add(name,'A',name,10,available=int(name!='gone'))
+        with self.lib.database.connect() as c:
+            c.execute("INSERT INTO library(id,name,path,enabled,position) VALUES('disabled','disabled','/disabled',0,1)")
+            c.execute("UPDATE tracks SET library_id='disabled' WHERE id='hidden'")
+            c.execute("UPDATE tracks SET size=1024,source='Qobuz' WHERE id IN ('old','recent')")
+            c.execute("UPDATE tracks SET size=2048,source='Apple Music' WHERE id IN ('never','other','gone','hidden')")
+            c.execute("INSERT INTO track_meta(track_id,meta,sources) VALUES('old',?, '{}')",(json.dumps({'composer':['Writer']}),))
+            for name in ('old','recent','never','gone','hidden'):
+                c.execute('INSERT INTO album_favorites(album_id) VALUES(?)',(name,))
+            for name,date in [('old','1999-06-15'),('recent','2020-06-15'),('never','2026-06-15'),('other','2020-06-14'),('gone','2010-06-15'),('hidden','2000-06-15')]:
+                c.execute('INSERT INTO album_meta(album_id,meta,sources) VALUES(?,?,?)',(name,json.dumps({'release_date':date}),'{}'))
+        for name,days in [('old',40),('recent',5),('other',60),('gone',50),('hidden',50)]:
+            self.lib.listening.record(name,str(uuid.uuid4()),[segment(60,now-days*86400)])
+        with patch('backend.library.home.service.time.time',return_value=now):
+            result=self.home.read(shelves=('favorites',),rankings=False,composers=True,sources=True)
+            self.assertEqual(set(result),{'favorites','composers','sources'})
+            self.assertEqual(result['composers'],1)
+            self.assertEqual({x['id'] for x in result['favorites']['items']},{'old','recent','never'})
+            self.assertEqual({x['name']:x['count'] for x in result['sources']},{'Qobuz':2,'Apple Music':2})
+            self.assertEqual([x['id'] for x in self.home.read(shelves=('rediscover',))['rediscover']['items']],['old'])
+            self.assertEqual([x['id'] for x in self.home.read(shelves=('anniversary',))['anniversary']['items']],['recent','old'])
+            full=self.home.read(shelves=('random',))['random']['items']
+            self.assertEqual({x['id'] for x in full},{'old','recent','never','other'})
+            first=self.home.read(section='random',limit=2)['random'];second=self.home.read(section='random',limit=2,offset=2)['random']
+            self.assertTrue(first['more']);self.assertFalse(second['more'])
+            self.assertEqual(first['items']+second['items'],full)
+            self.assertIn('artists',self.home.read(section='artists',rankings=False))
+            self.assertNotIn('calendar',self.home.read(shelves=('added',),rankings=False))
+        stats=self.lib.discovery.stats()
+        self.assertEqual(stats['size'],6144);self.assertEqual(stats['duration'],720)
+        with self.assertRaises(ValueError):self.home.read(shelves=('bad',))
+        with self.assertRaises(ValueError):self.home.read(timezone='Invalid/Zone')
+
+    def test_calendar_local_midnight_dst_and_qualified_history(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+        zone=ZoneInfo('America/Los_Angeles')
+        midnight=datetime(2026,3,8,tzinfo=zone).timestamp()
+        now=datetime(2026,3,9,12,tzinfo=zone).timestamp()
+        self.add('a','A','one',10);self.add('b','B','two',20)
+        self.lib.listening.record('a',str(uuid.uuid4()),[segment(60,midnight+30)])
+        self.lib.listening.record('a',str(uuid.uuid4()),[segment(120,datetime(2026,3,9,0,1,tzinfo=zone).timestamp())])
+        self.lib.listening.record('b',str(uuid.uuid4()),[segment(8,midnight+100)])
+        # Preserve the legacy point event, without dividing by a zero-length interval.
+        with self.lib.database.connect() as c:
+            c.execute("INSERT INTO play_events(session_id,track_id,listened,counted_at) VALUES('point','a',30,?)",(midnight,))
+            c.execute("INSERT INTO listening_segments VALUES('point','point',?,?,30)",(midnight,midnight))
+        with patch('backend.library.home.service.time.time',return_value=now):
+            result=self.home.read(calendar=True,timezone='America/Los_Angeles',rankings=False,shelves=('added',))
+            days=result['calendar'];self.assertEqual(len(days),365)
+            self.assertEqual(days[-1]['date'],'2026-03-09')
+            self.assertEqual(days[-3:],[{'date':'2026-03-07','seconds':30},{'date':'2026-03-08','seconds':120},{'date':'2026-03-09','seconds':60}])
+            self.assertEqual(sum(d['seconds'] for d in days),210)
+            self.assertEqual(self.home.read('all',shelves=('added','played'))['summary']['seconds'],210)
+            self.assertNotIn('summary',result)
+
+    def test_explicit_batch_preview_and_isolated_queries(self):
+        from unittest.mock import patch
+        from backend.library.home import repository as repo
+        for i in range(30):self.add(str(i),'A','album'+str(i),i)
+        with patch.object(repo,'added',wraps=repo.added) as added, patch.object(repo,'played',wraps=repo.played) as played, patch.object(repo,'summary',wraps=repo.summary) as summary:
+            result=self.home.read(shelves=('random','favorites','anniversary','rediscover'),rankings=False)
+            self.assertEqual(set(result),{'random','favorites','anniversary','rediscover'})
+            self.assertEqual(len(result['random']['items']),12)
+            self.assertTrue(result['random']['more'])
+            added.assert_not_called();played.assert_not_called();summary.assert_not_called()
+            self.assertEqual(set(self.home.read(rankings=True)),{'summary','artists','albums','tracks'})
+            added.assert_not_called();played.assert_not_called();summary.assert_called_once()
+            self.assertEqual(set(self.home.read(rankings=False,calendar=True)),{'calendar'})
+            summary.reset_mock()
+            detail=self.home.read(section='random',limit=24)
+            self.assertEqual(set(detail),{'random'});self.assertEqual(len(detail['random']['items']),24)
+            self.assertTrue(detail['random']['more']);summary.assert_not_called()
+            self.assertEqual(detail['random']['items'][:12],result['random']['items'])
+            tail=self.home.read(section='random',limit=24,offset=24)['random']
+            self.assertEqual(len(tail['items']),6);self.assertFalse(tail['more'])
+        with self.assertRaises(ValueError):self.home.read(shelves=('random','random'))
+        with self.assertRaises(ValueError):self.home.read(section='added',shelves=('random',))
+
+    def test_selected_ranks_and_audio_spec_reuse(self):
+        self.add('x','A','one',1);self.add('y','B','two',2);self.play('x',60);self.play('y',90)
+        with self.lib.database.connect() as c:
+            c.execute("INSERT INTO track_genres VALUES('x','one','g','Genre',0)")
+            c.execute("INSERT INTO track_genres VALUES('y','two','g','Genre',0)")
+            c.execute("INSERT INTO track_genres VALUES('y','two','h','Other',0)")
+            c.execute("INSERT INTO track_meta(track_id,meta,sources) VALUES('x',?, '{}')",(json.dumps({'composer':['Writer']}),))
+        result=self.home.read(rank_keys=('genres','composer-ranking'),audioSpecs=True)
+        self.assertEqual(set(result),{'summary','genres','composer-ranking','audioSpecs'})
+        self.assertEqual([(r['name'],r['seconds'],r['total_seconds']) for r in result['genres']['items']],[('Genre',150,240),('Other',90,240)])
+        self.assertEqual([(r['name'],r['seconds']) for r in result['composer-ranking']['items']],[('Writer',60)])
+        self.assertEqual(result['audioSpecs'],[{'name':'24bit/96kHz','count':2}])
+        self.assertEqual(self.home.read(section='genres',limit=1,offset=1)['genres']['items'][0]['id'],'h')
+        self.assertEqual(self.home.read(rank_keys=()),{'summary':{'seconds':150,'plays':2}})
+        with self.assertRaises(ValueError):self.home.read(rank_keys=('bad',))
+
+    def test_rank_only_projection_does_not_query_summary(self):
+        from unittest.mock import patch
+        from backend.library.home import repository as repo
+        with patch.object(repo,'summary',wraps=repo.summary) as summary, patch.object(repo,'artists',wraps=repo.artists) as artists:
+            self.assertEqual(set(self.home.read(rank_keys=('artists',),summary=False)),{'artists'})
+            summary.assert_not_called();artists.assert_called_once()
+            artists.reset_mock()
+            self.assertEqual(set(self.home.read(rank_keys=(),summary=True)),{'summary'})
+            summary.assert_called_once();artists.assert_not_called()

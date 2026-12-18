@@ -50,7 +50,7 @@ class LibraryDatesTests(unittest.TestCase):
         self.assertEqual([t['id'] for t in self.lib.tracks.tracks(sort='recent')['items']],['b','c','a'])
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE id='b'")
         self.assertEqual(self.albums()['one'],(100,100))
-        self.assertEqual([a['id'] for a in self.lib.home.read()['added']['items']],['two','one'])
+        self.assertEqual([a['id'] for a in self.lib.home.read(shelves=('added',))['added']['items']],['two','one'])
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE id='a'")
         self.assertNotIn('one',self.albums())
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=1 WHERE id IN ('a','b')")

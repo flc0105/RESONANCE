@@ -8,7 +8,7 @@ def genre_tracks(c, key, sort, limit, offset):
 
 
 def stats(c):
-    return c.execute(f'SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,sum(duration) AS duration FROM tracks WHERE {enabled_library()} AND available=1').fetchone()
+    return c.execute(f'SELECT count(*) AS tracks,count(DISTINCT album_id) AS albums,sum(duration) AS duration,coalesce(sum(size),0) AS size FROM tracks WHERE {enabled_library()} AND available=1').fetchone()
 
 
 

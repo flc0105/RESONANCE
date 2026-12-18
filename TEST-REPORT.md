@@ -1,3 +1,35 @@
+## 0.2.0 — Development patch 412: Listening calendar proportions
+
+- Full frontend Node suite: 606 passed, 2 skipped. Real Vue component runtime harness with project CSS and fixture API: 1480/1280/900/780/600/390/320 px, all square cells, horizontal and vertical gaps and corner radius each 20% of cell size (within 0.2 percentage points), grid fill within 2 CSS px after padding at non-scrolling widths, narrow internal scrolling, no page overflow; date hover/click and home shelf settings passed.
+- Independent reference measured directly from original approved HTML Demo at 1800 px viewport (15px cell, 3px gap, 3px radius), then scaled that geometry to 1256px panel using a numeric scale factor, not the component CSS formula. Same 365 Demo dates and project dark/light CSS: all cell intensities, colors, borders, radius (within 0.02px), square dimensions and summary match; heading, month, footer bounds measured equal. Isolated Vue runtime, not production app or pixel-identical guarantee.
+- Production build attempted, Vite missing. Actual Safari, real library and standalone v407 deployment unverified; designated apply_rch_patch.py unavailable. No backend, dependency, data or other UI changes.
+
+## 0.2.0 — Development patch 411: Listening calendar visual fidelity
+
+- Full frontend Node suite: 606 passed, 2 skipped. Isolated Chromium Vue runtime harness with project CSS and fixture API verified six shelf categories, default two, settings, date click, hover tooltip, 365 day buttons, square cells, internal scrolling, and no page overflow at 1480/1280/900/780/600/390/320 px.
+- Same-data visual comparison against approved HTML Demo with only the requested full-width sizing adjustment: 1256 px panel, 365 original Demo fixture dates, actual project dark and light styles. All 365 cells match intensity, computed background, border width, radius and square dimensions; summary, grid, heading and footer geometry match. Project font/rendering differences remain; not a pixel-identical image claim.
+- No backend or dependency changes. Production Vite build remains unavailable (dependencies absent); actual deployed application, Safari and real library not verified. Independent ZIP CRC and overlay check; standalone v407 archive and designated apply_rch_patch.py unavailable.
+
+## 0.2.0 — Development patch 410: Home shelf and calendar layout
+
+- Frontend full suite: 606 passed, 2 skipped; targeted Home/feature tests: 21 passed; App navigation suite: 60 passed. Covers six canonical shelf IDs, default two, invalid/duplicate input, last-item protection, active selection fallback, disabled detail routes, independent save/reset and request cancellation.
+- Python library suite: 162 passed, 2 skipped, 60 subtests passed; Home-specific suite: 13 passed. Python compileall passed.
+- Chromium isolated Vue 3.5.13 runtime compilation and actual Home, calendar, settings, checkbox and choice-group templates/setup with project CSS and fixture API, router, storage, icons and artwork. Verified default two categories, single category without redundant navigation, six categories, selection/title changes, final-checkbox protection, save/reset, date selection and 365 date buttons. At widths 1480/1280/900/780/600/390/320 px all date cells were square and page-level horizontal overflow was absent. At 1210 px calendar content width the grid measured 1209.25 px; narrower containers use internal scrolling with 11 px minimum cells. The isolated harness does not mount the full playback shell.
+- Production build attempted; Vite is not installed. Full deployed browser integration, actual browser storage, real library and Safari not verified. Cumulative delivery uses the exact 11-file v408 historical delivery list plus v409 files and the v410 revisions. No standalone v407 full archive or designated apply_rch_patch.py available; independent ZIP CRC and overlay onto supplied v408 baseline verified.
+
+## 0.2.0 — Development patch 409: Home personalization
+
+- Python library tests: 164 total, 162 passed, 2 skipped (Flask unavailable); includes 13 Home tests covering existing behavior, optional query scope, available/disabled library membership, album favorites, stable daily random pagination, rediscovery, release anniversary, composer count, capacity, midnight/DST splitting and legacy point events.
+- Frontend Node tests: 606 total, 604 passed, 2 skipped; includes slot normalization/swap, isolated persistence/reset, calendar week alignment/intensity, active shelf queries and existing navigation regressions.
+- Changed Python, JavaScript and Vue setup syntax checks passed. Chromium isolated component render using actual project templates/styles and Vue runtime at 1440/390/320px with fixture API, route, storage, icons and artwork: four slots, one carousel, ranking visibility, 365 days in 53 weeks, seven aligned rows, equal square sizes, mobile horizontal scrolling, date selection, save/cancel/reset and no page-level horizontal overflow passed. Not a complete app or real database/browser storage integration test.
+- Full Vite build attempted but blocked by missing frontend dependencies (`vite: not found`). Flask HTTP integration, actual macOS/iOS Safari and real playback/library data remain untested in this environment.
+
+## 0.2.0 — Development patch 408: Mobile bottom navigation personalization
+
+- App-focused Node tests: 60 passed. Full frontend Node suite: 600 passed, 2 skipped. Covers default labels and Offline layout, independent storage and reset, malformed preferences, duplicate swap, dynamic candidates including hidden sidebar items, temporary plugin disappearance/return, route ownership for album/artist/composer/playlist details, live More history and cancellation of pending scroll restoration. Existing sidebar preference and Browse tests pass.
+- Chromium component harness at 1440/390/320 px with actual Vue dialog/select, sidebar settings, mobile navigation templates and project CSS; surrounding shell, router, icons, library and storage are fixtures. Verified choices, preview, swap, cancel, save/readback, active detail tab, More for demoted page, unavailable plugin warning and restoration, reset, Escape and storage failure. Dialog footer, horizontal bounds and nonzero height of all four applied bottom labels pass. Screenshots use the same harness; not a deployed application.
+- Production build attempted: Vite unavailable. Mac/Safari, live Offline switching, actual cross-tab browser storage events and playback not tested. No backend, database, playback engine or dependency changes. Independent ZIP overlay verification; designated apply_rch_patch.py unavailable.
+
 ## 0.2.0 — Development patch 407: Navigation personalization
 
 - Focused frontend: 54 passed. Full frontend Node suite: 591 passed, 2 skipped. Tests cover default order, all optional entries hidden, required route protection, group reorder, plugin disappearance and return, storage failures, normalization, reset, and mobile More route identity versus restoration visibility. Existing Browse and Spectrogram tests remain unchanged.

@@ -1,6 +1,8 @@
 <script setup>
 import {computed,ref} from 'vue'
 import NavigationSettingsDialog from './components/NavigationSettingsDialog.vue'
+import HomeLayoutSettingsDialog from './components/HomeLayoutSettingsDialog.vue'
+import MobileNavigationSettingsDialog from './components/MobileNavigationSettingsDialog.vue'
 import {useRoute,useRouter} from 'vue-router'
 import {settingsTabs,settingsSection,settingsLocation} from '../../app/settings-navigation.js'
 import {getWorkspace} from '../../app/workspace'
@@ -23,7 +25,7 @@ const tabs=settingsTabs(workspace.online)
 const activeTab=computed({get:()=>settingsSection(route.query.section,workspace.online),set:section=>router.push(settingsLocation(section))})
 const visible=computed(()=>settingsVisibility({online:workspace.online,draftMode:draftMode.value,player,cacheSettings:CacheSettings}))
 const settingsBusy=serverLocked
-const navigationOpen=ref(false)
+const navigationOpen=ref(false),mobileNavigationOpen=ref(false),homeLayoutOpen=ref(false)
 const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePassword,logout}=useAdminSettings(l)
 </script>
 <template>
@@ -66,7 +68,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
     </div>
     <div v-show="activeTab==='appearance'" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" class="settings-stack settings-tab-panel">
       <SettingsPanel title="外观"><SettingField label="主题"><div class="theme-choices"><button v-for="t in themes" :key="t.value" class="theme-choice" :aria-pressed="theme===t.value" @click="theme=t.value">{{t.label}}</button></div></SettingField><SettingField label="封面模糊背景"><template #default="{id}"><UiCheckbox :id="id" v-model="coverBlur">启用</UiCheckbox></template></SettingField><SettingField label="播放进度条"><template #default="{id}"><UiSelect :id="id" aria-label="播放进度条" v-model="seekBarStyle" :options="[{value:'default',label:'普通'},{value:'waveform',label:'波形'}]"/></template></SettingField></SettingsPanel>
-      <SettingsPanel v-if="workspace.online" title="个性化"><SettingField label="侧栏导航" description="自定义导航入口的显示与顺序"><template #default="{id}"><button :id="id" class="btn" @click="navigationOpen=true">自定义…</button></template></SettingField></SettingsPanel>
+      <SettingsPanel v-if="workspace.online" title="个性化"><SettingField label="侧栏导航" description="自定义导航入口的显示与顺序"><template #default="{id}"><button :id="id" class="btn" @click="navigationOpen=true">自定义…</button></template></SettingField><SettingField label="手机底部导航" description="自定义中间两个入口，仅手机端生效"><template #default="{id}"><button :id="id" class="btn" @click="mobileNavigationOpen=true">自定义…</button></template></SettingField><SettingField label="首页布局" description="自定义统计数字及首页显示区域"><template #default="{id}"><button :id="id" class="btn" @click="homeLayoutOpen=true">自定义…</button></template></SettingField></SettingsPanel>
     </div>
     <div v-if="visible.server" v-show="activeTab==='extensions'" id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" class="settings-stack settings-tab-panel">
       <ExtensionSettings/>
@@ -83,6 +85,8 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
       </SettingsPanel>
     </div>
     <NavigationSettingsDialog v-if="workspace.online" v-model="navigationOpen"/>
+    <MobileNavigationSettingsDialog v-if="workspace.online" v-model="mobileNavigationOpen"/>
+    <HomeLayoutSettingsDialog v-if="workspace.online" v-model="homeLayoutOpen"/>
     <TrackMergeDialog v-if="invalidOpen&&visible.server" @close="invalidOpen=false"/>
   <UiDialog v-if="mergePlan" :model-value="true" title="确认归并艺术家" :busy="busy" @update:model-value="cancelArtistMerge">
     <ArtistMergePreview :plan="mergePlan" v-model:choices="mergeChoices" :busy="busy"/>
