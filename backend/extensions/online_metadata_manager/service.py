@@ -7,11 +7,12 @@ from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from backend.core.json_store import atomic_json
 from backend.library.local_music import LocalRelease
-from backend.metadata.contract import TAG_SOURCE, TAG_FIELDS
-from backend.metadata.effective import album_tags, track_tags
-from backend.metadata.album import save_identifiers, save_meta, FIELDS as ALBUM_FIELDS
-from backend.metadata.repository import identifiers_for, get_meta
-from backend.metadata.track import album_rows, empty_field_value, FIELDS as TRACK_META_FIELDS
+from backend.metadata.contract import TAG_SOURCE, keys
+from backend.metadata.effective import album_tags, can_read_tags, track_tags
+from backend.metadata.album import save_identifiers, save_meta
+from backend.metadata.read import identifiers_for
+from backend.metadata.read import album as get_meta
+from backend.metadata.track import album_rows, empty_field_value
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.product_facts import ProductFacts, cached_product_summary
 from ..catalog.contracts import MetadataAction
@@ -21,8 +22,7 @@ from ..catalog.identifiers import product_ref, links_from_identifiers, normalize
 from ..catalog.registry import ID
 
 POLICY_PRESET = json.loads(Path(__file__).with_name('source-policy.json').read_text(encoding='utf-8'))
-FIELD_KEYS = {scope: tuple(fields) for scope, fields in POLICY_PRESET.items()}
-assert set(FIELD_KEYS) == {'album', 'track'} and set(FIELD_KEYS['album']) == ALBUM_FIELDS and set(FIELD_KEYS['track']) == TRACK_META_FIELDS
+FIELD_KEYS = {scope: keys(scope) for scope in ('album', 'track')}
 
 
 def validate_profile(profile):
@@ -30,15 +30,16 @@ def validate_profile(profile):
         raise ValueError('无效来源获取规范')
     for scope, fields in FIELD_KEYS.items():
         values = profile[scope]
-        if not isinstance(values, dict) or set(values) != set(fields):
+        if not isinstance(values, dict):
             raise ValueError('无效来源获取规范字段')
         for key in fields:
-            providers = values[key]
+            providers = values.get(key, POLICY_PRESET[scope].get(key, []))
             if (not isinstance(providers, list) or
-                any(not isinstance(v, str) or not ID.fullmatch(v) or v == 'custom' or (v == TAG_SOURCE and key not in TAG_FIELDS[scope]) for v in providers) or
+                any(not isinstance(v, str) or not ID.fullmatch(v) or v == 'custom' or (v == TAG_SOURCE and not can_read_tags(scope, key)) for v in providers) or
                 len(set(providers)) != len(providers)):
                 raise ValueError('无效来源获取规范来源')
-    return profile
+    return {scope: {key: profile[scope].get(key, POLICY_PRESET[scope].get(key, [])) for key in fields}
+            for scope, fields in FIELD_KEYS.items()}
 
 
 class MetadataManager:
@@ -74,18 +75,20 @@ class MetadataManager:
         with self.lock:
             profile = self.policy()
             registry = self.metadata.registry
-            field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)] + ([TAG_SOURCE] if field in TAG_FIELDS[scope] else [])
+            field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)] + ([TAG_SOURCE] if can_read_tags(scope, field) else [])
                                       for field in fields} for scope, fields in FIELD_KEYS.items()}
             details = registry.describe(role=None, include_settings=True)
             return {'profile': profile, 'fieldProviders': field_providers,
-                    'factoryProfile': POLICY_PRESET, 'providerDetails': details, 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
+                    'factoryProfile': validate_profile(POLICY_PRESET), 'providerDetails': details, 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
 
     def save_settings(self, params):
         with self.lock:
             profile=validate_profile(params.get('profile'))
             if any(self.metadata.registry.is_supplemental(p) for fields in profile.values() for providers in fields.values() for p in providers):
                 raise ValueError('仅手动来源不能加入来源获取规范')
-            atomic_json(self.policy_path, profile)
+            stored = json.loads(self.policy_path.read_text(encoding='utf-8'))
+            validate_profile(stored)
+            atomic_json(self.policy_path, {scope: {**stored[scope], **values} for scope, values in profile.items()})
         return self.get_settings({})
 
     def providers(self, params):
@@ -99,7 +102,7 @@ class MetadataManager:
         providers = registry.field_ids(scope, key)
         if scope == 'track' and key == 'credits':
             providers = [p for p in providers if registry.supports(p, scope, key)]
-        return providers + ([TAG_SOURCE] if key in TAG_FIELDS[scope] else [])
+        return providers + ([TAG_SOURCE] if TAG_SOURCE in self.policy()[scope][key] else [])
 
     def check_provider(self, params):
         provider = params.get('provider')
@@ -140,7 +143,7 @@ class MetadataManager:
             order = self.policy()[scope][key]
             result['preferredProvider'] = next((p for p in order if p in result['providers'] and (p == TAG_SOURCE or self.metadata.registry.supports(p, scope, key))), '')
             result['providerDetails']=self.metadata.registry.describe(scope,key)
-            if key in TAG_FIELDS[scope]:
+            if TAG_SOURCE in providers:
                 result['providerDetails'].append(dict(id=TAG_SOURCE, label='标签', enabled=True, supportsField=True, localSource=True))
         else:
             result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
@@ -179,7 +182,7 @@ class MetadataManager:
             raise ValueError('无效平台商品关联')
         records = normalize_links(changes, self.metadata.registry)
         return save_meta(self.library, album_id, params.get('meta'), params.get('sources'), params.get('track_changes'), records,
-                         clear_tracks=params.get('clear_tracks', False), expected_identifiers=params.get('expected_identifiers'))
+                         clear_tracks=params.get('clear_tracks', False), expected_identifiers=params.get('expected_identifiers'), remove=params.get('remove'))
 
     def search_metadata(self,params):
         self.check_provider(params)

@@ -127,7 +127,7 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
           <p class="muted small">旧专辑有 {{Object.keys(albumPlan.source.meta).length}} 项元数据{{albumPlan.source.favorite?'及专辑收藏':''}}。</p>
           <p v-if="albumPlan.remaining" class="muted small">旧专辑还有 {{albumPlan.remaining}} 首曲目，保留原专辑资料。</p>
           <template v-else>
-            <div class="merge-offset"><label><input v-model="albumChoice" type="radio" value="remove" :disabled="busy">移除旧专辑资料及收藏</label><label v-if="albumPlan.can_merge"><input v-model="albumChoice" type="radio" value="merge" :disabled="busy">确认同一专辑，合并资料及收藏</label></div>
+            <div class="merge-offset"><label v-if="albumPlan.can_remove!==false"><input v-model="albumChoice" type="radio" value="remove" :disabled="busy">移除旧专辑资料及收藏</label><label v-if="albumPlan.can_merge"><input v-model="albumChoice" type="radio" value="merge" :disabled="busy">确认同一专辑，合并资料及收藏</label></div>
             <div v-if="albumChoice==='merge'&&albumPlan.conflicts.length" class="merge-offset"><strong>选择保留的冲突专辑元数据</strong><label v-for="side in ['source','target']" :key="side"><input v-model="albumMetadataChoice" type="radio" :value="side" :disabled="busy">{{side==='source'?'旧专辑':'目标专辑'}} · {{albumPlan.conflicts.map(k=>albumLabels[k]+': '+albumValue(albumPlan[side],k)).join(' · ')}}</label></div>
           </template>
           <details><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="merge-album-values"><strong>{{side==='source'?'旧专辑':'目标专辑'}}</strong><div v-for="(v,k) in albumPlan[side].meta" :key="k" class="small">{{albumLabels[k]||k}}：{{albumValue(albumPlan[side],k)}} · {{albumPlan[side].sources[k]}}</div></div></details>

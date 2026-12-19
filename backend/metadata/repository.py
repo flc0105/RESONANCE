@@ -30,8 +30,10 @@ def saved_album_exists(c, album_id):
     return c.execute('SELECT 1 FROM tracks WHERE album_id=? UNION ALL SELECT 1 FROM album_meta WHERE album_id=? LIMIT 1', (album_id, album_id)).fetchone()
 
 
-def clear_album_tracks(c, album_id):
-    c.execute(f'DELETE FROM track_meta WHERE track_id IN (SELECT id FROM tracks WHERE {enabled_library()} AND album_id=?)', (album_id,))
+def album_overlays(c, album_id):
+    rows = c.execute(f'''SELECT m.track_id,m.meta,m.sources FROM track_meta m
+        JOIN tracks t ON t.id=m.track_id WHERE {enabled_library('t')} AND t.album_id=?''', (album_id,)).fetchall()
+    return [(row['track_id'], {key: json.loads(row[key]) for key in ('meta', 'sources')}) for row in rows]
 
 
 def saved(c, track_id):
@@ -60,3 +62,6 @@ def upsert_track(c, track_id, overlay):
 
 def orphan_album_ids(c):
     return {r[0] for r in c.execute('SELECT album_id FROM album_meta WHERE NOT EXISTS(SELECT 1 FROM tracks WHERE tracks.album_id=album_meta.album_id)')}
+
+def all_identifiers(c):
+    return c.execute('SELECT identifiers FROM album_meta')

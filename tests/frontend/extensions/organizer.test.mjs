@@ -1,3 +1,4 @@
+import '../fixtures/metadata-catalog.mjs'
 import {ID} from '../../../frontend/src/extensions/album_organizer/index.js'
 import {Mount,SettingsAction} from '../../../frontend/src/extensions/extension-contracts.js'
 import {EditOperation} from '../../../frontend/src/features/metadata/metadata-editor.js'
@@ -44,7 +45,7 @@ function fixture(code=source,context={library_id:'r',path:'folder',name:'folder'
 }
 test('Organizer exposes only folder organization; manager exposes edit mounts',()=>{
   assert.equal(registeredActions(['album_organizer'],'folder.actions')[0].label,'整理目录')
-  assert.deepEqual(registeredActions(['album_organizer','online_metadata_manager'],'album.actions'),[]);assert.equal(registeredActions(['online_metadata_manager'],'album.meta.description')[0].label,'获取在线元数据')
+  assert.deepEqual(registeredActions(['album_organizer','online_metadata_manager'],'album.actions'),[]);assert.equal(registeredActions(['online_metadata_manager'],'album.meta.field')[0].label,'获取在线元数据')
   for(const mount of ['folder.actions','album.actions'])assert.deepEqual(registeredActions([],mount),[])
   for(const mount of ['track.actions','artist.actions'])assert.deepEqual(registeredActions(['album_organizer'],mount),[])
   assert.deepEqual(registeredPages(['album_organizer']),[])

@@ -1,14 +1,16 @@
 """Read-only classification membership and result queries."""
 from backend.library.visibility import enabled_library
 from backend.library.discovery import browse
+from backend.metadata import query as metadata
 from backend.library.albums.repository import album_tag_year_key
 from backend.library.tracks.repository import RELATED_COUNT, track_order
 
 
 def catalog(c):
-    roles = c.execute(f'''SELECT DISTINCT r.key FROM tracks t JOIN track_meta m ON m.track_id=t.id
-        JOIN json_each(m.meta,'$.credits') r WHERE {enabled_library('t')} AND t.available=1
-        AND r.type='array' AND json_array_length(CASE WHEN r.type='array' THEN r.value ELSE '[]' END)>0 ORDER BY r.key COLLATE NOCASE,r.key''')
+    roles = c.execute(f'''SELECT DISTINCT r.role FROM tracks t
+        JOIN ({metadata.credit_members()}) r ON r.entity_id=t.id
+        WHERE {enabled_library('t')} AND t.available=1 AND r.type='text'
+        ORDER BY r.role COLLATE NOCASE,r.role''')
     return browse.catalog(r[0] for r in roles)
 
 
@@ -20,12 +22,12 @@ def release_year_membership(c):
         FROM tracks t WHERE {enabled_library('t')} AND t.available=1 GROUP BY t.album_id
     ), years AS (
         SELECT y.album_id, coalesce(
-            CASE WHEN json_type(m.meta,'$.release_date')='text'
-                AND json_extract(m.meta,'$.release_date') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
-                AND substr(json_extract(m.meta,'$.release_date'),1,4)<>'0000'
-                THEN substr(json_extract(m.meta,'$.release_date'),1,4) END,
+            CASE WHEN m.type='text'
+                AND m.value GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                AND substr(m.value,1,4)<>'0000'
+                THEN substr(m.value,1,4) END,
             substr(y.tag_year,2)) AS value
-        FROM tag_years y LEFT JOIN album_meta m ON m.album_id=y.album_id
+        FROM tag_years y LEFT JOIN ({metadata.saved_field('album', 'release_date')}) m ON m.entity_id=y.album_id
     ) SELECT t.id AS track_id,t.album_id,y.value FROM tracks t JOIN years y ON y.album_id=t.album_id
         WHERE {enabled_library('t')} AND t.available=1 AND y.value IS NOT NULL""", []
 
@@ -52,27 +54,20 @@ def membership(c, field):
         return release_year_membership(c)
     if field.scope == 'track_fact':
         return track_fact_membership(field.field)
-    # Guard unrelated scalar fields before invoking json_each on an array value.
-    array_join = " JOIN json_each(CASE WHEN f.type='array' THEN f.value ELSE '[]' END) v"
+    if not browse.available(field):
+        return 'SELECT NULL AS track_id, NULL AS album_id, NULL AS value WHERE 0', []
     if field.scope == 'credits':
-        joins = "JOIN track_meta m ON m.track_id=t.id JOIN json_each(m.meta,'$.credits') f" + array_join
-        predicate = 'f.key IN (' + ','.join('?' for _ in field.roles) + ") AND f.type='array'"
+        relation, entity = metadata.credit_members(), 'id'
+        predicate = 'm.role IN (' + ','.join('?' for _ in field.roles) + ')'
         args = list(field.roles)
-        value = 'v'
     else:
-        album = field.scope == 'album'
-        joins = ('JOIN album_meta m ON m.album_id=t.album_id' if album else 'JOIN track_meta m ON m.track_id=t.id') + ' JOIN json_each(m.meta) f'
-        predicate = 'f.key=?'
-        args = [field.field]
-        if not album or field.field == 'genre':
-            joins += array_join
-            predicate += " AND f.type='array'"
-            value = 'v'
-        else:
-            value = 'f'
-    sql = f'''SELECT DISTINCT t.id AS track_id,t.album_id,{value}.value AS value FROM tracks t {joins}
+        relation = metadata.members(field.scope, field.field)
+        entity = 'album_id' if field.scope == 'album' else 'id'
+        predicate, args = '1', []
+    sql = f'''SELECT DISTINCT t.id AS track_id,t.album_id,m.value FROM tracks t
+        JOIN ({relation}) m ON m.entity_id=t.{entity}
         WHERE {enabled_library('t')} AND t.available=1 AND {predicate}
-        AND {value}.type='text' AND trim({value}.value)<>'' '''
+        AND m.type='text' AND trim(m.value)<>'' '''
     return sql, args
 
 

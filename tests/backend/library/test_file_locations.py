@@ -159,7 +159,7 @@ class FileLocationTests(unittest.TestCase):
         save_lyric_offset(self.lib,old,123)
         album_id=self.lib.tracks.track(old)['album_id']
         self.lib.favorites.favorite_album(album_id,True)
-        save_meta(self.lib,album_id,{}, {},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}])
+        save_meta(self.lib,album_id,{}, {},[{'id':old,'meta':{'genre':['Rock']},'sources':{'genre':'apple'}}])
         with self.lib.database.connect() as c:c.execute('UPDATE tracks SET added_at=123456 WHERE id=?',(old,))
         digest=hashlib.sha256(file.read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError,'扩展名'):self.op('rename','Album/Disc/Song.flac',False,name='Song.mp3')
@@ -175,7 +175,7 @@ class FileLocationTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks.track(new)['added_at'],123456);self.assertEqual(self.lib.collections.state(),{'album_favorites':[self.lib.tracks.track(new)['album_id']],'favorites':[new],'counts':{new:1}})
         self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['item_id'],item);self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['id'],new)
         self.assertEqual(lyric_offset(self.lib,new),123)
-        self.assertEqual(self.lib.tracks.track(new)['track_meta']['meta'],{'composer':['Composer']})
+        self.assertEqual(self.lib.tracks.track(new)['track_meta']['meta'],{'genre':['Rock']})
         with self.lib.database.connect() as c:self.assertIsNone(c.execute('SELECT 1 FROM track_meta WHERE track_id=?',(old,)).fetchone())
         with self.assertRaises(KeyError):self.lib.tracks.track(old)
         self.assertEqual(self.lib.folders.folder(self.t,'Album',q='Song')[0]['track']['id'],new)
@@ -196,7 +196,10 @@ class FileLocationTests(unittest.TestCase):
         old=ident(self.r,'Old.flac');target=ident(self.t,'Target.flac')
         a=self.lib.tracks.track(old)['album_id'];b=self.lib.tracks.track(target)['album_id']
         self.assertNotEqual(a,b)
-        save_meta(self.lib,a,{'description':'Old intro'},{'description':'apple'},[{'id':old,'meta':{'composer':['Composer']},'sources':{'composer':'apple'}}],{'apple':{'id':'123'}})
+        save_meta(self.lib,a,{'description':'Old intro'},{'description':'apple'},identifier_changes={'apple':{'id':'123'}})
+        from backend.metadata.repository import upsert_track
+        with self.lib.database.connect() as c:
+            upsert_track(c, old, {'meta': {'composer': ['Composer']}, 'sources': {'composer': 'apple'}})
         save_meta(self.lib,b,{'copyright':'Rights'},{'copyright':'apple'},identifier_changes={'apple':{'id':'456'}})
         digest=hashlib.sha256((self.a/'Old.flac').read_bytes()).hexdigest()
         self.op('move','Old.flac',False,target_library_id=self.t,target_path='')

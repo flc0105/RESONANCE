@@ -62,7 +62,7 @@ class MetadataAssociationTests(unittest.TestCase):
         # Closing the editor without saving, then reopening or restarting.
         svc=MetadataManager(Library(self.data,self.data/'config.json'))
         expected={'apple':'123','mora':MORA_URL,'qobuz':'q1'}
-        for field in ('identifiers','composer','lyricist','description','copyright'):
+        for field in ('identifiers','credits','isrc','description','copyright'):
             self.assertEqual(svc.metadata_context({'albumId':'local','field':field})['links'],expected)
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as fetch, patch.object(svc.metadata,'search') as search:
             result=svc.batch_metadata({'albumId':'local','scope':'album'})
@@ -80,7 +80,7 @@ class MetadataAssociationTests(unittest.TestCase):
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as fetch:
             partial=svc.batch_metadata({'albumId':'local','scope':'track'})
             self.assertNotIn('missingProviders',partial)
-            self.assertIn('未关联',partial['missing']['composer'])
+            self.assertIn('未关联',partial['missing']['track_copyright'])
             self.assertEqual({call.args[0]['provider'] for call in fetch.call_args_list},{'apple'})
         with svc.library.database.connect() as c:
             self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{'apple':'123','qobuz':'q1'})
@@ -117,9 +117,9 @@ class MetadataAssociationTests(unittest.TestCase):
         svc=MetadataManager(self.lib); self.addCleanup(svc.close)
         old_url='https://mora.jp/package/43000074/OLD/'
         old=normalize_links({'mora':old_url},registry_for(self.lib.data))
-        track={'id':'song','meta':{'composer':['Old composer'],'lyricist':['Keep lyricist']},'sources':{'composer':'mora','lyricist':'mora'}}
+        track={'id':'song','meta':{'copyright':['Old rights'],'credits':{'Lyricist':['Keep lyricist']}},'sources':{'copyright':'mora','credits':'mora'}}
         save_meta(self.lib,'local',{'description':'Keep description','record_label':'Old label'},{'description':'mora','record_label':'mora'},[track],old)
-        params={'albumId':'local','links':{'mora':MORA_URL},'meta':{'description':'Keep description','record_label':'New label'},'sources':{'description':'mora','record_label':'mora'},'track_changes':[{'id':'song','meta':{'composer':['New composer'],'lyricist':['Keep lyricist']},'sources':track['sources']}],'expected_identifiers':old}
+        params={'albumId':'local','links':{'mora':MORA_URL},'meta':{'description':'Keep description','record_label':'New label'},'sources':{'description':'mora','record_label':'mora'},'track_changes':[{'id':'song','meta':{'copyright':['New rights'],'credits':{'Lyricist':['Keep lyricist']}},'sources':track['sources']}],'expected_identifiers':old}
         result=svc.actions['metadata.save'](params)
         expected=normalize_links({'mora':MORA_URL},registry_for(self.lib.data))
         self.assertEqual(result['identifiers'],expected)

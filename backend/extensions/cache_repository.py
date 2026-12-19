@@ -1,4 +1,5 @@
 """Provider snapshot persistence on a caller-owned connection."""
+from backend.metadata.read import all_identifiers
 
 def put(c, provider, ref, scope, locale, raw, context, stamp, *, replace):
     sql = 'INSERT INTO metadata_cache(provider,product_ref,scope,locale,raw,context,retrieved_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(provider,product_ref,scope,locale) '
@@ -26,7 +27,7 @@ def delete_product(c, provider, ref):
 
 
 def association_rows(c):
-    return c.execute('SELECT identifiers FROM album_meta')
+    return all_identifiers(c)
 
 
 def native_rows(c):

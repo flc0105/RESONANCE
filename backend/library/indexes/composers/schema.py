@@ -1,4 +1,5 @@
 """Derived index schema and initialization."""
+
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS track_composers (
     artist_id INTEGER NOT NULL REFERENCES artists(id),
@@ -8,18 +9,19 @@ CREATE INDEX IF NOT EXISTS ix_track_composers_track ON track_composers(track_id)
 CREATE TABLE IF NOT EXISTS composer_dirty(id INTEGER PRIMARY KEY CHECK(id=1));
 '''
 for table, events in [('tracks', ('INSERT', 'DELETE', 'UPDATE OF tags,codec,available,artist,albumartist')),
-                      ('track_meta', ('INSERT', 'DELETE', 'UPDATE OF meta')),
                       ('artists', ('UPDATE OF name',))]:
     for event in events:
         name = event.split()[0].lower()
         when = ''
-        if table == 'track_meta' and name == 'update':
-            when = " WHEN json_extract(OLD.meta,'$.composer') IS NOT json_extract(NEW.meta,'$.composer')"
         if table == 'tracks' and name == 'update':
             when = ' WHEN OLD.tags IS NOT NEW.tags OR OLD.codec IS NOT NEW.codec OR OLD.available IS NOT NEW.available OR OLD.artist IS NOT NEW.artist OR OLD.albumartist IS NOT NEW.albumartist'
         SCHEMA += f'CREATE TRIGGER IF NOT EXISTS composer_{table}_{name} AFTER {event} ON {table}{when} BEGIN INSERT INTO composer_dirty VALUES(1) ON CONFLICT(id) DO NOTHING; END;\n'
 
+# Remove the obsolete dependency on saved standalone composer metadata at startup.
+_OBSOLETE_TRIGGERS = ''.join(f'DROP TRIGGER IF EXISTS composer_track_meta_{event};\n'
+                             for event in ('insert', 'update', 'delete'))
+
 
 def initialize(c):
-    c.executescript('BEGIN IMMEDIATE;\n' + SCHEMA + 'INSERT INTO composer_dirty VALUES(1) ON CONFLICT(id) DO NOTHING; COMMIT;')
+    c.executescript('BEGIN IMMEDIATE;\n' + _OBSOLETE_TRIGGERS + SCHEMA + 'INSERT INTO composer_dirty VALUES(1) ON CONFLICT(id) DO NOTHING; COMMIT;')
 

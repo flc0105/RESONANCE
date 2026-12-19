@@ -5,8 +5,7 @@ import re
 from enum import Enum
 from pathlib import Path
 from .handlers import resolve_handler, metadata_capability
-from backend.metadata.album import FIELDS as ALBUM_FIELDS
-from backend.metadata.track import FIELDS as TRACK_FIELDS
+from backend.metadata.contract import keys
 
 PRESETS = Path(__file__).with_name('presets')
 ID = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')
@@ -39,8 +38,6 @@ def validate(cfg):
             check_handler(handlers[name])
         elif name != 'decode' and name not in cfg.get('api', {}):
             raise ValueError('缺少 '+name+' 请求配置')
-    for name in handlers.get('resources', {}).values():
-        check_handler(name)
     identity = cfg.get('identity', {})
     if not isinstance(identity,dict) or not isinstance(identity.get('storageKey','id'),str):
         raise ValueError('无效商品身份规则')
@@ -64,15 +61,12 @@ def validate(cfg):
     mapping = cfg.get('mapping', {})
     if set(mapping) != {'album','track'}:
         raise ValueError('无效字段映射')
-    for scope, fields in [('album',ALBUM_FIELDS),('track',TRACK_FIELDS)]:
-        # 原规则：必须显式声明全部标准字段，不支持的字段也要写 null。
-        # if not isinstance(mapping[scope],dict) or set(mapping[scope]) != fields:
-        #     raise ValueError('必须声明全部标准字段: '+scope)
-        # 允许稀疏声明；未知字段仍拒绝，未声明字段在运行时补齐为 None。
-        if not isinstance(mapping[scope],dict) or not set(mapping[scope]).issubset(fields):
+    resources = {}
+    for scope in ('album', 'track'):
+        configured = mapping[scope]
+        if not isinstance(configured, dict):
             raise ValueError('无效字段映射: '+scope)
-        for field in fields:
-            mapping[scope].setdefault(field, None)
+        mapping[scope] = {key: configured.get(key) for key in keys(scope)}
         for rule in mapping[scope].values():
             if rule is None: continue
             if isinstance(rule,str): check_path(rule); continue
@@ -82,8 +76,14 @@ def validate(cfg):
                 check_handler(rule['handler'])
                 for path in rule.get('inputs',{}).values(): check_path(path)
             if 'path' in rule: check_path(rule['path'])
-            if 'resource' in rule and rule['resource'] not in handlers.get('resources',{}):
-                raise ValueError('未注册资源 '+rule['resource'])
+            if 'resource' in rule:
+                resource = rule['resource']
+                if resource not in handlers.get('resources', {}):
+                    raise ValueError('未注册资源 '+resource)
+                resources[resource] = handlers['resources'][resource]
+                check_handler(resources[resource])
+    if 'resources' in handlers:
+        handlers['resources'] = resources
     match = cfg.get('matching', {})
     if not isinstance(match.get('remoteTrack'), dict):
         raise ValueError('缺少曲目身份映射')
@@ -183,7 +183,7 @@ class ProviderRegistry:
     def describe(self, scope=None, field=None, *, role: ProviderRole | None = ProviderRole.CORE, include_settings=False):
         return [dict(id=p,label=c['label'],enabled=c.get('enabled',True),
                      supported=sum(v is not None for m in c['mapping'].values() for v in m.values()),
-                     supportsField=c['mapping'][scope][field] is not None if scope else True,
+                     supportsField=c['mapping'][scope].get(field) is not None if scope else True,
                      role=self.role(p).value,
                      **({'settings': capability[0]} if include_settings and (capability := metadata_capability(c, 'settings')) else {}),
                      **{k:v for k,v in c.get('presentation',{}).items() if k in ('inputLabel','placeholder','sourceLabel','nativeSources','nativeLink','audioDetails','dateLabel','defaultForUnspecified','alwaysRefresh')})
@@ -191,7 +191,7 @@ class ProviderRegistry:
                 (scope and role is ProviderRole.CORE and self.supports(p,scope,field))]
 
     def supports(self, provider, scope, field):
-        return self.get(provider)['mapping'][scope][field] is not None
+        return self.get(provider)['mapping'][scope].get(field) is not None
 
 
 def preset_registry():

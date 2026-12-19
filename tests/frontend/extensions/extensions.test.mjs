@@ -1,3 +1,4 @@
+import '../fixtures/metadata-catalog.mjs'
 import {readFeatureSource} from '../fixtures/feature-page-fixture.mjs'
 import {Mount} from '../../../frontend/src/extensions/extension-contracts.js'
 import {ID as demoID} from '../../../frontend/src/extensions/demo/index.js'
@@ -422,7 +423,7 @@ test('Apple artwork uses a single custom action row while other extensions retai
 test('dialog result is returned exactly once and old sessions cannot return or close the new one',async()=>{
   const {host,calls,loads,access}=await hostFixture();const results=[]
   access(true);calls[0].resolve(['online_metadata_manager']);await flush()
-  const [action]=host.actions('album.meta.description')
+  const [action]=host.actions('album.meta.field')
   const first=host.open(action,{albumId:'A'},data=>results.push(data));loads[0].resolve({default:'panel'});await first
   const old=host.active.value
   const second=host.open(action,{albumId:'B'},data=>results.push(data));loads[1].resolve({default:'panel'});await second
@@ -526,12 +527,13 @@ test('physical removal and new declarations need no fixed frontend registry entr
 
 
 test('display name changes preserve all fixed IDs, actions, routes and plugin-owned requests',async()=>{
- const {mkdtemp,cp,writeFile,readFile,rm}=await import('node:fs/promises')
+ const {mkdtemp,cp,writeFile,readFile,rm,symlink}=await import('node:fs/promises')
  const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {pathToFileURL}=await import('node:url')
  const root=await mkdtemp(join(tmpdir(),'resonance-fixed-identity-'))
  try{
    const project=new URL('../../../',import.meta.url)
    for(const dir of ['frontend','backend','contracts'])await cp(new URL(dir+'/',project),join(root,dir),{recursive:true,filter:source=>!source.includes('node_modules')&&!source.includes('__pycache__')&&!source.includes('/dist/')})
+   await symlink((await import('node:url')).fileURLToPath(new URL('frontend/node_modules',project)),join(root,'frontend/node_modules'),'dir')
    const front=pathToFileURL(join(root,'frontend/src/extensions')+'/'),back=pathToFileURL(join(root,'backend/extensions')+'/')
    const before=await extensionEntries(front,back),changed=[]
    for(const [path,manifest] of Object.entries(before.manifests)){

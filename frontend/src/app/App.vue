@@ -15,6 +15,7 @@ import UiToast from '../shared/ui/UiToast.vue'
 import {provideExtensions} from '../extensions/host.js'
 import ExtensionHost from '../extensions/ExtensionHost.vue'
 import {api} from '../core/http/api'
+import {setMetadataFields} from '../features/metadata/metadata-fields.js'
 import {createLyricSession,lyricSessionKey} from '../features/playback/synced-lyrics'
 import LoginShell from './shell/LoginShell.vue'
 import ShellNavigation from './shell/ShellNavigation.vue'
@@ -52,7 +53,19 @@ const searchControls=useShellSearch({offline,r,router})
 const session=workspace.useSession({p,l,storage,onKey:searchControls.key})
 const {ready,auth,mustChange,switchMode}=session
 searchControls.bindSession(session)
-const extensions=provideExtensions(()=>!offline&&ready.value&&auth.value&&!mustChange.value,router)
+const onlineSession=()=>!offline&&ready.value&&auth.value&&!mustChange.value
+const extensions=provideExtensions(onlineSession,router)
+watch(onlineSession,(allowed,_,onCleanup)=>{
+  setMetadataFields(null)
+  if(!allowed)return
+  const controller=new AbortController()
+  onCleanup(()=>controller.abort())
+  api('/metadata/fields','GET',undefined,controller.signal).then(catalog=>{
+    if(!controller.signal.aborted)setMetadataFields(catalog)
+  }).catch(error=>{
+    if(!controller.signal.aborted)console.warn('Metadata fields unavailable:',error.message)
+  })
+},{immediate:true})
 const lyricSession=createLyricSession(p,extensions.isAvailable)
 provide(lyricSessionKey,lyricSession)
 const artistCreditLookup=createArtistCreditLookup((ids,signal)=>api('/tracks/artist-credits','POST',{track_ids:ids},signal))

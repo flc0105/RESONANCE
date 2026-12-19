@@ -101,6 +101,15 @@ class ProductDetailsTests(unittest.TestCase):
         self.assertIsNone(match(context(local_track(1),dict(local_track(2),track=1))))
         self.assertIsNone(match(context(local_track(1),dict(local_track(2),duration=110))))
 
+    def test_apple_matching_survives_omitted_external_isrc_mapping(self):
+        cfg = copy.deepcopy(self.apple_cfg)
+        cfg['mapping']['track'].pop('isrc')
+        product = apple_result(apple())
+        native = local_track(2, tags=[['ALBUMID', '123'], ['TRACKID', '2']], source='Apple Music JP')
+        self.assertEqual(product_match(cfg, product, context(native), title_key=match_title), 'exact')
+        self.assertEqual(product_match(cfg, product, context(local_track(1), local_track(2)), title_key=match_title),
+                         'best_guess')
+
     def test_native_identity_partial_and_edited_title(self):
         row=local_track(2,tags=[['ALBUMID','123'],['TRACKID','2']],source='Apple Music JP')
         row['title']='Edited'

@@ -6,7 +6,8 @@ import unicodedata
 from datetime import date
 
 
-from backend.metadata.contract import ALBUM_FIELDS as FIELDS, ReleaseType
+from backend.metadata.contract import ALBUM_FIELDS as FIELDS, ReleaseType, field_type, visible
+from backend.metadata.updates import apply, hidden_conflict, selection
 
 
 def release_date(value):
@@ -97,11 +98,14 @@ def save_identifiers(library, album_id, changes, *, expected=None):
 
 
 def validate_meta(meta, sources):
-    if not isinstance(meta, dict) or not isinstance(sources, dict) or set(meta) - FIELDS or set(sources) - FIELDS:
+    if not isinstance(meta, dict) or not isinstance(sources, dict):
         raise ValueError('无效专辑元数据')
     cleaned, provenance = {}, {}
     for key, value in meta.items():
-        if key == 'genre':
+        kind = field_type('album', key)
+        if kind is None:
+            continue
+        if kind == 'genre':
             value = genre_values(value)
         else:
             if not isinstance(value, str) or len(value) > 65536:
@@ -109,20 +113,33 @@ def validate_meta(meta, sources):
             value = value.strip()
         if not value:
             continue
-        if key == 'release_type' and value not in {kind.value for kind in ReleaseType}:
+        if kind == 'release_type' and value not in {kind.value for kind in ReleaseType}:
             raise ValueError('无效 Release Type')
         source = sources.get(key, 'custom')
         if not isinstance(source, str) or not source.strip() or len(source) > 100:
             raise ValueError('无效元数据来源')
-        cleaned[key] = release_date(value) if key == 'release_date' else value
+        cleaned[key] = release_date(value) if kind == 'date' else value
         provenance[key] = source.strip()
     return cleaned, provenance
 
 
-def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False, expected_identifiers=None):
-    if type(clear_tracks) is not bool:
-        raise ValueError('无效清空操作')
+def edit(c, album_id, meta, sources, identifiers, *, remove=None):
     cleaned, provenance = validate_meta(meta, sources)
+    if remove is None and (meta.keys() | sources.keys()) - FIELDS:
+        remove = []
+    if remove is not None:
+        # Empty album inputs are explicit removals of those fields.
+        remove = list(selection('album', remove) | (set(meta) & FIELDS) - set(cleaned))
+    current = repo.get_meta(c, album_id)
+    overlay = apply('album', current, {'meta': cleaned, 'sources': provenance}, remove)
+    if overlay != current or identifiers != repo.identifiers_for(c, album_id):
+        put(c, album_id, overlay['meta'], overlay['sources'], identifiers)
+    return visible('album', overlay)
+
+
+def save_meta(library, album_id, meta, sources, track_changes=None, identifier_changes=None, *, clear_tracks=False, expected_identifiers=None, remove=None):
+    if type(clear_tracks) is not bool and not isinstance(clear_tracks, list):
+        raise ValueError('无效清空操作')
     with library.lock, library.database.connect() as c:
         c.execute('BEGIN IMMEDIATE')
         if not tracks_repo.available_album_exists(c, album_id):
@@ -131,12 +148,12 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
         identifiers = updated_identifiers(c, album_id, identifier_changes)
         _check_expected_identifiers(previous, expected_identifiers, identifier_changes)
         if clear_tracks:
-            repo.clear_album_tracks(c, album_id)
+            from backend.metadata.track import clear_album
+            clear_album(c, album_id, fields=None if clear_tracks is True else clear_tracks)
         if track_changes is not None:
             from backend.metadata.track import save_changes
             save_changes(c, album_id, track_changes, library.artists.rules.protected)
-        put(c, album_id, cleaned, provenance, identifiers)
-    result = {'meta': cleaned, 'sources': provenance}
+        result = edit(c, album_id, meta, sources, identifiers, remove=remove)
     if expected_identifiers is not None:
         result['identifiers'] = identifiers
     return result
@@ -144,27 +161,34 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
 
 def snapshot(c, album_id):
     from backend.collections.favorites import repository as favorites_repo
-    return dict(repo.get_meta(c,album_id), identifiers=repo.identifiers_for(c,album_id),
+    return dict(visible('album', repo.get_meta(c,album_id)), identifiers=repo.identifiers_for(c,album_id),
                 favorite=favorites_repo.album_favorite(c,album_id))
 
 
-def merge_plan(c, old, target):
+def _merge_plan(c, old, target):
     from backend.collections.favorites import repository as favorites_repo
     a,b=(dict(repo.get_meta(c,aid),favorite=favorites_repo.album_favorite(c,aid)) for aid in (old,target))
-    conflicts=sorted(k for k in a['meta'].keys() & b['meta'].keys()
+    conflicts=sorted(k for k in FIELDS & a['meta'].keys() & b['meta'].keys()
                      if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
     return dict(source=a,target=b,conflicts=conflicts)
+
+
+def merge_plan(c, old, target):
+    plan = _merge_plan(c, old, target)
+    return dict(plan, **{side: dict(visible('album', plan[side]), favorite=plan[side]['favorite'])
+                         for side in ('source', 'target')})
 
 
 def merge_values(plan, choice=None):
     if plan['conflicts'] and choice not in ('source','target'):
         raise ValueError('请选择保留的冲突专辑元数据')
     a,b=plan['source'],plan['target']
+    hidden_conflict('album', a, b)
     first,second=(b,a) if choice=='source' else (a,b)
     meta={**first['meta'],**second['meta']}
     sources={}
-    for k in meta:
-        source=(second if k in second['meta'] else first)['sources']
+    for k in meta.keys() | first['sources'].keys() | second['sources'].keys():
+        source=(second if k in second['meta'] or k not in first['meta'] and k in second['sources'] else first)['sources']
         if k in source:
             sources[k]=source[k]
     return dict(meta=meta,sources=sources)
@@ -172,7 +196,7 @@ def merge_values(plan, choice=None):
 
 def merge_track_album(c, plan, choice=None):
     """Merge standard album data; source product links do not follow record merges."""
-    merged=merge_values(plan,choice)
+    merged=merge_values(_merge_plan(c, plan['source_id'], plan['target_id']),choice)
     target=plan['target_id']
     put(c,target,merged['meta'],merged['sources'],repo.identifiers_for(c,target))
     repo.delete_album(c, plan['source_id'])
@@ -185,7 +209,7 @@ def relocate_meta(c, moves, choice=None):
         if len(destinations) != 1 or old in destinations or tracks_repo.album_exists(c, old):
             continue
         target = next(iter(destinations))
-        merged=merge_values(merge_plan(c,old,target),choice)
+        merged=merge_values(_merge_plan(c,old,target),choice)
         # Physical relocation preserves the existing association migration policy.
         a,b=repo.identifiers_for(c,old),repo.identifiers_for(c,target)
         identifiers={**b,**a} if choice=='source' else {**a,**b}

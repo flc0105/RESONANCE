@@ -388,42 +388,42 @@ with tempfile.TemporaryDirectory() as d:
              'response':{'albumRoot':'$.album','tracksRoot':'$.tracks','trackAttributes':'$'},
              'mapping':{scope:{k:None for k in fields} for scope,fields in svc.metadata.registry.get('apple')['mapping'].items()},
              'matching':{'remoteTrack':{'id':'id','title':'title','disc':'disc','track':'number','duration':'duration'}}}
-        cfg['mapping']['album']['description']='about'; cfg['mapping']['track']['composer']='credits.composer'
+        cfg['mapping']['album']['description']='about'; cfg['mapping']['track']['genre']='credits.composer'
         path=svc.metadata.registry.path/'fixture.json'; atomic_json(path,cfg)
-        settings=svc.reload_providers({}); self.assertEqual(settings['profile']['track']['composer'],['mora'])
+        settings=svc.reload_providers({}); self.assertEqual(settings['profile']['track']['genre'],['apple'])
         self.assertIn('fixture',svc.metadata.registry.ids())
-        base={'albumId':'album','provider':'fixture','field':'composer'}
-        context=svc.metadata_context(base);self.assertEqual(context['preferredProvider'],'mora')
+        base={'albumId':'album','provider':'fixture','field':'track_genre'}
+        context=svc.metadata_context(base);self.assertEqual(context['preferredProvider'],'apple')
         self.assertTrue(next(x for x in context['providerDetails'] if x['id']=='fixture')['supportsField'])
         hit=svc.search_metadata(dict(base,keyword='A & B'))[0];self.assertEqual(hit['url'],'r1');self.assertIn('q=A+%26+B',calls[0])
-        data=svc.fetch_metadata(dict(base,url='r1'));self.assertEqual(data['trackCredits'][0]['composer'],['Artist A']);self.assertEqual(data['trackCredits'][1]['fieldResult']['status'],'missing')
+        data=svc.fetch_metadata(dict(base,url='r1'));self.assertEqual(data['trackCredits'][0]['genre'],['Artist A']);self.assertEqual(data['trackCredits'][1]['fieldResult']['status'],'missing')
         # Policy-only preflight includes a newly configured provider in the canonical field order.
-        policy=svc.policy();policy['track']['release_date']=['apple'];policy['track']['composer']=['fixture'];atomic_json(svc.policy_path,policy)
+        policy=svc.policy();policy['track']['release_date']=['apple'];policy['track']['genre']=['fixture'];atomic_json(svc.policy_path,policy)
         preflight=svc.batch_metadata({'albumId':'album','scope':'track'})
         self.assertEqual(preflight['missingProviders'],['apple','mora','fixture'])
         svc.associate_metadata({'albumId':'album','links':{'fixture':'r1'}})
         with lib.database.connect() as c: self.assertEqual(links_for(c,'album', registry_for(lib.data))['fixture'],'r1')
         with self.assertRaises(CatalogError) as err: svc.fetch_metadata(dict(base,url='unknown'))
         self.assertEqual(err.exception.code,'product_not_found')
-        policy=svc.policy();policy['track']['composer']=['fixture'];atomic_json(svc.policy_path,policy)
-        fields={'album':[],'track':['composer']}; before=len(calls)
+        policy=svc.policy();policy['track']['genre']=['fixture'];atomic_json(svc.policy_path,policy)
+        fields={'album':[],'track':['genre']}; before=len(calls)
         with patch.object(HttpJsonProvider,'request',side_effect=AssertionError('network forbidden')):
             plan=svc.fill_preview({'albumId':'album','fields':fields});self.assertEqual(plan['writes'][0]['value'],['Artist A'])
-            cfg['mapping']['track']['composer']='credits.alternate';atomic_json(path,cfg);svc.reload_providers({})
+            cfg['mapping']['track']['genre']='credits.alternate';atomic_json(path,cfg);svc.reload_providers({})
             with self.assertRaisesRegex(ValueError,'重新预览'): svc.fill_apply({'albumId':'album','fields':fields,'signature':plan['signature']})
             plan=svc.fill_preview({'albumId':'album','fields':fields});self.assertEqual(plan['writes'][0]['value'],['Artist B'])
             svc.fill_apply({'albumId':'album','fields':fields,'signature':plan['signature']})
             self.assertFalse(svc.fill_preview({'albumId':'album','fields':fields})['writes'])
         self.assertEqual(len(calls),before)
-        with lib.database.connect() as c: self.assertEqual(saved(c,'a')['sources']['composer'],'fixture')
-        signature=svc.metadata.registry.signature();bad=copy.deepcopy(cfg);bad['mapping']['track']['composer']={'handler':'unknown'};atomic_json(path,bad)
+        with lib.database.connect() as c: self.assertEqual(saved(c,'a')['sources']['genre'],'fixture')
+        signature=svc.metadata.registry.signature();bad=copy.deepcopy(cfg);bad['mapping']['track']['genre']={'handler':'unknown'};atomic_json(path,bad)
         settings=svc.reload_providers({})
         self.assertIn(path.name,settings['providerErrors'])
         self.assertNotEqual(signature,svc.metadata.registry.signature())
         self.assertNotIn('fixture',svc.metadata.registry.ids())
         self.assertEqual(svc.metadata.registry.ids(),['apple','mora','qobuz'])
         atomic_json(path,cfg);svc.reload_providers({})
-        self.assertEqual(svc.metadata.registry.get('fixture')['mapping']['track']['composer'],'credits.alternate')
+        self.assertEqual(svc.metadata.registry.get('fixture')['mapping']['track']['genre'],'credits.alternate')
 
 
 class OtotoySupplementalTests(unittest.TestCase):
@@ -449,7 +449,7 @@ class OtotoySupplementalTests(unittest.TestCase):
         sparse=copy.deepcopy(cfg); sparse['mapping']={'album':{},'track':{}}
         self.assertFalse(any(validate(sparse)['mapping']['album'].values()))
         sparse['mapping']['album']['typo']='no'
-        with self.assertRaises(ValueError): validate(sparse)
+        self.assertNotIn('typo', validate(sparse)['mapping']['album'])
         bad=copy.deepcopy(cfg); bad['role']='unknown'
         with self.assertRaises(ValueError): validate(bad)
         self.assertEqual(self.registry.ids(),['apple','mora','qobuz'])

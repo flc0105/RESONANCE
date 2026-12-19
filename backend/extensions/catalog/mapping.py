@@ -4,6 +4,7 @@ from .handlers import resolve_handler, metadata_capability
 from .results import CatalogError, field_result, failure, FieldStatus
 from .meta_fields import PlainText, external_release_date
 from backend.metadata.album import validate_meta
+from backend.metadata.contract import field_type
 from backend.metadata.track import field_values, split_credit_names
 
 _PATH = re.compile(r'(?:[A-Za-z_][\w-]*|\[\d+\])(?:\.[A-Za-z_][\w-]*|\[\d+\])*\Z')
@@ -61,16 +62,17 @@ def resolve(rule, obj, *, protected=()):
 
 
 def normalize(scope, field, raw, protected=()):
-    if field=='release_date':
+    kind = field_type(scope, field)
+    if kind=='date':
         raw=external_release_date(raw)
     if scope=='album':
-        if field=='description' and isinstance(raw,str):
+        if kind=='long_text' and isinstance(raw,str):
             p=PlainText(); p.feed(raw); p.close(); raw=''.join(p.parts).strip()
         return validate_meta({field:raw},{})[0].get(field)
-    if field in ('composer','lyricist','arranger','producer'):
+    if kind=='names':
         if not isinstance(raw,(str,list)): raise ValueError('无效创作者名单')
         return split_credit_names(raw,protected)
-    return field_values(field,raw if field in ('genre','credits') else [raw])
+    return field_values(field,raw if kind in ('genre','credits') else [raw])
 
 
 def extract(cfg,scope,field,obj,protected=(),*,resource_obj=None):

@@ -249,7 +249,7 @@ class QobuzCreditsTests(unittest.TestCase):
                 self.assertEqual(detail['track_meta']['meta'],dict(old,credits=expected))
                 self.assertEqual(detail['track_meta']['sources'],dict(sources,credits='qobuz'))
                 self.assertEqual(detail['credits']['composer'],expected['Composer'])
-                self.assertEqual([x['name'] for x in lib.artist_queries.facets('composer')],['Old C'])
+                self.assertEqual([x['name'] for x in lib.artist_queries.facets('composer')],['Tag C'])
                 self.assertEqual(cache.cached(aid,'history')[1],raw)
             with patch.object(svc.metadata,'candidate',side_effect=AssertionError('automatic Qobuz fetch forbidden')) as fetch:
                 batch=svc.batch_metadata({'albumId':'album','scope':'track'},only_fields=['credits'])

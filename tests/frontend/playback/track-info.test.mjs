@@ -37,20 +37,20 @@ test('info view preserves original tag rows',()=>{
  assert.match(view,/trackInfoFields\(t.value,l.counts\[t.value\?\.id\]\|\|0\)/)
 })
 
-test('Composer, Lyricist and Genre are shared extended metadata and leave original tag rows untouched',()=>{
- const track={tags:[['COMPOSER','Old']],track_meta:{meta:{composer:['A','B'],lyricist:['C','D'],genre:['Rock']},sources:{composer:'apple',lyricist:'mora',genre:'apple'}}}
- assert.equal(trackInfoFields(track).Composer,'A、B');assert.equal(trackInfoFields(track).Lyricist,'C、D');assert.equal(trackInfoFields(track).Genre,'Rock');assert.deepEqual(track.tags,[['COMPOSER','Old']])
- assert.ok(!('Composer' in trackInfoFields({...track,track_meta:{meta:{composer:[]}}})))
+test('Track info renders declared rows and ignores old unkeyed offline rows',()=>{
+ const track={tags:[['COMPOSER','Old']],metadata_info:[{label:'Composer',value:['A','B']},{label:'Lyricist',value:['C','D']},{key:'genre',label:'流派',value:['Rock']}]}
+ assert.equal(trackInfoFields(track).Composer,undefined);assert.equal(trackInfoFields(track).Lyricist,undefined);assert.equal(trackInfoFields(track)['流派'],'Rock');assert.deepEqual(track.tags,[['COMPOSER','Old']])
+ assert.ok(!('Composer' in trackInfoFields({...track,metadata_info:[{label:'Composer',value:[]}]})))
 })
 
 test('ISRC and track copyright appear in info without changing original tags',()=>{
- const track={tags:[['ISRC','JPABC2512345']],track_meta:{meta:{isrc:['JPABC2512345'],copyright:['℗ A & B']}}}
- assert.equal(trackInfoFields(track).ISRC,'JPABC2512345');assert.equal(trackInfoFields(track).Copyright,'℗ A & B');assert.deepEqual(track.tags,[['ISRC','JPABC2512345']])
+ const track={tags:[['ISRC','JPABC2512345']],metadata_info:[{key:'isrc',label:'ISRC',value:['JPABC2512345']},{key:'copyright',label:'版权',value:['℗ A & B']}]}
+ assert.equal(trackInfoFields(track).ISRC,'JPABC2512345');assert.equal(trackInfoFields(track)['版权'],'℗ A & B');assert.deepEqual(track.tags,[['ISRC','JPABC2512345']])
 })
 
 
-test('track release date remains separate from original date and Producer appears in Info',()=>{
- const t={tags:[['DATE','2022-01-01']],track_meta:{meta:{producer:['A','B'],release_date:['2019-07-10']}}}
- const fields=trackInfoFields(t);assert.equal(fields['日期'],'2022-01-01');assert.equal(fields['Release Date'],'2019-07-10');assert.equal(fields.Producer,'A、B')
- assert.ok(!('Release Date' in trackInfoFields({date:'2022'})))
+test('track release date remains separate from original date and legacy Producer is omitted',()=>{
+ const t={tags:[['DATE','2022-01-01']],metadata_info:[{label:'Producer',value:['A','B']},{key:'release_date',label:'发行日期',value:['2019-07-10']}]}
+ const fields=trackInfoFields(t);assert.equal(fields['日期'],'2022-01-01');assert.equal(fields['发行日期'],'2019-07-10');assert.equal(fields.Producer,undefined)
+ assert.ok(!('发行日期' in trackInfoFields({date:'2022'})))
 })

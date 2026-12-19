@@ -51,7 +51,7 @@ class ApiTests(unittest.TestCase):
         from backend.metadata.repository import saved
         h={'Authorization':'Bearer '+self.token}
         aid=self.track['album_id'];tid=self.track['id'];url='/api/albums/'+aid+'/meta'
-        payload={'albumId':aid,'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'links':{'apple':'https://music.apple.com/jp/album/test/123','mora':'https://mora.jp/package/123/CAT/'},'track_changes':[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'tag'}}]}
+        payload={'albumId':aid,'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'links':{'apple':'https://music.apple.com/jp/album/test/123','mora':'https://mora.jp/package/123/CAT/'},'track_changes':[{'id':tid,'meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}}]}
         commit=lambda value:self.dispatch('online_metadata_manager','metadata.save',value,headers=h)
         self.assertEqual(commit(payload).json['data'],{'meta':payload['meta'],'sources':payload['sources']})
         with self.lib.database.connect() as c:
@@ -64,7 +64,7 @@ class ApiTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,aid),before)
             self.assertEqual(get_meta(c,aid)['meta'],payload['meta'])
-            self.assertEqual(saved(c,tid)['sources']['isrc'],'tag')
+            self.assertEqual(saved(c,tid)['sources']['isrc'],'apple')
         self.assertEqual(self.c.put(url,headers=h,json={'meta':{},'sources':{},'links':{'apple':'456'}}).status_code,400)
         self.assertEqual(self.c.get(url+'/identifiers',headers=h).status_code,404)
         self.assertIn(self.c.delete(url+'/identifiers',headers=h,json={}).status_code,(404,405))

@@ -125,7 +125,7 @@ def match(provider, result, rows, protected=(), field='composer', registry=None,
 def product_isrc_rows(metadata, provider, result, *, product=None):
     """Extract ISRC via the standard mapping, including already cached resources."""
     cfg = metadata.registry.get(provider)
-    rule = cfg['mapping']['track']['isrc']
+    rule = cfg['mapping']['track'].get('isrc')
     if rule is None:
         return []
     product = ProductFacts.for_response(cfg, result['raw'], product)

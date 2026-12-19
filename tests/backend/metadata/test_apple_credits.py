@@ -129,11 +129,11 @@ class AppleCreditsTests(unittest.TestCase):
                 save_meta(lib,'album',{}, {},identifier_changes=normalize_links({'apple':'123'},registry))
                 self.assertEqual(svc.metadata_context(params)['links']['apple'],'123')
                 with patch.object(svc.metadata.adapter('apple'),'search',side_effect=AssertionError('search forbidden')):
-                    self.assertEqual(svc.fetch_metadata(dict(params,url=svc.metadata_context(params)['links']['apple'],field='composer'))['cacheOrigin'],'cache')
+                    self.assertEqual(svc.fetch_metadata(dict(params,url=svc.metadata_context(params)['links']['apple'],field='isrc'))['cacheOrigin'],'cache')
                 self.assertEqual(fetch.call_count,0)
                 svc.fetch_metadata(dict(params,field='genre'))
                 svc.fetch_metadata(dict(params,field='track_genre'))
-                svc.fetch_metadata(dict(params,field='composer'))
+                svc.fetch_metadata(dict(params,field='isrc'))
                 self.assertEqual(fetch.call_count,0)
                 with svc.metadata.cache.db() as c:
                     self.assertEqual([tuple(r) for r in c.execute("SELECT * FROM metadata_cache ORDER BY locale")], initial)
@@ -150,7 +150,7 @@ class AppleCreditsTests(unittest.TestCase):
                 second=svc.fetch_metadata(params)
                 svc.fetch_metadata(dict(params,field='genre'))
                 svc.fetch_metadata(dict(params,field='track_genre'))
-                svc.fetch_metadata(dict(params,field='composer'))
+                svc.fetch_metadata(dict(params,field='isrc'))
                 self.assertEqual(fetch.call_count,2)
                 svc.fetch_metadata(dict(params,field='identifiers',refresh=True))
                 self.assertEqual(fetch.call_count,4)
@@ -174,14 +174,14 @@ class AppleCreditsTests(unittest.TestCase):
                 self.assertEqual(context,{})
                 self.assertEqual(json.loads(raw),localized(locale))
             self.assertNotIn('credits',lib.tracks.track('a')['track_meta']['meta'])
-            row={'id':'a','meta':{'composer':['Independent'],'credits':EXPECTED},'sources':{'composer':'mora','credits':'apple'}}
+            row={'id':'a','meta':{'credits':EXPECTED},'sources':{'credits':'apple'}}
             # Use the actual online field-save endpoint, not just the lower-level storage helper.
             svc.save_metadata({'albumId':'album','meta':{},'sources':{},'track_changes':[row],
                                'links':{'apple':'123'},'expected_identifiers':{'apple':snapshot['apple']}})
             self.assertEqual(lib.tracks.track('a',True)['track_meta']['meta'],row['meta'])
             self.assertEqual(lib.tracks.track('a',True)['credits']['composer'],['鎖那'])
             self.assertEqual(lib.tracks.track('a')['track_meta']['sources'],row['sources'])
-            with self.assertRaises(ValueError): save_meta(lib,'album',{}, {},[dict(row,sources={'composer':'mora','credits':['apple','mora']})])
+            with self.assertRaises(ValueError): save_meta(lib,'album',{}, {},[dict(row,sources={'credits':['apple','mora']})])
             self.assertEqual(lib.tracks.track('a')['track_meta']['meta'],row['meta'])
             save_meta(lib,'album',{}, {},identifier_changes=normalize_links({'apple':'123'},registry))
             fields={'album':[],'track':['credits']}
@@ -209,8 +209,8 @@ lib=Library(Path('data'),Path('config.json'))
 with lib.database.connect() as c:
     c.execute('INSERT INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)',('root','root',str(Path('music').resolve())))
     lib.indexer.index_track(c,dict(id='a',library_id='root',rel='a.flac',album_id='album',artist='Artist',albumartist='Artist',album='Album',title='A',disc=1,track=1,duration=100,source='mora',codec='FLAC',available=1,tags='[]',search='A'))
-meta={'composer':['Index'],'credits':{'Composer':['原名'],'Adapter':['別名']}}
-source={'composer':'custom','credits':'apple'}
+meta={'isrc':['JPABC2512345'],'credits':{'Composer':['原名'],'Adapter':['別名']}}
+source={'isrc':'custom','credits':'apple'}
 save_meta(lib,'album',{}, {},[dict(id='a',meta=meta,sources=source)])
 assert lib.tracks.track('a',True)['track_meta']==dict(meta=meta,sources=source)
 assert lib.tracks.track('a',True)['credits']['composer']==['原名']

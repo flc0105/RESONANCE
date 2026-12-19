@@ -42,9 +42,9 @@ state=ExtensionState(lib.data/'extensions.json',discover_extensions(),lib)
 assert state.available()==[] and state.items()==[] and not state.errors
 row=dict(id='t1',library_id='r', rel='t1.flac',album_id='album',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,duration=100,source='mora',codec='FLAC',available=1,search='Song',tags=json.dumps([('COMPOSER','Tag C'),('ISRC','JPABC2512345')]))
 with lib.database.connect() as c:lib.indexer.index_track(c,row)
-save_meta(lib,'album',{'record_label':'Manual label'},{'record_label':'custom'},[{'id':'t1','meta':{'composer':['Tag C']},'sources':{'composer':'tag'}}])
+save_meta(lib,'album',{'record_label':'Manual label'},{'record_label':'custom'},[{'id':'t1','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'tag'}}])
 with lib.database.connect() as c:
- assert saved(c,'t1')['meta']['composer']==['Tag C']
+ assert saved(c,'t1')['meta']['isrc']==['JPABC2512345']
  assert 'metadata_cache' not in {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
 '''
             run=subprocess.run([sys.executable,'-c',code],cwd=target,env={**os.environ,'PYTHONPATH':str(target)},capture_output=True,text=True,timeout=30)

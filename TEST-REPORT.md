@@ -1,3 +1,22 @@
+## 0.2.0 — Development patch 434
+
+- All 201 metadata tests and 170 library tests passed. The restart matrix removed each of 15 declarations in turn, verified that reads, editing, source settings, mapped providers and fill ignored the omitted field, then checked its stored value and source after restoration.
+- All 650 frontend tests passed. Both online and offline Vite builds completed. Chromium verified removal of the producer and track release date declarations, editing copyright, clearing the track page and restoration of both original values and sources after restart.
+- Backend discovery by package covered 656 tests. 614 passed, 34 were skipped and the same five failures and three errors as v433 remained.
+
+## 0.2.0 — Development patch 433
+
+- All 15 metadata declarations were tested individually across restarts. Checks covered field visibility, Provider validation, the source policy, batch fill, visible-field saves and clearing, and recovery of the stored value and source. Strict JSON rejected comments and duplicate keys.
+- The regression suite verified that ordinary read, edit and discovery paths exclude the four legacy creator fields. Batch fill kept their sources, hid their values in previews, and saved them on confirmation. Tag input required an explicitly configured source. Apple exact match and best guess both worked with the external ISRC mapping omitted.
+- Backend discovery covered 656 tests with 614 passes, 34 skips, five failures and three errors. The same failure and error cases were reproduced on the v432 baseline.
+- All 650 frontend tests passed. Both online and offline Vite builds completed. Chromium exercised the actual editor from a production build, verified field labels and order, and confirmed that saving copyright and clearing visible fields preserved the hidden release date and legacy producer. Restoring the date declaration exposed its original value and source after restart.
+
+## 0.2.0 — Development patch 432
+
+- All 15 album and track fields passed the isolation matrix. Each restart with one declaration omitted verified metadata reads, provider mapping, source policy, Browse where applicable, writes to another field, batch fill, clear, and recovery of the stored value and source. Empty declarations and hidden-value transfer and merge conflicts were also checked.
+- Focused backend regression suite passed 88 tests. The full backend run covered 653 tests with 611 passes, 34 skips, and the same five failures and three errors reproduced on v431 under the same interpreter and dependencies. The final expanded field matrix passed separately.
+- All 651 frontend tests passed. Both online and offline Vite builds completed. Chromium against the built app and an isolated library verified the editor and Save, Clear and restart workflow with the track release date omitted and restored.
+
 ## 0.2.0 — Development patch 431: Restore the original Genre legend hover
 
 - Restored the legend CSS and reduced-motion rule byte-for-byte from v428 (identical in v427). The active sector rule is unchanged from v430. The script, template, geometry, tooltip, routing and track styles are unchanged.

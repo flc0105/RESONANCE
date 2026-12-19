@@ -1,6 +1,5 @@
 """Read-only matching evidence and exact FLAC PCM hashing."""
 import hashlib
-import json
 import os
 import selectors
 import subprocess
@@ -15,6 +14,7 @@ from backend.library.visibility import enabled_library
 from backend.media.audio_info import row_tag_fields
 from backend.media.flac.reader import Conflict, read_metadata, stat_key, streaminfo
 from backend.metadata.track import isrc_value
+from backend.metadata.read import tracks as saved_tracks
 
 KINDS = ('identity', 'isrc', 'streaminfo', 'pcm')
 DISPLAY = ('id', 'library_id', 'rel', 'title', 'artist', 'album', 'album_id', 'source',
@@ -26,16 +26,18 @@ def indexed_rows(library, selection):
     # A read-only snapshot, with adopted ISRC rather than live provider caches.
     with library.database.connect() as c:
         c.execute('PRAGMA query_only=ON')
-        sql = 'SELECT ' + ','.join('tracks.'+k for k in DISPLAY) + ',tracks.tags,track_meta.meta FROM tracks LEFT JOIN track_meta ON track_meta.track_id=tracks.id WHERE '
+        c.execute('BEGIN')
+        sql = 'SELECT ' + ','.join('tracks.'+k for k in DISPLAY) + ',tracks.tags FROM tracks WHERE '
         rows = c.execute(sql + enabled_library() + ' AND ' + ' AND '.join(clauses) + ' ORDER BY tracks.id', args).fetchall()
-    return [r for r in rows if not hidden_media_path(r['rel'])]
+        rows = [r for r in rows if not hidden_media_path(r['rel'])]
+        saved = saved_tracks(c, rows)
+        return [dict(row, saved_isrc=saved.get(row['id'], {}).get('meta', {}).get('isrc', [])) for row in rows]
 
 
 def isrc_evidence(row):
     tags = row_tag_fields(row)
-    meta = json.loads(row['meta'] or '{}')
     result = []
-    for source, values in (('tag', tags.get('isrc', [])), ('mora', tags.get(MORA_ISRC, [])), ('external', meta.get('isrc', []))):
+    for source, values in (('tag', tags.get('isrc', [])), ('mora', tags.get(MORA_ISRC, [])), ('external', row['saved_isrc'])):
         if not isinstance(values, list): raise ValueError('Invalid ISRC values')
         for value in dict.fromkeys(isrc_value(v) for v in values):
             if value: result.append(dict(source=source, value=value))

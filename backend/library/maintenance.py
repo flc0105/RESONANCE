@@ -11,7 +11,7 @@ from backend.library.artists import repository as artist_repo
 from backend.library.artists.rules import name_key, parse_artist_id
 from backend.library.indexes.composers import service as composer_index
 from backend.library.tracks import repository as tracks_repo
-from backend.metadata import track as track_meta
+from backend.metadata.effective import original_names
 
 
 class LibraryMaintenance:
@@ -44,8 +44,8 @@ class LibraryMaintenance:
         offline=set()
         cursor=tracks_repo.unavailable_composer_rows(c)
         while rows:=cursor.fetchmany(500):
-            for row in track_meta.for_rows(c,rows,rules.protected).values():
-                for name in row['meta'].get('composer',[]):
+            for row in rows:
+                for name in original_names(row, 'composer', rules.protected):
                     offline.update((name_key(name),name_key(rules.canonical(name))))
         result=[]
         for row in artist_repo.orphan_identities(c):

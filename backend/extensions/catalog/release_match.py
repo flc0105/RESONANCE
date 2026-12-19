@@ -2,7 +2,7 @@
 import json
 from collections import Counter, defaultdict
 
-from backend.metadata.track import isrc_tags
+from backend.metadata.track import isrc_tags, isrc_value
 from .contracts import ProductMatch
 from .product_facts import (ProductFacts, TrackMapping, local_row, disc_positions, field_isrc,
                             positive, text, same_name, product_upc, audio_compatible, duration_compatible)
@@ -49,7 +49,9 @@ def normalized_gtin(value):
 
 
 def recording_rows(product):
-    return [dict(facts, recording_isrc=field_isrc(product.field(row, 'isrc')))
+    mapped_isrc = 'isrc' in product.cfg['mapping']['track']
+    return [dict(facts, recording_isrc=(field_isrc(product.field(row, 'isrc'))
+                                       if mapped_isrc else isrc_value(facts['isrc'])))
             for row, facts in product.tracks()]
 
 

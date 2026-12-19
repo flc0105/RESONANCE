@@ -1,3 +1,4 @@
+import '../fixtures/metadata-catalog.mjs'
 import {ID} from '../../../frontend/src/extensions/online_metadata_manager/index.js'
 import {Mount,SettingsAction} from '../../../frontend/src/extensions/extension-contracts.js'
 import {EditOperation} from '../../../frontend/src/features/metadata/metadata-editor.js'
@@ -25,7 +26,7 @@ function state(text,deps,names){deps={ID,Mount,SettingsAction,EditOperation,Rele
 
 test('metadata batch page is a navigable extension page and hidden when disabled',()=>{
  const [page]=registeredPages(['online_metadata_manager']);assert.equal(page.path,'/extensions/online_metadata_manager/batch');assert.equal(page.navigation,true);assert.deepEqual(registeredPages(['organizer']),[])
- assert.equal(registeredActions(['online_metadata_manager'],'album.meta.arranger').length,1)
+ assert.equal(registeredActions(['online_metadata_manager'],Mount.ALBUM_META_FIELD).length,1)
 })
 
 test('batch page filters without dropping selection, reuses association, previews subset, and stops between albums',async()=>{
@@ -46,7 +47,7 @@ test('batch page filters without dropping selection, reuses association, preview
 
 test('single field defaults to first configured provider without disabling other platforms',async()=>{
  const text=await src('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose;const calls=[]
- const vm=state(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'arranger'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'A',album:'B',providers:['apple','mora','qobuz'],preferredProvider:'mora',links:{}}:[]}},'provider,providers,switchProvider,search')
+ const vm=state(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'isrc'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'A',album:'B',providers:['apple','mora','qobuz'],preferredProvider:'mora',links:{}}:[]}},'provider,providers,switchProvider,search')
  await mount();assert.equal(vm.provider.value,'mora');assert.deepEqual(vm.providers.value,['apple','mora','qobuz']);await vm.switchProvider('qobuz');await vm.search();assert.equal(calls.at(-1).params.provider,'qobuz');dispose()
 })
 
@@ -55,9 +56,9 @@ test('preview groups writes by scope, disc and stable track ID without changing 
  const text=await src('extensions/online_metadata_manager/MetadataBatchPage.vue')
  const vm=state(text,{ref,computed,watch:()=>{},onMounted:()=>{},onBeforeUnmount:()=>{},inject:()=>null,useExtensions:()=>({}),useLibrary:()=>({})},'groupWrites,plans,fields,planned,totalWrites,totalSkipped,toggleField')
  const writes=[{scope:'album',field:'record_label',value:'Label',source:'mora'},
- {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',value:['P'],source:'mora'},
+ {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',source:'mora'},
  {scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'release_date',value:['2020-01-01'],source:'apple'},
- {scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'producer',value:['Q'],source:'mora'}]
+ {scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'producer',source:'mora'}]
  const original=JSON.stringify(writes)
  vm.plans.value=[{albumId:'a',signature:'unchanged',writes,skipped:[{scope:'track',trackId:'b',disc:2,track:1,title:'Same',field:'release_date',attempts:[{provider:'apple',reason:'未提供此字段'}]},{scope:'track',trackId:'a',disc:1,track:1,title:'Same',field:'producer',attempts:[{provider:'mora',reason:'未提供此字段'}]}]}];vm.fields.value={album:['record_label'],track:['producer','release_date']}
  const {groups}=vm.planned.value[0]
@@ -67,7 +68,7 @@ test('preview groups writes by scope, disc and stable track ID without changing 
  vm.toggleField('track','producer',false);assert.equal(vm.totalWrites.value,2);assert.equal(vm.planned.value[0].groups.trackCount,1)
  assert.equal(vm.planned.value[0].signature,'unchanged');assert.equal(JSON.stringify(writes),original)
  assert.equal(vm.totalSkipped.value,1);assert.equal(vm.planned.value[0].missingGroups.discs[0].disc,2);assert.match(text,/v-for="d in part.groups.discs"/);assert.match(text,/v-for="t in d.tracks"/)
- for(const key of ['producer','track_release_date'])assert.equal(registeredActions(['online_metadata_manager'],'album.meta.'+key).length,1)
+ assert.equal(registeredActions(['online_metadata_manager'],Mount.ALBUM_META_FIELD).length,1)
 })
 
 

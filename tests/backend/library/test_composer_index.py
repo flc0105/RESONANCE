@@ -64,23 +64,27 @@ class ComposerIndexTests(unittest.TestCase):
         self.assertEqual(self.lib.artist_queries.artist_detail(before['Catalog Composer']['id'],'composer')['artist']['name'],'Catalog Composer')
         self.assertEqual([x['id'] for x in self.lib.tracks.tracks(composer_id=before['Catalog Composer']['id'])['items']],['b'])
         self.assertEqual(self.composers(),before)
-        self.assertEqual(detail['track_meta']['meta']['composer'],['Original','Shared'])
+        self.assertNotIn('composer',detail['track_meta']['meta'])
         self.assertEqual(detail['track_meta']['meta']['credits'],group)
         # Explicit aliases use the same existing identity, without changing the display text.
         self.lib.settings.set_artist_aliases(before['Catalog Composer']['id'],['別名'])
         group['Composer']=['別名']
         save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'credits':group},'sources':{'credits':'apple'}}])
         self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],[{'text':'別名','id':before['Catalog Composer']['id']}])
-        # Tag fallback also links to a visible composer elsewhere when the outer field differs.
-        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'composer':['Different']},'sources':{'composer':'custom'}}])
+        # The raw COMPOSER tag still resolves to its visible identities.
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{},'sources':{},'remove':['credits']}])
         self.add('e','Other Singer','Original')
-        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],[{'text':'Original','id':self.composers()['Original']['id']}])
+        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],
+                         [{'text':name,'id':self.composers()[name]['id']} for name in ('Original','Shared')])
 
-    def test_effective_overlay_refresh_and_restart(self):
+    def test_original_composer_index_refreshes_across_restart(self):
         self.add('a','Artist','One');self.add('b','Artist','one');old=self.composers()['One']['id']
-        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'composer':[]},'sources':{'composer':'custom'}},{'id':'b','meta':{'composer':['Two']},'sources':{'composer':'mora'}}])
-        self.assertEqual(set(self.composers()),{'Two'})
-        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{},'sources':{}}])
+        from backend.metadata.repository import upsert_track
+        with self.lib.database.connect() as c:
+            upsert_track(c, 'a', {'meta': {'composer': []}, 'sources': {'composer': 'custom'}})
+            upsert_track(c, 'b', {'meta': {'composer': ['Ignored']}, 'sources': {'composer': 'mora'}})
+            c.execute("UPDATE tracks SET tags=? WHERE id='b'", (json.dumps([['COMPOSER','Two']]),))
+        self.assertEqual(set(self.composers()),{'One','Two'})
         self.assertEqual(self.composers()['One']['id'],old)
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE id='a'")
         self.assertEqual(set(self.composers()),{'Two'})

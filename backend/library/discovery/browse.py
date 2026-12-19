@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
-from backend.metadata.contract import ALBUM_FIELDS, TRACK_FIELDS
+import re
+from backend.metadata.contract import field_type, keys
 
 
 @dataclass(frozen=True)
@@ -43,8 +44,10 @@ def read_contract(data):
                 raise ValueError('Invalid browse roles')
             dimension = Dimension(item['id'], item['label'], item['icon'], scope, roles=tuple(roles))
         else:
-            allowed = {'album': ALBUM_FIELDS, 'track': TRACK_FIELDS - {'credits'}, **_FACT_FIELDS}.get(scope, ())
-            if not isinstance(item['field'], str) or item['field'] not in allowed:
+            key = item['field']
+            if (not isinstance(key, str)
+                    or (scope in ('album', 'track') and (not re.fullmatch(r'[a-z][a-z0-9_]*', key) or key == 'credits'))
+                    or (scope not in ('album', 'track') and key not in _FACT_FIELDS.get(scope, ()))):
                 raise ValueError('Invalid browse metadata field')
             dimension = Dimension(item['id'], item['label'], item['icon'], scope, field=item['field'])
         fields[dimension.id] = dimension
@@ -73,6 +76,14 @@ def dimension(key):
     raise ValueError('Invalid browse field')
 
 
+def available(dimension):
+    if dimension.scope == 'credits':
+        return field_type('track', 'credits') == 'credits'
+    return dimension.scope in _FACT_FIELDS or dimension.field in keys(dimension.scope)
+
+
 def catalog(roles):
     fields = [*(_FIELDS.values()), *(role_dimension(role) for role in roles if valid_text(role, 256))]
-    return {'fields': [f.public() for f in fields], 'defaults': _DEFAULTS}
+    fields = [f for f in fields if available(f)]
+    ids = {f.id for f in fields}
+    return {'fields': [f.public() for f in fields], 'defaults': [key for key in _DEFAULTS if key in ids]}

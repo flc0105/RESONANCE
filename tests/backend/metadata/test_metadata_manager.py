@@ -41,7 +41,9 @@ class MetadataManagerTests(unittest.TestCase):
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
         self.assertEqual(info['profile'], POLICY_PRESET)
-        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['providers'], ['apple','mora','qobuz','tag'])
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['preferredProvider'], 'mora')
+        with self.assertRaises(ValueError):
+            self.svc.metadata_context({'albumId':'a','field':'undeclared_field'})
         profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
         self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
@@ -76,10 +78,10 @@ class MetadataManagerTests(unittest.TestCase):
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'release_date'})['preferredProvider'],'mora')
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'],['mora','apple'])
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
-        policy['track']['composer'] = ['apple','mora']
+        policy['track']['isrc'] = ['apple','mora']
         self.svc.save_settings({'profile':policy})
         self.assertEqual(json.loads(self.svc.policy_path.read_text()),policy)
-        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['preferredProvider'],'apple')
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'isrc'})['preferredProvider'],'apple')
         self.svc.policy_path.write_text(json.dumps({'defaults':policy}))
         with self.assertRaises(ValueError): self.svc.policy()
 
@@ -107,7 +109,7 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
             for field in fields:
                 field_providers = providers
-                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], field_providers+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('genre','track_genre','composer','lyricist','arranger','producer','isrc') else []))
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], field_providers+(['ototoy'] if field=='description' else []))
                 for provider in field_providers:
                     with self.subTest(field=field,provider=provider):
                         params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}

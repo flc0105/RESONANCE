@@ -46,15 +46,15 @@ class PersistenceBoundaryTests(unittest.TestCase):
 
     def test_metadata_album_failure_rolls_back_track_overlay(self):
         lib=self.lib
-        initial={'id':'a','meta':{'composer':['First']},'sources':{'composer':'custom'}}
+        initial={'id':'a','meta':{'genre':['First']},'sources':{'genre':'custom'}}
         save_meta(lib,'album',{'description':'Original'},{'description':'custom'},[initial])
-        update=dict(initial,meta={'composer':['Second']})
+        update=dict(initial,meta={'genre':['Second']})
         with patch.object(metadata,'upsert_album',side_effect=sqlite3.OperationalError('injected album failure')):
             with self.assertRaisesRegex(sqlite3.OperationalError,'injected'):
                 save_meta(lib,'album',{'description':'Changed'},{'description':'custom'},[update])
         with lib.database.connect() as c:
             self.assertEqual(metadata.get_meta(c,'album')['meta'],{'description':'Original'})
-            self.assertEqual(metadata.saved(c,'a')['meta'],{'composer':['First']})
+            self.assertEqual(metadata.saved(c,'a')['meta'],{'genre':['First']})
         self.assertTrue(lib.lock.acquire(blocking=False))
         lib.lock.release()
 

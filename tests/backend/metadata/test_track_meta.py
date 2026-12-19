@@ -9,7 +9,7 @@ from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.metadata.album import save_meta
 from backend.library.service import Library
 from backend.metadata.track import album_tracks, credit_values, split_credit_names, transfer
-from backend.metadata.repository import saved
+from backend.metadata.repository import saved, upsert_track
 from backend.metadata.effective import track_tags
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.catalog.track_credits import match as _match
@@ -28,7 +28,7 @@ def match(provider,result,rows,protected=(),*,localized_genres=None,**kwargs):
 
 
 def change(tid, values, source='apple'):
-    return {'id':tid,'meta':{'composer':values},'sources':{'composer':source}}
+    return {'id':tid,'meta':{'genre':values},'sources':{'genre':source}}
 
 
 def local(tid, title, track, tags=(), disc=1, duration=100, album='album'):
@@ -97,7 +97,8 @@ class TrackMetaTests(unittest.TestCase):
         original = {'Composer': ['Yuichi Ohno'], 'Vocals': ['reche'], 'Adapter': ['Earth, Wind & Fire']}
         meta = {'composer': ['Independent'], 'credits': original}
         sources = {'composer': 'mora', 'credits': 'apple'}
-        save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': meta, 'sources': sources}])
+        with self.lib.database.connect() as c:
+            upsert_track(c, 'a', {'meta': meta, 'sources': sources})
         edited = {'Composer': ['大野裕一'], 'Arrangement': ['Earth, Wind & Fire', 'A & B'],
                   'New Role': ['New Name']}
         manual = dict(meta, credits=edited)
@@ -117,34 +118,39 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks.track('a', True)['credits']['composer'], ['Local', 'Earth, Wind & Fire'])
 
     def test_shared_overlay_atomic_save_and_reset(self):
-        self.assertEqual(album_tracks(self.lib,'album')[0]['track_meta']['meta']['composer'],['Local','Earth, Wind & Fire'])
+        self.assertEqual(album_tracks(self.lib,'album')[0]['track_meta']['meta'],{})
         with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)
         save_meta(self.lib,'album',{'genre':['Rock'],'copyright':'© Label'},{},[change('b',['A','a','B'])])
-        self.assertEqual(self.lib.tracks.track('b')['track_meta']['meta'],{'composer':['A','B']})
+        self.assertEqual(self.lib.tracks.track('b')['track_meta']['meta'],{'genre':['A','B']})
         playlist=self.lib.playlists.create_playlist('P')['id'];self.lib.playlists.add_items(playlist,['b'])
         self.assertEqual(self.lib.playlists.get(playlist)['items'][0]['track_meta'],self.lib.tracks.track('b')['track_meta'])
         with self.assertRaises(ValueError):save_meta(self.lib,'album',{'genre':['Pop']},{},[change('a',['Changed']),change('c',['Wrong'])])
         self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta']['meta']['genre'],['Rock'])
-        self.assertEqual(self.lib.tracks.track('a')['track_meta']['sources']['composer'],'tag')
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['sources'],{})
         save_meta(self.lib,'album',{'genre':['Rock']},{},[change('a',[],'manual')])
-        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta'],{'composer':[]})
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta'],{'genre':[]})
         self.assertEqual(self.lib.tracks.track('a',True)['tags'],json.loads(self.rows[0]['tags']))
         save_meta(self.lib,'album',{'genre':['Rock']},{},[{'id':'a','meta':{},'sources':{}}])
-        self.assertEqual(self.lib.tracks.track('a')['track_meta']['sources']['composer'],'tag')
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['sources'],{})
         with self.lib.database.connect() as c:self.lib.indexer.index_track(c,self.rows[1])
-        self.assertEqual(self.lib.tracks.track('b')['track_meta']['meta']['composer'],['A','B'])
+        self.assertEqual(self.lib.tracks.track('b')['track_meta']['meta']['genre'],['A','B'])
         for changes in ([change('b',['A']),change('b',['B'])],[change('b','A')],[change('b',[],'tag')]):
             with self.assertRaises(ValueError):save_meta(self.lib,'album',{}, {},changes)
 
-    def test_adopt_tag_recommendations_persist_as_standard_overlays(self):
+    def test_explicit_isrc_tag_persists_after_raw_tag_changes(self):
         from backend.library.sources import MORA_ISRC
         tags = [('COMPOSER','Local'),(MORA_ISRC,'jp-abc-25-12345'),('ISRC','USABC2512345')]
         with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps(tags),'a'))
         row=album_tracks(self.lib,'album')[0]
         self.assertEqual(row['saved_track_meta'],{'meta':{},'sources':{}})
-        self.assertEqual(row['tag_meta'],{'composer':['Local'],'isrc':['JPABC2512345']})
-        payload=dict(id='a',meta=row['tag_meta'],sources={'composer':'tag','isrc':'tag'})
+        self.assertNotIn('tag_meta',row)
+        self.assertEqual(row['track_meta']['meta'],{})
+        manager = MetadataManager(self.lib)
+        profile = manager.policy(); profile['track']['isrc'] = ['tag']
+        manager.save_settings({'profile':profile})
+        result = manager.fetch_metadata({'albumId':'album','provider':'tag','field':'isrc'})
+        payload=dict(id='a',meta={'isrc':result['trackCredits'][0]['isrc']},sources={'isrc':'tag'})
         save_meta(self.lib,'album',{}, {},[payload])
         self.assertEqual(album_tracks(self.lib,'album')[0]['saved_track_meta'],{k:payload[k] for k in ('meta','sources')})
         self.assertEqual(self.lib.tracks.track('a',True)['tags'],[list(v) for v in tags])
@@ -154,37 +160,37 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta'],payload['meta'])
         save_meta(self.lib,'album',{}, {},[dict(id='a',meta={},sources={})])
         self.assertEqual(album_tracks(self.lib,'album')[0]['saved_track_meta'],{'meta':{},'sources':{}})
-        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta'],{'composer':['Changed'],'isrc':['GBABC2512345']})
+        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta'],{})
 
-    def test_all_track_fields_explicit_empty_override_original_tags(self):
+    def test_empty_saved_genre_does_not_expose_original_tags(self):
         tags = [('COMPOSER', 'Local composer'), ('LYRICIST', 'Local writer'), ('GENRE', 'Rock')]
         row = dict(self.rows[0], tags=json.dumps(tags))
         with self.lib.database.connect() as c:
             self.lib.indexer.index_track(c, row)
-        expected = {'composer': ['Local composer'], 'lyricist': ['Local writer'], 'genre': ['Rock']}
-        self.assertEqual(album_tracks(self.lib, 'album')[0]['tag_meta'], expected)
-        self.assertEqual(album_tracks(self.lib, 'album')[0]['track_meta']['meta'], expected)
+        expected = {'genre': ['Rock']}
+        self.assertEqual(track_tags(row)['genre'], expected['genre'])
+        self.assertEqual(album_tracks(self.lib, 'album')[0]['track_meta']['meta'], {})
         empty = dict.fromkeys(expected, [])
         sources = dict.fromkeys(expected, 'custom')
         save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': empty, 'sources': sources}])
         with self.lib.database.connect() as c:
             self.assertEqual(saved(c, 'a'), {'meta': empty, 'sources': sources})
         reopened = album_tracks(self.lib, 'album')[0]
-        self.assertEqual(reopened['tag_meta'], expected)
+        self.assertNotIn('tag_meta', reopened)
         self.assertEqual(reopened['track_meta'], {'meta': empty, 'sources': sources})
         self.assertEqual(self.lib.tracks.track('a', True)['tags'], [list(pair) for pair in tags])
         save_meta(self.lib, 'album', {}, {}, [{'id': 'a', 'meta': {}, 'sources': {}}])
-        self.assertEqual(album_tracks(self.lib, 'album')[0]['track_meta']['meta'], expected)
+        self.assertEqual(album_tracks(self.lib, 'album')[0]['track_meta']['meta'], {})
 
     def test_transfer_conflicts_and_cleanup(self):
         save_meta(self.lib,'album',{}, {},[change('a',['A']),change('b',['B'])])
         with self.assertRaises(ValueError):
             with self.lib.database.connect() as c:transfer(c,'a','b')
         with self.lib.database.connect() as c:
-            self.assertEqual(saved(c,'a')['meta']['composer'],['A'])
+            self.assertEqual(saved(c,'a')['meta']['genre'],['A'])
             transfer(c,'a','b','source')
             self.assertEqual(saved(c,'a')['meta'],{})
-            self.assertEqual(saved(c,'b')['meta']['composer'],['A'])
+            self.assertEqual(saved(c,'b')['meta']['genre'],['A'])
             c.execute("UPDATE tracks SET available=0 WHERE id='b'")
         self.assertEqual(self.lib.maintenance.removal_preview(['b'])['personal'],1)
         self.lib.maintenance.remove_unavailable(['b'],False,1,self.lib.maintenance.removal_preview(['b'])['signature'])
@@ -236,14 +242,14 @@ class TrackMetaTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             for row in rows: self.lib.indexer.index_track(c,row)
         svc = MetadataManager(self.lib); self.addCleanup(svc.close)
-        params = {'albumId':'mora-example','provider':'mora','url':'https://mora.jp/package/00000175/TCJPR0000393903/','field':'composer'}
+        params = {'albumId':'mora-example','provider':'mora','url':'https://mora.jp/package/00000175/TCJPR0000393903/','field':'credits'}
         with patch('backend.extensions.catalog.mora.metadata', return_value=(data,raw)) as fetch:
             for _ in range(2):
                 result = svc.fetch_metadata(params)
-                self.assertEqual([r['composer'] for r in result['trackCredits']], expected)
+                self.assertEqual([r['credits']['Composer'] for r in result['trackCredits']], expected)
                 self.assertEqual(result['raw'], raw)
-            lyricist = svc.fetch_metadata(dict(params, field='lyricist'))
-            self.assertEqual([r['lyricist'] for r in lyricist['trackCredits']], [['鎖那','mikito'],['鎖那'],['鎖那'],['鎖那']])
+            lyricist = svc.fetch_metadata(params)
+            self.assertEqual([r['credits']['Lyricist'] for r in lyricist['trackCredits']], [['鎖那','mikito'],['鎖那'],['鎖那'],['鎖那']])
             self.assertEqual(fetch.call_count,1)
 
     def test_mora_missing_disc_matching_boundaries(self):
@@ -380,19 +386,17 @@ class TrackMetaTests(unittest.TestCase):
             dict(musicId='b', title='B', trackNo=2, duration=100, composer='鎖那', lyrics=None, lyricsKana='サナ')]}
         raw='moraCallback('+json.dumps(data,ensure_ascii=False)+');'
         svc=MetadataManager(self.lib);self.addCleanup(svc.close)
-        params={'albumId':'album','provider':'mora','url':'https://mora.jp/package/00000175/CAT/','field':'composer'}
+        params={'albumId':'album','provider':'mora','url':'https://mora.jp/package/00000175/CAT/','field':'credits'}
         with patch('backend.extensions.catalog.mora.metadata',return_value=(data,raw)) as fetch:
             composer=svc.fetch_metadata(params)
-            lyricist=svc.fetch_metadata(dict(params,field='lyricist'))
+            lyricist=svc.fetch_metadata(params)
             self.assertEqual(fetch.call_count,1)
-        self.assertEqual([r['composer'] for r in composer['trackCredits']],[['mikito'],['鎖那']])
-        self.assertEqual([r['lyricist'] for r in lyricist['trackCredits']],[['鎖那','mikito'],[]])
+        self.assertEqual([r['credits']['Composer'] for r in composer['trackCredits']],[['mikito'],['鎖那']])
+        self.assertEqual([r['credits'].get('Lyricist',[]) for r in lyricist['trackCredits']],[['鎖那','mikito'],[]])
         self.assertTrue(all(r['matched'] for r in lyricist['trackCredits']))
-        self.assertEqual(lyricist['trackField'],'lyricist')
-        with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=apple_response([apple_song('1','A',1,'Not a lyricist'),apple_song('2','B',2,'Not a lyricist')])):
-            preview=svc.fetch_metadata(dict(params,field='lyricist',provider='apple',url='123'))
-        self.assertFalse(preview['trackFieldSupported'])
-        self.assertEqual([r['lyricist'] for r in preview['trackCredits']],[[],[]])
+        self.assertEqual(lyricist['trackField'],'credits')
+        with self.assertRaises(ValueError):
+            svc.fetch_metadata(dict(params,field='lyricist',provider='apple',url='123'))
 
     def test_apple_track_genre_is_english_independent_and_cached(self):
         ja=apple_response([apple_song('1','A',1,'TK',genreNames=['J-Pop','ミュージック']),apple_song('2','B',2,'TK',genreNames=['ロック','ミュージック'])])
@@ -433,20 +437,21 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(svc.fetch_metadata(params)['fieldResult']['status'],'unavailable')
 
     def test_multi_field_overlay_tags_and_merge(self):
-        a={'id':'a','meta':{'lyricist':['A; B','C & D'],'genre':['Rock','rock']},'sources':{'lyricist':'manual','genre':'apple'}}
-        b={'id':'b','meta':{'composer':['B'],'lyricist':['Other']},'sources':{'composer':'mora','lyricist':'mora'}}
+        a={'id':'a','meta':{'copyright':['A; B & C'],'genre':['Rock','rock']},'sources':{'copyright':'manual','genre':'apple'}}
+        b={'id':'b','meta':{'isrc':['JPABC2512345'],'copyright':['Other']},'sources':{'isrc':'mora','copyright':'mora'}}
         save_meta(self.lib,'album',{'genre':['J-Pop']},{'genre':'manual'},[a,b])
         effective=self.lib.tracks.track('a')['track_meta']
-        self.assertEqual(effective['meta'],{'composer':['Local','Earth, Wind & Fire'],'lyricist':['A; B','C & D'],'genre':['Rock']})
-        self.assertEqual(effective['sources']['composer'],'tag')
-        for bad in ({'id':'a','meta':{'lyricist':['A']},'sources':{'lyricist':''}},{'id':'a','meta':{'genre':['Rock']},'sources':{'genre':'tag'}},{'id':'a','meta':{'lyrics':['X']},'sources':{'lyrics':'mora'}}):
+        self.assertEqual(effective['meta'],{'copyright':['A; B & C'],'genre':['Rock']})
+        self.assertEqual(effective['sources']['copyright'],'manual')
+        for bad in ({'id':'a','meta':{'copyright':['A']},'sources':{'copyright':''}},{'id':'a','meta':{'genre':['Rock']},'sources':{'genre':'tag'}}):
             with self.assertRaises(ValueError):save_meta(self.lib,'album',{}, {},[bad])
+        save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'lyrics':['X']},'sources':{'lyrics':'mora'}}],remove=[])
         with self.lib.database.connect() as c:
             from backend.metadata.track import metadata_conflicts
-            self.assertEqual(metadata_conflicts(saved(c,'a'),saved(c,'b')),['lyricist'])
+            self.assertEqual(metadata_conflicts(saved(c,'a'),saved(c,'b')),['copyright'])
             with self.assertRaises(ValueError):transfer(c,'a','b')
             transfer(c,'a','b','source')
-            self.assertEqual(saved(c,'b')['meta'],{'composer':['B'],'genre':['Rock'],'lyricist':['A; B','C & D']})
+            self.assertEqual(saved(c,'b')['meta'],{'isrc':['JPABC2512345'],'genre':['Rock'],'copyright':['A; B & C']})
             self.assertEqual(saved(c,'a')['meta'],{})
         self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta']['meta']['genre'],['J-Pop'])
 
@@ -472,13 +477,13 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(result['missing'],{})
             self.assertEqual(set(album_result['missing']),{'record_label'})
             self.assertEqual(album_result['results']['description']['source'],'apple')
-            self.assertEqual([r['lyricist'] for r in result['results']['lyricist']['trackCredits']],[['Writer'],[]])
+            self.assertEqual(result['results']['credits']['trackCredits'][0]['credits'].get('Lyricist'), None)
             self.assertEqual(result['results']['track_genre']['trackCredits'][1]['genre'],['Rock','Music'])
             mora_fetch.assert_called_once();qobuz_fetch.assert_called_once();self.assertEqual(apple_fetch.call_count,2)
         from backend.metadata.repository import get_meta
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Old'})
-            self.assertEqual(saved(c,'a')['meta']['composer'],['Old'])
+            self.assertEqual(saved(c,'a')['meta']['genre'],['Old'])
             self.assertNotIn('mora',links_for(c,'album', registry_for(self.lib.data)))
 
     def test_one_click_allows_partial_associations_and_provider_failure_is_isolated(self):
@@ -501,7 +506,7 @@ class TrackMetaTests(unittest.TestCase):
             track=svc.batch_metadata({'albumId':'album','scope':'track'})
             self.assertEqual(set(track['results']),{'credits','track_genre','isrc','track_release_date'})
             self.assertEqual(set(track['missing']),{'composer','lyricist','arranger','producer','track_copyright'})
-            self.assertIn('未关联',track['missing']['composer'])
+            self.assertIn('未关联',track['missing']['track_copyright'])
             search.assert_not_called();mora_fetch.assert_not_called()
             # Missing Qobuz must not block Apple, including the configured Description fallback.
             result=svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':{'qobuz':None}})
@@ -596,7 +601,7 @@ class TrackMetaTests(unittest.TestCase):
         ja=apple_response([apple_song('1','A',1),apple_song('2','B',2)])
         with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=ja), patch.object(svc.metadata.adapter('qobuz'),'candidate',return_value={'url':'q1','meta':{}}):
             result=svc.batch_metadata({'albumId':'album','scope':'track'})
-            for field in ('composer','lyricist'):
+            for field in ('track_copyright',):
                 self.assertEqual(len(result['results'][field]['trackCredits']),2)
                 self.assertTrue(all(not r['matched'] for r in result['results'][field]['trackCredits']))
                 self.assertNotIn(field,result['missing'])
@@ -875,7 +880,7 @@ class TrackMetaTests(unittest.TestCase):
             self.assertIn('isrc',partial['missing'])
         row=album_tracks(self.lib,'album')[0]
         self.assertEqual(row['saved_track_meta']['meta']['isrc'],['USABC2512345'])
-        self.assertEqual(row['tag_meta']['isrc'],['JPABC2512345'])
+        self.assertNotIn('tag_meta',row)
         self.assertEqual(row['track_meta']['meta']['isrc'],['USABC2512345'])
         self.assertEqual(row['track_meta']['sources']['isrc'],'custom')
         with self.lib.database.connect() as c:

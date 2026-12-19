@@ -7,6 +7,7 @@
     "ARTIST_ACTIONS": "artist.actions",
     "LYRICS_ACTIONS": "lyrics.actions",
     "EXTENSION_SETTINGS": "extension.settings",
+    "ALBUM_META_FIELD": "album.meta.field",
     "ALBUM_META_SOURCES": "album.meta.sources",
     "ALBUM_META_BATCH": "album.meta.batch",
     "ALBUM_META_IDENTIFIERS": "album.meta.identifiers"

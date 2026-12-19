@@ -18,8 +18,9 @@ export function displayTrackDate(track){
 export function trackInfoFields(track,plays=0){
   if(!track)return {}
   const fields={'曲名':track.title,'艺术家':track.artist,'专辑':track.album,'专辑艺术家':track.albumartist,'日期':displayTrackDate(track),'播放次数':plays,'音源':track.source,'编码':track.codec,'位深':track.bits||'未知','采样率':track.rate?`${track.rate} Hz`:'未知','声道':track.channels||'未知','码率':track.bitrate?`${Math.round(track.bitrate/1000)} kbps`:'未知','时长':time(track.duration),'文件大小':fileSize(track.size),'路径':track.rel}
-  for(const [key,label] of Object.entries({composer:'Composer',lyricist:'Lyricist',arranger:'Arranger',producer:'Producer',credits:'Credits',genre:'Genre',copyright:'Copyright',isrc:'ISRC',release_date:'Release Date'})){
-    if(hasTrackValue(track.track_meta?.meta?.[key]))fields[label]=formatTrackValue(track.track_meta.meta[key])
+  // Older Offline snapshots lack field keys and can contain retired metadata.
+  for(const {key,label,value} of track.metadata_info??[]){
+    if(key&&hasTrackValue(value))fields[label]=formatTrackValue(value)
   }
   if(track.codec==='FLAC'||track.audio_md5!=null||track.vendor!=null){
     fields['原始音频 MD5']=track.audio_md5==='0'.repeat(32)?'未写入':track.audio_md5

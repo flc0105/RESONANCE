@@ -30,9 +30,12 @@ class ReadModelBoundaryTests(unittest.TestCase):
             return {t: sorted((tuple(r) for r in c.execute('SELECT * FROM '+t)), key=repr) for t in tables}
 
     def test_genre_refresh_failure_restores_old_memberships_and_dirty_flag(self):
+        from backend.metadata.repository import upsert_track
+        with self.lib.database.connect() as c:
+            upsert_track(c, 'a', {'meta': {'genre': ['Pop']}, 'sources': {'genre': 'custom'}})
         self.assertEqual(self.lib.discovery.genres()[0]['id'], 'pop')
         with self.lib.database.connect() as c:
-            c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([['GENRE','Rock']]),'a'))
+            upsert_track(c, 'a', {'meta': {'genre': ['Rock']}, 'sources': {'genre': 'custom'}})
         tables = ('genre_dirty','album_genres','track_genres')
         before = self.snapshot(*tables)
         original = genres.insert_tracks

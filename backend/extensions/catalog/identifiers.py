@@ -1,7 +1,7 @@
 """Canonical product references and cache identities from provider manifests."""
 import re
 from urllib.parse import urlsplit, urlunsplit
-from backend.metadata.repository import identifiers_for
+from backend.metadata.read import identifiers_for
 
 
 MORA_PAGE_HOSTS = frozenset({'mora.jp', 'www.mora.jp'})

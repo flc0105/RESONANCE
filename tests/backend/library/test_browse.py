@@ -176,11 +176,21 @@ class BrowseTests(unittest.TestCase):
               'defaultFields':['outer'],'creditRoleIcon':'UserRound'}
         fields,_,_=browse.read_contract(data)
         with self.lib.database.connect() as c:
-            sql,args=browse_repository.membership(c, fields['outer']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Outer Only'})
+            self.assertTrue(browse.available(fields['outer']))
+            sql,args=browse_repository.membership(c, fields['outer'])
+            self.assertEqual({r['value'] for r in c.execute(sql,args)}, {'Outer Only'})
+            metadata.upsert_track(c,'a1',{'meta':{'genre':['Baroque']},'sources':{'genre':'custom'}})
+            active=browse.Dimension('track_genre','Genre','Music','track','genre')
+            self.assertTrue(browse.available(active))
+            sql,args=browse_repository.membership(c,active); self.assertIn('Baroque',{r['value'] for r in c.execute(sql,args)})
             metadata.upsert_album(c,'a',{'genre':['Rock','Pop']},{'genre':'custom'},{})
             sql,args=browse_repository.membership(c, fields['genres']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Rock','Pop'})
         for scope,field in [('album_fact','source'),('track_fact','release_year'),('track_fact','arbitrary_sql')]:
             bad={'fields':[dict(id='bad',label='Bad',icon='Tag',scope=scope,field=field)],'defaultFields':['bad'],'creditRoleIcon':'UserRound'}
             with self.assertRaises(ValueError):browse.read_contract(bad)
         data['fields'][0]['field']='not_a_field'
-        with self.assertRaises(ValueError):browse.read_contract(data)
+        fields,_,_=browse.read_contract(data)
+        self.assertFalse(browse.available(fields['outer']))
+        with self.lib.database.connect() as c:
+            sql,args=browse_repository.membership(c, fields['outer'])
+            self.assertEqual(c.execute(sql,args).fetchall(),[])

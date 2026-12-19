@@ -10,7 +10,7 @@ from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library.service import Library
 from backend.metadata.album import save_meta, save_identifiers
 from backend.metadata.repository import get_meta
-from backend.metadata.repository import saved
+from backend.metadata.repository import saved, upsert_track
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from metadata.test_track_meta import local, apple_response, apple_song
@@ -33,9 +33,11 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             for row in rows: self.lib.indexer.index_track(c,row)
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
-                  [{'id':'a','meta':{'lyricist':[]},'sources':{'lyricist':'custom'}},
-                   {'id':'b','meta':{'composer':['Keep C']},'sources':{'composer':'custom'}}],
                   identifier_changes=normalize_links({'apple':'123','mora':self.mora,'qobuz':AID}, registry_for(self.lib.data)))
+        with self.lib.database.connect() as c:
+            upsert_track(c, 'a', {'meta': {'lyricist': []}, 'sources': {'lyricist': 'custom'}})
+            upsert_track(c, 'b', {'meta': {'arranger': ['Tag arranger'], 'composer': ['Keep C']},
+                                  'sources': {'arranger': 'tag', 'composer': 'custom'}})
         self.mora_data = {'title':'Album','artistName':'Artist','packageId':'CAT','labelcompanyname':'Mora Label','packageComment':'Mora description','trackList':[
             dict(musicId='1',title='A',trackNo=1,duration=100,composer='Remote C',lyrics='Remote L',arranger='A/B',producer='P/Q',master='Rights A'),
             dict(musicId='2',title='B',trackNo=2,duration=100,composer='Remote C2',lyrics='Remote L2',arranger='Remote A2',producer='Remote P2',master='Rights B')]}
@@ -235,7 +237,9 @@ class MetadataBatchFillTests(unittest.TestCase):
     def test_manual_complete_without_any_product_association(self):
         album=dict(description='Description',release_date='2020-01-01',copyright='Rights',record_label='Label',genre=['Rock'],release_type='Album')
         track=dict(composer=['C'],lyricist=['L'],arranger=['A'],producer=['P'],copyright=['Rights'],genre=['Rock'],isrc=['JPABC2512345'],release_date=['2020-01-01'],credits={'Composer':['C']})
-        save_meta(self.lib,'unlinked',album,dict.fromkeys(album,'custom'),[dict(id='c',meta=track,sources=dict.fromkeys(track,'custom'))])
+        save_meta(self.lib,'unlinked',album,dict.fromkeys(album,'custom'))
+        with self.lib.database.connect() as c:
+            upsert_track(c,'c',{'meta':track,'sources':dict.fromkeys(track,'custom')})
         row=next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='unlinked')
         self.assertEqual(row['missing'],{'album':0,'track':0})
         self.assertEqual(row['counts'],{'album':0,'track':0})
@@ -258,15 +262,15 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps([['COMPOSER','Local C'],['GENRE','Rock']]),'c'))
         verify(False)  # raw tags are not persisted results
-        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'lyricist':[]},sources={'lyricist':'custom'})])
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'genre':[]},sources={'genre':'custom'})])
         verify(False)  # explicit empty override is not a nonempty result
         save_identifiers(self.lib,'unlinked',normalize_links({'apple':'456'},registry_for(self.lib.data)))
         self.assertEqual(verify(False)['status']['apple'],'bound')
         save_meta(self.lib,'unlinked',{'description':'Manual'}, {'description':'custom'},[])
         verify(True)
-        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'composer':['Local C']},sources={'composer':'tag'})])
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'genre':['Rock']},sources={'genre':'tag'})])
         verify(True)
-        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'composer':['Online C']},sources={'composer':'apple'})])
+        save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'genre':['Online']},sources={'genre':'apple'})])
         verify(True)
         save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={},sources={})])
         verify(False)
@@ -296,7 +300,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep','record_label':'Mora Label'})
             self.assertEqual(saved(c,'a')['meta'],{'lyricist':[],'arranger':['A','B']})
-            self.assertEqual(saved(c,'b')['meta'],{'composer':['Keep C']})
+            self.assertEqual(saved(c,'b')['meta'],{'composer':['Keep C'],'arranger':['Tag arranger']})
             self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123','mora':self.mora,'qobuz':AID})
         self.assertEqual(self.db_state()[2:],before[2:])
         with self.assertRaises(ValueError): self.apply(plan)
@@ -440,12 +444,12 @@ class MetadataBatchFillTests(unittest.TestCase):
         with patch.dict(handlers._HANDLERS, {'json.decode': decoder}), \
              patch('backend.extensions.catalog.apple.json.loads', wraps=json.loads) as native_json, \
              patch.object(TrackMapping,'facts',autospec=True,side_effect=TrackMapping.facts) as facts:
-            result = self.svc.fetch_metadata(dict(albumId='album',provider='apple',url='123',field='composer'))
+            result = self.svc.fetch_metadata(dict(albumId='album',provider='apple',url='123',field='isrc'))
             self.assertEqual(sum(c.args and c.args[0] == raw for c in native_json.call_args_list),1)
             self.assertEqual((decoder.call_count,facts.call_count),(0,2))
         self.assertEqual(result['raw'],raw)
         self.assertEqual(result['cacheOrigin'],'cache')
-        self.assertEqual([r['composer'] for r in result['trackCredits']],[['Apple C'],['Apple C2']])
+        self.assertEqual([r['isrc'] for r in result['trackCredits']],[['USABC2512345'],['JPXYZ2512345']])
         self.assertEqual(result['isrcConflicts'],[dict(id='a',title='A',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
         self.assertEqual(self.db_state(),before)
         # The returned payload remains the existing JSON wire contract.
@@ -695,11 +699,11 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         before=self.preview(fields)
         self.assertEqual({w['field']:w['value'] for w in before['writes'] if w['trackId']=='a'},
                          {'composer':['Remote C'],'isrc':['USABC2512345']})
-        from backend.metadata.track import album_tracks
-        row=album_tracks(self.lib,'album')[0]
-        meta={**row['saved_track_meta']['meta'],**{k:row['tag_meta'][k] for k in fields['track']}}
-        sources={**row['saved_track_meta']['sources'],**{k:'tag' for k in fields['track']}}
-        save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},[dict(id='a',meta=meta,sources=sources)])
+        from backend.metadata.track import save_changes
+        meta={'lyricist':[],'composer':['Tag C'],'isrc':['JPABC2512345']}
+        sources={'lyricist':'custom','composer':'tag','isrc':'tag'}
+        with self.lib.database.connect() as c:
+            save_changes(c,'album',[dict(id='a',meta=meta,sources=sources)])
         after=self.preview(fields)
         self.assertFalse(any(w['trackId']=='a' for w in after['writes']))
         self.assertFalse(any(w.get('trackId')=='a' for w in after['skipped']))
@@ -914,9 +918,9 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(plan['isrcConflicts'],[])
         self.apply(plan)
 
-    def test_tag_suggestions_do_not_skip_composer_and_isrc_and_are_persisted(self):
+    def test_raw_tags_do_not_skip_fill_from_configured_provider(self):
         fields={'album':[],'track':['composer','isrc']}
-        self.assertEqual(self.lib.tracks.track('a')['track_meta']['meta']['isrc'],['JPABC2512345'])
+        self.assertNotIn('isrc',self.lib.tracks.track('a')['track_meta']['meta'])
         plan=self.preview(fields)
         self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']}, {
             ('a','composer'):(['Remote C'],'mora'),('a','isrc'):(['USABC2512345'],'apple'),
@@ -983,10 +987,10 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
     def test_preferred_provider_from_active_policy_and_registry_support(self):
         profile=self.svc.get_settings({})['profile'];profile['album']['description']=['mora','apple']
         self.svc.save_settings({'profile':profile})
-        for field,expected in [('description','mora'),('composer','mora'),('lyricist','mora'),('arranger','mora'),('producer','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
+        for field,expected in [('description','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
             data=self.svc.metadata_context({'albumId':'album','field':field})
             self.assertEqual(data['preferredProvider'],expected)
-            self.assertEqual(data['providers'],['apple','mora','qobuz']+(['ototoy'] if field=='description' else [])+(['tag'] if field in ('composer','lyricist','arranger','producer') else []))
+            self.assertEqual(data['providers'],['apple','mora','qobuz']+(['ototoy'] if field=='description' else []))
         self.assertEqual(self.svc.get_settings({})['fieldProviders']['track']['arranger'],['mora','tag'])
         profile['track']['arranger']=['qobuz','mora']
         profile['track']['release_date']=['mora','apple','qobuz']
@@ -997,9 +1001,10 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
 
     def test_explicit_tag_source_without_online_providers(self):
         from backend.metadata.repository import identifiers_for
-        from backend.metadata.contract import TAG_FIELDS
+        from backend.metadata.effective import can_read_tags
+        from backend.metadata.track import save_changes
         factory=self.svc.get_settings({})['factoryProfile']
-        profile={scope:{field: ['tag'] if field in TAG_FIELDS[scope] else [] for field in fields} for scope,fields in factory.items()}
+        profile={scope:{field: ['tag'] if can_read_tags(scope, field) else [] for field in fields} for scope,fields in factory.items()}
         self.svc.save_settings({'profile':profile})
         for path in self.svc.metadata.registry.path.glob('*.json'):
             cfg=json.loads(path.read_text());cfg['enabled']=False;path.write_text(json.dumps(cfg))
@@ -1007,11 +1012,11 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         tags=[('COMPOSER','Local C'),('ISRC','JPABC2512345'),('LYRICIST','Local L'),('ARRANGER','Local A'),('PRODUCER','Local P'),('GENRE','Rock')]
         with self.lib.database.connect() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',(json.dumps(tags),'c'))
         before=self.db_state()
-        context=self.svc.metadata_context({'albumId':'unlinked','field':'composer'})
+        context=self.svc.metadata_context({'albumId':'unlinked','field':'isrc'})
         self.assertEqual(context['providers'],['tag']);self.assertEqual(context['preferredProvider'],'tag')
         self.assertTrue(next(p for p in context['providerDetails'] if p['id']=='tag')['localSource'])
         self.assertEqual(self.svc.metadata_context({'albumId':'unlinked','field':'identifiers'})['providers'],[])
-        for field,key in [('composer','composer'),('lyricist','lyricist'),('arranger','arranger'),('producer','producer'),('track_genre','genre'),('isrc','isrc')]:
+        for field,key in [('track_genre','genre'),('isrc','isrc')]:
             data=self.svc.fetch_metadata({'albumId':'unlinked','field':field,'provider':'tag'})
             self.assertIsNone(data['url']);self.assertNotIn('raw',data);self.assertTrue(data['trackCredits'][0]['matched']);self.assertTrue(data['trackCredits'][0][key])
         data=self.svc.fetch_metadata({'albumId':'unlinked','field':'genre','provider':'tag'})
@@ -1022,18 +1027,18 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             self.assertEqual(result['source'],'tag');self.assertIsNone(result['productRef'])
         fields={'album':[],'track':['composer','isrc']}
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertEqual(row['counts'],{'album':0,'track':2});self.assertEqual(row['status'],{});self.assertFalse(row['hasSavedResult'])
+        self.assertEqual(row['counts'],{'album':1,'track':6});self.assertEqual(row['status'],{});self.assertFalse(row['hasSavedResult'])
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.assertEqual({w['field']:(w['value'],w['source']) for w in plan['writes']},{'composer':(['Local C'],'tag'),'isrc':(['JPABC2512345'],'tag')})
         self.assertEqual(plan['isrcConflicts'],[]);self.assertEqual(self.db_state(),before)
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature'],
                              'applyFields':{'album':[],'track':['composer']}})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertEqual(row['counts'],{'album':0,'track':1});self.assertTrue(row['hasSavedResult'])
+        self.assertEqual(row['counts'],{'album':1,'track':5});self.assertTrue(row['hasSavedResult'])
         plan=self.svc.fill_preview({'albumId':'unlinked','fields':fields})
         self.svc.fill_apply({'albumId':'unlinked','fields':fields,'signature':plan['signature']})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
-        self.assertEqual(row['counts'],{'album':0,'track':0});self.assertEqual(row['status'],{});self.assertTrue(row['hasSavedResult']);self.assertGreater(sum(row['missing'].values()),0)
+        self.assertEqual(row['counts'],{'album':1,'track':4});self.assertEqual(row['status'],{});self.assertTrue(row['hasSavedResult']);self.assertGreater(sum(row['missing'].values()),0)
         # Turning off Tag acquisition keeps saved values and missing-field classification.
         self.svc.save_settings({'profile':factory})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
@@ -1044,9 +1049,13 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(self.db_state()[2:],before[2:])
         overlay={'composer':['Local C'],'isrc':['JPABC2512345'],'lyricist':['Local L'],'arranger':['Local A'],'producer':['Local P'],'genre':['Rock']}
         sources={k:'tag' for k in overlay}
-        save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'},[dict(id='c',meta=overlay,sources=sources)])
+        save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'})
+        with self.lib.database.connect() as c:
+            save_changes(c,'unlinked',[dict(id='c',meta=overlay,sources=sources)])
         with self.lib.database.connect() as c:c.execute('UPDATE tracks SET tags=? WHERE id=?',('[]','c'))
-        save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'},[dict(id='c',meta=overlay,sources=sources)])
+        save_meta(self.lib,'unlinked',{'genre':['Rock']},{'genre':'tag'})
+        with self.lib.database.connect() as c:
+            save_changes(c,'unlinked',[dict(id='c',meta=overlay,sources=sources)])
         with self.lib.database.connect() as c:self.assertEqual(saved(c,'c')['meta'],overlay)
         with self.assertRaises(ValueError):self.svc.fetch_metadata({'albumId':'unlinked','field':'copyright','provider':'tag'})
         with self.assertRaises(ValueError):self.svc.search_metadata({'albumId':'unlinked','field':'composer','provider':'tag'})
@@ -1064,8 +1073,9 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         def row():
             return next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
         def store(album, tracks):
-            save_meta(self.lib,'unlinked',album,{k:'tag' for k in album},
-                      [dict(id='c',meta=tracks,sources={k:'tag' for k in tracks})])
+            save_meta(self.lib,'unlinked',album,{k:'tag' for k in album})
+            with self.lib.database.connect() as c:
+                upsert_track(c,'c',{'meta':tracks,'sources':{k:'tag' for k in tracks}})
         # Legacy saves have only a source label, not proof of Tag adoption.
         store({'genre':['Invented']},{'composer':['Invented'],'isrc':['JPABC2512345']})
         before=self.db_state()
@@ -1094,8 +1104,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         fields={'album':[],'track':['composer','isrc']}
         plan=self.preview(fields)
         self.assertEqual({(w['trackId'],w['field']):(w['value'],w['source']) for w in plan['writes']},{('a','composer'):(['Tag C'],'tag'),('a','isrc'):(['JPABC2512345'],'tag'),('b','isrc'):(['JPXYZ2512345'],'apple')})
-        data=self.svc.fetch_metadata({'albumId':'album','field':'composer','provider':'tag'})
-        b=next(r for r in data['trackCredits'] if r['id']=='b');self.assertFalse(b['matched']);self.assertEqual(b['fieldResult']['status'],'missing')
+        tag_result=self.svc.fetch_metadata({'albumId':'album','field':'composer','provider':'tag'})
+        self.assertEqual(tag_result['trackCredits'][0]['composer'],['Tag C'])
         # Read actual cached product through the shared batch path.
         local_context=self.svc.metadata_context({'albumId':'album','field':'identifiers'},include_tracks=True)
         candidate=self.svc.metadata.candidate({'provider':'mora','field':'identifiers','url':self.mora},local_context,cache_only=True)
@@ -1160,14 +1170,14 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
                   [{'id':'a','meta':{'lyricist':[],'release_date':['2017-01-02']},'sources':{'lyricist':'custom','release_date':'custom'}}])
         plan=self.preview(fields)
-        self.assertEqual([(w['trackId'],w['field'],w['value']) for w in plan['writes']],[('a','producer',['P','Q'])])
-        self.assertEqual(self.apply(plan)['counts'],{'album':0,'track':1})
+        self.assertEqual([(w['trackId'],w['field'],w['value']) for w in plan['writes']],[('a','producer',['P','Q']),('b','producer',['Remote P2'])])
+        self.assertEqual(self.apply(plan)['counts'],{'album':0,'track':2})
         self.assertEqual(self.preview(fields)['writes'],[])
         with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'a')['meta']['release_date'],['2017-01-02'])
-            self.assertNotIn('producer',saved(c,'b')['meta'])
+            self.assertEqual(saved(c,'b')['meta']['producer'],['Remote P2'])
         self.assertEqual(self.lib.tracks.track('a',True)['track_meta']['meta']['producer'],['P','Q'])
-        self.assertEqual(self.lib.tracks.track('b',True)['track_meta']['meta']['producer'],['Local producer'])
+        self.assertEqual(self.lib.tracks.track('b',True)['track_meta']['meta']['producer'],['Remote P2'])
         for network in self.network: network.assert_not_called()
 
     def test_missing_field_details_identify_scope_track_and_actual_providers(self):

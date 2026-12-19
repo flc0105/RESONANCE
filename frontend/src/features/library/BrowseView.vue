@@ -26,10 +26,11 @@ const icons={Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calen
 const fieldIcon=f=>Object.hasOwn(icons,f?.icon)?icons[f.icon]:Shapes
 const catalog=ref(null),preferred=ref(readBrowseFields(storage)),catalogError=ref(''),catalogBusy=ref(false)
 const chosen=computed(()=>catalog.value?selectedBrowseFields(catalog.value,preferred.value):[])
-const fieldId=computed(()=>typeof route.query.field==='string'?route.query.field:chosen.value[0])
+const requestedField=computed(()=>catalog.value?.fields.find(f=>f.id===route.query.field))
+const fieldId=computed(()=>requestedField.value?.id??chosen.value[0]??catalog.value?.fields[0]?.id)
 const field=computed(()=>catalog.value?.fields.find(f=>f.id===fieldId.value))
 const tabs=computed(()=>{const ids=[...chosen.value];if(field.value&&!ids.includes(fieldId.value))ids.push(fieldId.value);return ids.map(id=>catalog.value.fields.find(f=>f.id===id))})
-const value=computed(()=>typeof route.query.value==='string'?route.query.value:null)
+const value=computed(()=>requestedField.value&&typeof route.query.value==='string'?route.query.value:null)
 const scope=computed(()=>['albums','tracks'].includes(route.query.scope)?route.query.scope:browseScope(field.value))
 const unit=computed(()=>browseScope(field.value)==='albums'?'专辑':'曲目')
 const search=ref(''),valueSort=ref('count'),resultSort=ref(''),items=ref([]),total=ref(0),counts=ref(null),busy=ref(false),error=ref(''),acting=ref(false)
@@ -49,7 +50,7 @@ async function load(more=false){
  request?.abort();const controller=request=new AbortController(),n=++serial;error.value='';busy.value=true
  if(!more){items.value=[];total.value=0;counts.value=null}
  try{
-  if(!field.value){if(catalog.value)throw Error('分类字段不存在');return}
+  if(!field.value)return
   if(value.value===null){const rows=await api('/browse/values?'+query({field:fieldId.value}),'GET',undefined,controller.signal);if(n!==serial||disposed)return;items.value=rows;total.value=rows.length}
   else{const data=await api(resultPath(more?items.value.length:0),'GET',undefined,controller.signal);if(n!==serial||disposed)return;items.value=more?[...items.value,...data.items]:data.items;total.value=data.total;counts.value=data.counts}
  }catch(e){if(n===serial&&!controller.signal.aborted&&!disposed)error.value=e.message}

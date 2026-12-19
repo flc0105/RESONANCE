@@ -244,9 +244,13 @@ class LibraryEntityTests(unittest.TestCase):
             self.assertEqual(artist_repo.merge_identity(c,row)['tracks'],1)
 
     def test_shared_album_and_genre_rebuild_only_affected_scope(self):
+        from backend.metadata.repository import upsert_track, upsert_album
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='a',album='Shared',tags=? WHERE id='a'",(json.dumps([['GENRE','Pop']]),))
             c.execute("UPDATE tracks SET album_id='a',album='Shared',tags=? WHERE id='b'",(json.dumps([['GENRE','Rock']]),))
+            upsert_album(c, 'a', {'genre': ['Pop']}, {'genre': 'tag'}, {})
+            for tid, genre in [('a','Pop'),('b','Rock')]:
+                upsert_track(c, tid, {'meta': {'genre': [genre]}, 'sources': {'genre': 'tag'}})
         self.assertEqual({r['id'] for r in self.lib.discovery.genres()},{'pop','rock'})
         self.roots[1]['enabled']=False
         self.lib.settings.patch_config({'libraries':self.roots})

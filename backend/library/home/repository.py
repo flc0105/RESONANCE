@@ -1,5 +1,6 @@
 """Home activity read queries; the caller owns the snapshot."""
 from backend.library.visibility import enabled_library
+from backend.metadata.query import saved_field
 from backend.collections.listening.contract import MINIMUM_HISTORY_SECONDS
 
 # Legacy uncounted short sessions are hidden, never deleted. Counted legacy
@@ -87,7 +88,7 @@ def rediscover(c, cutoff, page):
 
 
 def anniversary(c, day, page):
-    return c.execute(f"""WITH releases AS (SELECT album_id AS id,json_extract(meta,'$.release_date') AS release_date FROM album_meta)
+    return c.execute(f"""WITH releases AS (SELECT entity_id AS id,value AS release_date FROM ({saved_field('album', 'release_date')}) WHERE type='text')
         SELECT id,release_date FROM releases WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
         AND date(release_date,'+0 days')=release_date AND substr(release_date,1,4)<>'0000'
         AND substr(release_date,6)=substr(?,6) AND release_date<?

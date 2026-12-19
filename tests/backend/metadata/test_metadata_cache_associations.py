@@ -106,10 +106,10 @@ class PersistedAssociationTests(unittest.TestCase):
         self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
-        profile=svc2.get_settings({})['profile'];profile['track']['composer']=['apple'];svc2.save_settings({'profile':profile})
+        profile=svc2.get_settings({})['profile'];profile['track']['isrc']=['apple'];svc2.save_settings({'profile':profile})
         with patch.object(svc2.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden')):
-            again=svc2.fetch_metadata(dict(params,url=links['apple'],field='composer'))
-            self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['trackCredits'][0]['composer'],['鎖那','岸田勇気'])
+            again=svc2.fetch_metadata(dict(params,url=links['apple'],field='isrc'))
+            self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['trackCredits'][0]['isrc'],[])
         with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))
         with self.lib.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
         save_meta(self.lib,'local',{}, {}) # clear metadata but not links

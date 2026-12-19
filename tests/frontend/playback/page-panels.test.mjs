@@ -1,3 +1,5 @@
+import {metadataChanges} from '../../../frontend/src/features/metadata/metadata-changes.js'
+import '../fixtures/metadata-catalog.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -7,10 +9,10 @@ import {playlistTracks,trackSortOptions,favoriteSortOption} from '../../../front
 import {trackFields} from '../../../frontend/src/features/metadata/metadata-fields.js'
 import {acceptedMetadataEdits} from '../../../frontend/src/features/metadata/accepted-edits.js'
 import {EditOperation} from '../../../frontend/src/features/metadata/metadata-editor.js'
-import {adoptTag,resetTrack,trackValues,editTrack} from '../../../frontend/src/features/metadata/track-draft.js'
+import {resetTrack,trackValues,editTrack} from '../../../frontend/src/features/metadata/track-draft.js'
 
 const read=file=>readFile(new URL('../../../frontend/src/'+file,import.meta.url),'utf8')
-const ref=value=>({value}),computed=fn=>({get value(){return fn()}})
+const ref=value=>({value}),computed=fn=>({get value(){return typeof fn==='function'?fn():fn.get()},set value(value){fn.set(value)}})
 const factory=text=>text.replace(/^import .*\n/gm,'').replace(/^export function /gm,'function ')
 const make=(source,deps,expression)=>new Function(...Object.keys(deps),source+'\nreturn '+expression)(...Object.values(deps))
 
@@ -100,12 +102,12 @@ test('administrator settings keep credentials local, validate confirmation and c
 test('track metadata draft loads once, preserves explicit overlays and ignores a disposed editor response',async()=>{
  const source=factory(await read('features/metadata/track-metadata-draft.js')),tab=ref('tracks'),clearTracks=ref(false);let alive=true,requests=0,resolve
  const load=()=>{requests++;return new Promise(done=>resolve=done)}
- const create=()=>make(source,{ref,computed,trackFields,adoptTag,tab,clearTracks,load,isAlive:()=>alive},'useTrackMetadataDraft({tab,clearTracks,load,isAlive})')
- const vm=create();vm.trackField.value='composer';const pending=vm.loadTracks();await vm.loadTracks();assert.equal(requests,1)
- const rows=[{id:'a',disc:1,tag_meta:{composer:['Tag A']}},{id:'b',disc:2,tag_meta:{composer:['Tag B']}},{id:'c',tag_meta:{composer:['Tag C']}}]
+ const create=()=>make(source,{ref,computed,trackFields,metadataChanges,tab,clearTracks,load,isAlive:()=>alive},'useTrackMetadataDraft({tab,clearTracks,load,isAlive})')
+ const vm=create();vm.trackField.value='genre';const pending=vm.loadTracks();await vm.loadTracks();assert.equal(requests,1)
+ const rows=[{id:'a',disc:1,tag_meta:{genre:['Tag A']}},{id:'b',disc:2,tag_meta:{genre:['Tag B']}},{id:'c',tag_meta:{genre:['Tag C']}}]
  resolve(rows);await pending;assert.equal(vm.trackLoaded.value,true);assert.equal(vm.multiDisc.value,true)
- resetTrack(vm.trackRows.value[0],'composer');editTrack(vm.trackRows.value[1],'composer',[]);vm.adoptViewedTags()
- assert.deepEqual(vm.trackRows.value.map(t=>trackValues(t,'composer')),[['Tag A'],[],['Tag C']]);assert.deepEqual(vm.trackChanges.value.map(t=>[t.id,t.meta.composer]),[['a',undefined],['b',[]],['c',['Tag C']]])
+ resetTrack(vm.trackRows.value[0],'genre');editTrack(vm.trackRows.value[1],'genre',[])
+ assert.deepEqual(vm.trackRows.value.map(t=>trackValues(t,'genre')),[[],[],[]]);assert.deepEqual(vm.trackChanges.value.map(t=>[t.id,t.meta.genre]),[['b',[]]])
  await vm.loadTracks();assert.equal(requests,1)
  const late=create(),promise=late.loadTracks();alive=false;resolve(rows);await promise;assert.deepEqual(late.trackRows.value,[]);assert.equal(late.trackLoaded.value,false)
 })
@@ -114,8 +116,8 @@ test('standard editor validates extension edits without accepting unknown fields
  const set=(scope,field,value,source,trackId)=>({scope,field,operation:EditOperation.SET,value,source,trackId})
  const valid=set('album','genre',['Rock'],'custom'),blank=set('album','genre',[' '],'custom'),wrong=set('album','genre',['Rock'],' '),unknown=set('album','not-a-field','x','custom')
  assert.deepEqual(acceptedMetadataEdits({edits:[valid,blank,wrong,unknown]},'album',null,new Map()),[valid])
- const track=set('track','composer',['A'],'custom','a'),foreign=set('track','composer',['B'],'custom','b'),other=set('track','lyricist',['B'],'custom','a'),clear={scope:'track',field:'composer',operation:EditOperation.CLEAR,trackId:'a'}
- assert.deepEqual(acceptedMetadataEdits({edits:[valid,track,foreign,other,clear]},'track','composer',new Map([['a',{}]])),[track,clear])
+ const track=set('track','genre',['A'],'custom','a'),foreign=set('track','genre',['B'],'custom','b'),other=set('track','lyricist',['B'],'custom','a'),clear={scope:'track',field:'genre',operation:EditOperation.CLEAR,trackId:'a'}
+ assert.deepEqual(acceptedMetadataEdits({edits:[valid,track,foreign,other,clear]},'track','genre',new Map([['a',{}]])),[track,clear])
 })
 
 test('playback panel adapters retain a single owner for actions, data and lyric scroll references',async()=>{

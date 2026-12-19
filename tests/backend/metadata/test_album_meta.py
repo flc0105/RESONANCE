@@ -48,27 +48,27 @@ class AlbumMetaTests(unittest.TestCase):
         from backend.metadata.repository import saved
         save_meta(self.lib,'album',{'description':'Intro'},{'description':'apple'},[
             {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}},
-            {'id':'two','meta':{'composer':[]},'sources':{'composer':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
+            {'id':'two','meta':{'genre':[]},'sources':{'genre':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
         save_meta(self.lib,'other',{'description':'Other'},{},[
-            {'id':'three','meta':{'composer':['Other']},'sources':{'composer':'custom'}}])
+            {'id':'three','meta':{'genre':['Other']},'sources':{'genre':'custom'}}])
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET available=0 WHERE id='two'")
         with self.assertRaises(ValueError):
             save_meta(self.lib,'album',{}, {}, [{'id':'three','meta':{},'sources':{}}],clear_tracks=True)
         with self.lib.database.connect() as c:
             self.assertEqual(saved(c,'one')['meta']['isrc'],['JPABC2512345'])
-            self.assertEqual(saved(c,'two')['meta'],{'composer':[]})
+            self.assertEqual(saved(c,'two')['meta'],{'genre':[]})
             self.assertEqual(get_meta(c,'album')['meta'],{'description':'Intro'})
         save_meta(self.lib,'album',{}, {},clear_tracks=True)
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':{},'sources':{}})
             self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
             for tid in ('one','two'): self.assertEqual(saved(c,tid),{'meta':{},'sources':{}})
-            self.assertEqual(saved(c,'three')['meta'],{'composer':['Other']})
+            self.assertEqual(saved(c,'three')['meta'],{'genre':['Other']})
             self.assertEqual(get_meta(c,'other')['meta'],{'description':'Other'})
             self.assertEqual(c.execute("SELECT date FROM tracks WHERE id='one'").fetchone()[0],'1990')
-        save_meta(self.lib,'album',{'description':'New'},{},[{'id':'one','meta':{'composer':['New']},'sources':{'composer':'custom'}}],clear_tracks=True)
-        with self.lib.database.connect() as c: self.assertEqual(saved(c,'one')['meta'],{'composer':['New']})
+        save_meta(self.lib,'album',{'description':'New'},{},[{'id':'one','meta':{'genre':['New']},'sources':{'genre':'custom'}}],clear_tracks=True)
+        with self.lib.database.connect() as c: self.assertEqual(saved(c,'one')['meta'],{'genre':['New']})
 
     def test_clear_scopes_independently(self):
         from backend.metadata.repository import saved

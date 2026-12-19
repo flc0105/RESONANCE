@@ -16,8 +16,11 @@ class HomeTests(unittest.TestCase):
         self.home=self.lib.home
 
     def add(self, id, artist, album, added_at, available=1, genres=()):
+        from backend.metadata.repository import upsert_track
         with self.lib.database.connect() as c:
             self.lib.indexer.index_track(c,dict(id=id,library_id='root', rel=id+'.flac',title=id,artist=artist,albumartist='Primary',album=album,album_id=album,mtime=999999999,added_at=added_at,duration=180,codec='FLAC',bits=24,rate=96000,available=available,tags=json.dumps([['ARTIST',artist],['ALBUMARTIST','Primary'], *[['GENRE',g] for g in genres]])))
+            if genres:
+                upsert_track(c, id, {'meta': {'genre': list(genres)}, 'sources': {'genre': 'custom'}})
 
     def play(self,id,seconds,days=0,session=None):
         import time
@@ -182,7 +185,7 @@ class HomeTests(unittest.TestCase):
             c.execute("UPDATE tracks SET library_id='disabled' WHERE id='hidden'")
             c.execute("UPDATE tracks SET size=1024,source='Qobuz' WHERE id IN ('old','recent')")
             c.execute("UPDATE tracks SET size=2048,source='Apple Music' WHERE id IN ('never','other','gone','hidden')")
-            c.execute("INSERT INTO track_meta(track_id,meta,sources) VALUES('old',?, '{}')",(json.dumps({'composer':['Writer']}),))
+            c.execute("UPDATE tracks SET tags=? WHERE id='old'", (json.dumps([['COMPOSER','Writer']]),))
             for name in ('old','recent','never','gone','hidden'):
                 c.execute('INSERT INTO album_favorites(album_id) VALUES(?)',(name,))
             for name,date in [('old','1999-06-15'),('recent','2020-06-15'),('never','2026-06-15'),('other','2020-06-14'),('gone','2010-06-15'),('hidden','2000-06-15')]:
@@ -259,7 +262,7 @@ class HomeTests(unittest.TestCase):
     def test_selected_ranks_and_audio_spec_reuse(self):
         self.add('x','A','one',1,genres=['Genre']);self.add('y','B','two',2,genres=['Genre','Other']);self.play('x',60);self.play('y',90)
         with self.lib.database.connect() as c:
-            c.execute("INSERT INTO track_meta(track_id,meta,sources) VALUES('x',?, '{}')",(json.dumps({'composer':['Writer']}),))
+            c.execute("UPDATE tracks SET tags=? WHERE id='x'", (json.dumps([['COMPOSER','Writer']]),))
         result=self.home.read(rank_keys=('genres','composer-ranking'),audioSpecs=True)
         self.assertEqual(set(result),{'summary','genres','composer-ranking','audioSpecs'})
         self.assertEqual([(r['name'],r['seconds'],r['total_seconds']) for r in result['genres']['items']],[('Genre',150,240),('Other',90,240)])

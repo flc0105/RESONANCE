@@ -1,3 +1,4 @@
+import '../fixtures/metadata-catalog.mjs'
 import {readFeatureSource,featureScript} from '../fixtures/feature-page-fixture.mjs'
 import {Mount} from '../../../frontend/src/extensions/extension-contracts.js'
 import {ReleaseType} from '../../../frontend/src/features/metadata/metadata-fields.js'

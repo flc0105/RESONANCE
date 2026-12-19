@@ -53,11 +53,11 @@ class GenericCatalogTests(unittest.TestCase):
                         atomic_json(svc.metadata.registry.path/f'{name}.json', cfg)
                     svc.reload_providers({})
                     for name, expected in [('fixture-native','exact'),('fixture-recording','best_guess')]:
-                        params = dict(albumId='album',provider=name,field='composer',url='r1')
+                        params = dict(albumId='album',provider=name,field='isrc',url='r1')
                         data = svc.fetch_metadata(params)
                         self.assertEqual(data['match'],expected)
                         self.assertEqual(data['trackTitles'],['Song'])
-                        self.assertEqual(data['trackCredits'][0]['composer'],['Remote C'])
+                        self.assertEqual(data['trackCredits'][0]['isrc'],['JPABC2512345'])
                         self.assertFalse(data.get('upc'))
                         before = len(calls)
                         self.assertEqual(svc.search_metadata(dict(params,keyword='Album'))[0]['match'],expected)
@@ -73,7 +73,7 @@ class GenericCatalogTests(unittest.TestCase):
                         finally: org.close()
                     for key,value in [('rate',44100),('isrc','JPABC2512346')]:
                         old = track[key]; track[key] = value
-                        params = dict(albumId='album',provider='fixture-recording',field='composer',url='r1',refresh=True)
+                        params = dict(albumId='album',provider='fixture-recording',field='isrc',url='r1',refresh=True)
                         self.assertFalse(svc.fetch_metadata(params).get('match'))
                         self.assertFalse(svc.search_metadata(dict(params,keyword='Album'))[0].get('match'))
                         track[key] = old

@@ -2,8 +2,10 @@
 import json
 from mutagen import MutagenError
 from mutagen.flac import FLAC
-from backend.metadata.repository import get_meta
-from backend.metadata import track as track_meta, effective as effective_metadata
+from backend.metadata.read import album as get_meta, tracks as get_track_meta
+from backend.metadata.contract import info_rows
+from backend.metadata import effective as effective_metadata
+from backend.library.artists.rules import name_key
 from backend.library.indexes.composers import service as composer_index
 from backend.core.text import norm
 from backend.library.tracks import repository as repo
@@ -27,12 +29,13 @@ class TrackService:
     def public_tracks(self,c,rows,raw=False):
         rows=list(rows)
         credits=self.artists.credits(c,rows)
-        metadata=track_meta.for_rows(c,rows,self.artists.rules.protected)
+        metadata=get_track_meta(c,rows)
         items = [dict(self.public(row,raw),track_meta=metadata[row['id']],**credits[row['id']]) for row in rows]
         if raw:
             albums = {aid:get_meta(c,aid) for aid in {r['album_id'] for r in rows}}
             for row, item in zip(rows,items):
                 item['credits'] = effective_metadata.credits(row, metadata[row['id']], albums[row['album_id']], self.artists.rules.protected)
+                item['metadata_info'] = info_rows(metadata[row['id']])
         return items
 
 
@@ -52,9 +55,9 @@ class TrackService:
             row=repo.get(c,id)
             if not row: raise KeyError('Track not found')
             result=self.public_tracks(c,[row],raw)[0]
-            if raw and row['available'] and result['credits']['composer']:
+            if raw and row['available'] and result['credits'].get('composer'):
                 composer_index.refresh(c,self.artists)
-                result['composer_links']=self._composer_links(c,id,result['credits']['composer'])
+                result['composer_links']=self._composer_links(c,id,result['credits'].get('composer'))
         if raw and result['codec']=='FLAC' and result['available']:
             # Read only the stored FLAC metadata; no PCM decoding or source writes.
             try:
@@ -72,17 +75,17 @@ class TrackService:
         canonical = [(name,self.artists.rules.canonical(name)) for name in names]
         local = {}
         for row in repo.composer_identities(c,id):
-            local.setdefault(track_meta.name_key(row['name']),[]).append(row)
-        missing = {track_meta.name_key(name) for _,name in canonical} - local.keys()
+            local.setdefault(name_key(row['name']),[]).append(row)
+        missing = {name_key(name) for _,name in canonical} - local.keys()
         other = {}
         if missing:
             for row in repo.visible_composer_identities(c):
-                key = track_meta.name_key(row['name'])
+                key = name_key(row['name'])
                 if key in missing:
                     other.setdefault(key,[]).append(row)
         links = []
         for text,name in canonical:
-            key = track_meta.name_key(name)
+            key = name_key(name)
             candidates = local.get(key) or other.get(key,[])
             match = next((row for row in candidates if row['name']==name),None)
             if match is None and len(candidates)==1:
@@ -110,7 +113,6 @@ class TrackService:
             summary=self.albums.album_page(c,album_id=album)['items'] if album else []
             if album and not summary and repo.album_exists(c,album) and not repo.accessible_album_exists(c,album): raise KeyError('Album not found')
             album_metadata=get_meta(c,album) if album else None
-            album_effective=effective_metadata.album(c,album,overlay=album_metadata) if album else None
             artist_name=self.artists.require_visible(c,artist_id)['name'] if artist_id else ''
             composer_name=self.artists.require_visible(c,composer_id)['name'] if composer_id else ''
             items=self.public_tracks(c,rows)
@@ -119,7 +121,7 @@ class TrackService:
             result['year']=summary[0]['year'] if summary else ''
             result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
             result['album_meta']=album_metadata
-            result['effective_album_meta']=album_effective
+            result['effective_album_meta']=album_metadata
         if artist_id: result['artist_name']=artist_name
         if composer_id: result['composer_name']=composer_name
         return result
