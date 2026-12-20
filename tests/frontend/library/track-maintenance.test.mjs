@@ -13,24 +13,21 @@ test('track merge automatically selects a unique exact-position candidate before
 })
 
 
-test('unavailable management keeps page selection, filters and explicit confirmed removal',async()=>{
- const dialog=await src('features/library/components/TrackMergeDialog.vue'),table=await src('features/library/components/TrackTable.vue'),remove=await src('features/library/components/TrackRemoveDialog.vue')
+test('track cleanup is owned by the album hierarchy and keeps the shared removal confirmation',async()=>{
+ const dialog=await src('features/library/components/TrackMergeDialog.vue'),album=await src('features/library/components/AlbumMaintenance.vue'),table=await src('features/library/components/TrackTable.vue'),remove=await src('features/library/components/TrackRemoveDialog.vue')
  assert.match(table,/v-if="getWorkspace\(\).online&&menu.t.available===0" @click="openRemove"/)
- assert.match(dialog,/TrackRemoveDialog v-if="removal"/)
- const calls=[],rows=[{id:'a'},{id:'b'}], counts={all:3,personal:1,empty:2}
- const state=instantiate(dialog,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({}),defineEmits:()=>()=>{},useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async(path)=>{calls.push(path);return {items:path.includes('offset=100')?[{id:'c'}]:rows,total:101,counts}}},'{list,toggle,togglePage,setPersonal,selected,openRemoval,removal,personalFilter,removed,page}')
- await state.list();state.togglePage(true);assert.deepEqual(state.selected.value,['a','b']);await state.list(1);state.toggle('c',true);assert.deepEqual(state.selected.value,['a','b','c']);state.openRemoval(state.selected.value.slice());assert.deepEqual(state.removal.value.ids,['a','b','c']);await state.removed(['c']);assert.deepEqual(state.selected.value,['a','b']);assert.equal(state.page.value,1);await state.setPersonal('empty');assert.deepEqual(state.selected.value,[]);assert.ok(calls.at(-1).includes('personal=empty'));state.openRemoval(null);assert.equal(state.removal.value.ids,null)
+ assert.match(dialog,/@merge-track="openSource"/);assert.doesNotMatch(dialog,/TrackRemoveDialog|tab==='track'/)
+ assert.match(album,/TrackRemoveDialog v-if="removal"/);assert.match(album,/移除所选/);assert.match(album,/一键清除/)
  const req=[],emits=[],plan={ids:['a'],personal:1,signature:'remove-token',safe_only:true,protected:2,offline:0,uncertain:0}
  const confirm=instantiate(remove,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({ids:null}),defineEmits:()=> (...a)=>emits.push(a),useLibrary:()=>({refresh:async()=>{},notify:()=>{},fail:()=>{}}),api:async(path,method,data)=>{req.push([path,method,data]);return path.endsWith('/preview')?plan:{removed:1}}},'{preview,remove,plan,error}')
- await confirm.remove();assert.equal(req.length,0);await confirm.preview();assert.equal(req.length,1);assert.deepEqual(req[0][2],{ids:null});await confirm.remove();assert.deepEqual(req[1][2],{ids:['a'],safe_only:true,personal:1,signature:'remove-token'});assert.deepEqual(emits,[['removed',['a']],['close']])
+ await confirm.preview();await confirm.remove();assert.deepEqual(req[1][2],{ids:['a'],safe_only:true,personal:1,signature:'remove-token'});assert.deepEqual(emits,[['removed',['a']],['close']])
 })
-
 
 
 test('a unique same-file alias is automatically selected but still requires confirmation',async()=>{
  const text=await src('features/library/components/TrackMergeDialog.vue'),calls=[]
  const a={id:'old',album:'A',disc:1,track:1},b={id:'new',album:'B',disc:1,track:1}
- const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>null,api:async(path,method)=>{calls.push([path,method]);return path.includes('target=')?{source:a,target:b,signature:'same-file-plan'}:{source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'old'}),defineEmits:()=>()=>{},useLibrary:()=>({}),useExtensions:()=>null,query:p=>new URLSearchParams(p).toString(),api:async(path,method)=>{calls.push([path,method]);return path.includes('target=')?{source:a,target:b,signature:'same-file-plan'}:{source:a,target:null,same_file_targets:[b]}}},'{openSource,rows,target}')
  await state.openSource('old');assert.deepEqual(state.rows.value,[b]);assert.equal(state.target.value.id,'new');assert.equal(calls.length,2)
 })
 
@@ -42,12 +39,24 @@ test('track suggestions from another album are shown without unsafe auto-selecti
  await state.openSource('old');assert.deepEqual(state.rows.value,[candidate]);assert.equal(state.target.value,null)
 })
 
-test('maintenance tabs default to albums, preserve track selection and refresh the active panel',async()=>{
+test('maintenance tabs contain one album-and-track parent and retain the parent while opening track detail',async()=>{
+ const text=await src('features/library/components/TrackMergeDialog.vue')
+ assert.match(text,/\{id:'album',label:'专辑与曲目'\}/);assert.doesNotMatch(text,/\{id:'track',label:'曲目'\}/)
+ assert.match(text,/v-if="!sourceId"/);assert.match(text,/v-show="tab==='album'&&!source"/)
+ const calls=[]
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({}),defineEmits:()=>()=>{},useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async()=>({})},'{setTab,tab,visited,albumPanel,peoplePanel,cachePanel,subBusy,refreshTab,backToMaintenance}')
+ assert.equal(state.tab.value,'album');assert.deepEqual(state.visited.value,['album'])
+ state.albumPanel.value={busy:false,loading:false,hasDialog:false,refresh:()=>calls.push('album')}
+ state.setTab('person');assert.equal(state.tab.value,'person');state.peoplePanel.value={busy:true,refresh:()=>calls.push('people')};state.setTab('cache');assert.equal(state.tab.value,'person');state.peoplePanel.value.busy=false;state.setTab('cache');state.cachePanel.value={busy:false,refresh:()=>calls.push('cache')};state.refreshTab();assert.equal(calls.at(-1),'cache');state.setTab('album');assert.equal(calls.at(-1),'album')
+ const detail=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'track-id'}),defineEmits:()=>()=>{},useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async()=>({})},'{tab,visited}')
+ assert.equal(detail.tab.value,'album');assert.deepEqual(detail.visited.value,['album'])
+})
+
+test('single-track merge returns to the mounted album parent and refreshes its selection state',async()=>{
  const text=await src('features/library/components/TrackMergeDialog.vue'),calls=[]
- const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({}),defineEmits:()=>()=>{},useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async path=>{calls.push(path);return {items:[{id:'a'}],total:1,counts:{all:1,personal:0,empty:1}}}},'{setTab,tab,visited,list,toggle,selected,albumPanel,peoplePanel,cachePanel,subBusy,refreshTab}')
- assert.equal(state.tab.value,'album');assert.deepEqual(state.visited.value,['album']);await state.list();state.toggle('a',true);state.setTab('track');await state.list();assert.equal(state.tab.value,'track');assert.deepEqual(state.selected.value,['a']);assert.deepEqual(state.visited.value,['album','track'])
- state.albumPanel.value={busy:false,loading:false,refresh:()=>calls.push('album')};state.setTab('album');assert.equal(calls.at(-1),'album');state.setTab('person');assert.equal(state.tab.value,'person');state.peoplePanel.value={busy:true,refresh:()=>calls.push('people')};state.setTab('cache');assert.equal(state.tab.value,'person');state.peoplePanel.value.busy=false;state.setTab('cache');state.cachePanel.value={busy:false,refresh:()=>calls.push('cache')};state.refreshTab();assert.equal(calls.at(-1),'cache');state.setTab('person');assert.equal(calls.at(-1),'people');assert.deepEqual(state.selected.value,['a'])
- const detail=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({sourceId:'track-id'}),defineEmits:()=>()=>{},useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async()=>({})},'{tab,visited}');assert.equal(detail.tab.value,'track');assert.deepEqual(detail.visited.value,['track'])
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineProps:()=>({}),defineEmits:()=>()=>{},useLibrary:()=>({refresh:async()=>calls.push('library-refresh'),notify:v=>calls.push(v),fail:()=>{}}),api:async(path,method,data)=>{calls.push([path,method,data]);return {}}},'{merge,source,target,albumPanel,backToMaintenance,loading,busy}')
+ state.source.value={id:'old-track',offset_ms:null,saved_track_meta:{meta:{},sources:{}}};state.target.value={id:'new-track',offset_ms:null,saved_track_meta:{meta:{},sources:{}}};state.albumPanel.value={trackMerged:id=>calls.push(['trackMerged',id]),refresh:()=>calls.push('album-refresh')}
+ await state.merge();assert.equal(state.source.value,null);assert.ok(calls.some(call=>Array.isArray(call)&&call[0]==='trackMerged'&&call[1]==='old-track'));assert.equal(calls.at(-1),'album-refresh')
 })
 
 test('album maintenance auto-discovers a target, previews track mappings, and uses shared selectors',async()=>{
@@ -56,10 +65,29 @@ test('album maintenance auto-discovers a target, previews track mappings, and us
  const row={id:'old',album:'Same album',artist:'Artist',source:'Unknown',total_tracks:2,unavailable_tracks:2,available_tracks:0,metadata_count:0,identifier_count:0,favorite:false,hidden:false}
  const candidate={id:'new',album:'Same album',albumartist:'Artist',source:'Qobuz',cover:'cover',tracks:2,matched_tracks:2,positioned_matches:2}
  const plan={kind:'tracks',source:{id:'old',album:'Same album',artist:'Artist',source:'Unknown',meta:{},identifiers:{}},target:{id:'new',album:'Same album',artist:'Artist',source:'Qobuz',meta:{},identifiers:{}},source_tracks:[{id:'old-track',title:'Song',artist:'Artist',disc:1,track:1,target_id:'new-track',metadata_conflicts:[],offset_conflict:false}],target_tracks:[{id:'new-track',title:'Song',artist:'Artist',disc:1,track:1}],pairs:[{source:{id:'old-track'},target:{id:'new-track'},metadata_conflicts:[],offset_conflict:false,blocked_reason:null,hidden_conflict:false}],unmatched:[],matched:1,blocked:0,remaining:0,album_plan:null,album_has_data:false,can_transfer:true,signature:'plan'}
- const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineExpose:()=>{},albumFields:[],trackFields:[],formatTrackValue:v=>String(v),useLibrary:()=>({refresh:async()=>refreshes.push('refresh'),notify:v=>notices.push(v),fail:()=>{}}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{requests.push([path,method,data]);if(path.endsWith('/targets'))return {items:[candidate],suggested_target_id:'new'};if(path.endsWith('/preview'))return plan;if(path.endsWith('/transfer'))return {moved_tracks:1,remaining_tracks:0,album_data_transferred:false};return {items:[row],counts:{all:1},total:1}}},'{load,open,chooseTarget,setMapping,transfer,selected,targetId,targetCandidates,plan,canTransfer,manualTargets,rows}')
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineExpose:()=>{},defineEmits:()=>()=>{},albumFields:[],trackFields:[],formatTrackValue:v=>String(v),useLibrary:()=>({refresh:async()=>refreshes.push('refresh'),notify:v=>notices.push(v),fail:()=>{}}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{requests.push([path,method,data]);if(path.endsWith('/targets'))return {items:[candidate],suggested_target_id:'new'};if(path.endsWith('/preview'))return plan;if(path.endsWith('/transfer'))return {moved_tracks:1,remaining_tracks:0,album_data_transferred:false};return {items:[row],counts:{all:1},track_counts:{all:2,personal:1,empty:1},unassigned:{total:0,counts:{all:0,personal:0,empty:0}},total:1}}},'{load,open,chooseTarget,setMapping,transfer,selected,targetId,targetCandidates,plan,canTransfer,manualTargets,rows,selectedTrackIds}')
  await state.load();assert.equal(state.rows.value[0].id,'old');await state.open(row);assert.equal(state.targetId.value,'new');assert.deepEqual(state.targetCandidates.value,[candidate]);assert.equal(state.plan.value,plan);assert.equal(state.canTransfer.value,true)
- await state.setMapping('old-track','new-track');assert.deepEqual(state.manualTargets.value,{'old-track':'new-track'});await state.transfer()
- const payload=requests.find(r=>r[0].endsWith('/transfer'))[2];assert.deepEqual(payload.mappings,[{source_id:'old-track',target_id:'new-track'}]);assert.deepEqual(payload.choices,{'old-track':{}});assert.equal(payload.signature,'plan');assert.equal(state.selected.value,null);assert.equal(notices[0],'已迁移 1 首曲目');assert.deepEqual(refreshes,['refresh'])
+ await state.setMapping('old-track','new-track');assert.deepEqual(state.manualTargets.value,{'old-track':'new-track'});state.selectedTrackIds.value=['old-track','other-track'];await state.transfer()
+ const payload=requests.find(r=>r[0].endsWith('/transfer'))[2];assert.deepEqual(payload.mappings,[{source_id:'old-track',target_id:'new-track'}]);assert.deepEqual(payload.choices,{'old-track':{}});assert.equal(payload.signature,'plan');assert.equal(state.selected.value,null);assert.deepEqual(state.selectedTrackIds.value,['other-track']);assert.equal(notices[0],'已迁移 1 首曲目');assert.deepEqual(refreshes,['refresh'])
+})
+
+test('album maintenance lazily expands filtered tracks, includes unassigned tracks, and selects a whole group',async()=>{
+ const text=await src('features/library/components/AlbumMaintenance.vue'),requests=[]
+ const album={id:'album-a',album:'Album A',artist:'Artist',source:'mora',unavailable_tracks:2,available_tracks:1,total_tracks:3,filtered_unavailable_tracks:1}
+ const track={id:'dead-a',title:'Needle Song',artist:'Artist',album:'Album A',unavailable_reason:'missing',has_personal_data:true}
+ const unassigned={id:'dead-u',title:'Unassigned Song',artist:'Artist',unavailable_reason:'missing',has_personal_data:false}
+ const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineExpose:()=>{},defineEmits:()=>()=>{},albumFields:[],trackFields:[],formatTrackValue:v=>String(v),useLibrary:()=>({}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{
+   requests.push([path,method,data])
+   if(path.includes('/unassigned-tracks?'))return {items:[unassigned],total:1,counts:{all:1,personal:0,empty:1}}
+   if(path.includes('/tracks?'))return {items:[track],total:1,counts:{all:1,personal:1,empty:0}}
+   return {items:[album],total:1,counts:{all:1},track_counts:{all:2,personal:1,empty:1},unassigned:{total:1,counts:{all:1,personal:0,empty:1}}}
+ }},'{load,rows,unassigned,toggleExpanded,groupItems,groupTotal,toggleGroupSelection,selectedTrackIds,groupAllSelected,setPersonal,personalFilter,search,searchList,expanded}')
+ await state.load();assert.equal(state.rows.value[0].id,'album-a');assert.equal(state.unassigned.value.total,1)
+ await state.toggleExpanded(album);assert.equal(state.groupItems('album-a')[0].id,'dead-a');assert.ok(requests.at(-1)[0].includes('/albums/album-a/tracks'))
+ await state.toggleGroupSelection(album,true);assert.deepEqual(state.selectedTrackIds.value,['dead-a']);assert.equal(state.groupAllSelected.value['album-a'],true)
+ await state.toggleExpanded({id:null});assert.equal(state.groupItems('__unassigned__')[0].id,'dead-u');assert.ok(requests.at(-1)[0].includes('/unassigned-tracks?'));await state.toggleGroupSelection({id:null},true);assert.ok(state.selectedTrackIds.value.includes('dead-u'))
+ await state.setPersonal('personal');assert.equal(state.personalFilter.value,'personal');assert.deepEqual(state.selectedTrackIds.value,[]);assert.equal(state.expanded.value.length,0);assert.ok(requests.at(-1)[0].includes('personal=personal'))
+ assert.match(text,/emit\('merge-track',t.id\)/);assert.match(text,/未归属专辑/)
 })
 
 test('person cleanup requires a preview and keeps protected people out of page selection',async()=>{

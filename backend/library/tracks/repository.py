@@ -173,15 +173,26 @@ def album_member_ids(c, album_id):
 def album_member_count(c, album_id):
     return c.execute('SELECT count(*) FROM tracks WHERE album_id=?',(album_id,)).fetchone()[0]
 
-def unavailable_album_groups(c):
-    """Albums with at least one unavailable member in non-disabled libraries."""
+def unavailable_album_groups(c, q='', personal='all'):
+    """Albums containing unavailable tracks matching the maintenance filters."""
+    if personal not in ('all','personal','empty'):
+        raise ValueError('Invalid personal data filter')
+    matched='available=0'
+    args=[]
+    if q:
+        matched+=' AND instr(search,?)>0'
+        args.append(norm(q))
+    if personal!='all':
+        present=_personal_filter()
+        matched+=' AND '+('NOT ' if personal=='empty' else '')+'('+present+')'
     return c.execute(f'''SELECT album_id,album,albumartist,source,max(cover) AS cover,
             count(*) AS total_tracks,
             sum(CASE WHEN available=0 THEN 1 ELSE 0 END) AS unavailable_tracks,
-            sum(CASE WHEN available=1 THEN 1 ELSE 0 END) AS available_tracks
+            sum(CASE WHEN available=1 THEN 1 ELSE 0 END) AS available_tracks,
+            sum(CASE WHEN {matched} THEN 1 ELSE 0 END) AS filtered_unavailable_tracks
         FROM tracks WHERE {not_disabled_library()} AND album_id IS NOT NULL
         GROUP BY album_id
-        HAVING sum(CASE WHEN available=0 THEN 1 ELSE 0 END)>0''')
+        HAVING sum(CASE WHEN {matched} THEN 1 ELSE 0 END)>0''',args+args)
 
 
 def unavailable_album_rows(c, album_id):
@@ -255,10 +266,14 @@ def folder_tracks(c, library_id, prefix, *, direct=False):
     return c.execute(sql,args)
 
 
-def _unavailable_filter(q):
+def _unavailable_filter(q, album_id=None, unassigned=False):
     where='available=0'; args=[]
     if q:
         where+=' AND instr(search,?)>0'; args.append(norm(q))
+    if album_id is not None:
+        where+=' AND album_id=?'; args.append(album_id)
+    elif unassigned:
+        where+=' AND album_id IS NULL'
     return where,args
 
 
@@ -266,14 +281,14 @@ def _personal_filter():
     return 'tracks.id IN ('+references.unavailable_personal_ids_sql()+')'
 
 
-def unavailable_counts(c, q):
-    where,args=_unavailable_filter(q)
+def unavailable_counts(c, q, album_id=None, unassigned=False):
+    where,args=_unavailable_filter(q,album_id,unassigned)
     present=_personal_filter()
     return c.execute('SELECT count(*) AS total, coalesce(sum('+present+f'),0) AS personal FROM tracks WHERE {not_disabled_library()} AND '+where,args).fetchone()
 
 
-def unavailable_page(c, q, personal, limit, offset):
-    where,args=_unavailable_filter(q)
+def unavailable_page(c, q, personal, limit, offset, album_id=None, unassigned=False):
+    where,args=_unavailable_filter(q,album_id,unassigned)
     present=_personal_filter()
     if personal!='all': where+=' AND '+('NOT ' if personal=='empty' else '')+'('+present+')'
     return c.execute('SELECT tracks.*, '+RELATED_COUNT+', ('+present+f') AS has_personal_data FROM tracks WHERE {not_disabled_library()} AND '+where+

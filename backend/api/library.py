@@ -26,7 +26,15 @@ def create_blueprint(discovery_service, scanner_service, maintenance):
 
     @bp.get('/api/library/maintenance/albums')
     def maintenance_albums():
-        return jsonify(maintenance.albums(request.args.get('q',''),**paging(100)))
+        return jsonify(maintenance.albums(request.args.get('q',''),request.args.get('personal','all'),**paging(100)))
+
+    @bp.get('/api/library/maintenance/albums/<album_id>/tracks')
+    def maintenance_album_tracks(album_id):
+        return jsonify(maintenance.album_tracks(album_id,request.args.get('q',''),request.args.get('personal','all'),**paging(500)))
+
+    @bp.get('/api/library/maintenance/unassigned-tracks')
+    def maintenance_unassigned_tracks():
+        return jsonify(maintenance.unassigned_tracks(request.args.get('q',''),request.args.get('personal','all'),**paging(500)))
 
     @bp.get('/api/library/maintenance/albums/<old_id>/targets')
     def album_transfer_targets(old_id):

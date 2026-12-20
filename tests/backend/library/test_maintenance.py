@@ -71,6 +71,51 @@ class MaintenanceTests(unittest.TestCase):
         self.assertNotIn('orphan-meta',rows)
         self.assertNotIn('orphan-favorite',rows)
 
+    def test_album_tree_search_personal_filter_and_unassigned_tracks(self):
+        self.add('needle-a','Album A',available=0,title='Needle Song')
+        self.add('other-b','Album B',available=0,title='Other Song')
+        self.add('unassigned','Unassigned release',available=0,title='Unassigned Song')
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET album_id=NULL WHERE id='unassigned'")
+            c.execute("UPDATE tracks SET search='needle song singer album a' WHERE id='needle-a'")
+            c.execute("UPDATE tracks SET search='other song singer album b' WHERE id='other-b'")
+            c.execute("UPDATE tracks SET search='unassigned song singer unassigned release' WHERE id='unassigned'")
+            album_meta.put(c,'Album A',{'description':'Saved'},{'description':'custom'}, {})
+        search=self.m.albums(q='Needle')
+        self.assertEqual([row['id'] for row in search['items']],['Album A'])
+        self.assertEqual(search['track_counts'],{'all':1,'personal':1,'empty':0})
+        self.assertEqual(search['unassigned']['total'],0)
+        personal=self.m.albums(personal='personal')
+        self.assertEqual({row['id'] for row in personal['items']},{'Album A'})
+        album_tracks=self.m.album_tracks('Album A',personal='personal')
+        self.assertEqual([row['id'] for row in album_tracks['items']],['needle-a'])
+        self.assertEqual(self.m.album_tracks('Album A',personal='empty')['total'],0)
+        unassigned=self.m.albums(q='Unassigned')
+        self.assertEqual(unassigned['items'],[])
+        self.assertEqual(unassigned['unassigned']['total'],1)
+        self.assertEqual([row['id'] for row in self.m.unassigned_tracks(q='Unassigned')['items']],['unassigned'])
+
+    def test_album_batch_preview_blocks_offline_source_tracks(self):
+        self.add('offline-source','Old album',available=0,title='Song')
+        self.add('available-target','New album',available=1,title='Song')
+        with patch('backend.library.tracks.maintenance.Path.is_dir',return_value=False):
+            plan=self.m.album_transfer_preview('Old album','New album')
+            self.assertEqual(plan['blocked'],1)
+            self.assertIn('暂时离线',plan['pairs'][0]['blocked_reason'])
+            self.assertFalse(plan['can_transfer'])
+            with self.assertRaisesRegex(ValueError,'没有可以安全迁移的匹配曲目'):
+                self.m.transfer_album_data('Old album','New album',plan['signature'],mappings=[],choices={})
+        with self.lib.database.connect() as c:
+            self.assertIsNotNone(c.execute("SELECT 1 FROM tracks WHERE id='offline-source'").fetchone())
+
+    def test_album_target_candidates_handle_sqlite_rows_when_track_positions_conflict(self):
+        self.add('old','Album',available=0,title='Song',disc=1,track=1,album_id='old')
+        self.add('new','Album',available=1,title='Song',disc=1,track=2,album_id='new')
+        result=self.m.album_target_candidates('old')
+        self.assertEqual(len(result['items']),1)
+        self.assertEqual(result['items'][0]['matched_tracks'],0)
+        self.assertEqual(result['items'][0]['positioned_matches'],0)
+
     def test_album_target_candidates_auto_match_unique_same_album_and_track_evidence(self):
         self.add('old-1','Album',available=0,title='One',disc=1,track=1,album_id='old')
         self.add('old-2','Album',available=0,title='Two',disc=1,track=2,album_id='old')

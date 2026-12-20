@@ -55,13 +55,15 @@ class TrackMaintenance:
             if library_row in libraries and libraries[library_row]!=current.get(library_row): reasons[row['id']]='unknown'
         return reasons
 
-    def unavailable_tracks(self, q='', limit=50, offset=0, personal='all'):
+    def unavailable_tracks(self, q='', limit=50, offset=0, personal='all', album_id=None, unassigned=False):
         if personal not in ('all','personal','empty'): raise ValueError('Invalid personal data filter')
+        if album_id is not None and (not isinstance(album_id,str) or not album_id): raise ValueError('Invalid album filter')
+        if type(unassigned) is not bool or (album_id is not None and unassigned): raise ValueError('Invalid album filter')
         with self.database.connect() as c:
             c.execute('BEGIN')
-            counts=repo.unavailable_counts(c, q)
+            counts=repo.unavailable_counts(c, q, album_id, unassigned)
             total=counts['total'] if personal=='all' else counts['personal'] if personal=='personal' else counts['total']-counts['personal']
-            rows=repo.unavailable_page(c, q, personal, limit, offset)
+            rows=repo.unavailable_page(c, q, personal, limit, offset, album_id, unassigned)
             items=self.tracks.public_tracks(c,rows)
         reasons=self._unavailable_reasons(rows)
         return {'items':[dict(r,has_personal_data=bool(r['has_personal_data']),unavailable_reason=reasons[r['id']]) for r in items],
@@ -210,7 +212,7 @@ class TrackMaintenance:
 
     @staticmethod
     def _album_position_conflict(source, target):
-        return any(source.get(key) and target.get(key) and source[key] != target[key]
+        return any(source[key] and target[key] and source[key] != target[key]
                    for key in ('disc', 'track'))
 
     @classmethod
@@ -281,6 +283,7 @@ class TrackMaintenance:
             used.add(target_id)
 
         pairs, source_tracks, unmatched = [], [], []
+        unavailable_reasons = self._unavailable_reasons(source_rows)
         available_targets = [dict(row) for row in target_rows]
         for source_row in source_rows:
             source = dict(source_row)
@@ -308,11 +311,17 @@ class TrackMaintenance:
                 continue
             old = self._merge_summary(c, source['id'])
             new = self._merge_summary(c, target['id'])
-            blocked_reason = None
-            try:
-                self._merge_files(c, old, new)
-            except (KeyError, OSError, ValueError, RuntimeError) as error:
-                blocked_reason = str(error)
+            reason = unavailable_reasons[source['id']]
+            blocked_reason = {
+                'offline': '源音乐库暂时离线，无法安全迁移',
+                'unknown': '无法确认源文件状态，无法安全迁移',
+                'present': '原文件仍然存在，无法作为失效曲目迁移',
+            }.get(reason)
+            if blocked_reason is None:
+                try:
+                    self._merge_files(c, old, new)
+                except (KeyError, OSError, ValueError, RuntimeError) as error:
+                    blocked_reason = str(error)
             conflicts = track_meta.metadata_conflicts(old['saved_track_meta'], new['saved_track_meta'])
             hidden_conflict = False
             try:
@@ -345,7 +354,7 @@ class TrackMaintenance:
         signature = ident(source_album, target_album, mappings or [],
             [(pair['source']['id'], pair['target']['id'], pair['metadata_conflicts'],
               pair['source_offset'], pair['target_offset'], pair['blocked_reason'], pair['hidden_conflict']) for pair in pairs],
-            [(row['id'], row['album_id'], row['available'], row['size'], row['mtime']) for row in source_rows],
+            [(row['id'], row['album_id'], row['available'], row['size'], row['mtime'], unavailable_reasons[row['id']]) for row in source_rows],
             [(row['id'], row['album_id'], row['available'], row['size'], row['mtime']) for row in target_rows],
             references.track_data_snapshot(c, track_ids), metadata.album_transfer_snapshot(c, [source_album, target_album]),
             total_source)
