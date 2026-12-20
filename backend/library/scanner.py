@@ -2,6 +2,7 @@
 from backend.library.tracks import repository as repo
 import json, os, threading
 from pathlib import Path
+from backend.library.albums import source_migration
 from backend.library.paths import hidden_media_path, safe_path
 from backend.media.formats import EXT
 from backend.library.tracks.indexing import scan_stamp
@@ -110,7 +111,11 @@ class LibraryScanner:
                                 if not prev['available']: repo.set_available(c, r['id'], rel, 1)
                             else:
                                 t=self.indexer.read_track(p,r,rel,st,priority,stamp,artwork_memo)
-                                self.indexer.index_track(c,t); indexed+=1
+                                self.indexer.index_track(c,t)
+                                if (prev and prev['index_stamp'].partition(':')[0] != stamp.partition(':')[0]
+                                        and prev['source'] != t['source'] and prev['album_id'] != t['album_id']):
+                                    source_migration.record(c,prev['album_id'],t['id'])
+                                indexed+=1
                         except Exception as e:
                             self._error(f'{rel}: {e}')
                             if prev and prev['available']: repo.set_available(c, r['id'], rel, 0)
@@ -127,6 +132,9 @@ class LibraryScanner:
                     else:
                         for e in walk_errors: self._error(e)
                 self._update(processed=processed,indexed=indexed)
+            with self.database.connect() as c:
+                for warning in source_migration.finish(c):
+                    self._error(warning)
             message='Scan complete'
         except Exception as e:
             self._error(e); message='Scan failed'

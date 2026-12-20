@@ -1,11 +1,12 @@
 """Derived composer memberships sharing the existing artist identities."""
 from backend.library.artists.rules import name_key
 from backend.library.indexes.composers import repository as repo
-from backend.metadata.effective import original_names
+from backend.library.fields.values import Track
+from backend.metadata import read
 
 
 def refresh(c, artists, rules=None):
-    """Refresh from original composer tags after changes."""
+    """Refresh identities for the effective composer names."""
     if not repo.dirty(c).fetchone():
         return
     rules = rules or artists.rules
@@ -39,6 +40,7 @@ def refresh(c, artists, rules=None):
     repo.clear_memberships(c)
     cursor = repo.track_cursor(c)
     while rows := cursor.fetchmany(500):
+        saved = read.tracks(c, rows)
         repo.insert_memberships(c, ((identity(name), row['id']) for row in rows
-                                    for name in original_names(row, 'composer', rules.protected)))
+                                    for name in Track(row, saved[row['id']], protected=rules.protected).get('track.effective.composer') or ()))
     repo.clear_dirty(c)

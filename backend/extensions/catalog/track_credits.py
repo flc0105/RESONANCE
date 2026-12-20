@@ -1,6 +1,6 @@
 """Extract per-song metadata and match tracks within the selected release."""
 from collections import Counter
-from backend.metadata.track import isrc_tags, empty_field_value
+from backend.metadata.track import isrc_tags, isrc_value, empty_field_value
 
 from .registry import preset_registry
 from .mapping import track_roots, track_attrs
@@ -149,11 +149,22 @@ def isrc_preview(metadata, provider, result, rows, *, remote=None, product=None)
         remote = product_isrc_rows(metadata, provider, result, product=product)
     if not remote:
         return {}
-    tracks = [dict(title=r['title'], isrc=mapped_isrc(r)) for r in remote]
+    return _preview(metadata.registry.get(provider), result, rows, remote, mapped_isrc)
+
+
+def product_preview_evidence(product, result, rows):
+    # Release consumers have no editable field or resource to project.
+    remote = [dict(facts) for _, facts in product.tracks()]
+    return _preview(product.cfg, result, rows, remote,
+                    lambda row: isrc_value(row['isrc']) if row else '') if remote else {}
+
+
+def _preview(cfg, result, rows, remote, recording):
+    tracks = [dict(title=r['title'], isrc=recording(r)) for r in remote]
     tags = {r['id']: next(iter(isrc_tags(r)), '') for r in rows}
     conflicts = []
-    for l, r in matched_rows(metadata.registry.get(provider), result, rows, remote):
-        original, online = tags[l['id']], mapped_isrc(r)
+    for l, r in matched_rows(cfg, result, rows, remote):
+        original, online = tags[l['id']], recording(r)
         if original and online and original != online:
             conflicts.append(dict(id=l['id'], title=l['title'], disc=l['disc'], track=l['track'],
                                   tagIsrc=original, remoteIsrc=online))

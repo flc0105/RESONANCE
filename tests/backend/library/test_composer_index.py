@@ -43,7 +43,7 @@ class ComposerIndexTests(unittest.TestCase):
         self.assertNotIn('Other',{r['name']:r for r in self.lib.artist_queries.facets('artist','all')})
         self.assertEqual([r['id'] for r in self.lib.artist_queries.facets('composer',q='tK')],[tk['id']])
 
-    def test_credits_link_to_existing_composers_across_tracks(self):
+    def test_credits_create_composers_and_share_identities_across_tracks(self):
         self.add('a','Singer','Original & Shared')
         self.add('b','Other Singer','Catalog Composer')
         self.add('c','Performer Only','Unavailable Composer')
@@ -54,23 +54,23 @@ class ComposerIndexTests(unittest.TestCase):
             c.execute("UPDATE tracks SET library_id='hidden' WHERE id='d'")
         group={'Composer':['Shared','catalog composer','New Composer','Singer','Unavailable Composer','Hidden Composer'], 'Vocals':['Singer']}
         save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'credits':group},'sources':{'credits':'apple'}}])
-        before=self.composers()
-        self.assertEqual(set(before),{'Original','Shared','Catalog Composer'})
+        before={name.casefold(): item for name,item in self.composers().items()}
+        self.assertEqual(set(before),{name.casefold() for name in group['Composer']})
         detail=self.lib.tracks.track('a',True)
         self.assertEqual(detail['credits']['composer'],group['Composer'])
         self.assertEqual(detail['composer_links'],[
-            {'text':'Shared','id':before['Shared']['id']},
-            {'text':'catalog composer','id':before['Catalog Composer']['id']}])
-        self.assertEqual(self.lib.artist_queries.artist_detail(before['Catalog Composer']['id'],'composer')['artist']['name'],'Catalog Composer')
-        self.assertEqual([x['id'] for x in self.lib.tracks.tracks(composer_id=before['Catalog Composer']['id'])['items']],['b'])
-        self.assertEqual(self.composers(),before)
+            {'text':name,'id':before[name.casefold()]['id']} for name in group['Composer']])
+        catalog=before['catalog composer']['id']
+        self.assertEqual(self.lib.artist_queries.artist_detail(catalog,'composer')['artist']['name'].casefold(),'catalog composer')
+        self.assertEqual({x['id'] for x in self.lib.tracks.tracks(composer_id=catalog)['items']},{'a','b'})
+        self.assertEqual({name.casefold(): item for name,item in self.composers().items()},before)
         self.assertNotIn('composer',detail['track_meta']['meta'])
         self.assertEqual(detail['track_meta']['meta']['credits'],group)
         # Explicit aliases use the same existing identity, without changing the display text.
-        self.lib.settings.set_artist_aliases(before['Catalog Composer']['id'],['別名'])
+        self.lib.settings.set_artist_aliases(catalog,['別名'])
         group['Composer']=['別名']
         save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{'credits':group},'sources':{'credits':'apple'}}])
-        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],[{'text':'別名','id':before['Catalog Composer']['id']}])
+        self.assertEqual(self.lib.tracks.track('a',True)['composer_links'],[{'text':'別名','id':catalog}])
         # The raw COMPOSER tag still resolves to its visible identities.
         save_meta(self.lib,'album',{}, {},[{'id':'a','meta':{},'sources':{},'remove':['credits']}])
         self.add('e','Other Singer','Original')

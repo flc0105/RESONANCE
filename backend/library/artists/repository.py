@@ -3,10 +3,10 @@ from backend.library.visibility import enabled_library
 from backend.library.artists.rules import parse_artist_id
 from backend.library.tracks.repository import RELATED_COUNT
 from backend.library.albums.repository import artist_album_ids
-from backend.metadata.query import saved_field
+from backend.library.fields.query import saved
 
 def release_types(c,identity):
-    return c.execute(f'''SELECT entity_id,value FROM ({saved_field('album', 'release_type')})
+    return c.execute(f'''SELECT entity_id,value FROM ({saved('album.saved.release_type')})
         WHERE entity_id IN ({artist_album_ids('primary')})''', (identity,))
 
 

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from backend.metadata.contract import field_type, keys
+from backend.library.fields.contract import SAVED, RULES, ALBUM_FACTS, TRACK_FACTS, credit_role
 
 
 @dataclass(frozen=True)
@@ -14,15 +14,27 @@ class Dimension:
     scope: str
     field: str = ''
     roles: tuple = ()
+    field_path: str = ""
+    format: str = ""
+
+    @property
+    def path(self):
+        if self.field_path:
+            return self.field_path
+        if self.scope == 'credits':
+            return 'track.saved.credits'
+        if self.scope in _FACT_FIELDS:
+            return _FACT_FIELDS[self.scope][self.field]
+        return f'{self.scope}.saved.{self.field}'
 
     def public(self):
-        return dict(id=self.id, label=self.label, icon=self.icon, scope=self.scope,
+        return dict(id=self.id, label=self.label, icon=self.icon, scope=self.scope, path=self.path,
                     **({'roles': list(self.roles)} if self.scope == 'credits' else {'field': self.field}))
 
 
 _ROLE_PREFIX = 'credits:'
-_FACT_FIELDS = {'album_fact': frozenset({'release_year'}),
-                'track_fact': frozenset({'audio_spec', 'source'})}
+_FACT_FIELDS = {'album_fact': {'release_year': 'album.effective.release_year'},
+                'track_fact': {'audio_spec': 'track.audio.spec', 'source': 'track.source'}}
 
 
 def valid_text(value, maximum):
@@ -32,6 +44,29 @@ def valid_text(value, maximum):
 def read_contract(data):
     fields = {}
     for item in data['fields']:
+        if 'path' in item:
+            path = item['path']
+            roles = item.get('roles', [])
+            if (set(item) - {'id','label','icon','path','roles','format'} or
+                    any(not valid_text(item.get(k),256) for k in ('id','label','icon','path'))
+                    or item['id'] in fields or item['id'].startswith(_ROLE_PREFIX)):
+                raise ValueError('Invalid browse declaration')
+            if path == 'track.saved.credits':
+                if not isinstance(roles,list) or not roles or any(not valid_text(r,256) for r in roles):
+                    raise ValueError('Specify credit roles')
+                scope = 'credits'
+            else:
+                if 'roles' in item or not (path in RULES or path in ALBUM_FACTS or path in TRACK_FACTS
+                        or credit_role(path) or re.fullmatch(r'(album|track)\.saved\.[a-z][a-z0-9_]*',path)
+                        or path.startswith('track.tag.') and path[10:]):
+                    raise ValueError(f'Unknown browse path {path}')
+                scope = path.split('.')[0]
+            fmt = item.get('format','')
+            if fmt and fmt != {'album.added_at':'month_ms','album.first_added_at':'month_ms',
+                                'track.added_at':'month_ms','track.file.modified_at':'month_ns'}.get(path):
+                raise ValueError(f'Invalid browse format for {path}')
+            fields[item['id']] = Dimension(item['id'],item['label'],item['icon'],scope,path.split('.')[-1],tuple(roles),path,fmt)
+            continue
         scope = item['scope']
         keys = {'id', 'label', 'icon', 'scope', 'roles' if scope == 'credits' else 'field'}
         if set(item) != keys or any(not valid_text(item[k], 256) for k in ('id', 'label', 'icon')):
@@ -77,10 +112,10 @@ def dimension(key):
 
 
 def available(dimension):
-    if dimension.scope == 'credits':
-        return field_type('track', 'credits') == 'credits'
-    return dimension.scope in _FACT_FIELDS or dimension.field in keys(dimension.scope)
-
+    path = dimension.path
+    if credit_role(path):
+        return 'track.saved.credits' in SAVED
+    return '.saved.' not in path or path in SAVED
 
 def catalog(roles):
     fields = [*(_FIELDS.values()), *(role_dimension(role) for role in roles if valid_text(role, 256))]

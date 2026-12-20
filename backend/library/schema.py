@@ -57,5 +57,7 @@ def initialize(database):
         validate_schema(c)
         c.execute('PRAGMA journal_mode=WAL')
         c.executescript("BEGIN;\n" + LIBRARY_SCHEMA + TRACK_SCHEMA + TRACK_INDEXES + METADATA_SCHEMA + LYRIC_SCHEMA + PLAYLIST_SCHEMA + '''
+            CREATE TABLE IF NOT EXISTS source_album_moves(old_id TEXT NOT NULL, track_id TEXT NOT NULL,
+                PRIMARY KEY(old_id,track_id));
             COMMIT;
             ''')

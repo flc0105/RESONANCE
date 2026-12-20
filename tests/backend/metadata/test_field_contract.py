@@ -52,6 +52,16 @@ app.register_blueprint(create_blueprint(lib))
 client = app.test_client()
 fields = client.get('/api/metadata/fields').json
 manager = MetadataManager(lib)
+if scope == 'all' or (scope == 'album' and field == 'release_date'):
+    from backend.extensions.album_organizer.service import AlbumOrganizer
+    from backend.extensions.catalog import mora
+    organizer = AlbumOrganizer(lib)
+    assert 'release_date' not in organizer.metadata.registry.get('mora')['mapping']['album']
+    data = {'title':'Album','artistName':'Artist','dispStartDate':'2022/05/06','trackList':[{'title':'T'}]}
+    params = {'provider':'mora','url':'https://mora.jp/package/43000188/AICL04124B00Z/'}
+    with patch.object(organizer,'metadata_context',return_value={'trackRows':[]}), patch.object(mora,'metadata',return_value=(data,'moraCallback('+json.dumps(data)+');')):
+        result = organizer.fetch_metadata(params)
+        assert result['date'] == '2022-05-06' and 'meta' not in result
 if scope != 'all':
     assert field not in [row['key'] for row in fields[scope]], fields
     from backend.library.discovery.browse import Dimension, available
@@ -86,7 +96,7 @@ if scope != 'all':
         assert field not in browse_fields
         assert lib.discovery.browse_values(field) == []
     if field == 'genre':
-        assert all(row[scope+'s'] == 0 for row in lib.discovery.genres())
+        assert {row['id'] for row in lib.discovery.genres() if row[scope+'s']} == {'pop'}
     if scope == 'album' and field == 'release_date':
         assert [r['value'] for r in lib.discovery.browse_values('release_year')] == ['2000']
     # Existing drafts may name an absent field, but may never apply or remove it.

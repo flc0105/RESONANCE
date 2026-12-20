@@ -1,5 +1,5 @@
 import json
-from backend.library.albums.repository import album_year_key
+from backend.library.fields.values import Album
 import sqlite3
 from contextlib import closing
 import tempfile
@@ -80,7 +80,7 @@ class LibraryDatesTests(unittest.TestCase):
 
 
 class AlbumYearTests(unittest.TestCase):
-    def test_priority_and_directory_fallback(self):
+    def test_priority_without_directory_fallback(self):
         cases = [
             ([['YEAR','2014'],['DATE','2015-01-01']], '2015-01-01', 'A (2016)/01.flac', '2014'),
             ([['dAtE','2015-07-01']], '', 'A (2016)/01.flac', '2015'),
@@ -88,15 +88,16 @@ class AlbumYearTests(unittest.TestCase):
             ([['DATE','unknown'],['ORIGINALDATE','2010']], 'unknown', 'A (2016)/01.flac', '2010'),
             ([['©day','2020-03-15']], '', 'A (2016)/01.m4a', '2020'),
             ([], '2018-12-31', 'A (2016)/01.flac', '2018'),
-            ([['YEAR','unknown']], '', 'A (2016)/Disc 1/01.flac', '2016'),
-            ([], '', 'Outer (2014)/Inner (2016)/01.flac', '2016'),
+            ([['YEAR','unknown']], '', 'A (2016)/Disc 1/01.flac', ''),
+            ([], '', 'Outer (2014)/Inner (2016)/01.flac', ''),
             ([], '', 'A/01 (2017).flac', ''),
             ([], '', 'A (2016 Remaster)/01.flac', ''),
             ([], '', 'A/01.flac', ''),
         ]
         for tags, date, rel, expected in cases:
             with self.subTest(tags=tags,rel=rel):
-                self.assertEqual((album_year_key(json.dumps(tags),date,rel) or '')[1:],expected)
+                album = Album({'meta': {}, 'sources': {}}, [dict(tags=json.dumps(tags), date=date, rel=rel)])
+                self.assertEqual(str(album.get('album.effective.release_year') or ''), expected)
 
     def test_existing_index_album_year_consistency(self):
         with tempfile.TemporaryDirectory() as work:
@@ -110,7 +111,7 @@ class AlbumYearTests(unittest.TestCase):
             self.assertEqual(lib.albums.albums(q='first')['items'][0]['year'],'2015')
             self.assertEqual(lib.tracks.tracks(album='release',limit=1)['year'],'2015')
             self.assertEqual(lib.tracks.tracks(album='release',favorite=True)['year'],'2015')
-            self.assertEqual(lib.tracks.tracks(album='other')['year'],'2016')
+            self.assertEqual(lib.tracks.tracks(album='other')['year'],'')
             self.assertEqual(lib.albums.albums()['items'][0]['date'],'')
             self.assertEqual(lib.tracks.track('a',True)['tags'],[])
             self.assertEqual(lib.tracks.track('b',True)['tags'],[['YEAR','2015']])

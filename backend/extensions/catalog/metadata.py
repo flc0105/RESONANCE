@@ -1,6 +1,5 @@
 """Registry-driven catalog service shared by Metadata Manager and Organizer."""
 import json
-import re
 from threading import RLock
 from contextvars import ContextVar
 from contextlib import nullcontext
@@ -14,7 +13,7 @@ from .handlers import resolve_handler, create_adapter, metadata_capability
 from .identifiers import cache_identity, cache_key, product_ref
 from .mapping import album_fields, root, album_root, track_roots, resolve
 from .results import CatalogError, failure
-from .product_facts import ProductFacts, TrackMapping, product_preview
+from .product_facts import ProductFacts, TrackMapping, product_preview, product_date
 from ..contracts import SettingsAction
 
 ERRORS=(OSError,ValueError,KeyError,TypeError,AttributeError,IndexError)
@@ -188,17 +187,34 @@ class OnlineMetadata:
         status.update(errors)
         result.update(meta=meta,albumFieldResults=status)
         if field in cfg['mapping']['album']: result['fieldResult']=status[field]
-        # A product summary may expose a year for Organizer; editable release dates require a full date.
-        summary_date=result.get('date')
-        year=summary_date.strip() if isinstance(summary_date,str) else ''
-        result['date']=meta.get('release_date') or (year if re.fullmatch(r'[0-9]{4}',year) and year!='0000' else '')
         result['requestedField']=field
         return result
 
+    def product_preview(self, params, local):
+        """Native product and recording evidence for a local release."""
+        from .track_credits import product_preview_evidence
+        provider = self.provider(params)
+        product = ProductFacts(self.registry.get(provider))
+        linked = local.get('links', {}).get(provider)
+        use_cache = bool(linked and product_ref(provider, params.get('url'), self.registry) == linked)
+        result = self._load_product(params, local, product, use_cache=use_cache)
+        result.update(product_preview_evidence(product, result, local['trackRows']))
+        return result
+
     def candidate(self,params,local,*,cache_only=False,product=None):
-        provider=self.provider(params);cfg=self.registry.get(provider);url=params.get('url')
-        handler=cfg.get('handlers',{}).get('metadata');ref=product_ref(provider,url,self.registry)
+        """Project editable fields only for consumers of external metadata."""
+        cfg = self.registry.get(self.provider(params))
         product = product if product is not None and product.cfg is cfg else ProductFacts(cfg)
+        result = self._load_product(params, local, product, cache_only=cache_only,
+                                    use_cache=bool(params.get('field')))
+        return self.project(result, params, cache_only=cache_only, product=product)
+
+    def _load_product(self, params, local, product, *, use_cache, cache_only=False):
+        """Get a native release independently of editable metadata declarations."""
+        cfg = product.cfg
+        provider, url = cfg['id'], params.get('url')
+        handler = cfg.get('handlers', {}).get('metadata')
+        ref = product_ref(provider, url, self.registry)
         def fetch(**kwargs):
             if handler:
                 method = resolve_handler(handler)
@@ -230,7 +246,7 @@ class OnlineMetadata:
                     # Optional match evidence cannot prevent the field/diagnostic consumers
                     # from reporting their own capability failures.
                     pass
-            product.bind(result['raw'])
+            product.bind(result['raw']).validate_roots()
             return result
         try:
             with (self.cache.using(*cache_identity(provider,url,self.registry)) if self.cache else nullcontext()):
@@ -241,11 +257,9 @@ class OnlineMetadata:
                     result=fetch()
                 else:
                     key=cache_key(provider,url,self.registry); result=None
-                    if params.get('field') and not params.get('refresh'):
+                    if use_cache and not params.get('refresh'):
                         try:
                             result=fetch(raw=self.cache.load(*key,limit=MAX_RESPONSE_BYTES)[0].decode('utf-8'))
-                            # Check the configured response roots before accepting cached data.
-                            product.validate_roots()
                             result['cacheOrigin']='cache'
                         except FileNotFoundError:
                             if cache_only: raise
@@ -259,9 +273,9 @@ class OnlineMetadata:
                             result=None
                     if result is None:
                         if cache_only: raise FileNotFoundError('没有对应的元数据缓存')
-                        result=fetch(); product.validate_roots()
+                        result=fetch()
                         self.cache.save(*key,result['raw']);result['cacheOrigin']='online'
-                return self.project(result,params,cache_only=cache_only,product=product)
+                return dict(result, date=product_date(result.get('date')))
         except CatalogError: raise
         except OSError as exc:
             status=failure(exc); raise CatalogError(status.reason,status.message) from None

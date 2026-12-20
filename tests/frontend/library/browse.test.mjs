@@ -48,5 +48,5 @@ test('library fact scopes, dynamic values and saved field choices',async()=>{
  assert.deepEqual(browseLocation('source','New Store / 日本'),{path:'/browse',query:{field:'source',value:'New Store / 日本'}})
  const view=await readFile(new URL('../../../frontend/src/features/library/BrowseView.vue',import.meta.url),'utf8')
  assert.match(view,/const icons=.*AudioLines,Database/)
- assert.match(view,/album_fact:'Album Meta \/ Tags',track_fact:'Library'/)
+ assert.match(view,/f\.path/)
 })

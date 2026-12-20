@@ -13,4 +13,4 @@ export function browseValues(rows,search,sort,scope){
  return rows.filter(row=>row.value.normalize('NFC').toLocaleLowerCase().includes(q)).sort((a,b)=>sort==='count'?b[scope]-a[scope]||compare(a,b):compare(a,b))
 }
 export function browseLocation(field,value=null,scope=null){return {path:'/browse',query:{field,...(value===null?{}:{value}),...(scope?{scope}:{})}}}
-export function browseScope(field){return ['album','album_fact'].includes(field?.scope)?'albums':'tracks'}
+export function browseScope(field){return (field?.path?.startsWith('album.')||['album','album_fact'].includes(field?.scope))?'albums':'tracks'}

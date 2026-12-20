@@ -1,10 +1,12 @@
 """Track read service and metadata projection."""
 import json
+from backend.library.sources import source_id
 from mutagen import MutagenError
 from mutagen.flac import FLAC
 from backend.metadata.read import album as get_meta, tracks as get_track_meta
-from backend.metadata.contract import info_rows
-from backend.metadata import effective as effective_metadata
+from backend.library.fields.values import Album, Track
+from backend.library.fields.contract import ALBUM_FACTS
+from backend.library.fields.projection import album_details, track_details
 from backend.library.artists.rules import name_key
 from backend.library.indexes.composers import service as composer_index
 from backend.core.text import norm
@@ -23,6 +25,7 @@ class TrackService:
         d['lossless']=None
         t=d.pop('tags',None)
         if raw: d['tags']=json.loads(t or '[]')
+        d["source_id"] = source_id(d.get("source"))
         return d
 
 
@@ -32,10 +35,12 @@ class TrackService:
         metadata=get_track_meta(c,rows)
         items = [dict(self.public(row,raw),track_meta=metadata[row['id']],**credits[row['id']]) for row in rows]
         if raw:
-            albums = {aid:get_meta(c,aid) for aid in {r['album_id'] for r in rows}}
+            albums = {aid: Album(get_meta(c, aid), list(repo.album_tag_rows(c, aid)))
+                      for aid in {r['album_id'] for r in rows}}
             for row, item in zip(rows,items):
-                item['credits'] = effective_metadata.credits(row, metadata[row['id']], albums[row['album_id']], self.artists.rules.protected)
-                item['metadata_info'] = info_rows(metadata[row['id']])
+                track = Track(row, item['track_meta'], albums[row['album_id']],
+                              self.artists.rules.protected, raw=item['tags'])
+                item.update(track_details(track))
         return items
 
 
@@ -113,15 +118,20 @@ class TrackService:
             summary=self.albums.album_page(c,album_id=album)['items'] if album else []
             if album and not summary and repo.album_exists(c,album) and not repo.accessible_album_exists(c,album): raise KeyError('Album not found')
             album_metadata=get_meta(c,album) if album else None
+            if album:
+                record = Album(album_metadata, list(repo.album_tag_rows(c, album)))
+                effective = album_details(record)
+                facts = {path:record.get(path) for path in sorted(ALBUM_FACTS)}
             artist_name=self.artists.require_visible(c,artist_id)['name'] if artist_id else ''
             composer_name=self.artists.require_visible(c,composer_id)['name'] if composer_id else ''
             items=self.public_tracks(c,rows)
         result={'items':items,'total':total}
         if album:
+            result['facts']=facts
             result['year']=summary[0]['year'] if summary else ''
             result['album_summary']={'count':summary[0]['count'],'duration':summary[0]['duration']} if summary else None
             result['album_meta']=album_metadata
-            result['effective_album_meta']=album_metadata
+            result['effective_album_meta']=effective
         if artist_id: result['artist_name']=artist_name
         if composer_id: result['composer_name']=composer_name
         return result
@@ -145,6 +155,6 @@ class TrackService:
             if selection.get('composer_id'): composer_index.refresh(c,self.artists)
             q=selection.get('q','')
             if q: self.artists.register_search(c,norm(q.strip() or q),norm)
-            total,rows=repo.random_candidates(c,selection,exclude,recent,limit)
+            total,rows=repo.random_candidates(c,selection,exclude,recent,limit,self.artists.rules.protected)
             items=self.public_tracks(c,rows)
         return {'items':items,'total':total}

@@ -4,7 +4,7 @@ export function trackCreditRows(details){
   const detailed=details?.track_meta?.meta?.credits||{}
   return [
     ['Primary Artist',c?.primary_artist],
-    ['Composer',detailed.Composer?.length?detailed.Composer:c?.composer],
+    ['Composer',c?.composer],
     ...Object.entries(detailed).filter(([role])=>role!=='Composer'),
     ['Record Label',c?.record_label],
     ['Copyright',c?.copyright]

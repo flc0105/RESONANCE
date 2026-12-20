@@ -1,4 +1,4 @@
-"""Album Organizer: immutable preview, editable source rules, and confirmed relocation."""
+"""Album Organizer: immutable preview, shared source rules, and confirmed relocation."""
 from . import repository as repo
 import copy
 import json
@@ -17,17 +17,13 @@ from backend.media.formats import EXT
 from backend.core.json_store import atomic_json
 from backend.core.text import norm
 from backend.core.identity import ident
-from ..catalog.identifiers import product_ref, links_for
+from ..catalog.identifiers import links_for
 from backend.library.paths import hidden_media_path
 from backend.media.lyrics import find_exact
-from backend.library.sources import first
+from backend.library.sources import first, detect_source
 from ..catalog.metadata import OnlineMetadata
 from ..catalog.contracts import MetadataAction
-from ..contracts import SettingsAction
-from ..catalog.results import wire_results
-from ..catalog.track_credits import isrc_preview
-from ..catalog.product_facts import ProductFacts
-from .rules import source_for, source_label, validate_rules, year_for, year_of
+from .rules import source_label, year_for, year_of
 
 
 def folder_name(value):
@@ -53,10 +49,6 @@ class AlbumOrganizer:
     def __init__(self,library):
         self.library=library
         directory=library.data/'extensions'/'organizer'
-        self.settings_path=directory/'settings.json'
-        if not self.settings_path.exists():
-            config=json.loads(Path(__file__).with_name('settings.json').read_text(encoding='utf-8'))
-            atomic_json(self.settings_path,{'rules':validate_rules(config['rules'])})
         self._metadata = None
         self.plan_path=directory/'last-plan.json'
         self.job_path=directory/'last-job.json'
@@ -70,8 +62,7 @@ class AlbumOrganizer:
             self._save_job()
         self.worker=None
         self.closed=False
-        self.actions={SettingsAction.GET:self.get_settings,SettingsAction.SAVE:self.save_settings,
-                      'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
+        self.actions={'scan':self.scan,'preview':self.preview,'execute':self.execute,'report':self.report,
                       MetadataAction.CONTEXT:self.metadata_context,MetadataAction.SEARCH:self.search_metadata,MetadataAction.FETCH:self.fetch_metadata}
 
     @property
@@ -95,19 +86,6 @@ class AlbumOrganizer:
         if self.closed or (self.worker and self.worker.is_alive()):
             raise ValueError('整理任务正在运行或插件已关闭')
 
-    def get_settings(self,params):
-        with self.lock:
-            config=json.loads(self.settings_path.read_text(encoding='utf-8'))
-            return {'rules':validate_rules(config['rules'])}
-
-    def save_settings(self,params):
-        rules=validate_rules(params.get('rules'))
-        with self.lock:
-            self._idle()
-            atomic_json(self.settings_path,{'rules':rules})
-            self.snapshot=self.plan=None
-        return {'rules':rules}
-
     def scan(self,params):
         library_id,relative=params.get('library_id'),params.get('path')
         if not isinstance(library_id,str) or not library_id or not isinstance(relative,str):
@@ -118,7 +96,7 @@ class AlbumOrganizer:
             self.job=None
             library_row,_,directory=self.library.scanner.scan_targets(library_id,relative)[0]
             if not library_row['online'] or not directory.is_dir(): raise ValueError('音乐库离线')
-            base=Path(library_row['path']); rules=self.get_settings({})['rules']
+            base=Path(library_row['path'])
             grouped={}; errors=[]; owners=defaultdict(set)
             def failed(exc): errors.append(str(exc))
             for parent,dirs,files in os.walk(directory,followlinks=False,onerror=failed):
@@ -130,7 +108,7 @@ class AlbumOrganizer:
                         stamp=file_stamp(path); audio=read_audio(FLAC(path),path,stamp[2]); fields=audio.fields
                         if file_stamp(path)!=stamp: raise ValueError('读取期间文件发生变化')
                         rel=path.relative_to(base).as_posix()
-                        source=source_for(fields,rules)
+                        source=detect_source(fields,rel)
                         artist=first(fields,'albumartist') or first(fields,'album artist') or first(fields,'artist') or 'Unknown Artist'
                         album=first(fields,'album') or 'Unknown Album'
                         # One editable album per directory and album identity. Per-track tags
@@ -240,16 +218,8 @@ class AlbumOrganizer:
     def fetch_metadata(self,params):
         with self.lock:
             local=self.metadata_context(params, include_tracks=True)
-            rows=local['trackRows']
         request={k:params.get(k) for k in ('provider','url','refresh')}
-        provider=request['provider']
-        linked=local.get('links',{}).get(provider)
-        if linked and product_ref(provider,request['url'],self.metadata.registry)==linked:
-            request['field']='identifiers'  # Reuse the confirmed product's raw cache.
-        product = ProductFacts(self.metadata.registry.get(self.metadata.provider(request)))
-        result=self.metadata.candidate(request,local,product=product)
-        result.update(isrc_preview(self.metadata, provider, result, rows, product=product))
-        return wire_results(result)
+        return self.metadata.product_preview(request, local)
 
     def preview(self,params):
         with self.lock:

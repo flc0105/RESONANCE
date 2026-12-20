@@ -92,6 +92,10 @@ class BrowseTests(unittest.TestCase):
 
     def test_dynamic_facts_and_shared_membership(self):
         self.fact_fixture()
+        self.assertEqual({r['id']:r['year'] for r in self.lib.albums.albums()['items']},
+                         {'a':'2024', 'b':'2018', 'e':''})
+        self.assertEqual(self.lib.tracks.tracks(album='a',limit=1)['effective_album_meta']['meta']['release_date'], '2024-07-10')
+        self.assertEqual(self.lib.tracks.tracks(album='e')['year'], '')
         expected_values = {
             'release_year': [('2018',1,1),('2024',2,1)],
             'audio_spec': [('16bit/44.1kHz',2,2),('24bit/96kHz',1,1)],
@@ -194,3 +198,26 @@ class BrowseTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             sql,args=browse_repository.membership(c, fields['outer'])
             self.assertEqual(c.execute(sql,args).fetchall(),[])
+
+    def test_configured_fields_share_list_detail_and_random(self):
+        self.fact_fixture()
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET codec='FLAC',bits=24,rate=44100 WHERE id='a1'")
+            c.execute("UPDATE tracks SET codec='MP3',bits=16,rate=96000 WHERE id='a2'")
+            c.execute("UPDATE tracks SET tags=? WHERE id='a1'",(json.dumps([['ALBUMARTIST','Primary'],['LABEL','Tag label'],['COPYRIGHT','Tag rights']]),))
+        facts=self.lib.tracks.tracks(album='a',limit=1)['facts']
+        self.assertEqual(facts['album.audio.specs'],[(16,96000),(24,44100)])
+        self.assertEqual(facts['album.audio.codecs'],['FLAC','MP3'])
+        for field,value,ids in [
+            ('album_audio_specs','16bit/96kHz',{'a1','a2'}),
+            ('track_audio_codec','FLAC',{'a1'}),('track_effective_primary_artist','Primary',{'a1'}),
+            ('album_effective_record_label','Tag label',{'a1','a2'}),
+            ('album_effective_copyright','Tag rights',{'a1','a2'}),
+            ('track_source_id','mora',{'a1','a2'}),
+        ]:
+            with self.subTest(field=field):
+                self.assertIn(value,[r['value'] for r in self.d.browse_values(field)])
+                self.assertEqual({t['id'] for t in self.d.browse_results(field,value,'tracks')['items']},ids)
+                self.assertEqual({t['id'] for t in self.lib.tracks.random_tracks({'browse_field':field,'browse_value':value},[],[],100)['items']},ids)
+        for descriptor in self.d.browse_fields()['fields']:
+            self.d.browse_values(descriptor['id'])

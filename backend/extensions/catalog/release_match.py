@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 
 from backend.metadata.track import isrc_tags, isrc_value
 from .contracts import ProductMatch
-from .product_facts import (ProductFacts, TrackMapping, local_row, disc_positions, field_isrc,
+from .product_facts import (ProductFacts, TrackMapping, local_row, disc_positions,
                             positive, text, same_name, product_upc, audio_compatible, duration_compatible)
 
 
@@ -49,10 +49,8 @@ def normalized_gtin(value):
 
 
 def recording_rows(product):
-    mapped_isrc = 'isrc' in product.cfg['mapping']['track']
-    return [dict(facts, recording_isrc=(field_isrc(product.field(row, 'isrc'))
-                                       if mapped_isrc else isrc_value(facts['isrc'])))
-            for row, facts in product.tracks()]
+    # Matching evidence is independent of the editable ISRC mapping.
+    return [dict(facts, recording_isrc=isrc_value(facts['isrc'])) for _, facts in product.tracks()]
 
 
 def product_match(cfg, result, local, *, audio_spec=None, title_key=text, product=None):

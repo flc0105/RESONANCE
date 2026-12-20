@@ -9,7 +9,7 @@ from .release_match import native_pairs, product_match, search_product_match, un
 from .product_facts import ProductFacts, TrackMapping, product_preview, product_upc, positive, audio_differences
 from .results import CatalogError
 from ..contracts import SettingsAction
-from backend.library.sources import qobuz_tag_id
+from backend.library.sources import source_id, qobuz_tag_id
 from backend.media.audio_info import row_tag_fields
 
 # Native response fields; user-defined matching paths are independent.
@@ -45,7 +45,7 @@ def audio_spec(data):
 
 def original_product_differences(local, candidate, product):
     rows = local.get('trackRows', [])
-    if not rows or {row['source'].casefold() for row in rows} != {'qobuz'}:
+    if not rows or {source_id(row['source']) for row in rows} != {'qobuz'}:
         return []
     original = local.get('native', {}).get('qobuzId')
     catalogs = candidate.get('catalogs', [])

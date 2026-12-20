@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from backend.media.audio_info import tag_fields
 from backend.metadata.track import split_credit_names
-from backend.library.sources import mora_track_identity, mora_local_track_id
+from backend.library.sources import source_id, mora_track_identity, mora_local_track_id
 from .identifiers import MORA_PAGE_HOSTS, validate_https_url, mora_product_url, mora_product_ref
 from .release_match import native_pairs, classify_release, same_release_summary, unique_product_matches
 from .product_facts import TrackMapping, product_preview, same_name, audio_compatible, audio_differences, DURATION_TOLERANCE_SECONDS
@@ -160,7 +160,7 @@ def pair_compatible(row, track, summary):
 def original_product_differences(local, candidate, product):
     """Compare native material identities and uniquely paired audio facts."""
     rows = local.get('trackRows', [])
-    if not rows or {row['source'].casefold() for row in rows} != {'mora'}:
+    if not rows or {source_id(row['source']) for row in rows} != {'mora'}:
         return []
     data = (product.data if product is not None and product.raw == candidate['raw']
             and product.cfg.get('handlers', {}).get('decode', 'json.decode') == 'mora.decode'

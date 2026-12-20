@@ -11,7 +11,10 @@
     "release_date": {"label": "发行日期", "type": "date", "action": "track_release_date"},
     "isrc": {"label": "ISRC", "type": "isrc"},
     "copyright": {"label": "版权", "type": "text", "action": "track_copyright"},
-
+    "composer": {"label": "作曲", "type": "names"},
+    "lyricist": {"label": "作词", "type": "names"},
+    "arranger": {"label": "编曲", "type": "names"},
+    "producer": {"label": "制作人", "type": "names"},
     "credits": {"label": "制作人员", "type": "credits"},
     "genre": {"label": "流派", "type": "genre", "action": "track_genre"}
   }

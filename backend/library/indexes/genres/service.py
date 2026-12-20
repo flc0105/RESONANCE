@@ -1,6 +1,7 @@
 """Derived, incrementally refreshed genre memberships. SQLite records all affected albums."""
 from backend.library.indexes.genres import repository as repo
 from backend.metadata.album import genre_key
+from backend.library.fields.values import Album, Track
 from backend.metadata import read as metadata_read
 
 
@@ -11,8 +12,16 @@ def refresh(c, protected=()):
         repo.clear_tracks(c, aid)
         rows = repo.album_rows(c, aid).fetchall()
         if rows:
-            album = metadata_read.album(c, aid)
-            repo.insert_album(c, [(aid,genre_key(v),v,int(album['sources'].get('genre')!='tag')) for v in album['meta'].get('genre',[])])
+            album = Album(metadata_read.album(c, aid), rows)
+            genres = album.resolve('album.effective.genre')
+            repo.insert_album(c, [(aid, genre_key(v), v, int(genres.source != 'tag'))
+                                  for v in genres.value or ()])
             metadata = metadata_read.tracks(c, rows)
-            repo.insert_tracks(c, [(r['id'],aid,genre_key(v),v,int(metadata[r['id']]['sources'].get('genre')!='tag')) for r in rows for v in metadata[r['id']]['meta'].get('genre',[])])
+            memberships = []
+            for row in rows:
+                track = Track(row, metadata[row['id']], album)
+                genres = track.resolve('track.effective.genre')
+                memberships.extend((row['id'], aid, genre_key(v), v, int(genres.source != 'tag'))
+                                   for v in genres.value or ())
+            repo.insert_tracks(c, memberships)
         repo.clear_dirty(c, aid)

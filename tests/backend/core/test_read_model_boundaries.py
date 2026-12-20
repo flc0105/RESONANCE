@@ -46,7 +46,8 @@ class ReadModelBoundaryTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.OperationalError,'injected'):
                 self.lib.discovery.genres()
         self.assertEqual(self.snapshot(*tables), before)
-        self.assertEqual(self.lib.discovery.genres()[0]['id'], 'rock')
+        self.assertEqual({r['id']: (r['albums'], r['tracks']) for r in self.lib.discovery.genres()},
+                         {'pop': (1, 0), 'rock': (0, 1)})
 
     def test_composer_refresh_failure_rolls_back_new_identity_and_memberships(self):
         self.assertEqual(self.lib.artist_queries.facets('composer')[0]['name'], 'Writer')

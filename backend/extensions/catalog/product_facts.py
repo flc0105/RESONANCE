@@ -1,6 +1,7 @@
 """Shared catalog product previews, track facts and evidence comparisons."""
 import json
 import re
+from datetime import date, time
 from dataclasses import dataclass, field
 from typing import TypedDict
 from backend.metadata.track import name_key, isrc_value, original_isrc
@@ -62,6 +63,22 @@ class TrackMapping:
         """Disc 1 / Track 1 only; response order is not recording identity."""
         first = [row for row in rows if isinstance(row, dict) and self.position(row) == (1, 1)]
         return isrc_value(self.value(first[0], 'isrc')) if len(first) == 1 else ''
+
+
+def product_date(value):
+    """Keep the provider's calendar precision without consulting saved fields."""
+    text = str(value or '').strip()
+    match = re.fullmatch(r'([0-9]{4})(?:([./-])([0-9]{1,2})(?:\2([0-9]{1,2})(?:[ T](.+))?)?)?', text)
+    if not match:
+        return ''
+    year, _, month, day, clock = match.groups()
+    try:
+        if clock:
+            time.fromisoformat(clock)
+        normalized = date(int(year), int(month or 1), int(day or 1)).isoformat()
+    except ValueError:
+        return ''
+    return normalized[:10 if day else 7 if month else 4]
 
 
 def product_preview(facts, rows, mapping, *, url, catalogs, raw, filename, raw_format='json', declared_count=None):

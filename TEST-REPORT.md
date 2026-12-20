@@ -1,3 +1,10 @@
+## 0.2.0 — Development patch 435
+
+- All 177 library tests and 201 metadata tests passed. Cases include conflicting Credits, standalone Composer and raw tags, protected names, repeated raw keys, explicit empty overrides, genre inheritance across pages and consistent release years without directory inference.
+- Organizer tests covered native product dates on fetch and cache reuse, removal of the external album date, an empty metadata catalog and ISRC conflicts with no editable track mappings. Provider responses were simulated.
+- All 650 frontend tests passed. Online and offline Vite builds completed. Chromium verified field removal, saving and clearing unrelated values, restoration of hidden values and sources, album footer dates and the effective track projection.
+- Backend discovery by package covered 663 tests. 621 passed and 34 were skipped. The five failures and three errors matched the v434 baseline by test name. They remain in API, FLAC Manager and playback tests.
+
 ## 0.2.0 — Development patch 434
 
 - All 201 metadata tests and 170 library tests passed. The restart matrix removed each of 15 declarations in turn, verified that reads, editing, source settings, mapped providers and fill ignored the omitted field, then checked its stored value and source after restoration.

@@ -77,7 +77,7 @@ async function act(kind){
  }catch(e){if(current())l.fail(e)}finally{acting.value=false}
 }
 const settingsOpen=ref(false),draft=ref([]),fieldSearch=ref('')
-const fieldSource=f=>f.scope==='credits'?'Credits · '+f.roles.join(' / '):({album:'Album Meta',track:'Track Meta',album_fact:'Album Meta / Tags',track_fact:'Library'}[f.scope])+' · '+f.field.split('_').map(word=>word[0].toUpperCase()+word.slice(1)).join(' ')
+const fieldSource=f=>f.scope==='credits' ? f.path+' · '+f.roles.join(' / ') : f.path
 const availableFields=computed(()=>{const q=fieldSearch.value.trim().toLocaleLowerCase();return (catalog.value?.fields||[]).filter(f=>!draft.value.includes(f.id)&&[f.label,fieldSource(f)].some(s=>s.toLocaleLowerCase().includes(q)))})
 const draftFields=computed(()=>draft.value.map(id=>catalog.value?.fields.find(f=>f.id===id)).filter(Boolean))
 function openSettings(){draft.value=[...chosen.value];fieldSearch.value='';settingsOpen.value=true}

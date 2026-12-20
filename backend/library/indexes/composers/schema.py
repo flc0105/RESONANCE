@@ -1,5 +1,7 @@
 """Derived index schema and initialization."""
 
+from backend.metadata.schema import field_change_triggers
+
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS track_composers (
     artist_id INTEGER NOT NULL REFERENCES artists(id),
@@ -17,7 +19,9 @@ for table, events in [('tracks', ('INSERT', 'DELETE', 'UPDATE OF tags,codec,avai
             when = ' WHEN OLD.tags IS NOT NEW.tags OR OLD.codec IS NOT NEW.codec OR OLD.available IS NOT NEW.available OR OLD.artist IS NOT NEW.artist OR OLD.albumartist IS NOT NEW.albumartist'
         SCHEMA += f'CREATE TRIGGER IF NOT EXISTS composer_{table}_{name} AFTER {event} ON {table}{when} BEGIN INSERT INTO composer_dirty VALUES(1) ON CONFLICT(id) DO NOTHING; END;\n'
 
-# Remove the obsolete dependency on saved standalone composer metadata at startup.
+# Replace triggers left by the old standalone-composer index on upgrade.
+SCHEMA += field_change_triggers('composer', 'track', 'credits', lambda _:
+    'INSERT INTO composer_dirty VALUES(1) ON CONFLICT(id) DO NOTHING')
 _OBSOLETE_TRIGGERS = ''.join(f'DROP TRIGGER IF EXISTS composer_track_meta_{event};\n'
                              for event in ('insert', 'update', 'delete'))
 

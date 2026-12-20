@@ -1,13 +1,272 @@
 {
   "fields": [
-    {"id": "release_type", "label": "发行类别", "icon": "Disc3", "scope": "album", "field": "release_type"},
-    {"id": "record_label", "label": "唱片公司", "icon": "Building2", "scope": "album", "field": "record_label"},
-    {"id": "lyrics", "label": "作词", "icon": "PenLine", "scope": "credits", "roles": ["Lyrics", "Lyricist"]},
-    {"id": "vocals", "label": "演唱", "icon": "MicVocal", "scope": "credits", "roles": ["Vocals", "Lead Vocals"]},
-    {"id": "release_year", "label": "发行年份", "icon": "Calendar", "scope": "album_fact", "field": "release_year"},
-    {"id": "audio_spec", "label": "音频规格", "icon": "AudioLines", "scope": "track_fact", "field": "audio_spec"},
-    {"id": "source", "label": "音源", "icon": "Database", "scope": "track_fact", "field": "source"}
+    {
+      "id": "release_type",
+      "label": "发行类别",
+      "icon": "Disc3",
+      "path": "album.saved.release_type"
+    },
+    {
+      "id": "record_label",
+      "label": "唱片公司",
+      "icon": "Building2",
+      "path": "album.saved.record_label"
+    },
+    {
+      "id": "lyrics",
+      "label": "作词",
+      "icon": "PenLine",
+      "roles": [
+        "Lyrics",
+        "Lyricist"
+      ],
+      "path": "track.saved.credits"
+    },
+    {
+      "id": "vocals",
+      "label": "演唱",
+      "icon": "MicVocal",
+      "roles": [
+        "Vocals",
+        "Lead Vocals"
+      ],
+      "path": "track.saved.credits"
+    },
+    {
+      "id": "release_year",
+      "label": "发行年份",
+      "icon": "Calendar",
+      "path": "album.effective.release_year"
+    },
+    {
+      "id": "audio_spec",
+      "label": "音频规格",
+      "icon": "AudioLines",
+      "path": "track.audio.spec"
+    },
+    {
+      "id": "source",
+      "label": "音源",
+      "icon": "Database",
+      "path": "track.source"
+    },
+    {
+      "id": "album_effective_genre",
+      "label": "专辑流派",
+      "icon": "Tag",
+      "path": "album.effective.genre"
+    },
+    {
+      "id": "track_effective_genre",
+      "label": "曲目流派",
+      "icon": "Tag",
+      "path": "track.effective.genre"
+    },
+    {
+      "id": "track_effective_composer",
+      "label": "作曲",
+      "icon": "Tag",
+      "path": "track.effective.composer"
+    },
+    {
+      "id": "track_effective_primary_artist",
+      "label": "主创",
+      "icon": "Tag",
+      "path": "track.effective.primary_artist"
+    },
+    {
+      "id": "album_effective_record_label",
+      "label": "有效唱片公司",
+      "icon": "Tag",
+      "path": "album.effective.record_label"
+    },
+    {
+      "id": "album_effective_copyright",
+      "label": "专辑版权",
+      "icon": "Tag",
+      "path": "album.effective.copyright"
+    },
+    {
+      "id": "track_effective_copyright",
+      "label": "曲目版权",
+      "icon": "Tag",
+      "path": "track.effective.copyright"
+    },
+    {
+      "id": "album_source",
+      "label": "专辑音源",
+      "icon": "Tag",
+      "path": "album.source"
+    },
+    {
+      "id": "track_source_id",
+      "label": "音源标识",
+      "icon": "Tag",
+      "path": "track.source_id"
+    },
+    {
+      "id": "album_artist",
+      "label": "专辑艺术家",
+      "icon": "Tag",
+      "path": "album.artist"
+    },
+    {
+      "id": "track_artist",
+      "label": "曲目艺术家",
+      "icon": "Tag",
+      "path": "track.artist"
+    },
+    {
+      "id": "album_library_id",
+      "label": "专辑所属曲库",
+      "icon": "Tag",
+      "path": "album.library_id"
+    },
+    {
+      "id": "track_library_id",
+      "label": "曲目所属曲库",
+      "icon": "Tag",
+      "path": "track.library_id"
+    },
+    {
+      "id": "album_disc_count",
+      "label": "专辑碟数",
+      "icon": "Tag",
+      "path": "album.disc_count"
+    },
+    {
+      "id": "album_track_count",
+      "label": "专辑曲目数",
+      "icon": "Tag",
+      "path": "album.track_count"
+    },
+    {
+      "id": "album_audio_specs",
+      "label": "专辑音频规格",
+      "icon": "Tag",
+      "path": "album.audio.specs"
+    },
+    {
+      "id": "album_audio_codecs",
+      "label": "专辑编码",
+      "icon": "Tag",
+      "path": "album.audio.codecs"
+    },
+    {
+      "id": "track_audio_codec",
+      "label": "曲目编码",
+      "icon": "Tag",
+      "path": "track.audio.codec"
+    },
+    {
+      "id": "track_audio_bit_depth",
+      "label": "位深",
+      "icon": "Tag",
+      "path": "track.audio.bit_depth"
+    },
+    {
+      "id": "track_audio_sample_rate_hz",
+      "label": "采样率（Hz）",
+      "icon": "Tag",
+      "path": "track.audio.sample_rate_hz"
+    },
+    {
+      "id": "track_audio_channels",
+      "label": "声道数",
+      "icon": "Tag",
+      "path": "track.audio.channels"
+    },
+    {
+      "id": "track_file_extension",
+      "label": "扩展名",
+      "icon": "Tag",
+      "path": "track.file.extension"
+    },
+    {
+      "id": "track_file_directory",
+      "label": "曲目目录",
+      "icon": "Tag",
+      "path": "track.file.directory"
+    },
+    {
+      "id": "track_effective_release_year",
+      "label": "曲目发行年份",
+      "icon": "Tag",
+      "path": "track.effective.release_year"
+    },
+    {
+      "id": "album_effective_release_date",
+      "label": "专辑发行日期",
+      "icon": "Tag",
+      "path": "album.effective.release_date"
+    },
+    {
+      "id": "track_effective_release_date",
+      "label": "曲目发行日期",
+      "icon": "Tag",
+      "path": "track.effective.release_date"
+    },
+    {
+      "id": "track_saved_lyricist",
+      "label": "已保存作词",
+      "icon": "Tag",
+      "path": "track.saved.lyricist"
+    },
+    {
+      "id": "track_saved_arranger",
+      "label": "已保存编曲",
+      "icon": "Tag",
+      "path": "track.saved.arranger"
+    },
+    {
+      "id": "track_saved_producer",
+      "label": "已保存制作人",
+      "icon": "Tag",
+      "path": "track.saved.producer"
+    },
+    {
+      "id": "track_saved_composer",
+      "label": "已保存作曲",
+      "icon": "Tag",
+      "path": "track.saved.composer"
+    },
+    {
+      "id": "album_added_at_month",
+      "label": "专辑最近加入月份",
+      "icon": "Calendar",
+      "path": "album.added_at",
+      "format": "month_ms"
+    },
+    {
+      "id": "album_first_added_at_month",
+      "label": "专辑首次加入月份",
+      "icon": "Calendar",
+      "path": "album.first_added_at",
+      "format": "month_ms"
+    },
+    {
+      "id": "track_added_at_month",
+      "label": "曲目加入月份",
+      "icon": "Calendar",
+      "path": "track.added_at",
+      "format": "month_ms"
+    },
+    {
+      "id": "track_file_modified_at_month",
+      "label": "文件修改月份",
+      "icon": "Calendar",
+      "path": "track.file.modified_at",
+      "format": "month_ns"
+    }
   ],
-  "defaultFields": ["release_type", "record_label", "lyrics", "vocals", "release_year", "audio_spec", "source"],
+  "defaultFields": [
+    "release_type",
+    "record_label",
+    "lyrics",
+    "vocals",
+    "release_year",
+    "audio_spec",
+    "source"
+  ],
   "creditRoleIcon": "UserRound"
 }

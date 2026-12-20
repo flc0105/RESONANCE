@@ -79,13 +79,13 @@ def related(c,row,id):
                 ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,album_id,disc,track,rel,id""",
                 (row['artist'],row['title'],id)).fetchall()
 
-def random_candidates(c, selection, exclude, recent, limit):
+def random_candidates(c, selection, exclude, recent, limit, protected=()):
     clauses,args=track_filters(q=selection.get('q',''),artist_id=selection.get('artist_id',''),
         source=selection.get('source',''),favorite=selection.get('favorite',False),composer_id=selection.get('composer_id',''))
     if selection.get('favorite'): clauses.append('available=1')
     if 'browse_field' in selection:
         from backend.library.discovery.browse_repository import matching
-        sql, params = matching(c, selection['browse_field'], selection['browse_value'])
+        sql, params = matching(c, selection['browse_field'], selection['browse_value'], protected)
         clauses.append(f'id IN (SELECT track_id FROM ({sql}))')
         args.extend(params)
     playlist=selection.get('playlist')
@@ -164,7 +164,7 @@ def scan_snapshot(c, library_id, prefix):
     where='library_id=?'; params=[library_id]
     if prefix:
         where+=' AND rel>=? AND rel<?'; params.extend((prefix,prefix[:-1]+'0'))
-    return {x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available FROM tracks WHERE '+where,params)}
+    return {x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available,source,album_id FROM tracks WHERE '+where,params)}
 
 
 def set_available(c, library_id, rel, available):
@@ -241,7 +241,7 @@ def indexed_tree_paths(c, library_id, prefix):
     return c.execute('SELECT rel FROM tracks WHERE library_id=? AND rel>=? AND rel<?', (library_id,prefix,prefix[:-1]+'0'))
 
 def album_tag_rows(c, album_id):
-    return c.execute(f'SELECT codec,tags FROM tracks WHERE {enabled_library()} AND album_id=? AND available=1 ORDER BY disc,track,id', (album_id,))
+    return c.execute(f'SELECT tracks.*,(SELECT MIN(x.added_at) FROM tracks x WHERE x.album_id=tracks.album_id AND {enabled_library("x")}) first_added_at FROM tracks WHERE {enabled_library()} AND album_id=? AND available=1 ORDER BY disc,track,id', (album_id,))
 
 
 def import_location(c, track_id):

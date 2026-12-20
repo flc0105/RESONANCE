@@ -4,11 +4,11 @@ from backend.core.text import norm
 from backend.library.tracks import repository as repo
 from backend.core.identity import ident
 from backend.media.audio_info import read_audio
-from backend.library.sources import detect_source, SOURCE_POLICY_VERSION
+from backend.library.sources import detect_source, POLICY, source_group
 from backend.media.artwork import index_stamp, select_cover
 
 
-def scan_stamp(path, priority, memo=None): return f"{SOURCE_POLICY_VERSION}:{index_stamp(path,priority,memo)}"
+def scan_stamp(path, priority, memo=None): return f"{POLICY.version}:{index_stamp(path,priority,memo)}"
 
 
 class TrackIndexer:
@@ -31,9 +31,9 @@ class TrackIndexer:
         source=detect_source(fields,rel)
         release=get('musicbrainz_albumid','albumid','album_id','upc','barcode')
         # Metadata-driven grouping, no required directory naming. Missing album becomes a single.
-        album_id=ident(r['id'],norm(aa),norm(album),source,release) if album else ident(r['id'],rel)
+        album_id=ident(r['id'],norm(aa),norm(album),source_group(source),release) if album else ident(r['id'],rel)
         album=album or title
-        return dict(id=ident(r['id'],rel),library_id=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,**audio.track,album=album,albumartist=aa,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source or 'Unknown',search=norm(' '.join([title,artist,album,aa,date,rel,source])),lyrics_artist=get('artist',default=artist),available=1)
+        return dict(id=ident(r['id'],rel),library_id=r['id'],rel=rel,size=st.st_size,mtime=st.st_mtime_ns,**audio.track,album=album,albumartist=aa,cover=self.cover(a,p,priority,memo),index_stamp=stamp,album_id=album_id,source=source,search=norm(' '.join([title,artist,album,aa,date,rel,source])),lyrics_artist=get('artist',default=artist),available=1)
 
     def index_track(self, c, track):
         """Shared library write path for scanning and explicit metadata editing."""

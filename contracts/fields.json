@@ -1,0 +1,14 @@
+{
+  "album.effective.release_date": ["album.saved.release_date", "album.tracks.release_date"],
+  "album.effective.release_year": ["album.effective.release_date"],
+  "album.effective.genre": ["album.saved.genre", "album.tracks.genre"],
+  "track.effective.composer": ["track.saved.credits.Composer", "track.tag.composer"],
+  "track.effective.genre": ["track.saved.genre", "track.tag.genre", "album.effective.genre"],
+  "track.effective.isrc": ["track.saved.isrc", "track.tag.isrc"],
+  "track.effective.release_date": ["track.saved.release_date", "track.tag.date", "track.date"],
+  "track.effective.release_year": ["track.effective.release_date"],
+  "track.effective.copyright": ["track.saved.copyright", "album.saved.copyright", "track.tag.copyright"],
+  "track.effective.primary_artist": ["track.tag.albumartist", "track.tag.album artist"],
+  "album.effective.record_label": ["album.saved.record_label", "album.tracks.label", "album.tracks.organization"],
+  "album.effective.copyright": ["album.saved.copyright", "album.tracks.copyright"]
+}

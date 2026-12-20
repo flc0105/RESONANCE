@@ -1,4 +1,4 @@
-"""Original tag evidence and playback credits."""
+"""Original tag readers used by acquisition and library field resolution."""
 from backend.media.audio_info import row_tag_fields
 from backend.metadata.contract import field_type, keys
 from backend.metadata.album import genre_values, genre_key
@@ -12,9 +12,9 @@ def raw_values(row, field, *, vorbis=True, fields=None):
     return [v.strip() for v in fields.get(field, ()) if isinstance(v, str) and v.strip()]
 
 
-def genre_tags(row):
+def genre_tags(row, *, fields=None):
     try:
-        return genre_values(raw_values(row, 'genre'))
+        return genre_values(raw_values(row, 'genre', fields=fields))
     except ValueError:
         return []
 
@@ -54,6 +54,10 @@ def track_tags(row, protected=()):
 def album_tags(rows):
     if not can_read_tags('album', 'genre'):
         return {}
+    return {'genre': values} if (values := album_genres(rows)) else {}
+
+
+def album_genres(rows):
     seen, values = set(), []
     for row in rows:
         for value in genre_tags(row):
@@ -61,18 +65,5 @@ def album_tags(rows):
             if key and key not in seen:
                 seen.add(key)
                 values.append(value)
-    return {'genre': values} if values else {}
+    return values
 
-
-def credits(row, track_metadata, album_metadata, protected=()):
-    meta = track_metadata['meta']
-    copyright = album_metadata['meta']
-    rights = [copyright['copyright']] if copyright.get('copyright') else []
-    label = [copyright['record_label']] if copyright.get('record_label') else []
-    result = {'primary_artist': raw_values(row, 'albumartist', vorbis=False),
-              'composer': meta.get('credits', {}).get('Composer') or original_names(row, 'composer', protected)}
-    if 'copyright' in keys('track') or 'copyright' in keys('album'):
-        result['copyright'] = meta.get('copyright') or rights
-    if 'record_label' in keys('album'):
-        result['record_label'] = label
-    return result

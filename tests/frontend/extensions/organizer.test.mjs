@@ -39,7 +39,7 @@ function fixture(code=source,context={library_id:'r',path:'folder',name:'folder'
     }}}
   if(code===panel){const props=deps.defineProps;deps.defineProps=()=>({...props(),request:(action,params,signal)=>deps.dispatch('album_organizer',action,params,signal)})}
   const script=code.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
-  const exports=code===source?'scan,destination,edits,plan,job,busy,settingsOpen,rules,metadataGroup,openSettings,addRule,saveRules,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
+  const exports=code===source?'scan,destination,edits,plan,job,busy,metadataGroup,openMetadata,acceptYear,changeDestination,update,preview,execute':'provider,local,keyword,candidates,metadata,notice,noticeError,switchProvider,search,fetchMetadata,acceptYear,candidateYear'
   const state=new Function(...Object.keys(deps),script+'\nreturn {'+exports+'}')( ...Object.values(deps))
   return {state,calls,events,mount:()=>mount(),dispose:()=>dispose()}
 }
@@ -59,9 +59,8 @@ test('preview invalidation and explicit metadata year selection',async()=>{
   state.changeDestination({library_id:'t',rel:'out'});assert.equal(state.plan.value,null);await state.execute();assert.equal(calls.filter(c=>c.action==='execute').length,0)
   await state.preview();await state.execute();assert.deepEqual(calls.at(-1).params,{planId:'plan'});assert.equal(state.job.value.state,'completed');dispose()
 })
-test('source rule changes save and rescan; no reset',async()=>{
-  const {state,calls,mount,dispose}=fixture();await mount();await state.openSettings();state.addRule();state.rules.value[0]={tag:'COMMENT',op:'starts_with',value:'store:',source:'Custom'};await state.saveRules()
-  assert.deepEqual(calls.find(c=>c.action==='settings.save').params.rules,[{tag:'COMMENT',op:'starts_with',value:'store:',source:'Custom'}]);assert.equal(calls.filter(c=>c.action==='scan').length,2);assert.doesNotMatch(source,/resetRules|恢复默认规则|data.defaults/);dispose()
+test('Organizer uses the shared source contract',()=>{
+  assert.doesNotMatch(source,/settings\.save|saveRules|addRule/)
 })
 test('shared metadata panel preserves confirmation, clears stale results on provider switch',async()=>{
   const {state,calls,events,mount,dispose}=fixture(panel,{scanId:'scan',groupId:'g',source:'mora'});await mount();assert.equal(state.keyword.value,'A B');await state.search();assert.equal(calls.at(-1).params.keyword,'A B');assert.equal(state.notice.value,'找到 1 个商品')

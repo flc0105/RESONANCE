@@ -87,7 +87,3 @@ def visible(scope, overlay):
     return {part: {key: value for key, value in overlay[part].items() if key in allowed}
             for part in ('meta', 'sources')}
 
-
-def info_rows(metadata):
-    return [{'key': key, 'label': field('track', key)['label'], 'value': metadata['meta'][key]}
-            for key in keys('track') if metadata['meta'].get(key)]

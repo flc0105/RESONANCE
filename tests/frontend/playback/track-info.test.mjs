@@ -1,24 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {displayTrackDate,trackInfoFields} from '../../../frontend/src/features/playback/track-info.js'
+import {trackInfoFields} from '../../../frontend/src/features/playback/track-info.js'
 
-test('date fallback preserves full original values and case-insensitive aliases',()=>{
- const cases=[
-  [[['YEAR','2020'],['dAtE','2024-03-15']],'2024-03-15'],
-  [[['DATE',''],['DATE','2024年3月15日']],'2024年3月15日'],
-  [[['DATE','Unknown'],['RELEASEDATE','2022-09-30'],['YEAR','2020']],'2022-09-30'],
-  [[['DATE','0000'],['YEAR','2019']],'2019'],
-  [[['ORIGINALDATE','2018-01-03']],'2018-01-03'],
-  [[['ORIGINALYEAR','2017']],'2017'],
-  [[['©day','2021-02-05']],'2021-02-05'],
-  [[['TDRL','2016-08']],'2016-08'],
-  [[['TDOR','2015']],'2015'],
-  [[['release_date','2014/01/02']],'2014/01/02'],
-  [[['DATE','unknown']],''],
- ]
- for(const [tags,expected] of cases){const original=JSON.stringify(tags);assert.equal(displayTrackDate({tags}),expected);assert.equal(JSON.stringify(tags),original)}
- assert.equal(displayTrackDate({date:'2013-10-02'}),'2013-10-02')
+test('date comes from the detail projection even when raw tags disagree',()=>{
+ const t={original_date:'2024-03-15',tags:[['DATE','2010']],date:'2011'}
+ assert.equal(trackInfoFields(t)['日期'],'2024-03-15')
+ assert.deepEqual(t.tags,[['DATE','2010']])
 })
 test('track info preserves original technical fields and meaningful missing values',()=>{
  const track={title:'A',artist:'B',album:'C',albumartist:'D',date:'2024',disc:1,track:2,source:'AMZ',codec:'FLAC',bits:24,rate:96000,channels:2,bitrate:2000000,duration:125,size:1048576,rel:'A/01.flac',audio_md5:'0123456789abcdef0123456789abcdef',vendor:'Test vendor'}
@@ -50,7 +38,7 @@ test('ISRC and track copyright appear in info without changing original tags',()
 
 
 test('track release date remains separate from original date and legacy Producer is omitted',()=>{
- const t={tags:[['DATE','2022-01-01']],metadata_info:[{label:'Producer',value:['A','B']},{key:'release_date',label:'发行日期',value:['2019-07-10']}]}
+ const t={original_date:'2022-01-01',tags:[['DATE','2022-01-01']],metadata_info:[{label:'Producer',value:['A','B']},{key:'release_date',label:'发行日期',value:['2019-07-10']}]}
  const fields=trackInfoFields(t);assert.equal(fields['日期'],'2022-01-01');assert.equal(fields['发行日期'],'2019-07-10');assert.equal(fields.Producer,undefined)
  assert.ok(!('发行日期' in trackInfoFields({date:'2022'})))
 })

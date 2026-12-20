@@ -1,0 +1,30 @@
+{
+  "mora": {
+    "label": "mora",
+    "match": [
+      {"tag": "45b1d925-1448-5784-b4da-b89901050a13", "op": "equals", "value": "10006001"}
+    ]
+  },
+  "ototoy": {
+    "label": "OTOTOY",
+    "match": [
+      {"tag": "COMMENT", "op": "starts_with", "value": "Brought to you by OTOTOY.JP"}
+    ]
+  },
+  "qobuz": {
+    "label": "Qobuz",
+    "match": [
+      {"tag": "COMMENT", "op": "regex", "value": "(?i)\\s*https?://(?:(?:play|open|www)\\.)?qobuz\\.com/(?:[^/?#\\s]+/)*album/[^/?#\\s]+\\S*\\s*"}
+    ]
+  },
+  "amazon_music": {
+    "label": "Amazon Music",
+    "match": [
+      {"tag": "COMMENT", "op": "regex", "value": "(?i)\\s*https?://music\\.amazon\\.co\\.jp/\\S+\\s*"}
+    ]
+  },
+  "_fallback": {
+    "directory": "\\[([^\\[\\]]+)\\]",
+    "label": "Unknown"
+  }
+}

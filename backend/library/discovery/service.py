@@ -4,7 +4,6 @@ from backend.core.text import norm
 from backend.library.indexes.genres import service as genre_index
 from backend.library.indexes.genres import repository as genre_repo
 from backend.library.discovery import repository as repo, browse_repository as browse
-from backend.library.discovery.browse import dimension
 
 
 class LibraryDiscovery:
@@ -42,24 +41,20 @@ class LibraryDiscovery:
 
     def browse_values(self, field):
         with self.database.connect() as c:
-            return browse.values(c, field)
+            return browse.values(c, field, self.artists.rules.protected)
 
     def browse_results(self, field, value, scope='albums', limit=100, offset=0, sort=''):
         if scope not in ('albums', 'tracks'):
             raise ValueError('Invalid browse scope')
         with self.database.connect() as c:
             c.execute('BEGIN')
-            counts = browse.counts(c, field, value)
+            relation = browse.matching(c, field, value, self.artists.rules.protected)
+            counts = browse.counts(c, field, value, relation=relation)
             if scope == 'albums':
-                ids = browse.album_ids(c, field, value)
+                ids = browse.album_ids(c, field, value, relation=relation)
                 result = self.albums.album_page(c, album_ids=ids, limit=limit, offset=offset, sort=sort)
-                selected = dimension(field)
-                if selected.scope == 'album_fact' and selected.field == 'release_year':
-                    # Keep year cards consistent with the selected release year.
-                    for item in result['items']:
-                        item['year'] = value
             else:
-                rows = browse.tracks(c, field, value, sort, limit, offset)
+                rows = browse.tracks(c, field, value, sort, limit, offset, relation=relation)
                 result = {'items': self.tracks.public_tracks(c, rows), 'total': counts['tracks']}
             return dict(result, counts=counts)
 

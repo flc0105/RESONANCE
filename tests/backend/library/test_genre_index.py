@@ -28,24 +28,36 @@ class GenreTests(unittest.TestCase):
         self.add(row('a','one',[('GENRE','j-pop'),('GENRE','J-POP'),('STYLE','Wrong')]),row('b','one',[('genre','J-Pop')]),row('c','two',[('GENRE','Rock')]),row('d','two',[('TCON','Wrong'),('GENRE','Wrong')],codec='MP3'))
         save_meta(self.lib,'two',{'genre':['Rock']},{'genre':'tag'},[{'id':'c','meta':{'genre':['Rock']},'sources':{'genre':'tag'}}])
         save_meta(self.lib,'one',{'genre':['J-Pop']},{'genre':'apple'},[{'id':'b','meta':{'genre':['Rock']},'sources':{'genre':'apple'}}, {'id':'a','meta':{'genre':['j-pop']},'sources':{'genre':'tag'}}])
-        g=self.genres();self.assertEqual(set(g),{'j-pop','rock'});self.assertEqual((g['j-pop']['name'],g['j-pop']['albums'],g['j-pop']['tracks']),('J-Pop',1,1));self.assertEqual((g['rock']['albums'],g['rock']['tracks']),(1,2))
+        g=self.genres();self.assertEqual(set(g),{'j-pop','rock'});self.assertEqual((g['j-pop']['name'],g['j-pop']['albums'],g['j-pop']['tracks']),('J-Pop',1,1));self.assertEqual((g['rock']['albums'],g['rock']['tracks']),(1,3))
         self.assertEqual([x['id'] for x in self.lib.discovery.genres('rock','albums')['items']],['two'])
-        self.assertEqual({x['id'] for x in self.lib.discovery.genres('rock','tracks')['items']},{'b','c'})
-        self.assertEqual(self.lib.discovery.genres('rock','tracks',limit=1)['total'],2)
+        self.assertEqual({x['id'] for x in self.lib.discovery.genres('rock','tracks')['items']},{'b','c','d'})
+        self.assertEqual(self.lib.discovery.genres('rock','tracks',limit=1)['total'],3)
         self.assertEqual(self.lib.discovery.genres('rock','tracks',limit=1,offset=1)['items'][0]['id'],self.lib.discovery.genres('rock','tracks')['items'][1]['id'])
         save_meta(self.lib,'one',{'genre':['J-Pop']}, {'genre':'apple'},[{'id':'b','meta':{},'sources':{}}])
-        self.assertEqual(self.genres()['j-pop']['tracks'],1)
+        self.assertEqual(self.genres()['j-pop']['tracks'],2)
         self.assertEqual(self.lib.tracks.tracks(album='one')['effective_album_meta']['sources']['genre'],'apple')
         with self.lib.database.connect() as c:c.execute("UPDATE tracks SET available=0 WHERE id='a'")
-        self.assertEqual(self.genres()['j-pop']['tracks'],0)
+        self.assertEqual(self.genres()['j-pop']['tracks'],1)
         with self.lib.database.connect() as c:c.execute("UPDATE tracks SET album_id='three',tags=? WHERE id='b'",(json.dumps([['GENRE','Anime']]),))
-        self.assertNotIn('j-pop',self.genres());self.assertNotIn('anime',self.genres())
+        self.assertNotIn('j-pop',self.genres());self.assertEqual(self.genres()['anime']['tracks'],1)
         with self.lib.database.connect() as c:c.execute("DELETE FROM tracks WHERE id='b'")
         self.assertNotIn('anime',self.genres())
 
+    def test_sibling_fallback_uses_full_available_album_and_refreshes(self):
+        self.add(row('a','one',[]), row('b','one',[('GENRE','Soul')],track=2),
+                 row('c','one',[('GENRE','Hidden')],available=0))
+        page = self.lib.tracks.tracks(album='one', limit=1)
+        self.assertEqual(page['effective_album_meta']['meta']['genre'], ['Soul'])
+        self.assertEqual(self.lib.tracks.track('a',True)['effective']['track.effective.genre'], ['Soul'])
+        self.assertEqual(self.genres()['soul']['tracks'], 2)
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET available=0 WHERE id='b'")
+        self.assertEqual(self.genres(), {})
+        self.assertIsNone(self.lib.tracks.track('a',True)['effective']['track.effective.genre'])
+
     def test_credits_and_strict_tags(self):
         self.add(row('a','one',[('ALBUMARTIST','Primary'),('ARTIST','Other'),('COMPOSER','A & B、a'),('LYRICIST','Writer'),('COPYRIGHT','Tag copyright'),('GENRE','Pop'),('TCOM','Wrong')]),row('b','one',[('ARTIST','Fallback'),('TCOM','Wrong'),('©wrt','Wrong'),('TCON','Wrong')]))
-        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'copyright':[],'record_label':[]})
+        self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'copyright':['Tag copyright'],'record_label':[]})
         self.assertEqual(self.lib.tracks.track('b',True)['credits'],dict(primary_artist=[],composer=[],copyright=[],record_label=[]))
         save_meta(self.lib,'one',{'copyright':'External copyright'},{'copyright':'apple'},[{'id':'a','meta':{'composer':['C'],'lyricist':[]},'sources':{'composer':'mora','lyricist':'custom'}}])
         self.assertEqual(self.lib.tracks.track('a',True)['credits'],{'primary_artist':['Primary'],'composer':['A','B'],'copyright':['External copyright'],'record_label':[]})
@@ -53,7 +65,7 @@ class GenreTests(unittest.TestCase):
         self.assertEqual(track_tags(row('x','x',[('COMPOSER','A & B')],codec='MP3')), {})
         self.assertEqual(self.lib.tracks.tracks(album='one')['album_meta']['meta'],{'copyright':'External copyright'})
 
-    def test_playback_composer_fallback_keeps_saved_fields_and_index_independent(self):
+    def test_playback_and_index_share_composer_without_changing_saved_fields(self):
         self.add(row('a','one',[('COMPOSER','A & B'),('LYRICIST','Tag Writer')]))
         group={'Composer':['Detailed Composer'],'Lyrics':['AM Writer'],'Vocals':['Performer']}
         changes={'composer':['Outer Composer'],'lyricist':['mora Writer'],'credits':group}
@@ -65,8 +77,8 @@ class GenreTests(unittest.TestCase):
         self.assertEqual(detail['track_meta']['meta']['lyricist'], ['mora Writer'])
         self.assertEqual(detail['track_meta']['meta']['credits'],group)
         self.assertEqual(detail['track_meta']['sources']['credits'],'apple')
-        self.assertEqual(detail['composer_links'],[])
-        self.assertEqual([x['name'] for x in self.lib.artist_queries.facets('composer')],['A','B'])
+        self.assertEqual([link['text'] for link in detail['composer_links']],['Detailed Composer'])
+        self.assertEqual([x['name'] for x in self.lib.artist_queries.facets('composer')],['Detailed Composer'])
         # A missing Credits Composer uses the same original file evidence as the index.
         changes['composer']=[];sources['composer']='custom'
         group={'Lyrics':['AM Writer'],'Vocals':['Performer']}

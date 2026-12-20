@@ -1,7 +1,7 @@
 """mora metadata profile, shared by single-file and batch validation."""
 from collections import Counter
 from backend.media.flac.reader import comments, streaminfo
-from backend.library.sources import MORA_MARKER as MARKER, MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
+from backend.library.sources import tag_source_id, MORA_MARKER as MARKER, MORA_TRACK as TRACK, MORA_PRODUCT as PRODUCT
 
 LAST=('50dbf5a2-f864-5c17-be00-c36dfd3df7b4','ff8ca75f-2d68-52eb-85d6-1580486025a4')
 BASES=(8244,8258,8288,8302)
@@ -22,8 +22,10 @@ def padding_lengths(samples,rate):
 def validate_mora(blocks):
     comment_blocks=[comments(b.data)[1] for b in blocks if b.code==4]
     rows=[row for block in comment_blocks for row in block]
-    values=[v for k,v in rows if k.lower()==MARKER]
-    if not values or values[0]!='10006001': return {'applicable':False}
+    fields={}
+    for k,v in rows:
+        fields.setdefault(k.casefold(),[]).append(v)
+    if tag_source_id(fields)!='mora': return {'applicable':False}
     keys=tuple(k for k,v in rows); codes=tuple(b.code for b in blocks)
     pads=[b for b in blocks if b.code==1]; streams=[b for b in blocks if b.code==0]
     expected=None; actual=None; padding_passed=None

@@ -17,18 +17,18 @@ class SourceTests(unittest.TestCase):
     def test_platform_rules_before_folders(self):
         cases = [({'45b1d925-1448-5784-b4da-b89901050a13':['10006001']}, 'mora'),
                  ({'comment':['Brought to you by OTOTOY.JP']}, 'OTOTOY'),
-                 ({'description':['Interprètes : Artist']}, 'Qobuz')]
+                 ({'comment':['https://open.qobuz.com/album/Abc']}, 'Qobuz')]
         for fields, expected in cases:
             with self.subTest(expected=expected):
                 self.assertEqual(detect_source(fields,'Album [YouTube]/track.flac'),expected)
         self.assertEqual(detect_source({'comment':['Brought to you by OTOTOY.JP x'],'description':['Interprètes']},'a.flac'),'OTOTOY')
 
     def test_fallback_only_directory(self):
-        self.assertEqual(detect_source({'source':['mora'],'source_url':['qobuz.com'],'comment':['mora']},'a.flac'),'')
+        self.assertEqual(detect_source({'source':['mora'],'source_url':['qobuz.com'],'comment':['mora']},'a.flac'),'Unknown')
         self.assertEqual(detect_source({},'Japanese/Album [ototoy]/x.flac'),'ototoy')
-        self.assertEqual(detect_source({},'x [mora].flac'),'')
+        self.assertEqual(detect_source({},'x [mora].flac'),'Unknown')
         self.assertEqual(detect_source({},'Outer [mora]/Inner [Qobuz]/x.flac'),'Qobuz')
-        self.assertEqual(detect_source({'comment':['not Brought to you by OTOTOY.JP'],'description':['other Interprètes']},'a.flac'),'')
+        self.assertEqual(detect_source({'comment':['not Brought to you by OTOTOY.JP'],'description':['other Interprètes']},'a.flac'),'Unknown')
 
     def test_raw_directory_labels(self):
         for path, expected in [
@@ -37,7 +37,7 @@ class SourceTests(unittest.TestCase):
             ('Outer [AMZ]/Inner [My Custom 源]/x.flac', 'My Custom 源'),
             ('Outer [AMZ]/Inner []/x.flac', 'AMZ'),
             ('Album [FLAC 24-48]/x.flac', 'FLAC 24-48'),
-            ('Album/x [AMZ].flac', ''),
+            ('Album/x [AMZ].flac', 'Unknown'),
         ]:
             with self.subTest(path=path):
                 self.assertEqual(detect_source({}, path), expected)
@@ -80,6 +80,22 @@ class ArtworkTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks.track(track['id'])['source'],'AMZ')
         self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],0)
         self.assertEqual(self.file.read_bytes(),before)
+
+    def test_source_reclassification_preserves_saved_album_and_favorite(self):
+        from backend.metadata import repository as metadata
+        from backend.collections.favorites import repository as favorites
+        initial=self.scan()
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET album_id='old',source='Unknown',index_stamp='2:old'")
+            metadata.upsert_album(c,'old',{'description':'Keep'},{'description':'custom'},{'mora':'product'})
+            favorites.insert_album(c,'old')
+        updated=self.scan()
+        self.assertEqual(updated['album_id'],initial['album_id'])
+        with self.lib.database.connect() as c:
+            self.assertEqual(metadata.get_meta(c,updated['album_id'])['meta'],{'description':'Keep'})
+            self.assertEqual(metadata.identifiers_for(c,updated['album_id']),{'mora':'product'})
+            self.assertEqual(favorites.album_ids(c),[updated['album_id']])
+            self.assertEqual(c.execute('SELECT count(*) FROM source_album_moves').fetchone()[0],0)
 
     def test_existing_index_and_config_defaults(self):
         cfg=self.lib.settings.config(); cfg.pop('artwork'); cfg.pop('libraries'); self.lib.settings.config_file.write_text(json.dumps(cfg))

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {trackCreditRows} from '../../../frontend/src/features/playback/track-credits.js'
 
-const detail=(group={},composer=['タグ'])=>({credits:{primary_artist:['鎖那'],composer,lyricist:['mora 作詞'],arranger:['mora 編曲'],producer:['mora 制作'],record_label:['sanapri'],copyright:['℗ 2025 sanapri']},track_meta:{meta:{credits:group},sources:{credits:'apple'}}})
+const detail=(group={},composer=group.Composer||['タグ'])=>({credits:{primary_artist:['鎖那'],composer,lyricist:['mora 作詞'],arranger:['mora 編曲'],producer:['mora 制作'],record_label:['sanapri'],copyright:['℗ 2025 sanapri']},track_meta:{meta:{credits:group},sources:{credits:'apple'}}})
 
 test('one list uses only detailed roles and the tag fallback; rights last',()=>{
  const d=detail({Vocals:['鎖那'],Composer:['鎖那','samayuzame'],Lyrics:['AM 作詞'],Songwriter:['鎖那'],Arranger:['AM 編曲'],Adapter:['宮沢もよよ'],'Mixing Engineer':['米田 聖']})
@@ -15,7 +15,7 @@ test('one list uses only detailed roles and the tag fallback; rights last',()=>{
 })
 
 test('missing detailed Composer uses projected original tag composer; no data produces no rows',()=>{
- for(const group of [{},{Songwriter:['鎖那']},{Composer:[]}]){
+ for(const group of [{},{Composer:['Old']},{Songwriter:['鎖那']},{Composer:[]}]){
   const rows=trackCreditRows(detail(group,['タグ']))
   assert.deepEqual(rows.filter(([role])=>role==='Composer'),[['Composer',['タグ']]])
  }

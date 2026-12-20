@@ -23,50 +23,32 @@ from backend.extensions.album_organizer.service import AlbumOrganizer, spec_labe
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from backend.extensions.state import ExtensionState
 from backend.extensions.catalog import mora
-from backend.extensions.album_organizer.rules import source_for, validate_rules, year_for
+from backend.extensions.album_organizer.rules import year_for
+from backend.library.sources import detect_source, SourcePolicy, POLICY
 from backend.library.sources import MORA_MARKER as MARKER, MORA_PRODUCT as PRODUCT, MORA_TRACK as TRACK
 
 
-def initial_rules():
-    return json.loads((Path(__file__).resolve().parents[3]/'backend/extensions/album_organizer/settings.json').read_text())['rules']
-
-
 class OrganizerRulesTests(unittest.TestCase):
-    def test_sources_and_years(self):
-        for tags,label in [({MARKER:['10006001']},'mora'),({'comment':['Brought to you by OTOTOY.JP text']},'OTOTOY'),({'description':['Interprètes ...']},'Qobuz'),({'comment':['https://play.qobuz.com/album/id']},'Qobuz'),({'comment':['https://music.amazon.co.jp/albums/id']},'Amazon Music')]:
-            self.assertEqual(source_for(tags,initial_rules()),label)
-        self.assertEqual(source_for({'comment':['https://music.amazon.com.evil.test/albums/id']},initial_rules()),'')
-        self.assertEqual(source_for({},[]),'')
-        rules=validate_rules([dict(tag='CUSTOM',op='starts_with',value='store:',source='Custom'),dict(tag='CUSTOM',op='equals',value='store:abc',source='mora')])
-        self.assertEqual(source_for({'custom':['ignored','store:abc']},rules),'Custom')
-        with self.assertRaises(ValueError):validate_rules([dict(tag='A',op='equals',value='B',source='../x')])
-        self.assertEqual(year_for({'albumreleasedate':['2021-03-04'],'date':['1999']},'Qobuz'),'2021')
-        self.assertEqual(year_for({'date':['2021']},'mora'),'')
-        self.assertEqual(year_for({'year':['2001']},'OTOTOY'),'2001')
-        self.assertEqual(spec_label([(24,48000),(16,44100),(24,48000)]),'16-44+24-48')
+    def test_configured_sources_and_years(self):
+        for fields,label in [({MARKER:['10006001']},'mora'),({'comment':['Brought to you by OTOTOY.JP text']},'OTOTOY'),
+                             ({'description':['Interprètes']},'Unknown'),({'comment':['other','https://play.qobuz.com/album/a']},'Qobuz'),
+                             ({'comment':['https://music.amazon.co.jp/albums/a']},'Amazon Music')]:
+            self.assertEqual(detect_source(fields,'track.flac'),label)
+        for fields,source,year in [({'date':['1999']},'mora',''),({'year':['2001']},'OTOTOY','2001'),
+                                  ({'albumreleasedate':['2021-01-01']},'Qobuz','2021')]:
+            self.assertEqual(year_for(fields,source),year)
 
-    def test_default_streaming_hosts_are_exact(self):
-        defaults=initial_rules()
-        self.assertEqual(len(defaults),5)
-        self.assertEqual({r['value'] for r in defaults if r['op']=='url_host'}, {'music.amazon.co.jp','play.qobuz.com'})
-        for host in ('music.amazon.com','amazon.jp','music.amazon.de','amazon.com','music.amazon.co.jp.evil.test','www.amazon.jp','amazon.co.jp','www.amazon.co.jp','music.amazon.co.uk','qobuz.com','open.qobuz.com','www.qobuz.com','play.qobuz.com.evil.test'):
-            self.assertEqual(source_for({'comment':[f'https://{host}/album/a']}, defaults),'',host)
+    def test_links_match_full_comment_and_product(self):
+        for url in ('https://play.qobuz.com/artist/a','https://play.qobuz.com.evil.test/album/a',
+                    'https://music.amazon.com/albums/a','text https://play.qobuz.com/album/a'):
+            self.assertEqual(detect_source({'comment':[url]},'song.flac'),'Unknown')
 
-    def test_defaults_are_the_only_detection_rules(self):
-        defaults=validate_rules(initial_rules())
-        tags={MARKER:['10006001']}
-        self.assertEqual(source_for(tags,defaults),'mora')
-        self.assertEqual(source_for(tags,[]),'')
-        defaults[0]['source']='Edited mora'
-        self.assertEqual(source_for(tags,defaults),'Edited mora')
-        self.assertEqual(source_for(tags,defaults[1:]),'')
-        self.assertEqual(source_for({'comment':['source https://play.qobuz.com/album/abc']},defaults),'Qobuz')
-        self.assertEqual(source_for({'comment':['https://play.qobuz.com.evil.test/album/abc']},defaults),'')
-
-    def test_custom_labels_preserve_explicit_spelling(self):
-        rules=validate_rules([dict(tag='custom',op='equals',value='store',source='My Source')])
-        self.assertEqual(source_for({'custom':['store']},rules),'My Source')
-        self.assertEqual(validate_rules([dict(tag='custom',op='equals',value='store',source='qobuz')])[0]['source'],'qobuz')
+    def test_json_is_authoritative(self):
+        config={'xyz':{'label':'My source','match':[{'tag':'TEST','op':'equals','value':'ok'}]},
+                '_fallback':{'directory':None,'label':'Missing'}}
+        policy=SourcePolicy(config)
+        self.assertEqual(policy.detect({'test':['no','ok']},'x'),'My source')
+        self.assertEqual(policy.detect({MARKER:['10006001']},'A [Qobuz]/x'),'Missing')
 
     def test_mora_search_and_confirmed_metadata(self):
         url='https://mora.jp/package/123/ABC/'
@@ -134,12 +116,10 @@ class OrganizerTests(unittest.TestCase):
         from backend.library import sources
         from backend.library.local_music import LocalRelease, LocalTrack
         from unittest.mock import patch
-        extra=sources.SourceAdapter('Fixture',lambda f: False,
-            release_tags=(('fixtureCodes','fixture-code'),),
-            release_links=(('fixtureLink',lambda f: sources.first(f,'fixture-link') or None),))
         row={key: '' for key in LocalTrack.__annotations__}
         row['tags']='[]'
-        with patch.object(sources,'ADAPTERS',(*sources.ADAPTERS,extra)):
+        with (patch.object(sources,'RELEASE_TAGS',(*sources.RELEASE_TAGS,('fixtureCodes','fixture-code'))),
+              patch.object(sources,'RELEASE_LINKS',(*sources.RELEASE_LINKS,('fixtureLink',lambda f: sources.first(f,'fixture-link') or None)))):
             release=LocalRelease('Artist','Album')
             release.add(row,{'fixture-code':['X','Y'],'fixture-link':['same']})
             release.add(row,{'fixture-code':['Z'],'fixture-link':['same']})
@@ -238,7 +218,8 @@ class OrganizerTests(unittest.TestCase):
         scan=self.scan();group=scan['groups'][0]
         self.assertNotIn('trackRows',group)
         song=apple_song('1','Song',1,isrc='USABC2512345');song['attributes']['durationInMillis']=1000
-        with patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=apple_response([song])):
+        with (patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=apple_response([song])),
+              patch.dict(self.svc.metadata.registry.get('apple')['mapping']['track'],{},clear=True)):
             result=self.svc.fetch_metadata(dict(scanId=scan['id'],groupId=group['id'],provider='apple',url='123'))
         self.assertEqual(result['productTracks'],[dict(title='Song',isrc='USABC2512345')])
         self.assertEqual(result['isrcConflicts'],[dict(id=self.old,title='Song',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345')])
@@ -257,14 +238,14 @@ class OrganizerTests(unittest.TestCase):
         self.lib.scanner.scan();self.assertEqual(self.lib.maintenance.unavailable_tracks()['total'],0);self.assertEqual(self.lib.tracks.track(new)['source'],'Qobuz');self.assertEqual(self.lib.tracks.track(new)['added_at'],123456);self.assertEqual(self.lib.albums.albums()['items'][0]['added_at'],123456)
         with self.assertRaises(ValueError):self.svc.execute({'planId':plan['id']})
 
-    def test_directory_labels_do_not_supply_source(self):
+    def test_directory_labels_supply_source(self):
         audio=FLAC(self.file);del audio['comment'];audio.save()
         for label in ('QBZ','AMZ','Qobuz','Amazon Music'):
             folder=self.music/f'Album [{label}]';folder.mkdir()
             dest=folder/'01.flac';shutil.copy2(self.file,dest)
             scan=self.svc.scan({'library_id':self.r,'path':folder.name})
-            group=scan['groups'][0];self.assertEqual(group['source'],'')
-            self.assertFalse(self.preview(scan)['ready'])
+            group=scan['groups'][0];self.assertEqual(group['source'],label)
+            self.assertTrue(self.preview(scan)['ready'])
             plan=self.preview(scan,{group['id']:{'source':'Qobuz'}})
             self.assertTrue(plan['ready'],plan)
             self.assertIn('[Qobuz]',plan['groups'][0]['folder'])
@@ -283,21 +264,12 @@ class OrganizerTests(unittest.TestCase):
         job=self.execute(plan);self.assertEqual(job['state'],'failed');self.assertTrue(self.file.exists());self.assertFalse(dest.exists());self.assertEqual(self.lib.collections.state()['favorites'],[self.old]);self.assertEqual(self.lib.tracks.track(self.old)['available'],1)
         with self.lib.database.connect() as c:c.execute('DROP TRIGGER block_move')
 
-    def test_json_rules_edit_delete_and_persist(self):
-        settings=self.svc.get_settings({})
-        self.assertTrue(self.svc.settings_path.is_file())
-        self.assertEqual(json.loads(self.svc.settings_path.read_text()),settings)
-        self.assertEqual(settings['rules'],initial_rules())
-        settings['rules']=[r for r in settings['rules'] if r['source']!='Qobuz']
-        self.svc.save_settings({'rules':settings['rules']})
-        self.assertEqual(self.scan()['groups'][0]['source'],'')
-        self.svc.save_settings({'rules':[]})
-        self.assertEqual(self.svc.get_settings({})['rules'],[])
-        self.assertEqual(self.scan()['groups'][0]['source'],'')
-        self.assertEqual(set(self.svc.get_settings({})),{'rules'})
-        reopened=AlbumOrganizer(self.lib);self.addCleanup(reopened.close)
-        self.assertEqual(reopened.get_settings({}),{'rules':[]})
-        self.assertEqual(json.loads(self.svc.settings_path.read_text()),{'rules':[]})
+    def test_old_organizer_rules_do_not_override_global_contract(self):
+        legacy=self.lib.data/'extensions/organizer/settings.json'
+        legacy.parent.mkdir(parents=True,exist_ok=True)
+        legacy.write_text('{"rules":[]}')
+        self.assertEqual(self.scan()['groups'][0]['source'],self.lib.tracks.track(self.old)['source'])
+        self.assertNotIn('settings.save',self.svc.actions)
 
     def test_online_metadata_shared_context(self):
         audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scanner.scan()
@@ -325,7 +297,13 @@ class OrganizerTests(unittest.TestCase):
             with patch('backend.extensions.catalog.mora.candidate',return_value={'date':'2020','raw':'moraCallback({"dispStartDate":"2020","trackList":[]});'}) as candidate:
                 url='https://mora.jp/package/123/CAT/'
                 origin='online' if svc is self.svc else 'cache'
-                result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin);self.assertNotIn('release_date',result['meta']);self.assertEqual(result['albumFieldResults']['release_date']['reason'],'value_invalid')
+                result=svc.fetch_metadata(dict(context,provider='mora',url=url));self.assertEqual(result['date'],'2020');self.assertEqual(result['cacheOrigin'],origin)
+                if svc is self.svc:
+                    self.assertNotIn('meta',result)
+                    self.assertNotIn('albumFieldResults',result)
+                else:
+                    self.assertNotIn('release_date',result['meta'])
+                    self.assertEqual(result['albumFieldResults']['release_date']['reason'],'value_invalid')
                 args,kwargs=candidate.call_args
                 self.assertEqual(args[0],url)
                 self.assertEqual(args[1]['native']['catalogs'],['CAT']);self.assertEqual(args[1]['native']['trackIds'],['T1'])
@@ -360,11 +338,16 @@ class OrganizerTests(unittest.TestCase):
         save_meta(self.lib,album_id,{}, {},identifier_changes=normalize_links({'mora':url}, registry_for(self.lib.data)))
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
         self.assertEqual(self.svc.metadata_context(scope)['links'],{'mora':url})
-        data={'title':'Album','artistName':'Artist','trackList':[{'title':'Song'}]}
+        data={'title':'Album','artistName':'Artist','dispStartDate':'2020/12/04 14:00:00','trackList':[{'title':'Song'}]}
         raw='moraCallback('+json.dumps(data)+');'
-        with patch.object(mora,'metadata',return_value=(data,raw)) as network:
+        with (patch.object(mora,'metadata',return_value=(data,raw)) as network,
+              patch.dict(self.svc.metadata.registry.get('mora')['mapping']['album'],{},clear=True),
+              patch.object(self.svc.metadata,'project',side_effect=AssertionError('unexpected saved field projection'))):
             params=dict(scope,provider='mora',url=url)
             first=self.svc.fetch_metadata(params);second=self.svc.fetch_metadata(params)
+            for item in (first,second):
+                self.assertEqual(item['date'],'2020-12-04')
+                self.assertNotIn('meta',item)
             self.assertEqual(first['cacheOrigin'],'online');self.assertEqual(second['cacheOrigin'],'cache');network.assert_called_once()
             self.svc.fetch_metadata(dict(params,refresh=True));self.assertEqual(network.call_count,2)
         # A different or unindexed group cannot inherit this album's link.
@@ -378,14 +361,13 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(state.dispatch('online_metadata_manager','metadata.context',album)['album'],'Album')
         with self.assertRaises(KeyError):state.dispatch('organizer','scan',{})
         state.set_enabled('organizer',True);state.set_enabled('online_metadata_manager',False)
-        self.assertIn('rules',state.dispatch('organizer','settings.get',{}))
+        self.assertIn('groups',state.dispatch('organizer','scan',{'library_id':self.r,'path':'incoming'}))
         with self.assertRaises(KeyError):state.dispatch('online_metadata_manager','metadata.context',album)
         state.set_enabled('organizer',False)
 
     def test_cross_device_copy_path_and_settings(self):
-        self.svc.save_settings({'rules':[dict(tag='COMMENT',op='starts_with',value='https://play.qobuz',source='Custom')]})
-        reopened=AlbumOrganizer(self.lib);self.addCleanup(reopened.close);self.assertEqual(reopened.get_settings({})['rules'][0]['source'],'Custom')
-        scan=self.scan();self.assertEqual(scan['groups'][0]['source'],'Custom');plan=self.preview(scan)
+        scan=self.scan();group=scan['groups'][0]
+        plan=self.preview(scan,{group['id']:{'source':'Custom'}})
         # Simulate EXDEV even on a single-volume test machine; the real exclusive copy runs.
         with patch('backend.library.locations.os.link',side_effect=OSError(errno.EXDEV,'cross-device')):
             job=self.execute(plan)
@@ -421,7 +403,7 @@ class OrganizerTests(unittest.TestCase):
         audio=FLAC(path);audio['comment']='https://music.amazon.com/albums/id';audio.save()
         scan=self.scan();self.assertEqual(len(scan['groups']),1)
         group=scan['groups'][0];self.assertEqual(group['count'],2);self.assertEqual(group['source'],'');self.assertEqual(group['year'],'')
-        self.assertTrue(any('未识别' in warning for warning in group['warnings']))
+        self.assertTrue(any('Unknown' in warning for warning in group['warnings']))
         self.assertFalse(self.preview(scan)['ready'])
         plan=self.preview(scan,{group['id']:{'source':'Qobuz','year':'2020'}})
         self.assertTrue(plan['ready'],plan)
