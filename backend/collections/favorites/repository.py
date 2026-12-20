@@ -34,10 +34,6 @@ def album_favorite(c, album_id):
     return row[0] if row else None
 
 
-def remove_album_data(c, album_ids):
-    c.executemany('DELETE FROM album_favorites WHERE album_id=?',((i,) for i in album_ids))
-
-
 def transfer_album_favorites(c, moves):
     for old, target in moves.items():
         c.execute('''INSERT INTO album_favorites(album_id,added) SELECT ?,added FROM album_favorites WHERE album_id=?
@@ -54,5 +50,3 @@ def is_favorite(c, track_id):
     return bool(c.execute('SELECT 1 FROM favorites WHERE track_id=?',(track_id,)).fetchone())
 
 
-def orphan_album_ids(c):
-    return {r[0] for r in c.execute('SELECT album_id FROM album_favorites WHERE NOT EXISTS(SELECT 1 FROM tracks WHERE tracks.album_id=album_favorites.album_id)')}

@@ -3,7 +3,7 @@ from backend.metadata import lifecycle as metadata, read as metadata_read
 
 from backend.collections.favorites import repository as favorites_repo
 from backend.collections import reference_repository as references
-from backend.collections.references import transfer_track_data
+from backend.collections.references import transfer_track_data, transfer_album_data
 from backend.library.tracks import repository as repo
 from backend.library import repository as library_repo
 from backend.collections.listening import repository as listening_repo
@@ -57,10 +57,8 @@ class TrackMaintenance:
         return reasons
 
     def _album_personal_state(self, c, album_id, unavailable_rows):
-        snapshot=album_meta.snapshot(c,album_id)
-        album_has_data=bool(snapshot['meta'] or
-                            snapshot['favorite'] is not None or metadata.protect_album(c,album_id))
-        return album_has_data,repo.personal_track_count(c,[row['id'] for row in unavailable_rows])
+        return references.album_has_personal_data(c, album_id), repo.personal_track_count(
+            c, [row['id'] for row in unavailable_rows])
 
     def album_locations(self, c, album_ids, *, available_only=False):
         ids=list(dict.fromkeys(album_ids))
@@ -144,13 +142,13 @@ class TrackMaintenance:
         # A selected-track removal must never remove unrelated album data.
         orphan_albums=[]
         if safe_only:
-            for aid in sorted(metadata.orphan_album_ids(c)|favorites_repo.orphan_album_ids(c)):
+            for aid in sorted(references.orphan_album_ids(c)):
                 if metadata.protect_album(c, aid):
                     continue
                 orphan_albums.append(dict(id=aid, **metadata_read.album(c,aid), favorite=favorites_repo.album_favorite(c,aid)))
         signature=ident([dict(r) for r in eligible],[(i,reasons[i]) for i in ids],albums,orphan_albums,
                         references.track_data_snapshot(c,ids),
-                        metadata.album_snapshot(c, [item['id'] for item in albums + orphan_albums]),safe_only)
+                        references.album_personal_snapshot(c, [item['id'] for item in albums + orphan_albums]),safe_only)
         return {'ids':ids, 'personal':sum(r['personal'] for r in eligible),
                 'albums':albums,'orphan_albums':orphan_albums,'signature':signature,'track_personal':sum(r['track_personal'] for r in eligible),
                 'protected':len(rows)-len(eligible),'offline':sum(reasons[r['id']]=='offline' for r in eligible),
@@ -173,8 +171,7 @@ class TrackMaintenance:
                 references.remove_track_data(c,plan['ids'])
                 repo.delete_many(c, plan['ids'])
                 album_ids=[a['id'] for a in plan['albums']+plan['orphan_albums']]
-                favorites_repo.remove_album_data(c,album_ids)
-                metadata.remove_albums(c, album_ids)
+                references.remove_album_data(c, album_ids)
             result={'removed':len(plan['ids']),'albums_removed':len(plan['orphan_albums'])}
             self.events.publish(**{'collection.changed': result})
             return result
@@ -193,7 +190,9 @@ class TrackMaintenance:
         t['saved_track_meta']=metadata_read.track(c,id)
         t['track_meta']=t['saved_track_meta']
         t['favorite']=favorites_repo.is_favorite(c, id)
-        t['plays']=listening_repo.count(c, id)
+        listening_summary = listening_repo.track_summary(c, id)
+        t['plays'] = listening_summary['plays']
+        t['listened_seconds'] = listening_summary['listened_seconds']
         t['playlists']=[dict(r) for r in playlist_repo.track_memberships(c,id)]
         offset=lyric_repository.offset_row(c, id)
         t['offset_ms']=offset[0] if offset else None
@@ -248,12 +247,11 @@ class TrackMaintenance:
             album['source_id']=a;album['target_id']=b
             album['remaining']=repo.remaining_album_members(c, a, old['id'])
             album['can_remove']=not metadata.protect_album(c,a)
-            album['has_data']=bool(album['source']['meta']
-                                   or album['source']['favorite'] is not None or not album['can_remove'])
+            album['has_data']=references.album_has_personal_data(c, a)
             album['can_merge']=bool(a and b and not album['remaining'] and not album['has_hidden_conflict'])
             result['album_plan']=album
         result['signature']=ident(old,new,result,references.track_data_snapshot(c,[old['id'],new['id']]),
-                                  metadata.album_transfer_snapshot(c, [a,b]))
+                                  references.album_transfer_snapshot(c, [a,b]))
         return result
 
     @staticmethod
@@ -410,7 +408,7 @@ class TrackMaintenance:
               pair['source_offset'], pair['target_offset'], pair['blocked_reason'], pair['hidden_conflict']) for pair in pairs],
             [(row['id'], row['album_id'], row['available'], row['size'], row['mtime'], unavailable_reasons[row['id']]) for row in source_rows],
             [(row['id'], row['album_id'], row['available'], row['size'], row['mtime']) for row in target_rows],
-            references.track_data_snapshot(c, track_ids), metadata.album_transfer_snapshot(c, [source_album, target_album]),
+            references.track_data_snapshot(c, track_ids), references.album_transfer_snapshot(c, [source_album, target_album]),
             total_source)
         return dict(kind='tracks', source=source_album_info, target=target_album_info,
             source_tracks=source_tracks, target_tracks=[self._album_track_display(dict(row)) for row in target_rows],
@@ -519,18 +517,16 @@ class TrackMaintenance:
                     choice = choices.get(source_id, {})
                     a, b = old['offset_ms'], new['offset_ms']
                     offset = a if choice.get('offset_choice') == 'source' else b if choice.get('offset_choice') == 'target' else a if a is not None else b
-                    transfer_track_data(c, source_id, target_id, offset)
+                    transfer_track_data(c, source_id, target_id, offset, choice.get('metadata_choice'))
                     repo.preserve_added_at(c, target_id, old['added_at'])
                     repo.delete(c, source_id)
-                    track_meta.transfer(c, source_id, target_id, choice.get('metadata_choice'))
                     moved += 1
                 remaining = repo.album_member_count(c, source_album)
                 album_transferred = False
                 album_data_pending = False
                 if source_album != target_album and remaining == 0:
                     if transfer_album:
-                        album_meta.transfer(c, source_album, target_album, album_metadata_choice)
-                        favorites_repo.transfer_album_favorites(c, {source_album: target_album})
+                        transfer_album_data(c, source_album, target_album, album_metadata_choice)
                         album_transferred = plan['album_has_data']
                     else:
                         album_data_pending = True
@@ -583,16 +579,14 @@ class TrackMaintenance:
                 overlays=[old['saved_track_meta'],new['saved_track_meta']]
                 if (metadata_preview is not None or any(v['meta'] for v in overlays)) and metadata_preview!=overlays:
                     raise ValueError('曲目元数据已变化，请重新预览')
-                transfer_track_data(c,id,target,offset)
+                transfer_track_data(c, id, target, offset,
+                                    metadata_choice if metadata_preview is not None else None)
                 repo.preserve_added_at(c, target, old['added_at'])
                 repo.delete(c, id)
                 if merge_album or (album_choice is None and album and album['can_merge'] and not album['has_data']):
-                    album_meta.transfer(c,old['album_id'],new['album_id'],album_metadata_choice)
-                    favorites_repo.transfer_album_favorites(c,{old['album_id']:new['album_id']})
+                    transfer_album_data(c, old['album_id'], new['album_id'], album_metadata_choice)
                 elif album and not album['remaining']:
-                    metadata.remove_albums(c, [old['album_id']])
-                    favorites_repo.remove_album_data(c,[old['album_id']])
-                track_meta.transfer(c,id,target,metadata_choice if metadata_preview is not None else None)
+                    references.remove_album_data(c, [old['album_id']])
                 result=self._merge_summary(c,target)
             self.events.publish(**{'collection.changed': {'source':id,'target':target}})
             return result

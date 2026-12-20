@@ -3,6 +3,7 @@ from backend.library.visibility import enabled_library, not_disabled_library, vi
 from backend.library.artists.rules import parse_artist_id
 from backend.library.search_filter import metadata_search_filter
 from backend.collections import reference_repository as references
+from backend.collections.listening.contract import counted_event_sql
 from backend.core.text import norm
 
 # Exact stored artist/title equality; no album, source or checksum constraint.
@@ -15,7 +16,7 @@ def track_order(sort='', *, folder=False):
     order='rel COLLATE NOCASE' if folder else 'albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel'
     sorts={'artist':'artist COLLATE NOCASE,title COLLATE NOCASE',
            'title':'title COLLATE NOCASE,artist COLLATE NOCASE',
-           'plays':'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC',
+           'plays':f'(SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND {counted_event_sql("e")}) DESC',
            'recent':'added_at DESC',
            'favorite_added':'(SELECT f.added FROM favorites f WHERE f.track_id=tracks.id) DESC'}
     if sort in sorts: order=sorts[sort]+','+order

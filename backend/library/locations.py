@@ -2,8 +2,7 @@
 from backend.library.tracks import repository as tracks_repo
 from backend.media import lyric_repository
 
-from backend.collections.favorites import repository as favorites_repo
-from backend.collections.references import transfer_track_data
+from backend.collections.references import transfer_track_data, relocate_album_data
 import errno
 import hashlib
 import os
@@ -11,8 +10,6 @@ import shutil
 import stat
 from pathlib import Path
 from dataclasses import dataclass
-from backend.metadata.album import relocate_meta
-from backend.metadata.track import transfer as transfer_track_meta
 from backend.media.formats import EXT
 from backend.core.identity import ident
 from backend.core.text import norm
@@ -191,7 +188,6 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                     staged.append((source, dest))
                     staged_stamps[dest] = file_stamp(dest)[:4]
                 album_moves = {}
-                metadata_moves = []
                 # Artwork and sidecars must be in place before audio indexing.
                 for entry, source, dest, target in plan:
                     if source.suffix.lower() not in EXT:
@@ -210,13 +206,10 @@ def relocate_files(library, entries, *, locked=False, tree=None, existing_only=F
                             album_moves.setdefault(original['album_id'],set()).add(track['album_id'])
                     library.indexer.index_track(c, track)
                     offset = lyric_repository.offset_row(c, old)
-                    metadata_moves.append((old,new))
                     transfer_track_data(c, old, new, offset[0] if offset else None)
                     tracks_repo.delete(c, old)
                     moved_audio += 1
-                favorites_repo.transfer_album_favorites(c, relocate_meta(c, album_moves))
-                for old,new in metadata_moves:
-                    transfer_track_meta(c,old,new)
+                relocate_album_data(c, album_moves)
                 if tree is not None:
                     # Preserve directory metadata before source removal changes its mtime.
                     for source, dest, stamp in reversed(tree.directories):

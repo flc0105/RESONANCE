@@ -11,6 +11,7 @@ from backend.library.artists import repository as artist_repo
 from backend.library.artists.rules import name_key, parse_artist_id
 from backend.library.indexes.composers import service as composer_index
 from backend.library.tracks import repository as tracks_repo
+from backend.collections import reference_repository as references
 from backend.library.fields.values import Track
 from backend.metadata import read
 from backend.metadata import album as album_meta, lifecycle as metadata
@@ -118,19 +119,22 @@ class LibraryMaintenance:
         return dict(removed=len(plan['ids']),warning=warning)
 
     @staticmethod
-    def _album_saved_state(c, album_id):
+    def _album_saved_state(c, album_id, personal_ids=None):
         snapshot=album_meta.snapshot(c,album_id)
         hidden=metadata.protect_album(c,album_id)
+        has_data = (album_id in personal_ids if personal_ids is not None
+                    else references.album_has_personal_data(c, album_id))
         return dict(metadata_count=len(snapshot['meta']),
-            favorite=snapshot['favorite'] is not None,hidden=hidden,
-            has_data=bool(snapshot['meta'] or snapshot['favorite'] is not None or hidden))
+            favorite=snapshot['favorite'] is not None,hidden=hidden,has_data=has_data)
 
     def albums(self,q='',personal='all',limit=100,offset=0):
         if personal not in ('all','personal','empty'):
             raise ValueError('无效个人数据筛选')
         with self._exclusive() as c:
             rows=tracks_repo.unavailable_album_groups(c,q).fetchall()
-            locations=self.track_maintenance.album_locations(c,[row['album_id'] for row in rows],available_only=False)
+            album_ids=[row['album_id'] for row in rows]
+            locations=self.track_maintenance.album_locations(c,album_ids,available_only=False)
+            personal_album_ids=references.album_personal_ids(c,album_ids)
             items=[]
             for row in rows:
                 item=dict(id=row['album_id'],album=row['album'] or '',
@@ -138,7 +142,7 @@ class LibraryMaintenance:
                     total_tracks=row['total_tracks'],unavailable_tracks=row['unavailable_tracks'],
                     available_tracks=row['available_tracks'],filtered_unavailable_tracks=row['filtered_unavailable_tracks'],
                     personal_tracks=row['personal_tracks'],locations=locations.get(row['album_id'],[]))
-                item.update(self._album_saved_state(c,item['id']))
+                item.update(self._album_saved_state(c,item['id'],personal_album_ids))
                 item['has_personal_data']=bool(item['has_data'] or item['personal_tracks'])
                 items.append(item)
             items.sort(key=lambda row:(norm(row['artist']),norm(row['album']),row['id']))

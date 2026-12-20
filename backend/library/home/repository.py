@@ -1,11 +1,11 @@
 """Home activity read queries; the caller owns the snapshot."""
 from backend.library.visibility import enabled_library
 from backend.library.fields.query import saved
-from backend.collections.listening.contract import MINIMUM_HISTORY_SECONDS
+from backend.collections.listening.contract import counted_event_sql, qualified_history_event_sql
 
 # Legacy uncounted short sessions are hidden, never deleted. Counted legacy
 # sessions (including short tracks) remain visible.
-QUALIFIED = f"(e.counted_at IS NOT NULL OR e.listened >= {float(MINIMUM_HISTORY_SECONDS)})"
+QUALIFIED = qualified_history_event_sql('e')
 LISTENED = (f"""WITH bounds(lo,hi) AS (VALUES (?,?)), listened AS (
             SELECT e.track_id,sum(CASE WHEN s.started_at>=lo AND s.ended_at<=hi THEN s.seconds
                 ELSE s.seconds*max(0,min(s.ended_at,hi)-max(s.started_at,lo))/(s.ended_at-s.started_at) END) AS seconds,
@@ -16,7 +16,7 @@ LISTENED = (f"""WITH bounds(lo,hi) AS (VALUES (?,?)), listened AS (
 
 def summary(c, args):
     return c.execute(LISTENED + f"""SELECT coalesce((SELECT sum(seconds) FROM listened),0) AS seconds,
-                (SELECT count(*) FROM play_events e JOIN tracks AS t ON {enabled_library("t")} AND t.id=e.track_id CROSS JOIN bounds WHERE counted_at BETWEEN lo AND hi) AS plays""",args)
+                (SELECT count(*) FROM play_events e JOIN tracks AS t ON {enabled_library("t")} AND t.id=e.track_id CROSS JOIN bounds WHERE {counted_event_sql('e')} AND e.counted_at BETWEEN lo AND hi) AS plays""",args)
 
 
 def added(c, page):

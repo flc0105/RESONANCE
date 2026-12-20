@@ -4,6 +4,7 @@ from backend.library.artists.rules import parse_artist_id
 from backend.library.tracks.repository import RELATED_COUNT
 from backend.library.albums.repository import artist_album_ids
 from backend.library.fields.query import saved
+from backend.collections.listening.contract import counted_event_sql
 
 def release_types(c,identity):
     return c.execute(f'''SELECT entity_id,value FROM ({saved('album.saved.release_type')})
@@ -28,7 +29,10 @@ def count_favorites(c,identity,composer):
 
 
 def favorites(c,identity,composer):
-    return c.execute('SELECT tracks.*, '+RELATED_COUNT+f' FROM tracks WHERE {enabled_library()} AND '+_favorite_membership(composer)+' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND e.counted_at IS NOT NULL) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',(identity,)).fetchall()
+    return c.execute('SELECT tracks.*, '+RELATED_COUNT+
+        f' FROM tracks WHERE {enabled_library()} AND '+_favorite_membership(composer)+
+        f' ORDER BY (SELECT count(*) FROM play_events e WHERE e.track_id=tracks.id AND {counted_event_sql("e")}) DESC,albumartist COLLATE NOCASE,album COLLATE NOCASE,disc,track,rel,id LIMIT 6',
+        (identity,)).fetchall()
 
 
 def get_identity(c,identity):
@@ -89,7 +93,7 @@ def facets(c, scope='primary', identity=None, *, pinned=False, sort='', identiti
     sort_order = {'': '', 'plays': 'total_plays DESC,',
                   'count': 'count DESC,' if scope == 'composer' else 'album_count DESC,'}[sort]
     return [dict(row) for row in c.execute(f'''
-        WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events WHERE counted_at IS NOT NULL GROUP BY track_id)
+        WITH members AS ({members}), plays AS (SELECT track_id,count(*) AS n FROM play_events e WHERE {counted_event_sql("e")} GROUP BY track_id)
         SELECT a.id,a.name,{pin_value} AS pinned,a.artwork_key,count(*) AS count,
             count(DISTINCT t.album_id) AS album_count,max(t.cover) AS cover,
             sum(coalesce(plays.n,0)) AS total_plays

@@ -119,3 +119,18 @@ test('person preview limits the initial list, shows personal records first, and 
  const state=instantiate(text,{ref,computed,onMounted:()=>{},onBeforeUnmount:()=>{},defineExpose:()=>{},useLibrary:()=>({refresh:async()=>{},notify:()=>{},fail:()=>{}}),query:p=>new URLSearchParams(p).toString(),api:async(path,method,data)=>{requests.push([path,method,data]);if(path.endsWith('/preview'))return plan;if(path.endsWith('/remove'))return {removed:112};return {items:[],total:0,counts:{all:0,clean:0,personal:0,protected:0}}}},'{preview,remove,showAllPeople,visiblePeople,remainingPeople}')
  await state.preview(plan.ids);assert.equal(state.visiblePeople.value.length,5);assert.equal(state.remainingPeople.value,107);assert.equal(state.visiblePeople.value[0].id,112);state.showAllPeople.value=true;assert.equal(state.visiblePeople.value.length,112);await state.remove();assert.deepEqual(requests.find(r=>r[0].endsWith('/remove'))[2].ids,plan.ids);await state.preview(plan.ids);assert.equal(state.showAllPeople.value,false)
 })
+
+test('track merge comparison shows counted plays together with cumulative listening time',async()=>{
+ const text=await src('features/library/components/TrackMergeDialog.vue')
+ const code=script(text),start=code.indexOf('const metadataLabels'),end=code.indexOf('const mergePlan',start)
+ assert.ok(start>=0&&end>start)
+ const getRows=new Function('quality','time','formatTrackValue','trackFields','albumFields',
+  code.slice(start,end)+'\nreturn trackCompareRows')
+ const rows=getRows(()=> 'FLAC',()=> '4:03',v=>String(v),[],[])
+ const counted=rows({plays:1,listened_seconds:222}).find(row=>row.key==='plays')
+ const historyOnly=rows({plays:0,listened_seconds:20}).find(row=>row.key==='plays')
+ const long=rows({plays:2,listened_seconds:3602}).find(row=>row.key==='plays')
+ assert.equal(counted.value,'1 次（累计听歌 03:42）')
+ assert.equal(historyOnly.value,'0 次（累计听歌 00:20）')
+ assert.equal(long.value,'2 次（累计听歌 01:00:02）')
+})

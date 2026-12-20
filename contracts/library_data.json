@@ -1,0 +1,175 @@
+{
+  "track": {
+    "personal_data": [
+      {
+        "id": "favorite",
+        "label": "曲目收藏",
+        "storage": {"table": "favorites", "key": "track_id", "presence": "row"},
+        "fields": ["added"],
+        "cleanup": "rows",
+        "transfer": "favorite"
+      },
+      {
+        "id": "playlist_membership",
+        "label": "歌单收录",
+        "storage": {"table": "playlist_items", "key": "track_id", "presence": "row"},
+        "fields": ["playlist_id", "position"],
+        "cleanup": "rows",
+        "transfer": "playlist"
+      },
+      {
+        "id": "listening_history",
+        "label": "听歌记录",
+        "storage": {"table": "play_events", "key": "track_id", "presence": "row"},
+        "fields": ["listened", "played_at", "counted_at"],
+        "related_storage": [
+          {"table": "listening_segments", "key": "session_id", "parent_key": "session_id", "fields": ["segment_id", "started_at", "ended_at", "seconds"], "delete": "cascade", "transfer": "follows_parent"}
+        ],
+        "cleanup": "rows",
+        "transfer": "listening"
+      },
+      {
+        "id": "lyric_offset",
+        "label": "歌词偏移",
+        "storage": {"table": "lyric_offsets", "key": "track_id", "presence": "row"},
+        "fields": ["offset_ms"],
+        "cleanup": "rows",
+        "transfer": "lyric_offset"
+      },
+      {
+        "id": "metadata",
+        "label": "曲目维护元数据",
+        "storage": {"table": "track_meta", "key": "track_id", "presence": "json_content", "fields": ["meta", "sources"]},
+        "fields_contract": "contracts/metadata.json#track",
+        "cleanup": "track_metadata",
+        "transfer": "track_metadata"
+      }
+    ],
+    "information": [
+      {
+        "id": "file_identity",
+        "label": "文件身份与位置",
+        "table": "tracks",
+        "fields": ["id", "library_id", "rel", "size", "mtime", "album_id", "available", "index_stamp", "added_at"]
+      },
+      {
+        "id": "audio_tags",
+        "label": "原始音频标签",
+        "table": "tracks",
+        "fields": ["title", "artist", "album", "albumartist", "date", "disc", "track", "source", "tags", "lyrics_artist"]
+      },
+      {
+        "id": "search_index",
+        "label": "曲目搜索索引",
+        "table": "tracks",
+        "fields": ["search"]
+      },
+      {
+        "id": "audio_properties",
+        "label": "音频属性与封面",
+        "table": "tracks",
+        "fields": ["duration", "codec", "bits", "rate", "channels", "bitrate", "cover"]
+      },
+      {
+        "id": "lyrics",
+        "label": "歌词正文",
+        "source": "本地歌词文件或歌词服务",
+        "note": "歌词正文不作为曲目个人数据保存在曲库数据库；用户设置的歌词偏移由 lyric_offsets 保存。"
+      },
+      {
+        "id": "artist_credits",
+        "label": "艺术家与创作人员索引",
+        "tables": ["track_artists", "primary_track_artists", "track_composers"]
+      },
+      {
+        "id": "genre_indexes",
+        "label": "流派索引",
+        "tables": ["track_genres"]
+      }
+    ]
+  },
+  "album": {
+    "personal_data": [
+      {
+        "id": "metadata",
+        "label": "专辑维护元数据",
+        "storage": {"table": "album_meta", "key": "album_id", "presence": "json_content", "fields": ["meta", "sources"]},
+        "fields_contract": "contracts/metadata.json#album",
+        "cleanup": "album_identity",
+        "transfer": "album_identity"
+      },
+      {
+        "id": "favorite",
+        "label": "专辑收藏",
+        "storage": {"table": "album_favorites", "key": "album_id", "presence": "row"},
+        "fields": ["added"],
+        "cleanup": "rows",
+        "transfer": "album_favorite"
+      }
+    ],
+    "orphan_cleanup": ["metadata", "favorite", "platform_identifiers"],
+    "information": [
+      {
+        "id": "identity",
+        "label": "专辑身份",
+        "table": "tracks",
+        "fields": ["album_id", "album", "albumartist", "source"],
+        "aggregation": "group"
+      },
+      {
+        "id": "artwork",
+        "label": "专辑封面",
+        "table": "tracks",
+        "fields": ["cover"],
+        "aggregation": "selected_track_value"
+      },
+      {
+        "id": "track_summary",
+        "label": "曲目与音频规格汇总",
+        "table": "tracks",
+        "fields": ["disc", "track", "duration", "codec", "bits", "rate", "channels", "bitrate", "available"],
+        "aggregation": "tracks"
+      },
+      {
+        "id": "locations",
+        "label": "所属音乐库与文件路径",
+        "table": "tracks",
+        "fields": ["library_id", "rel", "size", "mtime", "index_stamp"],
+        "aggregation": "paths"
+      },
+      {
+        "id": "genre_indexes",
+        "label": "专辑流派索引",
+        "tables": ["album_genres", "track_genres"]
+      }
+    ]
+  },
+  "independent_personal_data": [
+    {
+      "id": "playlist_definition",
+      "label": "歌单定义",
+      "table": "playlists",
+      "key": "id",
+      "fields": ["name", "created"],
+      "lifecycle": "playlist_management",
+      "note": "曲目清理只删除 playlist_items 关系，不删除歌单本身。"
+    }
+  ],
+  "externally_managed_data": [
+    {
+      "id": "platform_identifiers",
+      "scope": "album",
+      "storage": {"table": "album_meta", "key": "album_id", "presence": "json_content", "fields": ["identifiers"]},
+      "owner": "platform_association",
+      "cleanup": "remove_with_album_identity",
+      "transfer": "album_identity"
+    },
+    {
+      "id": "metadata_cache",
+      "scope": "global",
+      "table": "metadata_cache",
+      "owner": "platform_metadata_cache",
+      "cleanup": "independent_cache_lifecycle"
+    }
+  ]
+}

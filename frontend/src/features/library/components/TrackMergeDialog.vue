@@ -28,6 +28,12 @@ function refreshTab(){if(subBusy.value||loading.value)return;if(tab.value==='alb
 const limit=100;let serial=0,controller
 const conflict=computed(()=>source.value?.offset_ms!=null&&target.value?.offset_ms!=null&&source.value.offset_ms!==target.value.offset_ms)
 const metadataLabels=Object.fromEntries(trackFields.map(f=>[f.key,f.label])),albumLabels=Object.fromEntries(albumFields.map(f=>[f.key,f.label]))
+function listeningDuration(seconds){
+  const total=Math.max(0,Math.floor(Number(seconds)||0)),minutes=Math.floor(total/60),remaining=total%60
+  const pad=value=>String(value).padStart(2,'0')
+  const hours=Math.floor(minutes/60)
+  return hours?`${pad(hours)}:${pad(minutes%60)}:${pad(remaining)}`:`${pad(minutes)}:${pad(remaining)}`
+}
 function trackCompareRows(track){
   const result=[
     {key:'source',label:'音源',value:track.source||'—'},
@@ -37,7 +43,7 @@ function trackCompareRows(track){
     {key:'library',label:'音乐库',value:track.library_name||'—'},
     {key:'path',label:'路径',value:track.path||'—',path:true},
     {key:'favorite',label:'收藏',value:track.favorite?'已收藏':'未收藏'},
-    {key:'plays',label:'播放',value:`${track.plays??0} 次`},
+    {key:'plays',label:'播放',value:`${track.plays??0} 次（累计听歌 ${listeningDuration(track.listened_seconds)}）`},
     {key:'playlists',label:'歌单',value:(track.playlists||[]).map(p=>p.name).join('、')||'—'},
     {key:'offset',label:'歌词偏移',value:track.offset_ms==null?'—':`${track.offset_ms} ms`},
   ]
