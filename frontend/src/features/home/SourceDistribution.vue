@@ -8,14 +8,14 @@ const rows=computed(()=>[...(isGenre.value?props.distribution?.items||[]:props.d
 const previewRows=computed(()=>rows.value.slice(0,6))
 const total=computed(()=>isGenre.value?props.distribution?.total||0:rows.value.reduce((n,r)=>n+r.count,0))
 const percent=n=>total.value?100*n/total.value:0
-const target=row=>isGenre.value?{path:'/genres',query:{key:row.id,scope:'tracks'}}:props.chart.field?browseLocation(props.chart.field,row.name,'tracks'):{path:'/tracks',query:{[props.chart.filter]:row.name}}
+const target=row=>isGenre.value?{path:'/genres',query:{key:row.id,scope:'tracks'}}:props.chart.field?browseLocation(props.chart.field,row.name,'tracks'):props.chart.filter?{path:'/tracks',query:{[props.chart.filter]:row.name}}:undefined
 const more=computed(()=>props.chart.field?browseLocation(props.chart.field):props.chart.path)
 const count=n=>Number(n).toLocaleString('en-US')
 </script>
 <template>
   <section class="panel source-distribution" :aria-label="chart.label">
-    <div class="source-head"><h3>{{chart.label}}</h3><RouterLink class="source-link" :to="more">更多 <ChevronRight class="ic"/></RouterLink></div>
-    <div v-if="rows.length" class="source-rows"><component :is="row.name?'RouterLink':'div'" v-for="row in previewRows" :key="row.id??row.name" :to="row.name?target(row):undefined" class="source-row"><span class="source-name" :title="row.name||'未标记'">{{row.name||'未标记'}}</span><span class="source-count">{{count(row.count)}} · {{percent(row.count).toFixed(1)}}%</span><span class="source-meter"><span :style="{width:percent(row.count)+'%'}"/></span></component></div>
+    <div class="source-head"><h3>{{chart.label}}</h3><RouterLink v-if="more" class="source-link" :to="more">更多 <ChevronRight class="ic"/></RouterLink></div>
+    <div v-if="rows.length" class="source-rows"><component :is="row.name&&more?'RouterLink':'div'" v-for="row in previewRows" :key="row.id??row.name" :to="row.name?target(row):undefined" class="source-row"><span class="source-name" :title="row.name||'未标记'">{{row.name||'未标记'}}</span><span class="source-count">{{count(row.count)}} · {{percent(row.count).toFixed(1)}}%</span><span class="source-meter"><span :style="{width:percent(row.count)+'%'}"/></span></component></div>
     <div v-else class="empty-state">{{busy?'正在加载…':'暂无'+chart.unit}}</div>
   </section>
 </template>

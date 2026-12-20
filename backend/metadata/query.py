@@ -1,4 +1,5 @@
 """Composable SQLite relations for declared saved metadata."""
+import json
 from backend.metadata.contract import field_type, keys
 
 
@@ -9,6 +10,14 @@ def saved_field(scope, key):
     # scope and key are validated by the server-owned field contract.
     return f"""SELECT m.{scope}_id AS entity_id, f.value, f.type
         FROM {scope}_meta m JOIN json_each(m.meta) f ON f.key='{key}'"""
+
+
+def projected_input(scope, key, value):
+    """Convert a single saved_field result into a value-only input for field resolution."""
+    meta = {}
+    if value is not None and key in keys(scope):
+        meta[key] = json.loads(value) if scope == 'track' or field_type(scope, key) == 'genre' else value
+    return {'meta': meta, 'sources': {}}
 
 
 def members(scope, key):

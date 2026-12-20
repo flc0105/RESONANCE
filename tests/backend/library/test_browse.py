@@ -175,8 +175,8 @@ class BrowseTests(unittest.TestCase):
             self.assertEqual(self.client.get(url,query_string=query).status_code,400)
 
     def test_contract_extensible_without_query_changes(self):
-        data={'fields':[{'id':'outer','label':'Outer','icon':'PenLine','scope':'track','field':'lyricist'},
-                        {'id':'genres','label':'Genres','icon':'Tag','scope':'album','field':'genre'}],
+        data={'fields':[{'id':'outer','label':'Outer','icon':'PenLine','path':'track.saved.lyricist'},
+                        {'id':'genres','label':'Genres','icon':'Tag','path':'album.saved.genre'}],
               'defaultFields':['outer'],'creditRoleIcon':'UserRound'}
         fields,_,_=browse.read_contract(data)
         with self.lib.database.connect() as c:
@@ -184,15 +184,15 @@ class BrowseTests(unittest.TestCase):
             sql,args=browse_repository.membership(c, fields['outer'])
             self.assertEqual({r['value'] for r in c.execute(sql,args)}, {'Outer Only'})
             metadata.upsert_track(c,'a1',{'meta':{'genre':['Baroque']},'sources':{'genre':'custom'}})
-            active=browse.Dimension('track_genre','Genre','Music','track','genre')
+            active=browse.Dimension('track_genre','Genre','Music','track.saved.genre')
             self.assertTrue(browse.available(active))
             sql,args=browse_repository.membership(c,active); self.assertIn('Baroque',{r['value'] for r in c.execute(sql,args)})
             metadata.upsert_album(c,'a',{'genre':['Rock','Pop']},{'genre':'custom'},{})
             sql,args=browse_repository.membership(c, fields['genres']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Rock','Pop'})
-        for scope,field in [('album_fact','source'),('track_fact','release_year'),('track_fact','arbitrary_sql')]:
+        for scope,field in [('track','lyricist'),('album','genre'),('album_fact','source'),('track_fact','release_year'),('track_fact','arbitrary_sql')]:
             bad={'fields':[dict(id='bad',label='Bad',icon='Tag',scope=scope,field=field)],'defaultFields':['bad'],'creditRoleIcon':'UserRound'}
             with self.assertRaises(ValueError):browse.read_contract(bad)
-        data['fields'][0]['field']='not_a_field'
+        data['fields'][0]['path']='track.saved.not_a_field'
         fields,_,_=browse.read_contract(data)
         self.assertFalse(browse.available(fields['outer']))
         with self.lib.database.connect() as c:
@@ -221,3 +221,50 @@ class BrowseTests(unittest.TestCase):
                 self.assertEqual({t['id'] for t in self.lib.tracks.random_tracks({'browse_field':field,'browse_value':value},[],[],100)['items']},ids)
         for descriptor in self.d.browse_fields()['fields']:
             self.d.browse_values(descriptor['id'])
+
+    def test_all_dimensions_share_counts_pages_and_sampling(self):
+        self.fact_fixture()
+        with self.lib.database.connect() as c:
+            metadata.upsert_album(c,'b',{'release_type':'Single','record_label':'Label & Co.'},{},{})
+            tags = [['GENRE','Jazz'],['COMPOSER','A & B'],['COPYRIGHT','Author'],
+                    ['ALBUMARTIST','Album A'],['LABEL','Label'],['DATE','2019-10-01']]
+            c.execute("UPDATE tracks SET channels=2,disc=1,codec='FLAC',tags=?,mtime=1234000000000000000 WHERE album_id='a'",
+                      (json.dumps(tags),))
+            meta = dict(composer=['Outer'], producer=['P'], arranger=['A'], credits={'Mixing Engineer':['X']})
+            metadata.upsert_track(c,'a2',{'meta':meta,'sources':{}})
+        for field in self.d.browse_fields()['fields']:
+            key = field['id']
+            with self.subTest(field=key):
+                rows = self.d.browse_values(key)
+                self.assertTrue(rows)
+                for row in rows:
+                    value = row['value']
+                    tracks = self.d.browse_results(key,value,'tracks')
+                    albums = self.d.browse_results(key,value,'albums')
+                    sample = self.lib.tracks.random_tracks({'browse_field':key,'browse_value':value},[],[],100)
+                    self.assertEqual(len(albums['items']), row['albums'])
+                    self.assertEqual(len(tracks['items']), row['tracks'])
+                    self.assertEqual(sample['total'], row['tracks'])
+                    self.assertEqual({r['id'] for r in tracks['items']}, {r['id'] for r in sample['items']})
+        beyond = self.d.browse_results('track_effective_genre','Jazz','albums',limit=1,offset=5)
+        self.assertEqual(beyond,dict(items=[],total=1,counts=dict(albums=1,tracks=2)))
+        with self.lib.database.connect() as c:
+            metadata.upsert_track(c,'a1',{'meta':{'genre':[]},'sources':{}})
+        self.assertEqual(self.d.browse_results('track_effective_genre','Jazz','tracks')['total'],1)
+
+    def test_facts_do_not_load_overlays_and_multiple_fields_can_coexist(self):
+        self.fact_fixture()
+        with self.lib.database.connect() as c:
+            trace = []
+            c.set_trace_callback(trace.append)
+            for key in ('album_audio_specs','track_source_id','track_file_extension'):
+                sql,args = browse_repository.membership(c,browse.dimension(key))
+                self.assertTrue(c.execute(sql,args).fetchall())
+            self.assertFalse(any(table in sql.lower() for sql in trace
+                                 for table in ('album_meta','track_meta','create temp')))
+            first = browse.Dimension('one','One','Tag','track.tag.YEAR')
+            second = browse.Dimension('two','Two','Tag','track.tag.DATE')
+            sql,args = browse_repository.membership(c,first)
+            other,params = browse_repository.membership(c,second)
+            self.assertEqual({r['value'] for r in c.execute(sql,args)}, {'2010'})
+            self.assertEqual({r['value'] for r in c.execute(other,params)}, {'2018-02-01'})

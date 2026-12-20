@@ -58,7 +58,7 @@ class TrackMaintenance:
 
     def _album_personal_state(self, c, album_id, unavailable_rows):
         snapshot=album_meta.snapshot(c,album_id)
-        album_has_data=bool(snapshot['meta'] or snapshot['identifiers'] or
+        album_has_data=bool(snapshot['meta'] or
                             snapshot['favorite'] is not None or metadata.protect_album(c,album_id))
         return album_has_data,repo.personal_track_count(c,[row['id'] for row in unavailable_rows])
 
@@ -248,7 +248,7 @@ class TrackMaintenance:
             album['source_id']=a;album['target_id']=b
             album['remaining']=repo.remaining_album_members(c, a, old['id'])
             album['can_remove']=not metadata.protect_album(c,a)
-            album['has_data']=bool(album['source']['meta'] or album['source']['identifiers']
+            album['has_data']=bool(album['source']['meta']
                                    or album['source']['favorite'] is not None or not album['can_remove'])
             album['can_merge']=bool(a and b and not album['remaining'] and not album['has_hidden_conflict'])
             result['album_plan']=album
@@ -305,14 +305,14 @@ class TrackMaintenance:
             source=source_info['source'], total_tracks=total_source, unavailable_tracks=len(source_rows),
             available_tracks=available_source, cover=source_info['cover'],
             meta=source_snapshot['meta'], sources=source_snapshot['sources'],
-            identifiers=source_snapshot['identifiers'], favorite=source_snapshot['favorite'],
+            favorite=source_snapshot['favorite'],
             personal_tracks=source_personal_tracks,
             hidden=metadata.protect_album(c,source_album),
             locations=locations.get(source_album,[]))
         target_album_info = dict(id=target_album, album=target_info['album'], artist=target_info['albumartist'],
             source=target_info['source'], tracks=len(target_rows), cover=target_info['cover'],
             meta=target_snapshot['meta'], sources=target_snapshot['sources'],
-            identifiers=target_snapshot['identifiers'], favorite=target_snapshot['favorite'],
+            favorite=target_snapshot['favorite'],
             personal_tracks=target_personal_tracks,hidden=metadata.protect_album(c,target_album),locations=target_locations)
 
         overrides = {}
@@ -401,8 +401,6 @@ class TrackMaintenance:
         transferable = [pair for pair in pairs if not pair['blocked_reason'] and not pair['hidden_conflict']]
         remaining = 0 if source_album == target_album else total_source-len(transferable)
         album_plan = None
-        album_has_data = bool(source_snapshot['meta'] or source_snapshot['identifiers'] or
-                              source_snapshot['favorite'] is not None or metadata.protect_album(c, source_album))
         if source_album != target_album and remaining == 0:
             album_plan = album_meta.merge_plan(c, source_album, target_album)
             album_plan['has_data'] = album_has_data
@@ -481,7 +479,7 @@ class TrackMaintenance:
             return self._album_merge_plan(c, source_album, target_album, mappings)
 
     def merge_album_tracks(self, source_album, target_album, mappings, choices, signature,
-                           album_metadata_choice=None, album_identifier_choices=None):
+                           album_metadata_choice=None):
         if not isinstance(choices, dict):
             raise ValueError('无效曲目合并选择')
         if not self.lock.acquire(blocking=False):
@@ -510,10 +508,9 @@ class TrackMaintenance:
                     if choice.get('metadata_choice') not in (None, 'source', 'target') or choice.get('offset_choice') not in (None, 'source', 'target'):
                         raise ValueError('无效曲目合并选择')
                 album_plan = plan['album_plan']
-                transfer_album = bool(album_plan and album_plan['has_data'] and not album_plan['has_hidden_conflict'])
+                transfer_album = bool(album_plan and not album_plan['has_hidden_conflict'])
                 if transfer_album:
                     album_meta.merge_values(album_plan, album_metadata_choice)
-                    album_meta.merge_identifiers(album_plan, album_identifier_choices)
                 moved = 0
                 for pair in pairs:
                     source_id, target_id = pair['source']['id'], pair['target']['id']
@@ -530,11 +527,11 @@ class TrackMaintenance:
                 remaining = repo.album_member_count(c, source_album)
                 album_transferred = False
                 album_data_pending = False
-                if source_album != target_album and remaining == 0 and plan['album_has_data']:
+                if source_album != target_album and remaining == 0:
                     if transfer_album:
-                        album_meta.transfer(c, source_album, target_album, album_metadata_choice, album_identifier_choices)
+                        album_meta.transfer(c, source_album, target_album, album_metadata_choice)
                         favorites_repo.transfer_album_favorites(c, {source_album: target_album})
-                        album_transferred = True
+                        album_transferred = plan['album_has_data']
                     else:
                         album_data_pending = True
             result = dict(source=source_album, target=target_album, moved_tracks=moved,
@@ -557,7 +554,7 @@ class TrackMaintenance:
             if aliases: result['same_file_targets']=aliases
             return result
 
-    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None, album_identifier_choices=None):
+    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None):
         if not isinstance(target,str) or not target or target==id: raise ValueError('Invalid target track')
         if not isinstance(offsets,list) or len(offsets)!=2 or any(v is not None and type(v) is not int for v in offsets): raise ValueError('Invalid preview offsets')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
@@ -589,8 +586,8 @@ class TrackMaintenance:
                 transfer_track_data(c,id,target,offset)
                 repo.preserve_added_at(c, target, old['added_at'])
                 repo.delete(c, id)
-                if merge_album:
-                    album_meta.merge_track_album(c,album,album_metadata_choice,album_identifier_choices)
+                if merge_album or (album_choice is None and album and album['can_merge'] and not album['has_data']):
+                    album_meta.transfer(c,old['album_id'],new['album_id'],album_metadata_choice)
                     favorites_repo.transfer_album_favorites(c,{old['album_id']:new['album_id']})
                 elif album and not album['remaining']:
                     metadata.remove_albums(c, [old['album_id']])

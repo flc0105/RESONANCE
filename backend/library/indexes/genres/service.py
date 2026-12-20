@@ -25,3 +25,9 @@ def refresh(c, protected=()):
                                    for v in genres.value or ())
             repo.insert_tracks(c, memberships)
         repo.clear_dirty(c, aid)
+
+
+def membership(c, album):
+    """Use the exact spelling attached to each member, before genre-page normalization."""
+    refresh(c)
+    return repo.membership(album)

@@ -203,7 +203,12 @@ test('distribution cards show only the six largest groups without changing full-
  const computed=fn=>({get value(){return fn()}})
  const create=(chart,distribution)=>new Function('computed','defineProps','browseLocation',setup+'\nreturn {rows,previewRows,total,percent,target,more}') (computed,()=>({chart,distribution}),browseLocation)
  assert.deepEqual(HOME_DISTRIBUTIONS.map(c=>c.label),['音源','音频规格','流派'])
- for(const chart of HOME_DISTRIBUTIONS){
+ for(const config of HOME_DISTRIBUTIONS){
+  const chart=config.fieldPath?{...config,field:'renamed-spec'}:config
+  if(config.fieldPath){
+   const plain=create(config,rows)
+   assert.equal(plain.more.value,undefined);assert.equal(plain.target(rows[0]),undefined)
+  }
   const genre=chart.id==='libraryGenres',vm=create(chart,genre?{total:20,items:rows}:rows)
   assert.deepEqual(vm.previewRows.value.map(r=>r.count),[9,8,7,6,5,4]);assert.equal(vm.rows.value.length,9)
   assert.equal(vm.total.value,genre?20:45);assert.equal(vm.percent(9),genre?45:20)

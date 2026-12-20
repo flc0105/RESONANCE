@@ -315,17 +315,17 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(plan['pairs'][0]['metadata_conflicts'],['composer'])
         self.assertTrue(plan['pairs'][0]['offset_conflict'])
         self.assertEqual(plan['album_plan']['conflicts'],['description'])
-        self.assertEqual(plan['album_plan']['identifier_conflicts'],['apple'])
+        self.assertNotIn('identifier',json.dumps(plan))
         with self.assertRaises(ValueError):
             self.m.transfer_album_data('old','new',plan['signature'],mappings=[],choices={})
         result=self.m.transfer_album_data('old','new',plan['signature'],metadata_choice='target',
-            identifier_choices={'apple':'source'},mappings=[],choices={'old':{'metadata_choice':'source','offset_choice':'source'}})
+            mappings=[],choices={'old':{'metadata_choice':'source','offset_choice':'source'}})
         self.assertTrue(result['album_data_transferred'])
         with self.lib.database.connect() as c:
             self.assertEqual(meta_repo.saved(c,'new')['meta'],{'composer':['Source']})
             self.assertEqual(lyric_repository.offset_row(c,'new')[0],100)
             self.assertEqual(meta_repo.get_meta(c,'new')['meta'],{'description':'Target'})
-            self.assertEqual(meta_repo.identifiers_for(c,'new'),{'apple':{'id':'source'}})
+            self.assertEqual(meta_repo.identifiers_for(c,'new'),{'apple':{'id':'target'}})
 
     def test_album_batch_merge_rolls_back_all_pairs_on_failure(self):
         self.add('old-1','old',available=0,title='One',track=1)
@@ -344,7 +344,11 @@ class MaintenanceTests(unittest.TestCase):
     def test_standard_removal_ignores_product_associations(self):
         self.add('a','old',available=0)
         with self.lib.database.connect() as c: album_meta.put(c,'old',{}, {},{'apple':{'id':'1'}})
-        self.assertEqual(self.lib.maintenance.unavailable_tracks()['counts'],{'all':1,'personal':0,'empty':1})
+        counts={'all':1,'personal':0,'empty':1}
+        self.assertEqual(self.lib.maintenance.unavailable_tracks()['counts'],counts)
+        self.assertEqual(self.m.albums()['counts'],counts)
+        self.assertNotIn('identifier', json.dumps(self.m.albums()))
+        self.assertEqual(self.m.albums(personal='personal')['total'],0)
         p=self.lib.maintenance.removal_preview(['a'])
         self.assertNotIn('identifiers',p['albums'][0]);self.assertEqual(p['personal'],0)
         with self.lib.database.connect() as c: album_meta.put(c,'old',{}, {},{'apple':{'id':'2'}})

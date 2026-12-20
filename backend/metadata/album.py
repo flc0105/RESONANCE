@@ -161,30 +161,28 @@ def save_meta(library, album_id, meta, sources, track_changes=None, identifier_c
 
 def snapshot(c, album_id):
     from backend.collections.favorites import repository as favorites_repo
-    return dict(visible('album', repo.get_meta(c,album_id)), identifiers=repo.identifiers_for(c,album_id),
+    return dict(visible('album', repo.get_meta(c,album_id)),
                 favorite=favorites_repo.album_favorite(c,album_id))
 
 
 def _merge_plan(c, old, target):
     from backend.collections.favorites import repository as favorites_repo
-    a,b=(dict(repo.get_meta(c,aid),identifiers=repo.identifiers_for(c,aid),
+    a,b=(dict(repo.get_meta(c,aid),
               favorite=favorites_repo.album_favorite(c,aid)) for aid in (old,target))
     conflicts=sorted(k for k in FIELDS & a['meta'].keys() & b['meta'].keys()
                      if (a['meta'][k],a['sources'].get(k))!=(b['meta'][k],b['sources'].get(k)))
-    identifier_conflicts=sorted(k for k in a['identifiers'].keys() & b['identifiers'].keys()
-                                if a['identifiers'][k]!=b['identifiers'][k])
     try:
         hidden_conflict('album',a,b)
         has_hidden_conflict=False
     except ValueError:
         has_hidden_conflict=True
-    return dict(source=a,target=b,conflicts=conflicts,identifier_conflicts=identifier_conflicts,
+    return dict(source=a,target=b,conflicts=conflicts,
                 has_hidden_conflict=has_hidden_conflict)
 
 
 def merge_plan(c, old, target):
     plan = _merge_plan(c, old, target)
-    return dict(plan, **{side: dict(visible('album', plan[side]), identifiers=plan[side]['identifiers'],
+    return dict(plan, **{side: dict(visible('album', plan[side]),
                                    favorite=plan[side]['favorite'])
                          for side in ('source', 'target')})
 
@@ -206,54 +204,24 @@ def merge_values(plan, choice=None):
     return dict(meta=meta,sources=sources)
 
 
-def merge_identifiers(plan, choices=None):
-    """Merge platform associations, requiring an explicit choice per conflict."""
-    choices={} if choices is None else choices
-    conflicts=set(plan['identifier_conflicts'])
-    if not isinstance(choices,dict) or set(choices)-conflicts or any(v not in ('source','target') for v in choices.values()):
-        raise ValueError('无效平台商品关联选择')
-    if set(choices)!=conflicts:
-        raise ValueError('请选择保留的冲突商品关联')
-    source,target=plan['source']['identifiers'],plan['target']['identifiers']
-    result={}
-    for provider in source.keys() | target.keys():
-        if provider in conflicts:
-            result[provider]=(source if choices[provider]=='source' else target)[provider]
-        else:
-            result[provider]=target.get(provider,source.get(provider))
-    return result
-
-
-def transfer(c, old, target, metadata_choice=None, identifier_choices=None):
-    """Move all saved Album data to another Album without losing hidden fields."""
-    if not old or not target or old==target:
+def transfer(c, old, target, metadata_choice=None):
+    """Transfer a complete album in the caller's transaction, including opaque links."""
+    if not old or not target or old == target:
         raise ValueError('无效专辑资料转移')
-    plan=_merge_plan(c,old,target)
-    merged=merge_values(plan,metadata_choice)
-    identifiers=merge_identifiers(plan,identifier_choices)
-    put(c,target,merged['meta'],merged['sources'],identifiers)
-    repo.delete_album(c,old)
+    merged = merge_values(_merge_plan(c, old, target), metadata_choice)
+    # As for a physical relocation, never replace a confirmed destination link.
+    links = {**repo.identifiers_for(c, old), **repo.identifiers_for(c, target)}
+    put(c, target, merged['meta'], merged['sources'], links)
+    repo.delete_album(c, old)
 
 
-def relocate_meta(c, moves, choice=None, identifier_choices=None):
-    """Transfer Album-owned data for complete, unambiguous filesystem moves."""
-    moved={}
-    for old,destinations in moves.items():
-        if len(destinations)!=1 or old in destinations or tracks_repo.album_exists(c,old):
+def relocate_meta(c, moves, choice=None):
+    """Transfer album data only for complete, unambiguous filesystem moves."""
+    moved = {}
+    for old, destinations in moves.items():
+        if len(destinations) != 1 or old in destinations or tracks_repo.album_exists(c, old):
             continue
-        target=next(iter(destinations))
-        plan=_merge_plan(c,old,target)
-        # Filesystem relocation is not an explicit Album identity merge. Keep
-        # the already-existing destination association when both sides point
-        # at different products; the maintenance UI exposes per-provider choice.
-        choices=identifier_choices
-        if choices is None:
-            choices={provider:'target' for provider in plan['identifier_conflicts']}
-        transfer(c,old,target,choice,choices)
-        moved[old]=target
+        target = next(iter(destinations))
+        transfer(c, old, target, choice)
+        moved[old] = target
     return moved
-
-
-def merge_track_album(c, plan, choice=None, identifier_choices=None):
-    """Merge Album-owned data when the source Album has no remaining tracks."""
-    transfer(c,plan['source_id'],plan['target_id'],choice,identifier_choices)

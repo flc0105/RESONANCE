@@ -51,7 +51,7 @@ def create_blueprint(discovery_service, scanner_service, maintenance):
     @bp.post('/api/library/maintenance/albums/transfer')
     def album_transfer():
         v=body(); return jsonify(maintenance.transfer_album_data(v.get('old_id'),v.get('target_id'),
-            v.get('signature'),v.get('metadata_choice'),v.get('identifier_choices'),v.get('mappings'),v.get('choices')))
+            v.get('signature'),v.get('metadata_choice'),v.get('mappings'),v.get('choices')))
 
     @bp.post('/api/library/maintenance/people/preview')
     def people_preview(): return jsonify(maintenance.people_preview(body().get('ids')))

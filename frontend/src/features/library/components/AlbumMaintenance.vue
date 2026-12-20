@@ -23,7 +23,7 @@ const l=useLibrary(),rows=ref([]),total=ref(0),page=ref(0),search=ref(''),term=r
 const personalFilter=ref('all'),albumCounts=ref({all:0,personal:0,empty:0}),unassigned=ref({total:0,counts:{all:0,personal:0,empty:0}})
 const expanded=ref([]),groupTracks=ref({}),groupKnownIds=ref({}),selectedTrackIds=ref([]),groupAllSelected=ref({}),selectionBusy=ref(false),removal=ref(null)
 const targetId=ref(''),autoTargetId=ref(''),targetCandidates=ref([]),manualSearch=ref(''),manualCandidates=ref([]),targetSearching=ref(false)
-const plan=ref(null),manualTargets=ref({}),trackChoices=ref({}),metadataChoice=ref(''),identifierChoices=ref({})
+const plan=ref(null),manualTargets=ref({}),trackChoices=ref({}),metadataChoice=ref('')
 const loading=ref(false),busy=ref(false),error=ref('')
 const limit=100,selectLimit=500,endpoint='/library/maintenance/albums',labels=Object.fromEntries(albumFields.map(f=>[f.key,f.label])),trackLabels=Object.fromEntries(trackFields.map(f=>[f.key,f.label]))
 const filters=[{id:'all',label:'全部'},{id:'personal',label:'有个人数据'},{id:'empty',label:'无个人数据'}]
@@ -37,8 +37,6 @@ function albumBadges(album,overview=false){
   if(album.personal_tracks!=null)badges.push({key:'personal',value:album.personal_tracks,label:'有个人数据'})
   const metadataCount=album.metadata_count??(album.meta?Object.keys(album.meta).length:null)
   if(metadataCount!=null)badges.push({key:'metadata',value:metadataCount,label:overview?'项专辑资料':'项资料'})
-  const identifierCount=album.identifier_count??(album.identifiers?Object.keys(album.identifiers).length:null)
-  if(identifierCount!=null)badges.push({key:'identifiers',value:identifierCount,label:'个商品关联'})
   if(overview){if(album.favorite)badges.push({key:'favorite',value:'已收藏'})}
   else if(typeof album.favorite==='boolean')badges.push({key:'favorite',value:album.favorite?'已收藏':'未收藏'})
   if(album.hidden)badges.push({key:'hidden',value:'有',label:'未启用字段'})
@@ -55,7 +53,6 @@ function albumRows(album){
     {key:`path-${location.library_id||index}-${index}`,label:'路径',value:location.path||'—',path:true},
   ])
 }
-const identifierValue=value=>JSON.stringify(value)
 const metadataValue=value=>value&&typeof value==='object'?formatTrackValue(value)||'—':value==null||value===''?'—':String(value)
 const albumPlan=computed(()=>plan.value?.album_plan)
 const unassignedRow=computed(()=>({id:null,album:'未归属专辑',artist:'',source:'',cover:'',unavailable_tracks:unassigned.value.total,total_tracks:unassigned.value.total}))
@@ -72,7 +69,6 @@ const canTransfer=computed(()=>{
   }
   if(albumPlan.value?.has_data&&!albumPlan.value.has_hidden_conflict){
     if(albumPlan.value.conflicts.length&&!metadataChoice.value)return false
-    if((albumPlan.value.identifier_conflicts||[]).some(key=>!identifierChoices.value[key]))return false
   }
   return true
 })
@@ -201,7 +197,7 @@ async function refresh(){
 }
 function currentTarget(id){return plan.value?.source_tracks?.find(t=>t.id===id)?.target_id||''}
 function setTrackChoice(id,key,value){trackChoices.value={...trackChoices.value,[id]:{...trackChoices.value[id],[key]:value}}}
-function resetPlan(){plan.value=null;manualTargets.value={};trackChoices.value={};metadataChoice.value='';identifierChoices.value={}}
+function resetPlan(){plan.value=null;manualTargets.value={};trackChoices.value={};metadataChoice.value=''}
 async function open(row){
   if(loading.value||busy.value||selectionBusy.value)return
   selected.value=row;resetPlan();error.value='';targetId.value='';autoTargetId.value='';targetCandidates.value=[]
@@ -220,7 +216,7 @@ async function open(row){
 async function preview(){
   if(!selected.value||!targetId.value||busy.value)return
   controller?.abort();controller=new AbortController();const n=++serial,signal=controller.signal
-  loading.value=true;error.value='';plan.value=null;trackChoices.value={};metadataChoice.value='';identifierChoices.value={}
+  loading.value=true;error.value='';plan.value=null;trackChoices.value={};metadataChoice.value=''
   const mappings=Object.entries(manualTargets.value).map(([source_id,target_id])=>({source_id,target_id}))
   try{
     const data=await api(endpoint+'/preview','POST',{old_id:selected.value.id,target_id:targetId.value,mappings},signal)
@@ -253,7 +249,7 @@ async function transfer(){
   const mappings=Object.entries(manualTargets.value).map(([source_id,target_id])=>({source_id,target_id}))
   try{
     const result=await api(endpoint+'/transfer','POST',{old_id:current.source.id,target_id:current.target.id,signature:current.signature,
-      metadata_choice:metadataChoice.value||null,identifier_choices:identifierChoices.value,mappings,choices:trackChoices.value})
+      metadata_choice:metadataChoice.value||null,mappings,choices:trackChoices.value})
     const movedIds=new Set((current.pairs||[]).filter(pair=>!pair.blocked_reason&&!pair.hidden_conflict).map(pair=>pair.source.id))
     selectedTrackIds.value=selectedTrackIds.value.filter(id=>!movedIds.has(id));groupAllSelected.value={};groupKnownIds.value=Object.fromEntries(Object.entries(groupKnownIds.value).map(([key,ids])=>[key,ids.filter(id=>!movedIds.has(id))]))
     selected.value=null;resetPlan()
@@ -308,7 +304,7 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
           <UiCheckbox :model-value="groupSelected(String(r.id))" :indeterminate="groupIndeterminate(String(r.id))" :disabled="panelLoading||selectionBusy||busy||!r.filtered_unavailable_tracks" :aria-label="'选择 ' + r.album + ' 的失效曲目'" @update:model-value="toggleGroupSelection(r,$event)"/>
           <button type="button" class="album-row-main" :aria-expanded="groupExpanded(String(r.id))" :disabled="loading||selectionBusy||busy" @click="toggleExpanded(r)">
             <Cover v-if="r.cover" class="album-cover" :cover="r.cover"/><span v-else class="album-cover album-placeholder"><Disc3 class="ic"/></span>
-            <span class="album-label"><strong>{{r.album||'未知专辑'}}</strong><small>{{r.artist||'未知艺术家'}} · {{r.source||'Unknown'}}</small><small>{{r.unavailable_tracks}} 首失效 · {{r.available_tracks}} 首仍可用 · 共 {{r.total_tracks}} 首</small><small>{{r.personal_tracks}} 首曲目有个人数据 · {{r.metadata_count}} 项专辑资料 · {{r.identifier_count}} 个商品关联<span v-if="r.favorite"> · 已收藏</span><span v-if="r.hidden"> · 含未启用字段</span><span v-if="r.has_data&&r.available_tracks"> · 专辑资料保留在现有曲目</span></small></span>
+            <span class="album-label"><strong>{{r.album||'未知专辑'}}</strong><small>{{r.artist||'未知艺术家'}} · {{r.source||'Unknown'}}</small><small>{{r.unavailable_tracks}} 首失效 · {{r.available_tracks}} 首仍可用 · 共 {{r.total_tracks}} 首</small><small>{{r.personal_tracks}} 首曲目有个人数据 · {{r.metadata_count}} 项专辑资料<span v-if="r.favorite"> · 已收藏</span><span v-if="r.hidden"> · 含未启用字段</span><span v-if="r.has_data&&r.available_tracks"> · 专辑资料保留在现有曲目</span></small></span>
             <ChevronDown v-if="groupExpanded(String(r.id))" class="album-arrow"/><ChevronRight v-else class="album-arrow"/>
           </button>
           <button v-if="r.has_personal_data" type="button" class="btn album-transfer-button" :disabled="panelLoading||busy||selectionBusy" @click="open(r)">整专辑迁移</button>
@@ -417,16 +413,9 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
                 <p class="muted small">选择冲突字段的保留来源，其他无冲突字段自动合并。</p>
                 <UiChoiceGroup label="专辑元数据保留来源" :items="[{id:'source',label:'保留源专辑'},{id:'target',label:'保留目标专辑'}]" :model-value="metadataChoice" :disabled="busy" @update:model-value="metadataChoice=$event"/>
               </div>
-              <div v-if="albumPlan.identifier_conflicts.length" class="album-conflict-group">
-                <strong>平台商品关联冲突</strong>
-                <div v-for="provider in albumPlan.identifier_conflicts" :key="provider" class="album-identifier-conflict">
-                  <strong>{{provider}}</strong>
-                  <UiChoiceGroup :label="provider+' 商品关联保留来源'" :items="[{id:'source',label:'源专辑 · '+identifierValue(albumPlan.source.identifiers[provider])},{id:'target',label:'目标专辑 · '+identifierValue(albumPlan.target.identifiers[provider])}]" :model-value="identifierChoices[provider]||''" :disabled="busy" @update:model-value="identifierChoices={...identifierChoices,[provider]:$event}"/>
-                </div>
-              </div>
             </template>
           </template>
-          <details class="album-details"><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="album-detail-side"><strong>{{side==='source'?'源专辑':'目标专辑'}}</strong><div v-for="(value,key) in plan[side].meta" :key="key" class="small">{{labels[key]||key}}：{{metadataValue(value)}} · {{plan[side].sources[key]||'—'}}</div><div v-for="(value,key) in plan[side].identifiers" :key="'id-'+key" class="small">商品关联 · {{key}}：{{identifierValue(value)}}</div><p v-if="plan[side].favorite" class="small">已收藏</p></div></details>
+          <details class="album-details"><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="album-detail-side"><strong>{{side==='source'?'源专辑':'目标专辑'}}</strong><div v-for="(value,key) in plan[side].meta" :key="key" class="small">{{labels[key]||key}}：{{metadataValue(value)}} · {{plan[side].sources[key]||'—'}}</div><p v-if="plan[side].favorite" class="small">已收藏</p></div></details>
         </template>
         <p v-if="loading&&plan" class="muted small" role="status">正在读取专辑资料…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
       </div>
@@ -472,7 +461,6 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
 .album-track-choices label{display:flex;align-items:center;gap:8px}
 .album-track-choices label span{color:var(--muted)}
 .album-conflict-group{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12px}
-.album-identifier-conflict{display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:7px}
 .album-details{font-size:12px}
 .album-detail-side{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .album-detail-side:last-child{border-bottom:0}

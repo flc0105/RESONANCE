@@ -291,7 +291,7 @@ class HomeTests(unittest.TestCase):
             # A disabled projection must not even execute its repository or index refresh.
             blocked = [(service.repo, name) for name in ('summary','artists','albums','tracks','composers','genres','played','favorites','random_albums','rediscover','anniversary')]
             blocked += [(self.home,'calendar'),(service.discovery_repo,'sources'),
-                        (service.browse_repository,'values'),(service.genre_repo,'track_distribution'),
+                        (service.fields,'values'),(service.genre_repo,'track_distribution'),
                         (service.artist_repo,'count'),(service.genre_index,'refresh'),(service.composer_index,'refresh')]
             for obj, name in blocked:
                 stack.enter_context(patch.object(obj, name, side_effect=AssertionError(f'Unexpected hidden query: {name}')))
@@ -325,3 +325,16 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(result['libraryGenres']['items'],[{'id':'rock','name':'Rock','count':2},{'id':'pop','name':'Pop','count':1}])
         with self.lib.database.connect() as c:c.execute("UPDATE library SET enabled=0 WHERE id='root'")
         self.assertEqual(self.home.read(rankings=False,libraryGenres=True)['libraryGenres'],{'total':0,'items':[]})
+
+    def test_specs_survive_a_removed_or_renamed_browse_dimension(self):
+        from unittest.mock import patch
+        from dataclasses import replace
+        from backend.library.discovery import browse
+        self.add('x','A','one',1)
+        path = 'track.audio.spec'
+        renamed = replace(browse.dimension('audio_spec'), id='quality')
+        for fields, target in [({}, None), ({'quality': renamed}, 'quality')]:
+            with patch.object(browse, '_FIELDS', fields):
+                self.assertEqual(self.home.read(rankings=False,audioSpecs=True)['audioSpecs'],
+                                 [{'name':'24bit/96kHz','count':1}])
+                self.assertEqual(self.lib.discovery.stats()['browseTargets'].get(path), target)

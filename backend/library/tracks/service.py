@@ -16,7 +16,8 @@ from backend.library import repository as library_repo
 
 
 class TrackService:
-    def __init__(self,database,artists,settings,albums):
+    def __init__(self,database,artists,settings,albums,resolve_selection):
+        self.resolve_selection = resolve_selection
         self.database=database
         self.artists=artists
         self.settings=settings
@@ -163,11 +164,17 @@ class TrackService:
         for ids in (exclude,recent):
             if not isinstance(ids,list) or len(ids)>201 or any(not isinstance(i,str) or not i for i in ids):
                 raise ValueError('Invalid random exclusions')
+        filters = dict(selection)
+        condition = None
+        if 'browse_field' in filters:
+            condition = self.resolve_selection(filters.pop('browse_field'), filters.pop('browse_value'))
         with self.database.connect() as c:
-            c.execute('BEGIN IMMEDIATE' if selection.get('composer_id') else 'BEGIN')
+            refresh = selection.get('composer_id') or (condition and condition.needs_refresh)
+            c.execute('BEGIN IMMEDIATE' if refresh else 'BEGIN')
             if selection.get('composer_id'): composer_index.refresh(c,self.artists)
             q=selection.get('q','')
             if q: self.artists.register_search(c,norm(q.strip() or q),norm)
-            total,rows=repo.random_candidates(c,selection,exclude,recent,limit,self.artists.rules.protected)
+            members = condition.members(c, self.artists.rules.protected) if condition else None
+            total,rows=repo.random_candidates(c,filters,exclude,recent,limit,members=members)
             items=self.public_tracks(c,rows)
         return {'items':items,'total':total}

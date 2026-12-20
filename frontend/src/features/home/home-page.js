@@ -33,7 +33,10 @@ const needs=computed(()=>homeDataNeeds(layout.value))
 const showRankings=computed(()=>section.value?!isActivity.value:regions.value.some(region=>region.id==='listening'))
 const renderRegions=computed(()=>section.value?(showRankings.value?['listening']:['shelves']):regions.value.map(region=>region.id))
 const rankKinds=computed(()=>section.value?[section.value]:needs.value.ranks.filter(id=>id!=='summary'))
-const charts=computed(()=>layout.value.distributionOrder.filter(id=>needs.value.fields.includes(id)).map(id=>HOME_DISTRIBUTIONS.find(chart=>chart.id===id)))
+const charts=computed(()=>layout.value.distributionOrder.filter(id=>needs.value.fields.includes(id)).map(id=>{
+ const chart=HOME_DISTRIBUTIONS.find(item=>item.id===id)
+ return chart.fieldPath?{...chart,field:l.stats.browseTargets?.[chart.fieldPath]}:chart
+}))
 const calendarSelection=ref('rolling'),calendarYears=ref([]),calendarRanges=new Set(['rolling'])
 const calendarEntry=range=>`calendar/${range}`
 const calendarRange=key=>key.startsWith('calendar/')?key.slice(9):null

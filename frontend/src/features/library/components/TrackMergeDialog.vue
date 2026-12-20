@@ -47,13 +47,12 @@ function trackCompareRows(track){
   }
   return result
 }
-const mergePlan=ref(null),albumChoice=ref(''),albumMetadataChoice=ref(''),albumIdentifierChoices=ref({})
+const mergePlan=ref(null),albumChoice=ref(''),albumMetadataChoice=ref('')
 const albumPlan=computed(()=>mergePlan.value?.album_plan)
 const needsAlbumChoice=computed(()=>albumPlan.value?.has_data&&!albumPlan.value.remaining&&!albumChoice.value)
-const mergeBlocked=computed(()=>needsAlbumChoice.value||(albumChoice.value==='merge'&&albumPlan.value?.conflicts.length&&!albumMetadataChoice.value)||(albumChoice.value==='merge'&&albumPlan.value?.identifier_conflicts?.some(k=>!albumIdentifierChoices.value[k])))
-function resetMergePlan(){mergePlan.value=null;albumChoice.value='';albumMetadataChoice.value='';albumIdentifierChoices.value={}}
+const mergeBlocked=computed(()=>needsAlbumChoice.value||(albumChoice.value==='merge'&&albumPlan.value?.conflicts.length&&!albumMetadataChoice.value))
+function resetMergePlan(){mergePlan.value=null;albumChoice.value='';albumMetadataChoice.value=''}
 const albumValue=(data,key)=>{const value=data.meta[key];return (Array.isArray(value)?value.join('、'):value)||'—'}
-const identifierValue=value=>JSON.stringify(value)
 const conflictNames=t=>metadataConflicts.value.map(key=>metadataLabels[key]+': '+(formatTrackValue(t?.saved_track_meta?.meta?.[key])||'—')).join(' · ')
 const endpoint=id=>'/tracks/'+encodeURIComponent(id)+'/merge'
 async function request(fn){
@@ -113,7 +112,7 @@ function backToMaintenance(){
 async function merge(){
   if(busy.value||loading.value||!source.value||!target.value||(conflict.value&&!choice.value)||(metadataConflicts.value.length&&!metadataChoice.value)||mergeBlocked.value)return
   busy.value=true;error.value=''
-  try{await api(endpoint(source.value.id),'POST',{target:target.value.id,offsets:[source.value.offset_ms,target.value.offset_ms],offset_choice:choice.value||null,metadata_preview:[source.value.saved_track_meta,target.value.saved_track_meta],metadata_choice:metadataChoice.value||null,signature:mergePlan.value?.signature,album_choice:albumChoice.value||null,album_metadata_choice:albumMetadataChoice.value||null,album_identifier_choices:albumIdentifierChoices.value})}
+  try{await api(endpoint(source.value.id),'POST',{target:target.value.id,offsets:[source.value.offset_ms,target.value.offset_ms],offset_choice:choice.value||null,metadata_preview:[source.value.saved_track_meta,target.value.saved_track_meta],metadata_choice:metadataChoice.value||null,signature:mergePlan.value?.signature,album_choice:albumChoice.value||null,album_metadata_choice:albumMetadataChoice.value||null})}
   catch(e){error.value=e.message;busy.value=false;return}
   const mergedId=source.value.id
   try{await l.refresh()}catch(e){l.fail(e)}
@@ -164,15 +163,14 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
         <div v-if="metadataConflicts.length" class="merge-offset"><strong>选择保留的冲突元数据</strong><label><input v-model="metadataChoice" type="radio" value="source" :disabled="busy">失效曲目 · {{conflictNames(source)}}</label><label><input v-model="metadataChoice" type="radio" value="target" :disabled="busy">保留曲目 · {{conflictNames(target)}}</label></div>
         <section v-if="albumPlan?.has_data" class="merge-album-plan">
           <strong>专辑资料 · {{source.album}} → {{target.album}}</strong>
-          <p class="muted small">旧专辑有 {{Object.keys(albumPlan.source.meta).length}} 项元数据、{{Object.keys(albumPlan.source.identifiers||{}).length}} 个商品关联{{albumPlan.source.favorite?'及专辑收藏':''}}。</p>
+          <p class="muted small">旧专辑有 {{Object.keys(albumPlan.source.meta).length}} 项元数据{{albumPlan.source.favorite?'及专辑收藏':''}}。</p>
           <p v-if="albumPlan.remaining" class="muted small">旧专辑还有 {{albumPlan.remaining}} 首曲目，保留原专辑资料。</p>
           <p v-if="albumPlan.has_hidden_conflict" class="error-text small">存在未启用字段的资料冲突，无法无损合并。</p>
           <template v-if="!albumPlan.remaining&&!albumPlan.has_hidden_conflict">
             <div class="merge-offset"><label v-if="albumPlan.can_remove!==false"><input v-model="albumChoice" type="radio" value="remove" :disabled="busy">移除旧专辑资料及收藏</label><label v-if="albumPlan.can_merge"><input v-model="albumChoice" type="radio" value="merge" :disabled="busy">确认同一专辑，合并资料及收藏</label></div>
             <div v-if="albumChoice==='merge'&&albumPlan.conflicts.length" class="merge-offset"><strong>选择保留的冲突专辑元数据</strong><label v-for="side in ['source','target']" :key="side"><input v-model="albumMetadataChoice" type="radio" :value="side" :disabled="busy">{{side==='source'?'旧专辑':'目标专辑'}} · {{albumPlan.conflicts.map(k=>albumLabels[k]+': '+albumValue(albumPlan[side],k)).join(' · ')}}</label></div>
-            <div v-if="albumChoice==='merge'&&albumPlan.identifier_conflicts?.length" class="merge-identifier-conflicts"><strong>选择保留的冲突商品关联</strong><div v-for="provider in albumPlan.identifier_conflicts" :key="provider" class="merge-identifier-conflict"><strong>{{provider}}</strong><label><input v-model="albumIdentifierChoices[provider]" type="radio" value="source" :disabled="busy">旧专辑 · {{identifierValue(albumPlan.source.identifiers[provider])}}</label><label><input v-model="albumIdentifierChoices[provider]" type="radio" value="target" :disabled="busy">目标专辑 · {{identifierValue(albumPlan.target.identifiers[provider])}}</label></div></div>
           </template>
-          <details><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="merge-album-values"><strong>{{side==='source'?'旧专辑':'目标专辑'}}</strong><div v-for="(v,k) in albumPlan[side].meta" :key="k" class="small">{{albumLabels[k]||k}}：{{albumValue(albumPlan[side],k)}} · {{albumPlan[side].sources[k]}}</div><div v-for="(v,k) in albumPlan[side].identifiers" :key="'id-'+k" class="small">商品关联 · {{k}}：{{identifierValue(v)}}</div></div></details>
+          <details><summary>专辑资料明细</summary><div v-for="side in ['source','target']" :key="side" class="merge-album-values"><strong>{{side==='source'?'旧专辑':'目标专辑'}}</strong><div v-for="(v,k) in albumPlan[side].meta" :key="k" class="small">{{albumLabels[k]||k}}：{{albumValue(albumPlan[side],k)}} · {{albumPlan[side].sources[k]}}</div></div></details>
         </section>
       </template>
       <p v-if="loading" class="muted small" role="status">正在加载…</p><p v-if="error" class="error-text small" role="alert">{{error}}</p>
@@ -213,9 +211,6 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
 .maintenance-tabs{flex:none;border-bottom:1px solid var(--line)}
 .merge-album-plan{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:10px;overflow-wrap:anywhere}
 .merge-album-values{display:grid;gap:4px;padding:6px 0}
-.merge-identifier-conflicts{display:grid;gap:8px;font-size:12px}
-.merge-identifier-conflict{display:grid;gap:6px;border:1px solid var(--line);border-radius:8px;padding:8px}
-.merge-identifier-conflict label{display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
 @media(max-width:640px){
  .merge-body .merge-search{flex-wrap:wrap}
  .merge-pages{gap:6px;flex-wrap:wrap}

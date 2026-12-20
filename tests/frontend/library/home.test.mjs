@@ -281,3 +281,14 @@ test('hidden and immediately reenabled region ignores previous generation but re
 test('direct ranking detail remains accessible when its home region is hidden',async()=>{
  const {vm,route,watches,requests,dispose}=fixture();vm.layout.value=normalizeHomeLayout({listening:false,distribution:false,calendar:false,shelves:['added']});route.query.section='genres';watches.find(([source])=>source===vm.section)[1]('genres');assert.deepEqual(vm.renderRegions.value,['listening']);assert.equal(params(requests[0]).get('section'),'genres');requests[0].resolve({summary:{seconds:5,plays:1},genres:{items:[{id:'rock'}]}});await flush();assert.equal(vm.summary.value.seconds,5);assert.equal(vm.items('genres')[0].id,'rock');route.query={};watches.find(([source])=>source===vm.section)[1]('');await settle(requests,1);assert.equal(vm.summary.value,undefined);assert.deepEqual(vm.renderRegions.value,['stats','shelves']);assert.ok(requests.slice(1).every(r=>params(r).get('summary')==='0'));dispose()
 })
+
+test('the audio distribution remains visible and only links to a configured destination',()=>{
+ const {vm,l,dispose}=fixture({distributions:true})
+ const specs=()=>vm.charts.value.find(chart=>chart.id==='audioSpecs')
+ assert.equal(specs().field,undefined)
+ l.stats.browseTargets={'track.audio.spec':'quality'}
+ assert.equal(specs().field,'quality')
+ l.stats.browseTargets={}
+ assert.equal(specs().field,undefined)
+ dispose()
+})

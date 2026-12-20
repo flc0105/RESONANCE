@@ -247,7 +247,10 @@ class BackendBlueprintTests(unittest.TestCase):
         p=self.client.post(base+'/people/preview',headers=self.bearer,json={'ids':[identity]}).json
         self.assertEqual(self.client.post(base+'/people/remove',headers=self.bearer,json={'ids':[identity],'signature':'invalid'}).status_code,400)
         self.assertEqual(self.client.post(base+'/people/remove',headers=self.bearer,json={'ids':p['ids'],'signature':p['signature']}).json['removed'],1)
-        self.assertEqual(self.client.get(base+'/albums',headers=self.bearer).json['count'],0)
+        albums=self.client.get(base+'/albums',headers=self.bearer).json
+        self.assertEqual(albums['total'],0)
+        self.assertEqual(albums['items'],[])
+        self.assertEqual(albums['counts']['personal'],0)
         self.assertEqual(self.client.get(base+'/cache',headers=self.bearer).status_code,200)
         self.assertEqual(self.client.post(base+'/cache/clean',headers=self.bearer,json={'categories':['cover']}).json['removed']['cover']['count'],0)
 

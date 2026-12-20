@@ -64,3 +64,9 @@ def track_distribution(c):
         GROUP BY g.genre_key)
         SELECT r.genre_key AS id,r.name,counts.count FROM ranked r JOIN counts USING(genre_key)
         WHERE r.rank=1 ORDER BY counts.count DESC,r.genre_key''')]
+
+
+def membership(album):
+    relation = 'album_genres g ON g.album_id=t.album_id' if album else 'track_genres g ON g.track_id=t.id'
+    return f"""SELECT t.id AS track_id,t.album_id,g.name AS value FROM tracks t JOIN {relation}
+        WHERE {enabled_library('t')} AND t.available=1"""

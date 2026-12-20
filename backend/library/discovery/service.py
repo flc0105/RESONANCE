@@ -3,7 +3,8 @@ from backend.library.artists import repository as artist_repo
 from backend.core.text import norm
 from backend.library.indexes.genres import service as genre_index
 from backend.library.indexes.genres import repository as genre_repo
-from backend.library.discovery import repository as repo, browse_repository as browse
+from backend.library.discovery import repository as repo, browse_repository as browse, browse as dimensions
+from backend.library.fields import query, repository as field_repo
 
 
 class LibraryDiscovery:
@@ -40,21 +41,24 @@ class LibraryDiscovery:
             return browse.catalog(c)
 
     def browse_values(self, field):
+        dimension = dimensions.dimension(field)
         with self.database.connect() as c:
-            return browse.values(c, field, self.artists.rules.protected)
+            c.execute('BEGIN IMMEDIATE' if query.needs_refresh(dimension.path) else 'BEGIN')
+            return field_repo.distribution(c, browse.membership(c, dimension, self.artists.rules.protected))
 
     def browse_results(self, field, value, scope='albums', limit=100, offset=0, sort=''):
         if scope not in ('albums', 'tracks'):
             raise ValueError('Invalid browse scope')
+        selection = browse.selection(field, value)
         with self.database.connect() as c:
-            c.execute('BEGIN')
-            relation = browse.matching(c, field, value, self.artists.rules.protected)
-            counts = browse.counts(c, field, value, relation=relation)
+            c.execute('BEGIN IMMEDIATE' if selection.needs_refresh else 'BEGIN')
+            relation = selection.members(c, self.artists.rules.protected)
+            counts, ids = browse.page(c, relation, scope, sort, limit, offset)
             if scope == 'albums':
-                ids = browse.album_ids(c, field, value, relation=relation)
-                result = self.albums.album_page(c, album_ids=ids, limit=limit, offset=offset, sort=sort)
+                result = self.albums.album_page(c, album_ids=ids, sort=sort)
+                result['total'] = counts['albums']
             else:
-                rows = browse.tracks(c, field, value, sort, limit, offset, relation=relation)
+                rows = browse.tracks(c, ids, sort)
                 result = {'items': self.tracks.public_tracks(c, rows), 'total': counts['tracks']}
             return dict(result, counts=counts)
 
@@ -85,7 +89,7 @@ class LibraryDiscovery:
             c.execute('BEGIN')
             d=dict(repo.stats(c))
             d['artists']=artist_repo.count(c)
-            return dict(d,libraries=self.settings.enabled_libraries(c))
+            return dict(d,libraries=self.settings.enabled_libraries(c),browseTargets=dimensions.navigation_targets())
 
 
     def sources(self):

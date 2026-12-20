@@ -121,9 +121,9 @@ class LibraryMaintenance:
     def _album_saved_state(c, album_id):
         snapshot=album_meta.snapshot(c,album_id)
         hidden=metadata.protect_album(c,album_id)
-        return dict(metadata_count=len(snapshot['meta']),identifier_count=len(snapshot['identifiers']),
+        return dict(metadata_count=len(snapshot['meta']),
             favorite=snapshot['favorite'] is not None,hidden=hidden,
-            has_data=bool(snapshot['meta'] or snapshot['identifiers'] or snapshot['favorite'] is not None or hidden))
+            has_data=bool(snapshot['meta'] or snapshot['favorite'] is not None or hidden))
 
     def albums(self,q='',personal='all',limit=100,offset=0):
         if personal not in ('all','personal','empty'):
@@ -172,10 +172,10 @@ class LibraryMaintenance:
     def album_transfer_preview(self,old,target,mappings=None):
         return self.track_maintenance.album_merge_preview(old,target,mappings)
 
-    def transfer_album_data(self,old,target,signature,metadata_choice=None,identifier_choices=None,
+    def transfer_album_data(self,old,target,signature,metadata_choice=None,
                             mappings=None,choices=None):
         return self.track_maintenance.merge_album_tracks(old,target,mappings,choices or {},signature,
-            metadata_choice,identifier_choices)
+            metadata_choice)
 
     @staticmethod
     def _cache_files(root,extension,referenced):

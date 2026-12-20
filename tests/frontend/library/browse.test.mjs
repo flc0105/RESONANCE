@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {selectedBrowseFields,readBrowseFields,saveBrowseFields,browseValues,browseLocation,browseScope} from '../../../frontend/src/features/library/browse-state.js'
 import {readFile} from 'node:fs/promises'
-const catalog={fields:[{id:'release_type',scope:'album'},{id:'lyrics',scope:'credits'},{id:'credits:Guitar',scope:'credits'}],defaults:['release_type','lyrics']}
+const catalog={fields:[{id:'release_type',unit:'albums'},{id:'lyrics',unit:'tracks'},{id:'credits:Guitar',unit:'tracks'}],defaults:['release_type','lyrics']}
 test('contract defaults and local preferences preserve order, remove stale and duplicate fields',()=>{
  assert.deepEqual(selectedBrowseFields(catalog,null),catalog.defaults)
  assert.deepEqual(selectedBrowseFields(catalog,['credits:Guitar','gone','lyrics','lyrics']),['credits:Guitar','lyrics'])
@@ -38,8 +38,8 @@ test('browse route and group playback use the same selection and existing compon
 test('library fact scopes, dynamic values and saved field choices',async()=>{
  const contract=JSON.parse(await readFile(new URL('../../../contracts/browse.json',import.meta.url),'utf8'))
  const fields=Object.fromEntries(contract.fields.map(f=>[f.id,f]))
- assert.equal(browseScope(fields.release_year),'albums')
- assert.equal(browseScope(fields.audio_spec),'tracks');assert.equal(browseScope(fields.source),'tracks')
+ assert.equal(fields.release_year.path,'album.effective.release_year')
+ assert.equal(fields.audio_spec.path,'track.audio.spec');assert.equal(fields.source.path,'track.source')
  assert.deepEqual(selectedBrowseFields({fields:contract.fields,defaults:contract.defaultFields},['lyrics','source']),['lyrics','source'])
  assert.deepEqual(selectedBrowseFields({fields:contract.fields,defaults:contract.defaultFields},null),contract.defaultFields)
  const rows=[{value:'16bit/44.1kHz',tracks:5,albums:2},{value:'20bit/11.025kHz',tracks:1,albums:1}]

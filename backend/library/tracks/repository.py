@@ -79,13 +79,12 @@ def related(c,row,id):
                 ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,album_id,disc,track,rel,id""",
                 (row['artist'],row['title'],id)).fetchall()
 
-def random_candidates(c, selection, exclude, recent, limit, protected=()):
+def random_candidates(c, selection, exclude, recent, limit, *, members=None):
     clauses,args=track_filters(q=selection.get('q',''),artist_id=selection.get('artist_id',''),
         source=selection.get('source',''),favorite=selection.get('favorite',False),composer_id=selection.get('composer_id',''))
     if selection.get('favorite'): clauses.append('available=1')
-    if 'browse_field' in selection:
-        from backend.library.discovery.browse_repository import matching
-        sql, params = matching(c, selection['browse_field'], selection['browse_value'], protected)
+    if members is not None:
+        sql, params = members
         clauses.append(f'id IN (SELECT track_id FROM ({sql}))')
         args.extend(params)
     playlist=selection.get('playlist')
@@ -95,15 +94,26 @@ def random_candidates(c, selection, exclude, recent, limit, protected=()):
     where=' AND '.join(clauses)
     if playlist and not playlist_exists(c,playlist):
         raise KeyError('Playlist not found')
-    total=c.execute(f'SELECT count(*) FROM tracks WHERE {enabled_library()} AND '+where,args).fetchone()[0]
-    if exclude:
-        where+=' AND id NOT IN ('+','.join('?' for _ in exclude)+')'; args+=exclude
-    sql=f'SELECT tracks.* FROM tracks WHERE {enabled_library()} AND '+where
-    # Prefer tracks outside recent history; relax only if there are no fresh candidates.
-    for history in (recent,recent[-20:],[]) if recent else ([],):
-        rows=c.execute(sql+(' AND id NOT IN ('+','.join('?' for _ in history)+')' if history else '')+' ORDER BY RANDOM() LIMIT ?',args+history+[limit]).fetchall()
-        if rows: break
-    return total,rows
+    # An excluded ID still counts towards total. Relax recent history only if
+    # the entire preferred group is empty, without evaluating membership again.
+    tiers, params = [], []
+    for ids, tier in ((exclude, 'NULL'), (recent[-20:], '2'), (recent, '1')):
+        if ids:
+            tiers.append(f"WHEN id IN ({','.join('?' for _ in ids)}) THEN {tier}")
+            params.extend(ids)
+    priority = 'CASE ' + ' '.join(tiers) + ' ELSE 0 END' if tiers else '0'
+    rows = c.execute(f"""WITH candidates AS MATERIALIZED (
+            SELECT id,{priority} AS priority FROM tracks WHERE {enabled_library()} AND {where}
+        ), summary AS (SELECT count(*) AS total,min(priority) AS best FROM candidates),
+        sample AS (SELECT id FROM candidates WHERE priority=(SELECT best FROM summary)
+                   ORDER BY random() LIMIT ?)
+        SELECT total,id FROM summary LEFT JOIN sample ON 1""", params+args+[limit]).fetchall()
+    ids = [r['id'] for r in rows if r['id'] is not None]
+    if not ids:
+        return rows[0]['total'], []
+    marks = ','.join('?' for _ in ids)
+    selected = c.execute(f'SELECT * FROM tracks WHERE id IN ({marks}) ORDER BY random()', ids).fetchall()
+    return rows[0]['total'], selected
 
 
 def upsert(c,track):

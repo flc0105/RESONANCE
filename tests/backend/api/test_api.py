@@ -173,8 +173,11 @@ class ApiTests(unittest.TestCase):
         from backend.library.tracks import repository as tracks_repo
         from backend.metadata import album as album_meta
         from backend.collections.favorites import repository as favorites_repo
+        from backend.metadata.read import identifiers_for
         h={'Authorization':'Bearer '+self.token};old='old-album-id';target=self.track['album_id']
-        source=dict(self.track);source.update(id='old-track-id',album_id=old,available=0,rel='missing.flac',size=4,mtime=0)
+        with self.lib.database.connect() as c:
+            source=dict(tracks_repo.get(c,self.track['id']))
+        source.update(id='old-track-id',album_id=old,available=0,rel='missing.flac',size=4,mtime=0)
         with self.lib.database.connect() as c:
             tracks_repo.upsert(c,source)
             album_meta.put(c,old,{'description':'Saved'},{'description':'custom'},{'mora':{'url':'old'}})
@@ -201,14 +204,15 @@ class ApiTests(unittest.TestCase):
         preview=self.c.post('/api/library/maintenance/albums/preview',headers=h,
             json={'old_id':old,'target_id':target,'mappings':[]})
         self.assertEqual(preview.status_code,200,preview.json);self.assertEqual(preview.json['matched'],1)
+        self.assertNotIn('identifier',preview.get_data(as_text=True))
         result=self.c.post('/api/library/maintenance/albums/transfer',headers=h,json={
             'old_id':old,'target_id':target,'signature':preview.json['signature'],
-            'mappings':[],'choices':{},'metadata_choice':None,'identifier_choices':{}})
+            'mappings':[],'choices':{},'metadata_choice':None})
         self.assertEqual(result.status_code,200,result.json)
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id=?",(old,)).fetchone()[0],0)
             self.assertEqual(album_meta.snapshot(c,target)['meta'],{'description':'Saved'})
-            self.assertEqual(album_meta.snapshot(c,target)['identifiers'],{'mora':{'url':'old'}})
+            self.assertEqual(identifiers_for(c,target),{'mora':{'url':'old'}})
             self.assertIsNotNone(favorites_repo.album_favorite(c,target))
 
     def test_unavailable_cleanup_routes(self):

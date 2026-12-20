@@ -65,7 +65,7 @@ if scope == 'all' or (scope == 'album' and field == 'release_date'):
 if scope != 'all':
     assert field not in [row['key'] for row in fields[scope]], fields
     from backend.library.discovery.browse import Dimension, available
-    assert not available(Dimension(field, field, 'Music', scope, field))
+    assert not available(Dimension(field, field, 'Music', f'{scope}.saved.{field}'))
     provider_file = manager.metadata.registry.path/'apple.json'
     provider = json.loads(provider_file.read_text())
     provider['mapping'][scope][field] = {'handler': 'invalid.removed.field'}

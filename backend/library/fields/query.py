@@ -1,7 +1,9 @@
 """Collection queries over the same field definitions used by individual records."""
 from backend.library.visibility import enabled_library
 from backend.metadata import query as metadata
-from .contract import FACTS, SAVED, spec_label
+from backend.library.indexes.genres import service as genres
+from .contract import ALBUM_FACTS, FACTS, SAVED, credit_role, spec_label
+from . import repository as repo
 from .values import Album
 
 
@@ -36,26 +38,33 @@ def release_years(c, ids=None):
         WHERE {enabled_library('t')} AND t.available=1 {restriction} GROUP BY t.album_id"""
 
 
+def needs_refresh(path):
+    return path in ('track.effective.genre', 'album.effective.genre')
+
+
+def values(c, path, protected=()):
+    return repo.distribution(c, membership(c, path, protected=protected))
+
+
 def membership(c, name, roles=(), protected=()):
+    if needs_refresh(name):
+        return genres.membership(c, name == 'album.effective.genre'), []
     if name == 'album.effective.release_year':
-        return f"""SELECT t.id AS track_id,t.album_id,y.value FROM tracks t
-            JOIN ({release_years(c)}) y ON y.entity_id=t.album_id
-            WHERE {enabled_library('t')} AND t.available=1 AND y.value IS NOT NULL""", []
-    if name == 'track.audio.spec' or name in FACTS:
-        if name == 'track.audio.spec':
-            c.create_function('audio_spec_label', 2, spec_label, deterministic=True)
-            value = 'audio_spec_label(t.bits,t.rate)'
-        else:
-            value = 'CAST(t.' + FACTS[name] + ' AS TEXT)'
-        return f"""SELECT t.id AS track_id,t.album_id,{value} AS value FROM tracks t
-            WHERE {enabled_library('t')} AND t.available=1 AND trim({value})<>''""", []
-    from .contract import credit_role
+        return repo.album_members(release_years(c))
+    if name in ALBUM_FACTS:
+        return repo.album_facts(c, name)
+    if name == 'track.audio.spec':
+        c.create_function('audio_spec_label', 2, spec_label, deterministic=True)
+        return repo.track_scalar('audio_spec_label(t.bits,t.rate)')
+    if name in FACTS:
+        return repo.track_scalar('CAST(t.' + FACTS[name] + ' AS TEXT)')
     role = credit_role(name)
     if role:
         name, roles = 'track.saved.credits', (role,)
-    if '.saved.' not in name:
-        from .repository import field_members
-        return field_members(c, name, protected)
+    if not name.startswith(('track.saved.', 'album.saved.')):
+        if name.startswith('album.'):
+            return repo.computed_albums(c, name)
+        return repo.computed_tracks(c, name, tuple(protected))
     if name == 'track.saved.credits':
         relation, entity = metadata.credit_members(), 'id'
         predicate = 'm.role IN (' + ','.join('?' for _ in roles) + ')'

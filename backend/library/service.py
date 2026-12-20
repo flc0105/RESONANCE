@@ -10,6 +10,7 @@ from backend.library.tracks.service import TrackService
 from backend.library.albums.service import AlbumService
 from backend.library.artists.service import ArtistService
 from backend.library.discovery.service import LibraryDiscovery
+from backend.library.discovery.browse_repository import selection as browse_selection
 from backend.library.home.service import Home
 from backend.library.tracks.maintenance import TrackMaintenance
 from backend.library.folders import FolderBrowser
@@ -54,7 +55,7 @@ class Library:
         self.indexer = TrackIndexer(self.art, self.artists, self.settings)
         self.scanner = LibraryScanner(self.database, self.settings, self.indexer, self.lock, self.events)
         self.albums = AlbumService(self.database,self.artists)
-        self.tracks = TrackService(self.database,self.artists,self.settings,self.albums)
+        self.tracks = TrackService(self.database,self.artists,self.settings,self.albums,browse_selection)
         self.artist_queries = ArtistService(self.database,self.artists,self.artist_artwork,self.albums,self.tracks)
         self.home = Home(self.database,self.albums,self.tracks,self.artist_artwork,self.artists)
         self.discovery = LibraryDiscovery(self.database,self.settings,self.artists,self.albums,self.tracks,self.artist_artwork)

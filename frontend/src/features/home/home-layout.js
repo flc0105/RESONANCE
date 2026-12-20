@@ -13,7 +13,7 @@ export const HOME_RANKS=[
 export const HOME_CHARTS=[
   {id:'calendar',label:'聆听日历',kind:'calendar'},
   {id:'sources',label:'音源',kind:'distribution',unit:'音源',path:'/sources',filter:'source',default:true},
-  {id:'audioSpecs',label:'音频规格',kind:'distribution',unit:'音频规格',path:'/browse',field:'audio_spec',default:true},
+  {id:'audioSpecs',label:'音频规格',kind:'distribution',unit:'音频规格',fieldPath:'track.audio.spec',default:true},
   {id:'libraryGenres',label:'流派',kind:'distribution',unit:'流派',path:'/genres',default:true}
 ]
 export const HOME_DISTRIBUTIONS=HOME_CHARTS.filter(chart=>chart.kind==='distribution')

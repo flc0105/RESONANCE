@@ -4,7 +4,7 @@ from bisect import bisect_right
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from backend.library.discovery import repository as discovery_repo
-from backend.library.discovery import browse_repository
+from backend.library.fields import query as fields
 from backend.library.artists import repository as artist_repo
 from backend.library.indexes.composers import service as composer_index
 from backend.library.home import repository as repo
@@ -69,7 +69,7 @@ class Home:
                 charts = {
                     'calendar': (calendar, lambda: self.calendar(c, today, zone, end, calendar_range)),
                     'sources': (sources, lambda: [dict(name=r['name'], count=r['count']) for r in discovery_repo.sources(c)]),
-                    'audioSpecs': (audioSpecs, lambda: [dict(name=r['value'], count=r['tracks']) for r in browse_repository.values(c, 'audio_spec')]),
+                    'audioSpecs': (audioSpecs, lambda: [dict(name=r['value'], count=r['tracks']) for r in fields.values(c, 'track.audio.spec')]),
                     'libraryGenres': (libraryGenres, lambda: {
                         'total': discovery_repo.stats(c)['tracks'],
                         'items': genre_repo.track_distribution(c),

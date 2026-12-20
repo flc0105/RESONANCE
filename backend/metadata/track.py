@@ -2,6 +2,7 @@
 from backend.metadata import repository as repo
 from backend.library.tracks import repository as tracks_repo
 import re
+from functools import lru_cache
 from backend.library.artists.rules import ArtistRules, name_key
 from backend.media.audio_info import row_tag_fields
 from backend.metadata.album import genre_values, release_date
@@ -105,9 +106,15 @@ def split_credit_names(value, protected=()):
         return credit_values(value)
     if not isinstance(value, str) or not value.strip():
         return []
+    return list(_split_names(value, tuple(protected)))
+
+
+@lru_cache(maxsize=2048)
+def _split_names(value, protected):
+    # Names recur across tracks. Keep only immutable results and key on protection rules.
     rules = ArtistRules({'separators': [',', '，', '、', ';', '；', '&', '＆', '\n', '/'],
                          'protected_names': list(protected)})
-    return credit_values(rules.split(value))
+    return tuple(credit_values(rules.split(value)))
 
 
 def album_rows(c, album_id):

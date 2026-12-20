@@ -115,6 +115,17 @@ class Album(Record):
         return Value(result, name)
 
 
+def file_value(relative_path, name):
+    path = PurePosixPath(relative_path)
+    if name == 'track.file.extension':
+        return path.suffix.lower().lstrip('.')
+    if name == 'track.file.directory':
+        return str(path.parent)
+    if name == 'track.file.name':
+        return path.name
+    raise KeyError(name)
+
+
 class Track(Record):
     def __init__(self, row, saved, album=None, protected=(), *, raw=None):
         super().__init__('track', saved)
@@ -138,10 +149,7 @@ class Track(Record):
         if name == 'track.source_id':
             return Value(source_id(self.row['source']), name)
         if name in ('track.file.extension','track.file.directory','track.file.name'):
-            path = PurePosixPath(self.row['rel'])
-            value = {'track.file.extension': path.suffix.lower().lstrip('.'),
-                     'track.file.directory': str(path.parent), 'track.file.name': path.name}
-            return Value(value[name], name)
+            return Value(file_value(self.row['rel'], name), name)
         if name == 'track.audio.spec':
             return Value(audio_spec(self.row['bits'], self.row['rate']), name)
         return Value(self.row[FACTS[name]], name)
