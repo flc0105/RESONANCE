@@ -118,6 +118,8 @@ class LibraryTests(unittest.TestCase):
         with patch.object(self.lib.settings,'path',side_effect=path):
             preview=self.lib.maintenance.merge_preview(a)
             self.assertEqual([t['id'] for t in preview['same_file_targets']],[new])
+            self.assertEqual(preview['same_file_targets'][0]['path'],str(music/'OLD.flac'))
+            self.assertTrue(Path(preview['same_file_targets'][0]['path']).is_absolute())
             self.assertIsNone(preview['target'])
             with self.assertRaises(ValueError):self.lib.maintenance.merge_preview(a,b)
             with self.assertRaises(ValueError):self.lib.maintenance.merge_tracks(a,d,[135,None])

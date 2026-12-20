@@ -1,5 +1,6 @@
 """Track read service and metadata projection."""
 import json
+from pathlib import Path
 from backend.library.sources import source_id
 from mutagen import MutagenError
 from mutagen.flac import FLAC
@@ -11,6 +12,7 @@ from backend.library.artists.rules import name_key
 from backend.library.indexes.composers import service as composer_index
 from backend.core.text import norm
 from backend.library.tracks import repository as repo
+from backend.library import repository as library_repo
 
 
 class TrackService:
@@ -100,13 +102,23 @@ class TrackService:
         return links
 
 
+    @staticmethod
+    def _with_locations(c,items):
+        libraries={item['id']:item for item in library_repo.rows(c)}
+        for item in items:
+            library=libraries.get(item['library_id'])
+            item['library_name']=library['name'] if library else item['library_id']
+            item['path']=str(Path(library['path'])/item['rel']) if library else ''
+        return items
+
     def related_tracks(self,id):
         with self.database.connect() as c:
             row=repo.related_identity(c,id)
             if not row: raise KeyError('Track not found')
             if not (row['artist'] or '').strip() or not (row['title'] or '').strip(): return []
-            rows=repo.related(c,row,id)
-        return [dict(x) for x in rows]
+            result=[dict(item) for item in repo.related(c,row,id)]
+            self._with_locations(c,result)
+        return result
 
 
     def tracks(self,q='',album='',artist_id='',source='',library_id='',folder=None,limit=100,offset=0,favorite=False,sort='',composer_id=''):
@@ -125,6 +137,7 @@ class TrackService:
             artist_name=self.artists.require_visible(c,artist_id)['name'] if artist_id else ''
             composer_name=self.artists.require_visible(c,composer_id)['name'] if composer_id else ''
             items=self.public_tracks(c,rows)
+            if q: self._with_locations(c,items)
         result={'items':items,'total':total}
         if album:
             result['facts']=facts

@@ -74,7 +74,7 @@ def playlist_exists(c,playlist):
     return c.execute('SELECT 1 FROM playlists WHERE id=?',(playlist,)).fetchone()
 
 def related(c,row,id):
-    return c.execute(f"""SELECT id,album_id,album,albumartist,artist,title,source,cover,codec,bits,rate,disc,track,rel
+    return c.execute(f"""SELECT id,library_id,album_id,album,albumartist,artist,title,source,cover,codec,bits,rate,disc,track,rel
                 FROM tracks WHERE {enabled_library()} AND available=1 AND artist=? AND title=? AND id<>?
                 ORDER BY albumartist COLLATE NOCASE,album COLLATE NOCASE,album_id,disc,track,rel,id""",
                 (row['artist'],row['title'],id)).fetchall()

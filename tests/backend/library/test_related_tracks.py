@@ -9,14 +9,26 @@ class RelatedTracksTests(unittest.TestCase):
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         entries=[('a','Artist','Song','A',1),('b','Artist','Song','B',1),('c','Artist','Song','A',1),('d','Other','Song','B',1),('e','Artist','Other song','B',1),('f','Artist','Song','C',0),('g','artist','Song','C',1),('h','','Song','D',1),('i','','Song','E',1)]
         with self.lib.database.connect() as c:
-            c.executemany('INSERT INTO tracks(id,library_id,rel,artist,title,album,album_id,available) VALUES(?,?,?,?,?,?,?,?)', [(i,'r',i+'.flac',artist,title,album,album,available) for i,artist,title,album,available in entries])
+            c.executemany('INSERT INTO tracks(id,library_id,rel,artist,title,album,album_id,available,search) VALUES(?,?,?,?,?,?,?,?,?)', [(i,'r',i+'.flac',artist,title,album,album,available,artist+' '+title+' '+album) for i,artist,title,album,available in entries])
     def test_matches_all_library_including_same_album(self):
-        self.assertEqual({x['id'] for x in self.lib.tracks.related_tracks('a')},{'b','c'})
+        related={x['id']:x for x in self.lib.tracks.related_tracks('a')}
+        self.assertEqual(set(related),{'b','c'})
+        expected_root=self.lib.data.parent/'fixture-r'
+        self.assertEqual(related['b']['library_name'],'r')
+        self.assertEqual(related['b']['path'],str(expected_root/'b.flac'))
+        self.assertTrue(Path(related['b']['path']).is_absolute())
         self.assertEqual({x['id'] for x in self.lib.tracks.related_tracks('b')},{'a','c'})
         self.assertEqual(self.lib.tracks.related_tracks('d'),[])
         self.assertEqual(self.lib.tracks.related_tracks('g'),[])
         self.assertEqual(self.lib.tracks.related_tracks('h'),[])
         with self.assertRaises(KeyError): self.lib.tracks.related_tracks('missing')
+    def test_manual_search_candidates_include_absolute_path(self):
+        result=self.lib.tracks.tracks(q='Song')
+        item=next(row for row in result['items'] if row['id']=='b')
+        expected_root=self.lib.data.parent/'fixture-r'
+        self.assertEqual(item['library_name'],'r')
+        self.assertEqual(item['path'],str(expected_root/'b.flac'))
+        self.assertTrue(Path(item['path']).is_absolute())
     def test_counts_not_limited_by_page_or_filter(self):
         result=self.lib.tracks.tracks(album='B',limit=1)
         self.assertEqual(result['items'][0]['id'],'b')

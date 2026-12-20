@@ -180,6 +180,12 @@ class TrackMaintenance:
             return result
         finally: self.lock.release()
 
+    def _with_location(self, c, track):
+        library_row=next((r for r in library_repo.rows(c) if r['id']==track['library_id']),None)
+        track['library_name']=library_row['name'] if library_row else track['library_id']
+        track['path']=str(Path(library_row['path'])/track['rel']) if library_row else ''
+        return track
+
     def _merge_summary(self, c, id):
         row=repo.maintenance_track(c, id)
         if row is None: raise KeyError('Track not found')
@@ -191,9 +197,7 @@ class TrackMaintenance:
         t['playlists']=[dict(r) for r in playlist_repo.track_memberships(c,id)]
         offset=lyric_repository.offset_row(c, id)
         t['offset_ms']=offset[0] if offset else None
-        library_row=next((r for r in self.settings.config()['libraries'] if ident(r['path'])==t['library_id']),None)
-        t['library_name']=library_row['name'] if library_row else t['library_id']
-        return t
+        return self._with_location(c,t)
 
     def _same_indexed_file(self, old, source_path, target):
         # A case/Unicode spelling change can leave an old path readable on
@@ -222,7 +226,7 @@ class TrackMaintenance:
                 else:
                     alias_ids=[row['id'] for row in repo.available_alias_candidates(c, old['library_id'], old['id'])
                         if self._same_indexed_file(old,source_path,row)]
-                    aliases=[self.tracks.public(repo.get(c, id)) for id in alias_ids]
+                    aliases=[self._with_location(c,self.tracks.public(repo.get(c,id))) for id in alias_ids]
                     if not aliases:
                         raise ValueError('原文件仍存在，但没有对应的可用索引，请检查完整重扫的扫描日志')
         if target is not None:

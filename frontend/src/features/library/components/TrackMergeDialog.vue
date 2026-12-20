@@ -4,13 +4,16 @@ import UiTabs from '../../../shared/ui/UiTabs.vue'
 import AlbumMaintenance from './AlbumMaintenance.vue'
 import PeopleMaintenance from './PeopleMaintenance.vue'
 import MediaCacheMaintenance from './MediaCacheMaintenance.vue'
-import UiChoiceGroup from '../../../shared/ui/UiChoiceGroup.vue'
 import UiPagination from '../../../shared/ui/UiPagination.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
-import {ArrowLeft,ArrowRight,Search,Check,Music2,RefreshCw} from 'lucide-vue-next'
+import {ArrowLeft,Search,Music2,RefreshCw} from 'lucide-vue-next'
 import {api,query} from '../../../core/http/api';import {quality,time} from '../../../shared/format/media.js'
 import {useLibrary} from '../library'
 import UiDialog from '../../../shared/ui/UiDialog.vue'
+import UiReconciliationCompare from '../../../shared/ui/UiReconciliationCompare.vue'
+import UiReconciliationEntity from '../../../shared/ui/UiReconciliationEntity.vue'
+import UiReconciliationOptionList from '../../../shared/ui/UiReconciliationOptionList.vue'
+import UiReconciliationOption from '../../../shared/ui/UiReconciliationOption.vue'
 import Cover from './Cover.vue'
 import {albumFields,trackFields} from '../../metadata/metadata-fields.js'
 const props=defineProps({sourceId:String}),emit=defineEmits(['close'])
@@ -25,6 +28,25 @@ function refreshTab(){if(subBusy.value||loading.value)return;if(tab.value==='alb
 const limit=100;let serial=0,controller
 const conflict=computed(()=>source.value?.offset_ms!=null&&target.value?.offset_ms!=null&&source.value.offset_ms!==target.value.offset_ms)
 const metadataLabels=Object.fromEntries(trackFields.map(f=>[f.key,f.label])),albumLabels=Object.fromEntries(albumFields.map(f=>[f.key,f.label]))
+function trackCompareRows(track){
+  const result=[
+    {key:'source',label:'音源',value:track.source||'—'},
+    {key:'format',label:'规格',value:quality(track)||'—'},
+    {key:'duration',label:'时长',value:time(track.duration)||'—'},
+    {key:'position',label:'曲序',value:`${track.disc||1}-${track.track||0}`},
+    {key:'library',label:'音乐库',value:track.library_name||'—'},
+    {key:'path',label:'路径',value:track.path||'—',path:true},
+    {key:'favorite',label:'收藏',value:track.favorite?'已收藏':'未收藏'},
+    {key:'plays',label:'播放',value:`${track.plays??0} 次`},
+    {key:'playlists',label:'歌单',value:(track.playlists||[]).map(p=>p.name).join('、')||'—'},
+    {key:'offset',label:'歌词偏移',value:track.offset_ms==null?'—':`${track.offset_ms} ms`},
+  ]
+  for(const [key,label] of Object.entries(metadataLabels)){
+    const value=track.track_meta?.meta?.[key]
+    if(value)result.push({key:`metadata-${key}`,label,value:formatTrackValue(value)||'—'})
+  }
+  return result
+}
 const mergePlan=ref(null),albumChoice=ref(''),albumMetadataChoice=ref(''),albumIdentifierChoices=ref({})
 const albumPlan=computed(()=>mergePlan.value?.album_plan)
 const needsAlbumChoice=computed(()=>albumPlan.value?.has_data&&!albumPlan.value.remaining&&!albumChoice.value)
@@ -103,9 +125,9 @@ onMounted(()=>props.sourceId?openSource(props.sourceId):null)
 onBeforeUnmount(()=>{serial++;controller?.abort()})
 </script>
 <template>
-  <UiDialog :model-value="true" :title="source||sourceId?'合并记录':'音乐库维护'" :dialog-class="source||sourceId?'track-merge-dialog merge-detail-dialog':tab==='cache'?'track-merge-dialog merge-cache-dialog':tab==='album'?'track-merge-dialog merge-album-dialog':'track-merge-dialog merge-index-dialog'" :busy="busy||subBusy||subDialogOpen" @update:model-value="emit('close')">
+  <UiDialog :model-value="true" :title="source||sourceId?'合并记录':'音乐库维护'" :dialog-class="source||sourceId?'track-merge-dialog merge-detail-dialog ui-reconciliation-dialog':tab==='cache'?'track-merge-dialog merge-cache-dialog':tab==='album'?'track-merge-dialog merge-album-dialog':'track-merge-dialog merge-index-dialog'" :busy="busy||subBusy||subDialogOpen" @update:model-value="emit('close')">
     <template v-if="!source&&!sourceId" #header-actions><button class="icon-btn" title="刷新" aria-label="刷新" :disabled="loading||subBusy||subDialogOpen" @click="refreshTab"><RefreshCw class="ic"/></button></template>
-    <div class="merge-body">
+    <div class="merge-body ui-reconciliation-body">
       <template v-if="!sourceId">
         <UiTabs v-show="!source" class="maintenance-tabs" id-prefix="library-maintenance" label="音乐库维护" :items="tabs" :model-value="tab" :disabled="loading||busy||subBusy||subDialogOpen" @update:model-value="setTab"/>
         <AlbumMaintenance v-if="visited.includes('album')" v-show="tab==='album'&&!source" id="library-maintenance-panel-album" role="tabpanel" aria-labelledby="library-maintenance-tab-album" ref="albumPanel" @merge-track="openSource"/>
@@ -115,19 +137,25 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
       <p v-if="sourceId&&!source&&loading" class="muted small" role="status">正在读取曲目…</p>
       <template v-if="source">
         <button v-if="!sourceId" class="btn merge-back" :disabled="busy||loading" @click="backToMaintenance"><ArrowLeft class="ic"/>返回专辑与曲目</button>
-        <div class="merge-compare">
-          <div v-for="(t,i) in [source,target]" :key="i" class="merge-card" :class="{'merge-target':i===1&&t}">
-            <div class="merge-card-label"><span>{{i?'保留曲目':'失效曲目'}}</span><Check v-if="i&&t" class="ic"/></div>
-            <template v-if="t">
-              <div class="merge-identity"><Cover class="merge-cover" :cover="t.cover"/><div><strong>{{t.title}}</strong><small>{{t.artist}}</small><small>{{t.album}}</small></div></div>
-              <dl><dt>音源 / 规格</dt><dd>{{t.source}} · {{quality(t)}}</dd><dt>时长 / 曲序</dt><dd>{{time(t.duration)}} · {{t.disc||1}}-{{t.track||0}}</dd><dt>音乐库</dt><dd>{{t.library_name}}</dd><dt class="merge-path-label">路径</dt><dd class="merge-path">{{t.rel}}</dd><dt>收藏 / 播放</dt><dd>{{t.favorite?'已收藏':'未收藏'}} · {{t.plays}} 次</dd><dt>歌单</dt><dd>{{t.playlists.map(p=>p.name).join('、')||'—'}}</dd><dt>歌词偏移</dt><dd>{{t.offset_ms==null?'—':t.offset_ms+' ms'}}</dd><template v-for="(label,key) in metadataLabels" :key="key"><template v-if="t.track_meta?.meta?.[key]"><dt>{{label}}</dt><dd>{{formatTrackValue(t.track_meta.meta[key])||'—'}}</dd></template></template></dl>
+        <UiReconciliationCompare source-label="失效曲目" target-label="保留曲目" :target-selected="!!target">
+          <template #source>
+            <UiReconciliationEntity :title="source.title" :subtitle="source.artist" :detail="source.album" :rows="trackCompareRows(source)"><template #cover><Cover class="ui-reconciliation-cover" :cover="source.cover"/></template></UiReconciliationEntity>
+          </template>
+          <template #target>
+            <template v-if="target">
+              <UiReconciliationEntity :title="target.title" :subtitle="target.artist" :detail="target.album" :rows="trackCompareRows(target)"><template #cover><Cover class="ui-reconciliation-cover" :cover="target.cover"/></template></UiReconciliationEntity>
             </template>
             <div v-else class="merge-placeholder"><Music2 class="ic"/>选择下方的可用曲目</div>
-          </div>
-        </div>
-        <div v-if="rows.length" class="merge-list"><button v-for="t in rows" :key="t.id" class="merge-row" :class="{selected:target?.id===t.id}" :aria-pressed="target?.id===t.id" :disabled="busy||loading" @click="select(t.id)"><Cover class="merge-art" :cover="t.cover"/><span class="merge-row-text"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.album}} · {{t.source}} · {{quality(t)}} · {{t.disc||1}}-{{t.track||0}}</small><small :title="t.rel">{{t.rel}}</small></span><Check v-if="target?.id===t.id" class="ic merge-check"/><ArrowRight v-else class="ic merge-arrow"/></button></div>
+          </template>
+        </UiReconciliationCompare>
+        <UiReconciliationOptionList v-if="rows.length" label="可用曲目候选">
+          <UiReconciliationOption v-for="t in rows" :key="t.id" :selected="target?.id===t.id" :disabled="busy||loading" @select="select(t.id)">
+            <template #cover><Cover class="merge-art" :cover="t.cover"/></template>
+            <span class="merge-row-text"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.album}} · {{t.source}} · {{quality(t)}} · {{t.disc||1}}-{{t.track||0}}</small><small class="ui-reconciliation-path merge-row-path" :title="t.path">{{t.path||'—'}}</small></span>
+          </UiReconciliationOption>
+        </UiReconciliationOptionList>
         <p v-else-if="!loading&&!error" class="empty-state">没有自动匹配候选</p>
-        <details class="merge-manual-search" :open="manualSearchOpen" @toggle="manualSearchOpen=$event.target.open">
+        <details class="merge-manual-search ui-reconciliation-manual-search" :open="manualSearchOpen" @toggle="manualSearchOpen=$event.target.open">
           <summary>手动搜索其他可用曲目</summary>
           <form class="merge-search" @submit.prevent="find()"><input v-model="search" class="field" placeholder="搜索其他可用曲目" aria-label="搜索其他可用曲目" :disabled="busy"><button class="btn" :disabled="loading||busy"><Search class="ic"/>搜索</button><button v-if="searching" type="button" class="btn" :disabled="busy||loading" @click="openSource(source.id)">同名版本</button></form>
           <UiPagination v-if="searching&&candidateTotal>limit" class="merge-pages" :page="candidatePage+1" :pages="Math.ceil(candidateTotal/limit)" :disabled="loading||busy" @change="find($event-1)"/>
@@ -154,18 +182,43 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
   </UiDialog>
 </template>
 <style scoped>
-/* More specific than the shared dialog rules, independent of CSS load order. */
+/* Dialog sizing remains specific to the maintenance and merge workflows. */
 :global(.ui-dialog.track-merge-dialog){width:min(1080px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:hidden}
 :global(.ui-dialog.merge-cache-dialog){width:min(720px,calc(100vw - 32px))}
 :global(.ui-dialog.merge-album-dialog){width:min(900px,calc(100vw - 32px))}
 :global(.ui-dialog.merge-index-dialog){height:min(880px,calc(100dvh - 48px))}
-:global(.ui-dialog.track-merge-dialog .ui-dialog-inner){display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-height:0;gap:14px}
+:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-inner){display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-height:0;gap:14px}
 :global(.ui-dialog.merge-index-dialog .ui-dialog-inner){height:100%;max-height:100%}
-:global(.ui-dialog.track-merge-dialog .ui-dialog-head),:global(.ui-dialog.track-merge-dialog .ui-dialog-footer){flex:none}
-:global(.ui-dialog.track-merge-dialog .ui-dialog-content){display:flex;flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
-.merge-body{display:flex;flex-direction:column;gap:12px;min-width:0;width:100%;min-height:0}.merge-body .merge-search{display:flex;gap:8px;align-items:center;flex:none}.merge-search .field{flex:1;min-width:0}.merge-search .btn{flex:none}.merge-list{display:flex;flex-direction:column;gap:2px;flex:none;min-height:0;max-height:min(320px,36dvh);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;border:1px solid var(--line);border-radius:9px;padding:4px}
-:global(.merge-index-dialog .merge-list){flex:1 1 auto;max-height:none}
-.merge-row{display:flex;gap:10px;align-items:center;text-align:left;padding:7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);width:100%;min-width:0;cursor:pointer;flex:none}.merge-row:hover,.merge-row.selected{background:var(--surface2);border-color:var(--line2)}.merge-row.selected{border-color:var(--accent)}.merge-art{width:42px;height:42px;flex:none;border-radius:5px}.merge-row-text{flex:1;min-width:0;display:grid;gap:3px}.merge-row-text strong,.merge-row-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.merge-row-text strong{font-size:13px}.merge-row-text small{font-size:11px;color:var(--muted)}.merge-arrow,.merge-check{flex:none;color:var(--muted);width:15px}.merge-check{color:var(--accent)}.merge-pages{display:flex;align-items:center;justify-content:flex-end;gap:12px;color:var(--muted);font-size:12px;flex:none}.merge-total{margin-right:auto}.merge-back{align-self:flex-start}.merge-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex:none}.merge-card{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;display:grid;align-content:start;gap:10px}.merge-card.merge-target{border-color:var(--accent)}.merge-card-label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}.merge-target .merge-card-label{color:var(--accent)}.merge-card-label .ic{width:16px;height:16px}.merge-identity{display:flex;gap:10px;align-items:center;min-width:0}.merge-cover{width:58px;height:58px;flex:none;border-radius:6px}.merge-identity>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.merge-identity strong{font-size:14px}.merge-identity small{color:var(--muted);font-size:12px}.merge-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;font-size:12px;margin:0}.merge-card dt{color:var(--muted)}.merge-card dd{margin:0;overflow-wrap:anywhere}.merge-card .merge-path-label,.merge-card .merge-path{grid-column:1/-1}.merge-path{font-size:11px;color:var(--muted);line-height:1.45}.merge-placeholder{display:grid;place-content:center;justify-items:center;gap:8px;color:var(--muted);font-size:12px;min-height:100px;height:100%}.merge-placeholder .ic{width:25px;height:25px}.merge-offset{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12px}.merge-offset label{display:flex;gap:5px;align-items:center}.merge-body p{margin:0}.merge-manual-search{flex:none;font-size:12px}.merge-manual-search summary{cursor:pointer;color:var(--muted)}.merge-manual-search .merge-search{margin-top:8px}@media(max-width:640px){.merge-compare{grid-template-columns:1fr}.merge-card{padding:10px}.merge-body .merge-search{flex-wrap:wrap}.merge-row .pill{font-size:10px}.merge-pages{gap:6px;flex-wrap:wrap}.merge-row{gap:7px;padding:6px}.merge-art{width:36px;height:36px}}
-.maintenance-tabs{flex:none;border-bottom:1px solid var(--line)}.merge-album-plan{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:10px;overflow-wrap:anywhere}.merge-album-values{display:grid;gap:4px;padding:6px 0}
-.merge-identifier-conflicts{display:grid;gap:8px;font-size:12px}.merge-identifier-conflict{display:grid;gap:6px;border:1px solid var(--line);border-radius:8px;padding:8px}.merge-identifier-conflict label{display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
+:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-head),:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-footer){flex:none}
+:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-content){display:flex;flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.merge-body{min-height:0}
+.merge-body .merge-search{display:flex;gap:8px;align-items:center;flex:none}
+.merge-search .field{flex:1;min-width:0}
+.merge-search .btn{flex:none}
+.merge-row-text{display:grid;gap:3px;min-width:0}
+.merge-row-text strong,.merge-row-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.merge-row-text strong{font-size:13px}
+.merge-row-text small{font-size:11px;color:var(--muted)}
+.merge-art{width:42px;height:42px;flex:none;border-radius:5px}
+.merge-pages{display:flex;align-items:center;justify-content:flex-end;gap:12px;color:var(--muted);font-size:12px;flex:none}
+.merge-total{margin-right:auto}
+.merge-back{align-self:flex-start}
+.merge-row-path{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;line-height:1.4}
+.merge-placeholder{display:grid;place-content:center;justify-items:center;gap:8px;color:var(--muted);font-size:12px;min-height:100px}
+.merge-placeholder .ic{width:25px;height:25px}
+.merge-offset{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12px}
+.merge-offset label{display:flex;gap:5px;align-items:center}
+.merge-body p{margin:0}
+.merge-manual-search .merge-search{margin-top:8px}
+.maintenance-tabs{flex:none;border-bottom:1px solid var(--line)}
+.merge-album-plan{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:10px;overflow-wrap:anywhere}
+.merge-album-values{display:grid;gap:4px;padding:6px 0}
+.merge-identifier-conflicts{display:grid;gap:8px;font-size:12px}
+.merge-identifier-conflict{display:grid;gap:6px;border:1px solid var(--line);border-radius:8px;padding:8px}
+.merge-identifier-conflict label{display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
+@media(max-width:640px){
+ .merge-body .merge-search{flex-wrap:wrap}
+ .merge-pages{gap:6px;flex-wrap:wrap}
+ .merge-art{width:36px;height:36px}
+}
 </style>
