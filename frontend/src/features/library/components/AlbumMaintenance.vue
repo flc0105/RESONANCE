@@ -301,11 +301,29 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
     <p v-if="loading&&!selected" class="muted small" role="status">正在加载…</p><p v-if="error&&!selected" class="error-text small" role="alert">{{error}}</p>
     <UiDialog v-if="selected" :model-value="true" title="专辑迁移" dialog-class="album-transfer-dialog" :busy="busy" @update:model-value="close">
       <div class="album-transfer">
-        <div class="album-transfer-source">
-          <div><strong>{{selected.album||'未知专辑'}}</strong><small>{{selected.artist||selected.id}}<span v-if="selected.source"> · {{selected.source}}</span></small></div>
-          <p class="muted small">{{selected.unavailable_tracks}} 首失效曲目 · {{selected.available_tracks}} 首仍可用 · {{selected.personal_tracks}} 首曲目有个人数据 · {{selected.metadata_count}} 项专辑资料 · {{selected.identifier_count}} 个商品关联<span v-if="selected.favorite"> · 已收藏</span><span v-if="selected.hidden"> · 含未启用字段</span></p>
-          <div v-if="!plan" class="album-location-list"><small v-for="location in selected.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small><small v-if="!selected.locations?.length">未找到所属音乐库目录</small></div>
-        </div>
+        <section class="album-transfer-overview">
+          <div class="album-transfer-heading">
+            <strong>{{selected.album||'未知专辑'}}</strong>
+            <small>{{selected.artist||selected.id}}<span v-if="selected.source"> · {{selected.source}}</span></small>
+          </div>
+          <div v-if="!plan" class="album-transfer-stats">
+            <span class="album-stat"><strong>{{selected.unavailable_tracks}}</strong><small>失效曲目</small></span>
+            <span class="album-stat"><strong>{{selected.available_tracks}}</strong><small>仍可用</small></span>
+            <span class="album-stat"><strong>{{selected.personal_tracks}}</strong><small>有个人数据</small></span>
+            <span class="album-stat"><strong>{{selected.metadata_count}}</strong><small>项专辑资料</small></span>
+            <span class="album-stat"><strong>{{selected.identifier_count}}</strong><small>个商品关联</small></span>
+            <span v-if="selected.favorite" class="album-stat"><strong>已收藏</strong></span>
+            <span v-if="selected.hidden" class="album-stat"><strong>有</strong><small>未启用字段</small></span>
+          </div>
+          <div v-if="!plan" class="album-location-list">
+            <div v-for="location in selected.locations||[]" :key="location.library_id+':'+location.path" class="album-location-item">
+              <span class="album-location-library">音乐库：{{location.library_name}}</span>
+              <div class="album-location-path-row"><span class="album-location-path-label">路径</span><span class="album-location-path" :title="location.path">{{location.path}}</span></div>
+              <details class="album-location-full"><summary>完整路径</summary><code>{{location.path}}</code></details>
+            </div>
+            <small v-if="!selected.locations?.length" class="muted">未找到所属音乐库目录</small>
+          </div>
+        </section>
         <section class="album-target-section">
           <div class="album-target-heading"><strong>目标专辑</strong><span v-if="targetId" class="pill">{{targetId===autoTargetId?'自动匹配':'已选择'}}</span></div>
           <p v-if="loading&&!plan" class="muted small" role="status">正在匹配现有专辑…</p>
@@ -313,7 +331,17 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
             <button v-for="t in targetCandidates" :key="t.id" type="button" class="album-target-candidate" :class="{selected:targetId===t.id}" :aria-pressed="targetId===t.id" :disabled="busy||loading" @click="chooseTarget(t)">
               <Cover v-if="t.cover" :cover="t.cover" class="album-cover"/>
               <span v-else class="album-cover album-placeholder">♪</span>
-              <span><strong>{{t.album}}</strong><small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}} · {{t.tracks}} 首</small><small>{{t.id===selected.id?'当前专辑内的可用曲目':t.album_identity_match?'专辑名与艺术家一致':t.albumartist_match?'专辑艺术家一致':'按曲目名称、艺人及曲序匹配'}} · 自动匹配 {{t.matched_tracks}} / {{selected.unavailable_tracks}} 首曲目</small><div v-if="!plan" class="album-location-list"><small v-for="location in t.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small></div></span>
+              <span class="album-target-candidate-copy">
+                <strong>{{t.album}}</strong>
+                <small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}} · {{t.tracks}} 首</small>
+                <small>{{t.id===selected.id?'当前专辑内的可用曲目':t.album_identity_match?'专辑名与艺术家一致':t.albumartist_match?'专辑艺术家一致':'按曲目名称、艺人及曲序匹配'}} · 自动匹配 {{t.matched_tracks}} / {{selected.unavailable_tracks}} 首曲目</small>
+                <div v-if="!plan" class="album-location-list album-location-compact">
+                  <div v-for="location in t.locations||[]" :key="location.library_id+':'+location.path" class="album-location-item">
+                    <span class="album-location-library">音乐库：{{location.library_name}}</span>
+                    <div class="album-location-path-row"><span class="album-location-path-label">路径</span><span class="album-location-path" :title="location.path">{{location.path}}</span></div>
+                  </div>
+                </div>
+              </span>
               <Check v-if="targetId===t.id" class="ic"/>
               <ArrowRight v-else class="ic"/>
             </button>
@@ -328,7 +356,16 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
                 <button v-for="t in manualCandidates" :key="t.id" type="button" class="album-target-candidate" :disabled="busy||loading" @click="chooseTarget(t)">
                   <Cover v-if="t.cover" :cover="t.cover" class="album-cover"/>
                   <span v-else class="album-cover album-placeholder">♪</span>
-                  <span><strong>{{t.album}}</strong><small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}}</small><small v-for="location in t.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small></span>
+                  <span class="album-target-candidate-copy">
+                    <strong>{{t.album}}</strong>
+                    <small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}}</small>
+                    <div class="album-location-list album-location-compact">
+                      <div v-for="location in t.locations||[]" :key="location.library_id+':'+location.path" class="album-location-item">
+                        <span class="album-location-library">音乐库：{{location.library_name}}</span>
+                        <div class="album-location-path-row"><span class="album-location-path-label">路径</span><span class="album-location-path" :title="location.path">{{location.path}}</span></div>
+                          </div>
+                    </div>
+                  </span>
                   <ArrowRight class="ic"/>
                 </button>
               </div>
@@ -338,8 +375,45 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
         <template v-if="plan">
           <p v-if="plan.album_has_data&&plan.remaining>0" class="warning-text small">源专辑仍有 {{plan.remaining}} 首曲目保留，专辑资料不会迁移，仍留在原专辑。</p>
           <div class="album-compare">
-            <div class="album-side"><span class="muted small">源专辑</span><strong>{{plan.source.album||'未知专辑'}}</strong><small>{{plan.source.artist||plan.source.id}} · {{plan.source.source||'Unknown'}}</small><small>{{plan.source.personal_tracks}} 首曲目有个人数据 · {{Object.keys(plan.source.meta||{}).length}} 项资料 · {{Object.keys(plan.source.identifiers||{}).length}} 个商品关联{{plan.source.favorite?' · 已收藏':' · 未收藏'}}<span v-if="plan.source.hidden"> · 含未启用字段</span></small><div class="album-location-list"><small v-for="location in plan.source.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small><small v-if="!plan.source.locations?.length">未找到所属音乐库目录</small></div></div>
-            <div class="album-side"><span class="muted small">目标专辑</span><strong>{{plan.target.album||'未知专辑'}}</strong><small>{{plan.target.artist||'未知艺术家'}} · {{plan.target.source||'Unknown'}}</small><small>{{plan.target.personal_tracks}} 首曲目有个人数据 · {{Object.keys(plan.target.meta||{}).length}} 项资料 · {{Object.keys(plan.target.identifiers||{}).length}} 个商品关联{{plan.target.favorite?' · 已收藏':' · 未收藏'}}<span v-if="plan.target.hidden"> · 含未启用字段</span></small><div class="album-location-list"><small v-for="location in plan.target.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small><small v-if="!plan.target.locations?.length">未找到所属音乐库目录</small></div></div>
+              <section class="album-side">
+                <div class="album-side-heading"><span class="muted small">源专辑</span><strong>{{plan.source.album||'未知专辑'}}</strong><small>{{plan.source.artist||plan.source.id}} · {{plan.source.source||'Unknown'}}</small></div>
+                <div class="album-side-stats">
+                  <span class="album-stat"><strong>{{plan.source.unavailable_tracks}}</strong><small>失效曲目</small></span>
+                  <span class="album-stat"><strong>{{plan.source.available_tracks}}</strong><small>仍可用</small></span>
+                  <span class="album-stat"><strong>{{plan.source.personal_tracks}}</strong><small>有个人数据</small></span>
+                  <span class="album-stat"><strong>{{Object.keys(plan.source.meta||{}).length}}</strong><small>项资料</small></span>
+                  <span class="album-stat"><strong>{{Object.keys(plan.source.identifiers||{}).length}}</strong><small>个商品关联</small></span>
+                  <span class="album-stat album-stat-status"><strong>{{plan.source.favorite?'已收藏':'未收藏'}}</strong></span>
+                  <span v-if="plan.source.hidden" class="album-stat"><strong>有</strong><small>未启用字段</small></span>
+                </div>
+                <div class="album-location-list">
+                  <div v-for="location in plan.source.locations||[]" :key="location.library_id+':'+location.path" class="album-location-item">
+                    <span class="album-location-library">音乐库：{{location.library_name}}</span>
+                    <div class="album-location-path-row"><span class="album-location-path-label">路径</span><span class="album-location-path" :title="location.path">{{location.path}}</span></div>
+                    <details class="album-location-full"><summary>完整路径</summary><code>{{location.path}}</code></details>
+                  </div>
+                  <small v-if="!plan.source.locations?.length" class="muted">未找到所属音乐库目录</small>
+                </div>
+              </section>
+              <section class="album-side">
+                <div class="album-side-heading"><span class="muted small">目标专辑</span><strong>{{plan.target.album||'未知专辑'}}</strong><small>{{plan.target.artist||'未知艺术家'}} · {{plan.target.source||'Unknown'}}</small></div>
+                <div class="album-side-stats">
+                  <span class="album-stat"><strong>{{plan.target.tracks}}</strong><small>可用曲目</small></span>
+                  <span class="album-stat"><strong>{{plan.target.personal_tracks}}</strong><small>有个人数据</small></span>
+                  <span class="album-stat"><strong>{{Object.keys(plan.target.meta||{}).length}}</strong><small>项资料</small></span>
+                  <span class="album-stat"><strong>{{Object.keys(plan.target.identifiers||{}).length}}</strong><small>个商品关联</small></span>
+                  <span class="album-stat album-stat-status"><strong>{{plan.target.favorite?'已收藏':'未收藏'}}</strong></span>
+                  <span v-if="plan.target.hidden" class="album-stat"><strong>有</strong><small>未启用字段</small></span>
+                </div>
+                <div class="album-location-list">
+                  <div v-for="location in plan.target.locations||[]" :key="location.library_id+':'+location.path" class="album-location-item">
+                    <span class="album-location-library">音乐库：{{location.library_name}}</span>
+                    <div class="album-location-path-row"><span class="album-location-path-label">路径</span><span class="album-location-path" :title="location.path">{{location.path}}</span></div>
+                    <details class="album-location-full"><summary>完整路径</summary><code>{{location.path}}</code></details>
+                  </div>
+                  <small v-if="!plan.target.locations?.length" class="muted">未找到所属音乐库目录</small>
+                </div>
+              </section>
           </div>
           <p class="muted small">自动匹配 {{plan.matched}} 首 · 未匹配 {{plan.unmatched.length}} 首 · 阻止迁移 {{plan.blocked}} 首。未匹配曲目会留在源专辑。</p>
           <div class="album-track-matches">
@@ -390,19 +464,80 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
 .album-cover{width:48px;height:48px;flex:none;border-radius:5px}.album-placeholder{display:grid;place-items:center;background:var(--surface2);color:var(--muted);font-size:20px}
 .album-label{display:grid;gap:3px;flex:1;min-width:0}.album-label strong,.album-label small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.album-label strong{font-size:13px}.album-label small{font-size:11px;color:var(--muted)}
 .album-pages{justify-content:flex-end}
-.album-transfer{display:grid;gap:12px;min-width:0}.album-transfer-source{display:grid;gap:5px}.album-transfer-source>div{display:grid;gap:3px}.album-transfer-source small{color:var(--muted);font-size:12px}.album-transfer p{margin:0}
-.album-target-section{display:grid;gap:8px}.album-target-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.album-target-candidates{display:grid;gap:3px;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
-.album-target-candidate{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);text-align:left;cursor:pointer}.album-target-candidate:hover,.album-target-candidate.selected{background:var(--surface2);border-color:var(--line2)}.album-target-candidate>span{display:grid;gap:3px;flex:1;min-width:0}.album-target-candidate strong{font-size:12px}.album-target-candidate small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
-.album-manual-search{font-size:12px}.album-manual-search summary{cursor:pointer;color:var(--muted)}.album-manual-search-body{display:grid;gap:8px;padding-top:8px}
-.album-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.album-side{display:grid;gap:4px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}.album-side strong{font-size:13px}.album-side small{font-size:11px;color:var(--muted)}
-.album-track-matches{display:grid;gap:6px;max-height:360px;overflow:auto}.album-track-match{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,1fr);gap:6px 10px;padding:8px;border:1px solid var(--line);border-radius:7px}
-.album-track-source{display:grid;gap:3px;min-width:0}.album-track-source strong{font-size:12px;overflow-wrap:anywhere}.album-track-source small{font-size:11px;color:var(--muted)}.album-track-target{min-width:0;width:100%;font-size:12px}
-.album-track-choices{grid-column:1/-1;display:grid;gap:6px;font-size:11px}.album-track-choices label{display:flex;align-items:center;gap:8px}.album-track-choices label span{color:var(--muted)}
-.album-conflict-group{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12px}.album-identifier-conflict{display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:7px}
-.album-details{font-size:12px}.album-detail-side{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.album-detail-side:last-child{border-bottom:0}
-@media(max-width:640px){.album-row{gap:6px;padding:6px}.album-cover{width:38px;height:38px}.album-compare{grid-template-columns:1fr}.album-track-match{grid-template-columns:1fr}}
-
-
+/* Album transfer dialog: clear hierarchy, compact metadata and a stable action footer. */
+.album-transfer{display:grid;align-self:flex-start;flex:0 0 auto;width:100%;gap:12px;min-width:0}
+.album-transfer p{margin:0}
+.album-transfer-overview{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;min-width:0}
+.album-transfer-heading{display:grid;gap:3px;min-width:0}
+.album-transfer-heading strong{font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.album-transfer-heading small{font-size:12px;color:var(--muted)}
+.album-transfer-stats,.album-side-stats{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.album-stat{display:inline-flex;align-items:baseline;gap:5px;min-height:27px;padding:4px 7px;border-radius:6px;background:var(--surface2);white-space:nowrap}
+.album-stat strong{font-size:12px;font-variant-numeric:tabular-nums}
+.album-stat small{font-size:10px;color:var(--muted)}
+.album-location-list{display:grid;gap:5px;min-width:0}
+.album-location-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface2)}
+.album-location-library{grid-column:1/-1;min-width:0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.album-location-path-row{display:flex;align-items:baseline;gap:5px;min-width:0}
+.album-location-path-label{flex:none;font-size:10px;color:var(--muted)}
+.album-location-path{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;direction:ltr;text-align:left}
+.album-location-full{align-self:center;font-size:10px;white-space:nowrap}
+.album-location-full summary{cursor:pointer;color:var(--muted)}
+.album-location-full[open]{grid-column:1/-1}
+.album-location-full code{display:block;margin-top:4px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;font-size:10px;color:var(--muted)}
+.album-target-section{display:grid;gap:8px;min-width:0}
+.album-target-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.album-target-candidates{display:grid;gap:4px;max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
+.album-target-candidate{display:flex;align-items:center;gap:9px;min-width:0;padding:8px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);text-align:left;cursor:pointer}
+.album-target-candidate:hover,.album-target-candidate.selected{background:var(--surface2);border-color:var(--line2)}
+.album-target-candidate>.album-cover{width:44px;height:44px;flex:0 0 44px}
+.album-target-candidate-copy{display:grid;gap:3px;flex:1;min-width:0}
+.album-target-candidate-copy>strong{font-size:13px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.album-target-candidate-copy>small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.album-location-compact{margin-top:2px}
+.album-location-compact .album-location-item{padding:4px 6px}
+.album-manual-search{font-size:12px}
+.album-manual-search summary{cursor:pointer;color:var(--muted)}
+.album-manual-search-body{display:grid;gap:8px;padding-top:8px}
+.album-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.album-side{display:grid;align-content:start;gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px}
+.album-side-heading{display:grid;gap:3px;min-width:0}
+.album-side-heading>strong{font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.album-side-heading>small{font-size:11px;color:var(--muted)}
+.album-side-stats{gap:4px}
+.album-side-stats .album-stat{min-height:24px;padding:3px 6px}
+.album-side-stats .album-stat strong{font-size:11px}
+.album-side-stats .album-stat small{font-size:10px}.album-side-stats .album-stat-status strong{font-size:10px}
+.album-match-summary{margin:0;line-height:1.4;align-self:start}
+.album-track-matches{display:grid;gap:6px;max-height:min(34vh,360px);overflow:auto;overscroll-behavior:contain}
+.album-track-match{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px 10px;padding:9px 10px;border:1px solid var(--line);border-radius:7px;min-width:0}
+.album-track-source{display:grid;gap:3px;min-width:0}
+.album-track-source strong{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.album-track-source small{font-size:11px;color:var(--muted)}
+.album-track-target{min-width:0;width:100%;font-size:12px}
+.album-track-choices{grid-column:1/-1;display:grid;gap:6px;font-size:11px}
+.album-track-choices label{display:flex;align-items:center;gap:8px}
+.album-track-choices label span{color:var(--muted)}
+.album-conflict-group{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12px}
+.album-identifier-conflict{display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:7px}
+.album-details{font-size:12px}
+.album-detail-side{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.album-detail-side:last-child{border-bottom:0}
+:global(.ui-dialog.album-transfer-dialog){width:min(1000px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:hidden}
+:global(.ui-dialog.album-transfer-dialog .ui-dialog-inner){display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-height:0;gap:12px;padding:18px 20px}
+:global(.ui-dialog.album-transfer-dialog .ui-dialog-head),:global(.ui-dialog.album-transfer-dialog .ui-dialog-footer){flex:none}
+:global(.ui-dialog.album-transfer-dialog .ui-dialog-content){display:flex;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+@media(max-width:680px){
+ .album-compare{grid-template-columns:1fr}
+ .album-track-match{grid-template-columns:minmax(0,1fr)}
+ .album-track-choices{grid-column:1}
+}
+@media(max-width:460px){
+ .album-side{padding:8px}
+ .album-transfer-overview{padding:8px}
+ .album-stat{padding:3px 5px}
+ :global(.ui-dialog.album-transfer-dialog .ui-dialog-inner){padding:14px;gap:10px}
+}
 /* Album tree: keep each album row at its natural content height.
    The list is the only vertical scroll container; groups must never shrink. */
 .album-tree{
