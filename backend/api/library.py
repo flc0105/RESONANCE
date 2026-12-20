@@ -24,6 +24,23 @@ def create_blueprint(discovery_service, scanner_service, maintenance):
     def maintenance_people():
         return jsonify(maintenance.people(request.args.get('q',''),request.args.get('filter','all'),**paging(100)))
 
+    @bp.get('/api/library/maintenance/albums')
+    def maintenance_albums():
+        return jsonify(maintenance.albums(request.args.get('q',''),**paging(100)))
+
+    @bp.get('/api/library/maintenance/albums/<old_id>/targets')
+    def album_transfer_targets(old_id):
+        return jsonify(maintenance.album_target_candidates(old_id))
+
+    @bp.post('/api/library/maintenance/albums/preview')
+    def album_transfer_preview():
+        v=body(); return jsonify(maintenance.album_transfer_preview(v.get('old_id'),v.get('target_id'),v.get('mappings')))
+
+    @bp.post('/api/library/maintenance/albums/transfer')
+    def album_transfer():
+        v=body(); return jsonify(maintenance.transfer_album_data(v.get('old_id'),v.get('target_id'),
+            v.get('signature'),v.get('metadata_choice'),v.get('identifier_choices'),v.get('mappings'),v.get('choices')))
+
     @bp.post('/api/library/maintenance/people/preview')
     def people_preview(): return jsonify(maintenance.people_preview(body().get('ids')))
 

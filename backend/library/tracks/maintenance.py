@@ -200,12 +200,281 @@ class TrackMaintenance:
             album['source_id']=a;album['target_id']=b
             album['remaining']=repo.remaining_album_members(c, a, old['id'])
             album['can_remove']=not metadata.protect_album(c,a)
-            album['has_data']=bool(album['source']['meta'] or album['source']['favorite'] is not None or not album['can_remove'])
-            album['can_merge']=bool(a and b and not album['remaining'])
+            album['has_data']=bool(album['source']['meta'] or album['source']['identifiers']
+                                   or album['source']['favorite'] is not None or not album['can_remove'])
+            album['can_merge']=bool(a and b and not album['remaining'] and not album['has_hidden_conflict'])
             result['album_plan']=album
         result['signature']=ident(old,new,result,references.track_data_snapshot(c,[old['id'],new['id']]),
-                                  metadata.album_snapshot(c, [a,b]))
+                                  metadata.album_transfer_snapshot(c, [a,b]))
         return result
+
+    @staticmethod
+    def _album_position_conflict(source, target):
+        return any(source.get(key) and target.get(key) and source[key] != target[key]
+                   for key in ('disc', 'track'))
+
+    @classmethod
+    def _auto_album_target(cls, source, candidates):
+        title, artist = norm(source['title'] or ''), norm(source['artist'] or '')
+        if not title or not artist:
+            return None
+        matches = [row for row in candidates
+                   if norm(row['title'] or '') == title and norm(row['artist'] or '') == artist]
+        positioned = [row for row in matches
+                      if row['disc'] == source['disc'] and row['track'] == source['track']]
+        if len(positioned) == 1:
+            return positioned[0]
+        if len(matches) == 1 and not cls._album_position_conflict(source, matches[0]):
+            return matches[0]
+        return None
+
+    @staticmethod
+    def _album_track_display(row):
+        return {key: row[key] for key in ('id', 'title', 'artist', 'disc', 'track', 'duration')}
+
+    def _album_merge_plan(self, c, source_album, target_album, mappings=None):
+        if not isinstance(source_album, str) or not source_album or not isinstance(target_album, str) or not target_album:
+            raise ValueError('无效专辑')
+        source_rows = repo.unavailable_album_rows(c, source_album)
+        if not source_rows:
+            raise ValueError('源专辑没有失效曲目')
+        target_rows = repo.available_album_rows(c, target_album)
+        if not target_rows:
+            raise ValueError('目标专辑没有可用曲目')
+        total_source = repo.album_member_count(c, source_album)
+        available_source = repo.album_available_member_count(c, source_album)
+        source_info = dict(source_rows[0])
+        target_info = dict(target_rows[0])
+        source_snapshot = album_meta.snapshot(c, source_album)
+        target_snapshot = album_meta.snapshot(c, target_album)
+        source_album_info = dict(id=source_album, album=source_info['album'], artist=source_info['albumartist'],
+            source=source_info['source'], total_tracks=total_source, unavailable_tracks=len(source_rows),
+            available_tracks=available_source, cover=source_info['cover'],
+            meta=source_snapshot['meta'], sources=source_snapshot['sources'],
+            identifiers=source_snapshot['identifiers'], favorite=source_snapshot['favorite'])
+        target_album_info = dict(id=target_album, album=target_info['album'], artist=target_info['albumartist'],
+            source=target_info['source'], tracks=len(target_rows), cover=target_info['cover'],
+            meta=target_snapshot['meta'], sources=target_snapshot['sources'],
+            identifiers=target_snapshot['identifiers'], favorite=target_snapshot['favorite'])
+
+        overrides = {}
+        if mappings is not None:
+            if not isinstance(mappings, list) or len(mappings) > len(source_rows):
+                raise ValueError('无效曲目匹配')
+            for item in mappings:
+                if (not isinstance(item, dict) or set(item) != {'source_id', 'target_id'}
+                        or not isinstance(item['source_id'], str) or not item['source_id']
+                        or item['source_id'] in overrides
+                        or item['target_id'] is not None and not isinstance(item['target_id'], str)):
+                    raise ValueError('无效曲目匹配')
+                overrides[item['source_id']] = item['target_id'] or None
+        source_by_id = {row['id']: row for row in source_rows}
+        target_by_id = {row['id']: row for row in target_rows}
+        if set(overrides)-source_by_id.keys():
+            raise ValueError('源曲目已变化，请重新预览')
+        used = set()
+        for target_id in overrides.values():
+            if target_id is None:
+                continue
+            if target_id not in target_by_id or target_id in used:
+                raise ValueError('目标曲目无效或重复')
+            used.add(target_id)
+
+        pairs, source_tracks, unmatched = [], [], []
+        available_targets = [dict(row) for row in target_rows]
+        for source_row in source_rows:
+            source = dict(source_row)
+            if source['id'] in overrides:
+                target_id = overrides[source['id']]
+                target = target_by_id.get(target_id) if target_id else None
+                auto = False
+            else:
+                candidates = [row for row in available_targets if row['id'] not in used]
+                target = self._auto_album_target(source, candidates)
+                target_id = target['id'] if target else None
+                auto = target is not None
+            if target is not None:
+                if target_id in used and source['id'] not in overrides:
+                    target = None
+                    target_id = None
+                else:
+                    used.add(target_id)
+            source_item = self._album_track_display(source)
+            source_item.update(target_id=target_id, auto_matched=auto)
+            if target is None:
+                source_item.update(metadata_conflicts=[], offset_conflict=False, hidden_conflict=False, blocked_reason=None)
+                source_tracks.append(source_item)
+                unmatched.append(source_item)
+                continue
+            old = self._merge_summary(c, source['id'])
+            new = self._merge_summary(c, target['id'])
+            blocked_reason = None
+            try:
+                self._merge_files(c, old, new)
+            except (KeyError, OSError, ValueError, RuntimeError) as error:
+                blocked_reason = str(error)
+            conflicts = track_meta.metadata_conflicts(old['saved_track_meta'], new['saved_track_meta'])
+            hidden_conflict = False
+            try:
+                track_meta.transfer_values(old['saved_track_meta'], new['saved_track_meta'], 'source')
+            except ValueError as error:
+                hidden_conflict = '未启用' in str(error)
+            pair = {
+                'source': self._album_track_display(old),
+                'target': self._album_track_display(new),
+                'metadata_conflicts': conflicts,
+                'offset_conflict': old['offset_ms'] is not None and new['offset_ms'] is not None and old['offset_ms'] != new['offset_ms'],
+                'source_offset': old['offset_ms'], 'target_offset': new['offset_ms'],
+                'hidden_conflict': hidden_conflict, 'blocked_reason': blocked_reason,
+                'auto_matched': auto,
+            }
+            pairs.append(pair)
+            source_item.update(metadata_conflicts=conflicts, offset_conflict=pair['offset_conflict'],
+                hidden_conflict=hidden_conflict, blocked_reason=blocked_reason)
+            source_tracks.append(source_item)
+
+        transferable = [pair for pair in pairs if not pair['blocked_reason'] and not pair['hidden_conflict']]
+        remaining = 0 if source_album == target_album else total_source-len(transferable)
+        album_plan = None
+        album_has_data = bool(source_snapshot['meta'] or source_snapshot['identifiers'] or
+                              source_snapshot['favorite'] is not None or metadata.protect_album(c, source_album))
+        if source_album != target_album and remaining == 0:
+            album_plan = album_meta.merge_plan(c, source_album, target_album)
+            album_plan['has_data'] = album_has_data
+        track_ids = [pair[side]['id'] for pair in pairs for side in ('source', 'target')]
+        signature = ident(source_album, target_album, mappings or [],
+            [(pair['source']['id'], pair['target']['id'], pair['metadata_conflicts'],
+              pair['source_offset'], pair['target_offset'], pair['blocked_reason'], pair['hidden_conflict']) for pair in pairs],
+            [(row['id'], row['album_id'], row['available'], row['size'], row['mtime']) for row in source_rows],
+            [(row['id'], row['album_id'], row['available'], row['size'], row['mtime']) for row in target_rows],
+            references.track_data_snapshot(c, track_ids), metadata.album_transfer_snapshot(c, [source_album, target_album]),
+            total_source)
+        return dict(kind='tracks', source=source_album_info, target=target_album_info,
+            source_tracks=source_tracks, target_tracks=[self._album_track_display(dict(row)) for row in target_rows],
+            pairs=pairs, unmatched=unmatched, remaining=remaining, matched=len(transferable),
+            blocked=sum(bool(pair['blocked_reason'] or pair['hidden_conflict']) for pair in pairs),
+            album_plan=album_plan, album_has_data=album_has_data,
+            album_data_blocked=bool(album_plan and album_plan['has_hidden_conflict']),
+            can_transfer=bool(transferable), signature=signature)
+
+    def album_target_candidates(self, source_album):
+        with self.database.connect() as c:
+            c.execute('BEGIN')
+            source_rows = repo.unavailable_album_rows(c, source_album)
+            if not source_rows:
+                raise ValueError('源专辑没有失效曲目')
+            source = source_rows[0]
+            album_key, artist_key = norm(source['album'] or ''), norm(source['albumartist'] or '')
+            candidate_ids=repo.available_album_ids_for_tracks(c,source_rows)
+            candidate_ids.update(repo.available_album_ids_for_name(c,source['album'],source['albumartist']))
+            groups = [dict(row) for row in repo.available_album_groups(c,candidate_ids)]
+            candidates = []
+            for group in groups:
+                target_rows = repo.available_album_rows(c, group['id'])
+                used = set()
+                matched = positioned = 0
+                for old in source_rows:
+                    available = [row for row in target_rows if row['id'] not in used]
+                    target = self._auto_album_target(old, available)
+                    if target is None:
+                        continue
+                    used.add(target['id'])
+                    matched += 1
+                    if old['disc'] == target['disc'] and old['track'] == target['track']:
+                        positioned += 1
+                artist_match = bool(artist_key and norm(group['albumartist'] or '') == artist_key)
+                identity_match = bool(album_key and norm(group['album'] or '') == album_key
+                                       and (not artist_key or artist_match))
+                candidates.append(dict(group, matched_tracks=matched, positioned_matches=positioned,
+                                        match_ratio=matched / len(source_rows), album_identity_match=identity_match,
+                                        albumartist_match=artist_match))
+            candidates.sort(key=lambda row: (-row['matched_tracks'], -row['positioned_matches'],
+                                             -int(row['album_identity_match']), -int(row['albumartist_match']),
+                                             norm(row['source'] or ''), row['id']))
+            suggested = None
+            def confident(row):
+                return row['album_identity_match'] or (
+                    row['albumartist_match'] and row['matched_tracks'] >= 2 and row['match_ratio'] >= 0.5)
+            if len(candidates) == 1 and confident(candidates[0]):
+                suggested = candidates[0]['id']
+            elif len(candidates) > 1:
+                best = (candidates[0]['matched_tracks'], candidates[0]['positioned_matches'],
+                        int(candidates[0]['album_identity_match']), int(candidates[0]['albumartist_match']))
+                second = (candidates[1]['matched_tracks'], candidates[1]['positioned_matches'],
+                          int(candidates[1]['album_identity_match']), int(candidates[1]['albumartist_match']))
+                if best > second and confident(candidates[0]):
+                    suggested = candidates[0]['id']
+            return {'items': candidates[:12], 'suggested_target_id': suggested}
+
+    def album_merge_preview(self, source_album, target_album, mappings=None):
+        with self.database.connect() as c:
+            c.execute('BEGIN')
+            return self._album_merge_plan(c, source_album, target_album, mappings)
+
+    def merge_album_tracks(self, source_album, target_album, mappings, choices, signature,
+                           album_metadata_choice=None, album_identifier_choices=None):
+        if not isinstance(choices, dict):
+            raise ValueError('无效曲目合并选择')
+        if not self.lock.acquire(blocking=False):
+            raise ValueError('音乐库正在更新，请稍后重试')
+        try:
+            with self.database.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                plan = self._album_merge_plan(c, source_album, target_album, mappings)
+                if plan['signature'] != signature:
+                    raise ValueError('专辑曲目或个人资料已变化，请重新预览')
+                all_pair_ids={pair['source']['id'] for pair in plan['pairs']}
+                if set(choices)-all_pair_ids:
+                    raise ValueError('曲目合并选择与预览不一致')
+                pairs = [pair for pair in plan['pairs'] if not pair['blocked_reason'] and not pair['hidden_conflict']]
+                if not pairs:
+                    raise ValueError('没有可以安全迁移的匹配曲目')
+                for pair in pairs:
+                    source_id = pair['source']['id']
+                    choice = choices.get(source_id, {})
+                    if not isinstance(choice, dict):
+                        raise ValueError('无效曲目合并选择')
+                    if pair['metadata_conflicts'] and choice.get('metadata_choice') not in ('source', 'target'):
+                        raise ValueError('请为冲突曲目选择保留的元数据')
+                    if pair['offset_conflict'] and choice.get('offset_choice') not in ('source', 'target'):
+                        raise ValueError('请为冲突曲目选择保留的歌词偏移')
+                    if choice.get('metadata_choice') not in (None, 'source', 'target') or choice.get('offset_choice') not in (None, 'source', 'target'):
+                        raise ValueError('无效曲目合并选择')
+                album_plan = plan['album_plan']
+                transfer_album = bool(album_plan and album_plan['has_data'] and not album_plan['has_hidden_conflict'])
+                if transfer_album:
+                    album_meta.merge_values(album_plan, album_metadata_choice)
+                    album_meta.merge_identifiers(album_plan, album_identifier_choices)
+                moved = 0
+                for pair in pairs:
+                    source_id, target_id = pair['source']['id'], pair['target']['id']
+                    old, new = self._merge_summary(c, source_id), self._merge_summary(c, target_id)
+                    self._merge_files(c, old, new)
+                    choice = choices.get(source_id, {})
+                    a, b = old['offset_ms'], new['offset_ms']
+                    offset = a if choice.get('offset_choice') == 'source' else b if choice.get('offset_choice') == 'target' else a if a is not None else b
+                    transfer_track_data(c, source_id, target_id, offset)
+                    repo.preserve_added_at(c, target_id, old['added_at'])
+                    repo.delete(c, source_id)
+                    track_meta.transfer(c, source_id, target_id, choice.get('metadata_choice'))
+                    moved += 1
+                remaining = repo.album_member_count(c, source_album)
+                album_transferred = False
+                album_data_pending = False
+                if source_album != target_album and remaining == 0 and plan['album_has_data']:
+                    if transfer_album:
+                        album_meta.transfer(c, source_album, target_album, album_metadata_choice, album_identifier_choices)
+                        favorites_repo.transfer_album_favorites(c, {source_album: target_album})
+                        album_transferred = True
+                    else:
+                        album_data_pending = True
+            result = dict(source=source_album, target=target_album, moved_tracks=moved,
+                remaining_tracks=remaining, album_data_transferred=album_transferred,
+                album_data_pending=album_data_pending)
+            self.events.publish(**{'collection.changed': result})
+            return result
+        finally:
+            self.lock.release()
 
     def merge_preview(self, id, target=None):
         with self.database.connect() as c:
@@ -219,7 +488,7 @@ class TrackMaintenance:
             if aliases: result['same_file_targets']=aliases
             return result
 
-    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None):
+    def merge_tracks(self, id, target, offsets, offset_choice=None, metadata_choice=None, metadata_preview=None, signature=None, album_choice=None, album_metadata_choice=None, album_identifier_choices=None):
         if not isinstance(target,str) or not target or target==id: raise ValueError('Invalid target track')
         if not isinstance(offsets,list) or len(offsets)!=2 or any(v is not None and type(v) is not int for v in offsets): raise ValueError('Invalid preview offsets')
         if not self.lock.acquire(blocking=False): raise ValueError('音乐库正在更新，请稍后重试')
@@ -252,7 +521,7 @@ class TrackMaintenance:
                 repo.preserve_added_at(c, target, old['added_at'])
                 repo.delete(c, id)
                 if merge_album:
-                    album_meta.merge_track_album(c,album,album_metadata_choice)
+                    album_meta.merge_track_album(c,album,album_metadata_choice,album_identifier_choices)
                     favorites_repo.transfer_album_favorites(c,{old['album_id']:new['album_id']})
                 elif album and not album['remaining']:
                     metadata.remove_albums(c, [old['album_id']])

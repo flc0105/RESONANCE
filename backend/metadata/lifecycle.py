@@ -26,6 +26,12 @@ def album_snapshot(c, ids):
     return ident([[key, repository.get_meta(c, key)] for key in ids])
 
 
+def album_transfer_snapshot(c, ids):
+    from backend.collections.favorites import repository as favorites_repo
+    return ident([[key, repository.get_meta(c, key), repository.identifiers_for(c, key),
+                   favorites_repo.album_favorite(c,key)] for key in ids])
+
+
 def track_owner_ids():
     return 'SELECT track_id FROM track_meta'
 

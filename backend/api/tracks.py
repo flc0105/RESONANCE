@@ -32,7 +32,7 @@ def create_blueprint(service, maintenance):
 
     @bp.post('/api/tracks/<id>/merge')
     def merge_tracks(id):
-        v=body(); return jsonify(maintenance.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview'),v.get('signature'),v.get('album_choice'),v.get('album_metadata_choice')))
+        v=body(); return jsonify(maintenance.merge_tracks(id,v.get('target'),v.get('offsets'),v.get('offset_choice'),v.get('metadata_choice'),v.get('metadata_preview'),v.get('signature'),v.get('album_choice'),v.get('album_metadata_choice'),v.get('album_identifier_choices')))
 
     @bp.get('/api/tracks/<id>')
     def track(id): return jsonify(service.track(id,True))

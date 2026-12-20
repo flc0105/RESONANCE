@@ -13,10 +13,11 @@ from backend.library.indexes.composers import service as composer_index
 from backend.library.tracks import repository as tracks_repo
 from backend.library.fields.values import Track
 from backend.metadata import read
+from backend.metadata import album as album_meta, lifecycle as metadata
 
 
 class LibraryMaintenance:
-    def __init__(self,database,artists,artwork,cover_dir,waveforms,lock,events):
+    def __init__(self,database,artists,artwork,cover_dir,waveforms,lock,events,track_maintenance):
         self.database=database
         self.artists=artists
         self.artwork=artwork
@@ -24,6 +25,7 @@ class LibraryMaintenance:
         self.waveforms=waveforms
         self.lock=lock
         self.events=events
+        self.track_maintenance=track_maintenance
 
     @contextmanager
     def _exclusive(self):
@@ -114,6 +116,43 @@ class LibraryMaintenance:
         except (OSError,ValueError) as e:
             warning=str(e)
         return dict(removed=len(plan['ids']),warning=warning)
+
+    @staticmethod
+    def _album_saved_state(c, album_id):
+        snapshot=album_meta.snapshot(c,album_id)
+        hidden=metadata.protect_album(c,album_id)
+        return dict(metadata_count=len(snapshot['meta']),identifier_count=len(snapshot['identifiers']),
+            favorite=snapshot['favorite'] is not None,hidden=hidden,
+            has_data=bool(snapshot['meta'] or snapshot['identifiers'] or snapshot['favorite'] is not None or hidden))
+
+    def albums(self,q='',limit=100,offset=0):
+        with self._exclusive() as c:
+            rows=tracks_repo.unavailable_album_groups(c).fetchall()
+            items=[]
+            for row in rows:
+                item=dict(id=row['album_id'],album=row['album'] or '',
+                    artist=row['albumartist'] or '',source=row['source'] or '',cover=row['cover'] or '',
+                    total_tracks=row['total_tracks'],unavailable_tracks=row['unavailable_tracks'],
+                    available_tracks=row['available_tracks'])
+                item.update(self._album_saved_state(c,item['id']))
+                items.append(item)
+            if norm(q):
+                needle=norm(q)
+                items=[item for item in items if needle in norm(' '.join(
+                    str(item.get(key) or '') for key in ('id','album','artist','source')))]
+            items.sort(key=lambda row:(norm(row['artist']),norm(row['album']),row['id']))
+            return dict(items=items[offset:offset+limit],total=len(items),counts={'all':len(items)})
+
+    def album_target_candidates(self,old):
+        return self.track_maintenance.album_target_candidates(old)
+
+    def album_transfer_preview(self,old,target,mappings=None):
+        return self.track_maintenance.album_merge_preview(old,target,mappings)
+
+    def transfer_album_data(self,old,target,signature,metadata_choice=None,identifier_choices=None,
+                            mappings=None,choices=None):
+        return self.track_maintenance.merge_album_tracks(old,target,mappings,choices or {},signature,
+            metadata_choice,identifier_choices)
 
     @staticmethod
     def _cache_files(root,extension,referenced):

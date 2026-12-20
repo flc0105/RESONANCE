@@ -169,6 +169,36 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get('/api/tracks/'+old,headers=h).status_code,404)
         self.assertEqual(self.c.get('/api/tracks/'+new,headers=h).status_code,200)
 
+    def test_album_maintenance_routes_use_unavailable_tracks_and_transfer_album_data(self):
+        from backend.library.tracks import repository as tracks_repo
+        from backend.metadata import album as album_meta
+        from backend.collections.favorites import repository as favorites_repo
+        h={'Authorization':'Bearer '+self.token};old='old-album-id';target=self.track['album_id']
+        source=dict(self.track);source.update(id='old-track-id',album_id=old,available=0,rel='missing.flac',size=4,mtime=0)
+        with self.lib.database.connect() as c:
+            tracks_repo.upsert(c,source)
+            album_meta.put(c,old,{'description':'Saved'},{'description':'custom'},{'mora':{'url':'old'}})
+            favorites_repo.insert_album(c,old)
+            self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_album_moves'").fetchone())
+        self.assertEqual(self.c.get('/api/library/maintenance/albums').status_code,401)
+        listing=self.c.get('/api/library/maintenance/albums',headers=h)
+        self.assertEqual(listing.status_code,200);self.assertEqual(listing.json['total'],1)
+        candidates=self.c.get(f'/api/library/maintenance/albums/{old}/targets',headers=h)
+        self.assertEqual(candidates.status_code,200,candidates.json)
+        self.assertEqual(candidates.json['suggested_target_id'],target)
+        preview=self.c.post('/api/library/maintenance/albums/preview',headers=h,
+            json={'old_id':old,'target_id':target,'mappings':[]})
+        self.assertEqual(preview.status_code,200,preview.json);self.assertEqual(preview.json['matched'],1)
+        result=self.c.post('/api/library/maintenance/albums/transfer',headers=h,json={
+            'old_id':old,'target_id':target,'signature':preview.json['signature'],
+            'mappings':[],'choices':{},'metadata_choice':None,'identifier_choices':{}})
+        self.assertEqual(result.status_code,200,result.json)
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id=?",(old,)).fetchone()[0],0)
+            self.assertEqual(album_meta.snapshot(c,target)['meta'],{'description':'Saved'})
+            self.assertEqual(album_meta.snapshot(c,target)['identifiers'],{'mora':{'url':'old'}})
+            self.assertIsNotNone(favorites_repo.album_favorite(c,target))
+
     def test_unavailable_cleanup_routes(self):
         h={'Authorization':'Bearer '+self.token};id=self.track['id'];path='/api/tracks/unavailable/remove'
         self.lib.favorites.favorite(id,True);self.file.unlink();self.lib.scanner.scan()

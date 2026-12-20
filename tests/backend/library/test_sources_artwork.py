@@ -81,7 +81,7 @@ class ArtworkTests(unittest.TestCase):
         self.lib.scanner.scan(); self.assertEqual(self.lib.scanner.scan_status()['indexed'],0)
         self.assertEqual(self.file.read_bytes(),before)
 
-    def test_source_reclassification_preserves_saved_album_and_favorite(self):
+    def test_source_reclassification_leaves_album_data_outside_standard_maintenance(self):
         from backend.metadata import repository as metadata
         from backend.collections.favorites import repository as favorites
         initial=self.scan()
@@ -92,10 +92,11 @@ class ArtworkTests(unittest.TestCase):
         updated=self.scan()
         self.assertEqual(updated['album_id'],initial['album_id'])
         with self.lib.database.connect() as c:
-            self.assertEqual(metadata.get_meta(c,updated['album_id'])['meta'],{'description':'Keep'})
-            self.assertEqual(metadata.identifiers_for(c,updated['album_id']),{'mora':'product'})
-            self.assertEqual(favorites.album_ids(c),[updated['album_id']])
-            self.assertEqual(c.execute('SELECT count(*) FROM source_album_moves').fetchone()[0],0)
+            self.assertEqual(metadata.get_meta(c,'old')['meta'],{'description':'Keep'})
+            self.assertEqual(metadata.identifiers_for(c,'old'),{'mora':'product'})
+            self.assertIsNotNone(favorites.album_favorite(c,'old'))
+            self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_album_moves'").fetchone())
+        self.assertEqual(self.lib.library_maintenance.albums()['total'],0)
 
     def test_existing_index_and_config_defaults(self):
         cfg=self.lib.settings.config(); cfg.pop('artwork'); cfg.pop('libraries'); self.lib.settings.config_file.write_text(json.dumps(cfg))

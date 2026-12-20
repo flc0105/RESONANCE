@@ -43,16 +43,3 @@ def representatives(c,batch):
     return c.execute('''WITH selected(album_id,albumartist) AS (VALUES '''+','.join('(?,?)' for _ in batch)+f''')
                 SELECT t.id,t.album_id,t.artist,t.albumartist,t.tags FROM selected s JOIN tracks AS t ON {enabled_library("t")} AND t.id=(
                     SELECT min(id) FROM tracks WHERE {enabled_library()} AND available=1 AND album_id=s.album_id AND albumartist IS s.albumartist)''',[v for row in batch for v in (row['id'],row['albumartist'])]).fetchall()
-
-
-def remember_source_move(c, old, tid):
-    c.execute('INSERT OR IGNORE INTO source_album_moves VALUES(?,?)',(old,tid))
-
-
-def source_moves(c):
-    return c.execute("""SELECT m.old_id,t.album_id FROM source_album_moves m
-        LEFT JOIN tracks t ON t.id=m.track_id GROUP BY m.old_id,t.album_id""").fetchall()
-
-
-def forget_source_move(c, old):
-    c.execute('DELETE FROM source_album_moves WHERE old_id=?',(old,))

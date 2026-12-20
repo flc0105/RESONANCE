@@ -60,6 +60,6 @@ class Library:
         self.discovery = LibraryDiscovery(self.database,self.settings,self.artists,self.albums,self.tracks,self.artist_artwork)
         self.maintenance = TrackMaintenance(self.database, self.settings, self.tracks, self.artists, self.lock, self.events)
         self.waveforms = Waveforms(self.data,self.tracks,self.settings)
-        self.library_maintenance = LibraryMaintenance(self.database,self.artists,self.artist_artwork,self.art,self.waveforms,self.lock,self.events)
+        self.library_maintenance = LibraryMaintenance(self.database,self.artists,self.artist_artwork,self.art,self.waveforms,self.lock,self.events,self.maintenance)
         self.folders = FolderBrowser(self.database, self.settings, self.tracks)
         self.playlists = PlaylistService(self.database, self.tracks)

@@ -12,6 +12,9 @@ from backend.library.artists import repository as artist_repo
 from backend.library.artists.rules import ArtistRules
 from backend.metadata import album as album_meta, repository as meta_repo
 from backend.collections.favorites import repository as favorites
+from backend.metadata import track as track_meta
+from backend.media import lyric_repository
+from backend.collections.playlists import repository as playlist_repo
 
 
 class MaintenanceTests(unittest.TestCase):
@@ -23,13 +26,13 @@ class MaintenanceTests(unittest.TestCase):
         self.root=self.lib.settings.enabled_libraries()[0]['id']
         self.m=self.lib.library_maintenance
 
-    def add(self,tid,album,artist='Singer',available=1,composer=None,cover=''):
+    def add(self,tid,album,artist='Singer',available=1,composer=None,cover='',title=None,disc=1,track=1,album_id=None):
         p=self.music/(tid+'.flac')
         if available: p.write_bytes(b'audio'); st=p.stat()
         tags=[['ARTIST',artist],['ALBUMARTIST',artist]]
         if composer: tags.append(['COMPOSER',composer])
         with self.lib.database.connect() as c:
-            self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=p.name,album_id=album,album=album,artist=artist,albumartist=artist,title=tid,codec='FLAC',available=available,tags=json.dumps(tags),cover=cover,size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
+            self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=p.name,album_id=album_id or album,album=album,artist=artist,albumartist=artist,title=title or tid,disc=disc,track=track,codec='FLAC',available=available,tags=json.dumps(tags),cover=cover,size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
 
     def person(self,name):
         with self.lib.database.connect() as c: return self.lib.artists.ensure(c,name)
@@ -50,6 +53,176 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(meta_repo.identifiers_for(c,'new'),{'apple':{'id':'new'}})
             self.assertEqual(meta_repo.get_meta(c,'new')['meta'],{'description':'new'})
         self.assertEqual(self.lib.maintenance.removal_preview()['orphan_albums'],[])
+
+    def test_album_list_contains_only_unavailable_track_groups(self):
+        self.add('offline-a','Album A',available=0,title='One')
+        self.add('live-a','Album A',available=1,title='Two')
+        self.add('offline-b','Album B',available=0)
+        with self.lib.database.connect() as c:
+            album_meta.put(c,'orphan-meta',{'description':'Saved'},{'description':'custom'},{'apple':{'id':'1'}})
+            favorites.insert_album(c,'orphan-favorite')
+            self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_album_moves'").fetchone())
+        listing=self.m.albums()
+        self.assertEqual(listing['counts'],{'all':2})
+        rows={row['id']:row for row in listing['items']}
+        self.assertEqual(rows['Album A']['unavailable_tracks'],1)
+        self.assertEqual(rows['Album A']['available_tracks'],1)
+        self.assertEqual(rows['Album B']['unavailable_tracks'],1)
+        self.assertNotIn('orphan-meta',rows)
+        self.assertNotIn('orphan-favorite',rows)
+
+    def test_album_target_candidates_auto_match_unique_same_album_and_track_evidence(self):
+        self.add('old-1','Album',available=0,title='One',disc=1,track=1,album_id='old')
+        self.add('old-2','Album',available=0,title='Two',disc=1,track=2,album_id='old')
+        self.add('new-1','Album',available=1,title='One',disc=1,track=1,album_id='new')
+        self.add('new-2','Album',available=1,title='Two',disc=1,track=2,album_id='new')
+        result=self.m.album_target_candidates('old')
+        self.assertEqual(result['suggested_target_id'],'new')
+        self.assertEqual(result['items'][0]['matched_tracks'],2)
+        self.assertEqual(result['items'][0]['positioned_matches'],2)
+
+    def test_album_target_candidates_discover_release_by_track_identity_even_when_album_tags_differ(self):
+        self.add('old-1','Old title',artist='Album Artist',available=0,title='Song A',disc=1,track=1,album_id='old')
+        self.add('old-2','Old title',artist='Album Artist',available=0,title='Song B',disc=1,track=2,album_id='old')
+        self.add('new-1','New title',artist='Album Artist',available=1,title='Song A',disc=1,track=1,album_id='new')
+        self.add('new-2','New title',artist='Album Artist',available=1,title='Song B',disc=1,track=2,album_id='new')
+        result=self.m.album_target_candidates('old')
+        self.assertEqual(result['suggested_target_id'],'new')
+        self.assertEqual(result['items'][0]['matched_tracks'],2)
+        self.assertFalse(result['items'][0]['album_identity_match'])
+
+    def test_album_target_candidates_do_not_auto_choose_a_single_track_from_another_release(self):
+        self.add('old','Original album',artist='Album Artist',available=0,title='Opening',disc=1,track=1,album_id='old')
+        self.add('new','Compilation',artist='Album Artist',available=1,title='Opening',disc=1,track=1,album_id='compilation')
+        result=self.m.album_target_candidates('old')
+        self.assertIsNone(result['suggested_target_id'])
+        self.assertEqual(result['items'][0]['id'],'compilation')
+        self.assertEqual(result['items'][0]['matched_tracks'],1)
+
+    def test_album_target_candidates_can_reuse_available_members_of_the_same_album(self):
+        self.add('offline','Album',available=0,title='One',disc=1,track=1,album_id='same')
+        self.add('available','Album',available=1,title='One',disc=1,track=1,album_id='same')
+        result=self.m.album_target_candidates('same')
+        self.assertEqual(result['suggested_target_id'],'same')
+        self.assertEqual(result['items'][0]['matched_tracks'],1)
+
+    def test_album_merge_can_reconcile_unavailable_tracks_into_same_album(self):
+        self.add('offline','Album',available=0,title='One',disc=1,track=1,album_id='same')
+        self.add('available','Album',available=1,title='One',disc=1,track=1,album_id='same')
+        plan=self.m.album_transfer_preview('same','same')
+        self.assertEqual(plan['matched'],1)
+        result=self.m.transfer_album_data('same','same',plan['signature'],mappings=[],choices={})
+        self.assertEqual(result['moved_tracks'],1)
+        self.assertEqual(result['remaining_tracks'],1)
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id='same'").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT id FROM tracks WHERE album_id='same'").fetchone()[0],'available')
+
+    def test_album_target_candidates_do_not_choose_between_equally_matching_releases(self):
+        self.add('old-1','Album',available=0,title='One',disc=1,track=1,album_id='old')
+        self.add('new-a','Album',available=1,title='One',disc=1,track=1,album_id='new-a')
+        self.add('new-b','Album',available=1,title='One',disc=1,track=1,album_id='new-b')
+        result=self.m.album_target_candidates('old')
+        self.assertIsNone(result['suggested_target_id'])
+        self.assertEqual({row['id'] for row in result['items']},{'new-a','new-b'})
+        self.assertTrue(all(row['matched_tracks']==1 for row in result['items']))
+
+    def test_album_batch_merge_moves_tracks_personal_data_and_album_data_atomically(self):
+        self.add('old-1','old',available=0,title='One',disc=1,track=1)
+        self.add('old-2','old',available=0,title='Two',disc=1,track=2)
+        self.add('new-1','new',available=1,title='One',disc=1,track=1)
+        self.add('new-2','new',available=1,title='Two',disc=1,track=2)
+        with self.lib.database.connect() as c:
+            album_meta.put(c,'old',{'description':'Saved'},{'description':'custom'},{'mora':{'id':'old'}})
+            album_meta.put(c,'new',{}, {}, {'qobuz':{'id':'new'}})
+            c.execute("INSERT INTO album_favorites(album_id,added) VALUES('old','2020-01-01')")
+            c.execute("INSERT INTO album_favorites(album_id,added) VALUES('new','2021-01-01')")
+            track_meta.put(c,'old-1',{'meta':{'composer':['Composer']},'sources':{'composer':'custom'}})
+            lyric_repository.upsert_offset(c,'old-1',120)
+        self.lib.favorites.favorite('old-1',True)
+        playlist=self.lib.playlists.create_playlist('Keep references')
+        self.lib.playlists.add_items(playlist['id'],['old-1'])
+        listing=self.m.albums()
+        self.assertEqual(listing['total'],1)
+        self.assertEqual(listing['items'][0]['id'],'old')
+        plan=self.m.album_transfer_preview('old','new')
+        self.assertEqual(plan['matched'],2)
+        self.assertEqual(plan['remaining'],0)
+        self.assertEqual(len(plan['pairs']),2)
+        result=self.m.transfer_album_data('old','new',plan['signature'],mappings=[],choices={})
+        self.assertEqual(result['moved_tracks'],2)
+        self.assertTrue(result['album_data_transferred'])
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id='old'").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id='new' AND available=1").fetchone()[0],2)
+            self.assertEqual(meta_repo.saved(c,'new-1')['meta'],{'composer':['Composer']})
+            self.assertEqual(lyric_repository.offset_row(c,'new-1')[0],120)
+            self.assertIsNone(lyric_repository.offset_row(c,'old-1'))
+            self.assertEqual(playlist_repo.track_ids(c,playlist['id']),{'new-1'})
+            self.assertTrue(favorites.is_favorite(c,'new-1'))
+            self.assertFalse(favorites.is_favorite(c,'old-1'))
+            self.assertEqual(meta_repo.get_meta(c,'new')['meta'],{'description':'Saved'})
+            self.assertEqual(meta_repo.identifiers_for(c,'new'),{'mora':{'id':'old'},'qobuz':{'id':'new'}})
+            self.assertEqual(favorites.album_favorite(c,'new'),'2020-01-01')
+            self.assertIsNone(favorites.album_favorite(c,'old'))
+
+    def test_partial_album_merge_keeps_source_album_data_until_all_members_move(self):
+        self.add('offline','old',available=0,title='One',track=1)
+        self.add('still-live','old',available=1,title='Extra',track=2)
+        self.add('target','new',available=1,title='One',track=1)
+        with self.lib.database.connect() as c:
+            album_meta.put(c,'old',{'description':'Keep'},{'description':'custom'},{})
+            favorites.insert_album(c,'old')
+        plan=self.m.album_transfer_preview('old','new')
+        self.assertEqual(plan['matched'],1)
+        self.assertEqual(plan['remaining'],1)
+        result=self.m.transfer_album_data('old','new',plan['signature'],mappings=[],choices={})
+        self.assertEqual(result['moved_tracks'],1)
+        self.assertEqual(result['remaining_tracks'],1)
+        self.assertFalse(result['album_data_transferred'])
+        with self.lib.database.connect() as c:
+            self.assertEqual(meta_repo.get_meta(c,'old')['meta'],{'description':'Keep'})
+            self.assertIsNotNone(favorites.album_favorite(c,'old'))
+            self.assertIsNotNone(c.execute("SELECT 1 FROM tracks WHERE id='still-live'").fetchone())
+
+    def test_album_batch_merge_requires_and_applies_track_and_album_conflict_choices(self):
+        self.add('old','old',available=0,title='Song',track=1)
+        self.add('new','new',available=1,title='Song',track=1)
+        with self.lib.database.connect() as c:
+            track_meta.put(c,'old',{'meta':{'composer':['Source']},'sources':{'composer':'custom'}})
+            track_meta.put(c,'new',{'meta':{'composer':['Target']},'sources':{'composer':'custom'}})
+            lyric_repository.upsert_offset(c,'old',100)
+            lyric_repository.upsert_offset(c,'new',200)
+            album_meta.put(c,'old',{'description':'Source'},{'description':'custom'},{'apple':{'id':'source'}})
+            album_meta.put(c,'new',{'description':'Target'},{'description':'custom'},{'apple':{'id':'target'}})
+        plan=self.m.album_transfer_preview('old','new')
+        self.assertEqual(plan['pairs'][0]['metadata_conflicts'],['composer'])
+        self.assertTrue(plan['pairs'][0]['offset_conflict'])
+        self.assertEqual(plan['album_plan']['conflicts'],['description'])
+        self.assertEqual(plan['album_plan']['identifier_conflicts'],['apple'])
+        with self.assertRaises(ValueError):
+            self.m.transfer_album_data('old','new',plan['signature'],mappings=[],choices={})
+        result=self.m.transfer_album_data('old','new',plan['signature'],metadata_choice='target',
+            identifier_choices={'apple':'source'},mappings=[],choices={'old':{'metadata_choice':'source','offset_choice':'source'}})
+        self.assertTrue(result['album_data_transferred'])
+        with self.lib.database.connect() as c:
+            self.assertEqual(meta_repo.saved(c,'new')['meta'],{'composer':['Source']})
+            self.assertEqual(lyric_repository.offset_row(c,'new')[0],100)
+            self.assertEqual(meta_repo.get_meta(c,'new')['meta'],{'description':'Target'})
+            self.assertEqual(meta_repo.identifiers_for(c,'new'),{'apple':{'id':'source'}})
+
+    def test_album_batch_merge_rolls_back_all_pairs_on_failure(self):
+        self.add('old-1','old',available=0,title='One',track=1)
+        self.add('old-2','old',available=0,title='Two',track=2)
+        self.add('new-1','new',available=1,title='One',track=1)
+        self.add('new-2','new',available=1,title='Two',track=2)
+        plan=self.m.album_transfer_preview('old','new')
+        with patch('backend.library.tracks.maintenance.track_meta.transfer',side_effect=RuntimeError('rollback')):
+            with self.assertRaisesRegex(RuntimeError,'rollback'):
+                self.m.transfer_album_data('old','new',plan['signature'],mappings=[],choices={})
+        with self.lib.database.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id='old'").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM tracks WHERE album_id='new'").fetchone()[0],2)
 
     def test_standard_removal_ignores_product_associations(self):
         self.add('a','old',available=0)

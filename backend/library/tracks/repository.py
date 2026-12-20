@@ -127,8 +127,76 @@ def available_album_rows(c, album_id):
     return c.execute(f'SELECT * FROM tracks WHERE {enabled_library()} AND album_id=? AND available=1 ORDER BY disc,track,rel,id', (album_id,)).fetchall()
 
 
+def available_album_ids_for_tracks(c, source_rows):
+    pairs=list(dict.fromkeys((row['artist'],row['title']) for row in source_rows
+                             if row['artist'] and row['title']))
+    result=set()
+    for start in range(0,len(pairs),300):
+        chunk=pairs[start:start+300]
+        values=','.join('(?,?)' for _ in chunk)
+        args=[value for pair in chunk for value in pair]
+        rows=c.execute(f'''WITH source_tracks(artist,title) AS (VALUES {values})
+            SELECT DISTINCT t.album_id FROM tracks AS t JOIN source_tracks AS s
+            ON t.artist=s.artist COLLATE NOCASE AND t.title=s.title COLLATE NOCASE
+            WHERE {enabled_library('t')} AND t.available=1 AND t.album_id IS NOT NULL''',args)
+        result.update(row[0] for row in rows)
+    return result
+
+
+def available_album_ids_for_name(c, album, albumartist=''):
+    if not album:
+        return set()
+    where=f'{enabled_library()} AND available=1 AND album_id IS NOT NULL AND album=? COLLATE NOCASE'
+    args=[album]
+    if albumartist:
+        where+=' AND albumartist=? COLLATE NOCASE'
+        args.append(albumartist)
+    return {row[0] for row in c.execute(f'SELECT DISTINCT album_id FROM tracks WHERE {where}', args)}
+
+
+def available_album_groups(c, album_ids):
+    ids=sorted(set(album_ids))
+    result=[]
+    for start in range(0,len(ids),300):
+        chunk=ids[start:start+300]
+        marks=','.join('?' for _ in chunk)
+        result.extend(c.execute(f'''SELECT album_id AS id,album,albumartist,source,max(cover) AS cover,count(*) AS tracks
+            FROM tracks WHERE {enabled_library()} AND available=1 AND album_id IN ({marks})
+            GROUP BY album_id''',chunk).fetchall())
+    return result
+
+
 def album_member_ids(c, album_id):
     return {r[0] for r in c.execute('SELECT id FROM tracks WHERE album_id=?',(album_id,))}
+
+
+def album_member_count(c, album_id):
+    return c.execute('SELECT count(*) FROM tracks WHERE album_id=?',(album_id,)).fetchone()[0]
+
+def unavailable_album_groups(c):
+    """Albums with at least one unavailable member in non-disabled libraries."""
+    return c.execute(f'''SELECT album_id,album,albumartist,source,max(cover) AS cover,
+            count(*) AS total_tracks,
+            sum(CASE WHEN available=0 THEN 1 ELSE 0 END) AS unavailable_tracks,
+            sum(CASE WHEN available=1 THEN 1 ELSE 0 END) AS available_tracks
+        FROM tracks WHERE {not_disabled_library()} AND album_id IS NOT NULL
+        GROUP BY album_id
+        HAVING sum(CASE WHEN available=0 THEN 1 ELSE 0 END)>0''')
+
+
+def unavailable_album_rows(c, album_id):
+    return c.execute(f'''SELECT * FROM tracks WHERE {not_disabled_library()} AND album_id=? AND available=0
+        ORDER BY disc,track,rel,id''', (album_id,)).fetchall()
+
+
+def album_available_member_count(c, album_id):
+    return c.execute('SELECT count(*) FROM tracks WHERE album_id=? AND available=1', (album_id,)).fetchone()[0]
+
+
+def available_album_summary(c, album_id):
+    return c.execute(f'''SELECT album_id,album,albumartist,source,max(cover) AS cover,count(*) AS tracks
+        FROM tracks WHERE {enabled_library()} AND album_id=? AND available=1 GROUP BY album_id''',
+        (album_id,)).fetchone()
 
 
 def remaining_album_members(c, album_id, excluded):
@@ -164,7 +232,7 @@ def scan_snapshot(c, library_id, prefix):
     where='library_id=?'; params=[library_id]
     if prefix:
         where+=' AND rel>=? AND rel<?'; params.extend((prefix,prefix[:-1]+'0'))
-    return {x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available,source,album_id FROM tracks WHERE '+where,params)}
+    return {x['rel']:x for x in c.execute('SELECT rel,size,mtime,index_stamp,available,source,album_id,album,albumartist FROM tracks WHERE '+where,params)}
 
 
 def set_available(c, library_id, rel, available):
