@@ -129,24 +129,30 @@ class LibraryMaintenance:
         if personal not in ('all','personal','empty'):
             raise ValueError('无效个人数据筛选')
         with self._exclusive() as c:
-            rows=tracks_repo.unavailable_album_groups(c,q,personal).fetchall()
+            rows=tracks_repo.unavailable_album_groups(c,q).fetchall()
+            locations=self.track_maintenance.album_locations(c,[row['album_id'] for row in rows],available_only=False)
             items=[]
             for row in rows:
                 item=dict(id=row['album_id'],album=row['album'] or '',
                     artist=row['albumartist'] or '',source=row['source'] or '',cover=row['cover'] or '',
                     total_tracks=row['total_tracks'],unavailable_tracks=row['unavailable_tracks'],
-                    available_tracks=row['available_tracks'],filtered_unavailable_tracks=row['filtered_unavailable_tracks'])
+                    available_tracks=row['available_tracks'],filtered_unavailable_tracks=row['filtered_unavailable_tracks'],
+                    personal_tracks=row['personal_tracks'],locations=locations.get(row['album_id'],[]))
                 item.update(self._album_saved_state(c,item['id']))
+                item['has_personal_data']=bool(item['has_data'] or item['personal_tracks'])
                 items.append(item)
             items.sort(key=lambda row:(norm(row['artist']),norm(row['album']),row['id']))
-            track_counts=tracks_repo.unavailable_counts(c,q)
+            counts={'all':len(items),
+                    'personal':sum(item['has_personal_data'] for item in items),
+                    'empty':sum(not item['has_personal_data'] for item in items)}
+            selected=items if personal=='all' else (
+                [item for item in items if item['has_personal_data']] if personal=='personal' else
+                [item for item in items if not item['has_personal_data']])
             unassigned_counts=tracks_repo.unavailable_counts(c,q,unassigned=True)
             unassigned_total=(unassigned_counts['total'] if personal=='all' else
                               unassigned_counts['personal'] if personal=='personal' else
                               unassigned_counts['total']-unassigned_counts['personal'])
-            return dict(items=items[offset:offset+limit],total=len(items),counts={'all':len(items)},
-                track_counts={'all':track_counts['total'],'personal':track_counts['personal'],
-                              'empty':track_counts['total']-track_counts['personal']},
+            return dict(items=selected[offset:offset+limit],total=len(selected),counts=counts,
                 unassigned={'total':unassigned_total,'counts':{
                     'all':unassigned_counts['total'],'personal':unassigned_counts['personal'],
                     'empty':unassigned_counts['total']-unassigned_counts['personal']}})
@@ -159,6 +165,9 @@ class LibraryMaintenance:
 
     def album_target_candidates(self,old):
         return self.track_maintenance.album_target_candidates(old)
+
+    def album_search_targets(self,q='',limit=50,offset=0):
+        return self.track_maintenance.album_search_targets(q,limit,offset)
 
     def album_transfer_preview(self,old,target,mappings=None):
         return self.track_maintenance.album_merge_preview(old,target,mappings)

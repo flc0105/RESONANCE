@@ -34,6 +34,9 @@ class MaintenanceTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.lib.indexer.index_track(c,dict(id=tid,library_id=self.root, rel=p.name,album_id=album_id or album,album=album,artist=artist,albumartist=artist,title=title or tid,disc=disc,track=track,codec='FLAC',available=available,tags=json.dumps(tags),cover=cover,size=st.st_size if available else 4,mtime=st.st_mtime_ns if available else 0))
 
+    def mark_personal(self,track_id):
+        self.lib.favorites.favorite(track_id,True)
+
     def person(self,name):
         with self.lib.database.connect() as c: return self.lib.artists.ensure(c,name)
 
@@ -63,7 +66,7 @@ class MaintenanceTests(unittest.TestCase):
             favorites.insert_album(c,'orphan-favorite')
             self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_album_moves'").fetchone())
         listing=self.m.albums()
-        self.assertEqual(listing['counts'],{'all':2})
+        self.assertEqual(listing['counts'],{'all':2,'personal':0,'empty':2})
         rows={row['id']:row for row in listing['items']}
         self.assertEqual(rows['Album A']['unavailable_tracks'],1)
         self.assertEqual(rows['Album A']['available_tracks'],1)
@@ -73,23 +76,29 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_album_tree_search_personal_filter_and_unassigned_tracks(self):
         self.add('needle-a','Album A',available=0,title='Needle Song')
+        self.add('empty-a','Album A',available=0,title='Other Song')
         self.add('other-b','Album B',available=0,title='Other Song')
         self.add('unassigned','Unassigned release',available=0,title='Unassigned Song')
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id=NULL WHERE id='unassigned'")
             c.execute("UPDATE tracks SET search='needle song singer album a' WHERE id='needle-a'")
+            c.execute("UPDATE tracks SET search='other song singer album a' WHERE id='empty-a'")
             c.execute("UPDATE tracks SET search='other song singer album b' WHERE id='other-b'")
             c.execute("UPDATE tracks SET search='unassigned song singer unassigned release' WHERE id='unassigned'")
             album_meta.put(c,'Album A',{'description':'Saved'},{'description':'custom'}, {})
+        self.mark_personal('needle-a')
         search=self.m.albums(q='Needle')
         self.assertEqual([row['id'] for row in search['items']],['Album A'])
-        self.assertEqual(search['track_counts'],{'all':1,'personal':1,'empty':0})
+        self.assertEqual(search['counts'],{'all':1,'personal':1,'empty':0})
         self.assertEqual(search['unassigned']['total'],0)
+        all_albums=self.m.albums()
+        self.assertEqual(all_albums['counts'],{'all':2,'personal':1,'empty':1})
         personal=self.m.albums(personal='personal')
         self.assertEqual({row['id'] for row in personal['items']},{'Album A'})
-        album_tracks=self.m.album_tracks('Album A',personal='personal')
-        self.assertEqual([row['id'] for row in album_tracks['items']],['needle-a'])
-        self.assertEqual(self.m.album_tracks('Album A',personal='empty')['total'],0)
+        empty=self.m.albums(personal='empty')
+        self.assertEqual({row['id'] for row in empty['items']},{'Album B'})
+        self.assertEqual(self.m.album_tracks('Album A',personal='personal')['items'][0]['id'],'needle-a')
+        self.assertEqual(self.m.album_tracks('Album A',personal='empty')['items'][0]['id'],'empty-a')
         unassigned=self.m.albums(q='Unassigned')
         self.assertEqual(unassigned['items'],[])
         self.assertEqual(unassigned['unassigned']['total'],1)
@@ -98,6 +107,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_album_batch_preview_blocks_offline_source_tracks(self):
         self.add('offline-source','Old album',available=0,title='Song')
         self.add('available-target','New album',available=1,title='Song')
+        self.mark_personal('offline-source')
         with patch('backend.library.tracks.maintenance.Path.is_dir',return_value=False):
             plan=self.m.album_transfer_preview('Old album','New album')
             self.assertEqual(plan['blocked'],1)
@@ -108,9 +118,25 @@ class MaintenanceTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertIsNotNone(c.execute("SELECT 1 FROM tracks WHERE id='offline-source'").fetchone())
 
+    def test_album_without_personal_data_is_cleanup_only(self):
+        self.add('old','Old album',available=0,title='Song',album_id='old')
+        self.add('target','New album',available=1,title='Song',album_id='new')
+        listing=self.m.albums()
+        source=next(row for row in listing['items'] if row['id']=='old')
+        self.assertFalse(source['has_personal_data'])
+        self.assertEqual(source['personal_tracks'],0)
+        with self.assertRaisesRegex(ValueError,'没有需要迁移的个人数据'):
+            self.m.album_target_candidates('old')
+        with self.assertRaisesRegex(ValueError,'没有需要迁移的个人数据'):
+            self.m.album_transfer_preview('old','new')
+        cleanup=self.lib.maintenance.removal_preview(['old'])
+        self.assertEqual(cleanup['ids'],['old'])
+        self.assertEqual(cleanup['personal'],0)
+
     def test_album_target_candidates_handle_sqlite_rows_when_track_positions_conflict(self):
         self.add('old','Album',available=0,title='Song',disc=1,track=1,album_id='old')
         self.add('new','Album',available=1,title='Song',disc=1,track=2,album_id='new')
+        self.mark_personal('old')
         result=self.m.album_target_candidates('old')
         self.assertEqual(len(result['items']),1)
         self.assertEqual(result['items'][0]['matched_tracks'],0)
@@ -121,6 +147,7 @@ class MaintenanceTests(unittest.TestCase):
         self.add('old-2','Album',available=0,title='Two',disc=1,track=2,album_id='old')
         self.add('new-1','Album',available=1,title='One',disc=1,track=1,album_id='new')
         self.add('new-2','Album',available=1,title='Two',disc=1,track=2,album_id='new')
+        self.mark_personal('old-1')
         result=self.m.album_target_candidates('old')
         self.assertEqual(result['suggested_target_id'],'new')
         self.assertEqual(result['items'][0]['matched_tracks'],2)
@@ -131,6 +158,7 @@ class MaintenanceTests(unittest.TestCase):
         self.add('old-2','Old title',artist='Album Artist',available=0,title='Song B',disc=1,track=2,album_id='old')
         self.add('new-1','New title',artist='Album Artist',available=1,title='Song A',disc=1,track=1,album_id='new')
         self.add('new-2','New title',artist='Album Artist',available=1,title='Song B',disc=1,track=2,album_id='new')
+        self.mark_personal('old-1')
         result=self.m.album_target_candidates('old')
         self.assertEqual(result['suggested_target_id'],'new')
         self.assertEqual(result['items'][0]['matched_tracks'],2)
@@ -139,6 +167,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_album_target_candidates_do_not_auto_choose_a_single_track_from_another_release(self):
         self.add('old','Original album',artist='Album Artist',available=0,title='Opening',disc=1,track=1,album_id='old')
         self.add('new','Compilation',artist='Album Artist',available=1,title='Opening',disc=1,track=1,album_id='compilation')
+        self.mark_personal('old')
         result=self.m.album_target_candidates('old')
         self.assertIsNone(result['suggested_target_id'])
         self.assertEqual(result['items'][0]['id'],'compilation')
@@ -147,6 +176,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_album_target_candidates_can_reuse_available_members_of_the_same_album(self):
         self.add('offline','Album',available=0,title='One',disc=1,track=1,album_id='same')
         self.add('available','Album',available=1,title='One',disc=1,track=1,album_id='same')
+        self.mark_personal('offline')
         result=self.m.album_target_candidates('same')
         self.assertEqual(result['suggested_target_id'],'same')
         self.assertEqual(result['items'][0]['matched_tracks'],1)
@@ -154,6 +184,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_album_merge_can_reconcile_unavailable_tracks_into_same_album(self):
         self.add('offline','Album',available=0,title='One',disc=1,track=1,album_id='same')
         self.add('available','Album',available=1,title='One',disc=1,track=1,album_id='same')
+        self.mark_personal('offline')
         plan=self.m.album_transfer_preview('same','same')
         self.assertEqual(plan['matched'],1)
         result=self.m.transfer_album_data('same','same',plan['signature'],mappings=[],choices={})
@@ -167,10 +198,47 @@ class MaintenanceTests(unittest.TestCase):
         self.add('old-1','Album',available=0,title='One',disc=1,track=1,album_id='old')
         self.add('new-a','Album',available=1,title='One',disc=1,track=1,album_id='new-a')
         self.add('new-b','Album',available=1,title='One',disc=1,track=1,album_id='new-b')
+        self.mark_personal('old-1')
         result=self.m.album_target_candidates('old')
         self.assertIsNone(result['suggested_target_id'])
         self.assertEqual({row['id'] for row in result['items']},{'new-a','new-b'})
         self.assertTrue(all(row['matched_tracks']==1 for row in result['items']))
+
+    def test_album_maintenance_exposes_source_and_target_library_paths(self):
+        target_root=self.base/'music-two';target_root.mkdir()
+        self.lib.settings.set_config({'libraries':[
+            {'path':str(self.music),'name':'Source Music'},
+            {'path':str(target_root),'name':'Target Music'}]})
+        libraries={row['name']:row for row in self.lib.settings.config()['libraries']}
+        source_dir=self.music/'Artist'/'Old Album';source_dir.mkdir(parents=True)
+        target_dir=target_root/'Artist'/'New Album';target_dir.mkdir(parents=True)
+        target_file=target_dir/'target.flac';target_file.write_bytes(b'audio')
+        target_stat=target_file.stat()
+        tags=json.dumps([['ARTIST','Singer'],['ALBUMARTIST','Singer']])
+        with self.lib.database.connect() as c:
+            self.lib.indexer.index_track(c,dict(id='source',library_id=libraries['Source Music']['id'],
+                rel='Artist/Old Album/source.flac',album_id='old',album='Old Album',artist='Singer',albumartist='Singer',
+                title='Song',disc=1,track=1,codec='FLAC',available=0,tags=tags,cover='',size=4,mtime=0))
+            self.lib.indexer.index_track(c,dict(id='target',library_id=libraries['Target Music']['id'],
+                rel='Artist/New Album/target.flac',album_id='new',album='New Album',artist='Singer',albumartist='Singer',
+                title='Song',disc=1,track=1,codec='FLAC',available=1,tags=tags,cover='',
+                size=target_stat.st_size,mtime=target_stat.st_mtime_ns))
+            c.execute("UPDATE tracks SET search='song singer new album' WHERE id='target'")
+        self.mark_personal('source')
+        listing=self.m.albums()
+        source=next(row for row in listing['items'] if row['id']=='old')
+        self.assertEqual(source['locations'][0]['library_name'],'Source Music')
+        self.assertEqual(source['locations'][0]['path'],str(source_dir))
+        candidates=self.m.album_target_candidates('old')
+        target=next(row for row in candidates['items'] if row['id']=='new')
+        self.assertEqual(target['locations'][0]['library_name'],'Target Music')
+        self.assertEqual(target['locations'][0]['path'],str(target_dir))
+        manual=self.m.album_search_targets('New Album')
+        self.assertEqual(manual['items'][0]['locations'][0]['path'],str(target_dir))
+        plan=self.m.album_transfer_preview('old','new')
+        self.assertEqual(plan['source']['locations'][0]['path'],str(source_dir))
+        self.assertEqual(plan['target']['locations'][0]['path'],str(target_dir))
+        self.assertEqual(plan['source']['personal_tracks'],1)
 
     def test_album_batch_merge_moves_tracks_personal_data_and_album_data_atomically(self):
         self.add('old-1','old',available=0,title='One',disc=1,track=1)
@@ -261,6 +329,7 @@ class MaintenanceTests(unittest.TestCase):
         self.add('old-2','old',available=0,title='Two',track=2)
         self.add('new-1','new',available=1,title='One',track=1)
         self.add('new-2','new',available=1,title='Two',track=2)
+        self.mark_personal('old-1')
         plan=self.m.album_transfer_preview('old','new')
         with patch('backend.library.tracks.maintenance.track_meta.transfer',side_effect=RuntimeError('rollback')):
             with self.assertRaisesRegex(RuntimeError,'rollback'):

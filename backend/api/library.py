@@ -28,6 +28,10 @@ def create_blueprint(discovery_service, scanner_service, maintenance):
     def maintenance_albums():
         return jsonify(maintenance.albums(request.args.get('q',''),request.args.get('personal','all'),**paging(100)))
 
+    @bp.get('/api/library/maintenance/albums/search')
+    def maintenance_album_search():
+        return jsonify(maintenance.album_search_targets(request.args.get('q',''),**paging(50)))
+
     @bp.get('/api/library/maintenance/albums/<album_id>/tracks')
     def maintenance_album_tracks(album_id):
         return jsonify(maintenance.album_tracks(album_id,request.args.get('q',''),request.args.get('personal','all'),**paging(500)))

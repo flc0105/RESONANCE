@@ -16,7 +16,7 @@ import {formatTrackValue} from '../../metadata/track-value.js'
 
 const emit=defineEmits(['merge-track'])
 const l=useLibrary(),rows=ref([]),total=ref(0),page=ref(0),search=ref(''),term=ref(''),selected=ref(null)
-const personalFilter=ref('all'),trackCounts=ref({all:0,personal:0,empty:0}),unassigned=ref({total:0,counts:{all:0,personal:0,empty:0}})
+const personalFilter=ref('all'),albumCounts=ref({all:0,personal:0,empty:0}),unassigned=ref({total:0,counts:{all:0,personal:0,empty:0}})
 const expanded=ref([]),groupTracks=ref({}),groupKnownIds=ref({}),selectedTrackIds=ref([]),groupAllSelected=ref({}),selectionBusy=ref(false),removal=ref(null)
 const targetId=ref(''),autoTargetId=ref(''),targetCandidates=ref([]),manualSearch=ref(''),manualCandidates=ref([]),targetSearching=ref(false)
 const plan=ref(null),manualTargets=ref({}),trackChoices=ref({}),metadataChoice=ref(''),identifierChoices=ref({})
@@ -59,6 +59,7 @@ let serial=0,controller,groupSerial=0
 const groupControllers=new Map()
 function groupKey(row){return row?.id==null?'__unassigned__':String(row.id)}
 function groupEndpoint(key){return key==='__unassigned__'?'/library/maintenance/unassigned-tracks':endpoint+'/'+encodeURIComponent(key)+'/tracks'}
+function groupPersonal(key){return key==='__unassigned__'?personalFilter.value:'all'}
 function groupItems(key){return groupTracks.value[key]?.items||[]}
 function groupTotal(key){return groupTracks.value[key]?.total||0}
 function groupPage(key){return groupTracks.value[key]?.page||0}
@@ -77,7 +78,7 @@ async function load(next=0){
   try{
     const data=await api(endpoint+'?'+query({q:term.value,personal:personalFilter.value,limit,offset:next*limit}),'GET',undefined,signal)
     if(n!==serial||signal.aborted)return
-    rows.value=data.items;total.value=data.total;page.value=next;trackCounts.value=data.track_counts||{all:0,personal:0,empty:0}
+    rows.value=data.items;total.value=data.total;page.value=next;albumCounts.value=data.counts||{all:0,personal:0,empty:0}
     unassigned.value=data.unassigned||{total:0,counts:{all:0,personal:0,empty:0}}
     if(!rows.value.length&&next>0&&next*limit>=data.total){await load(Math.max(0,Math.ceil(data.total/limit)-1));return}
   }catch(e){if(n===serial&&!signal.aborted)error.value=e.message}
@@ -90,11 +91,11 @@ async function loadGroup(key,next=0){
   const request={controller:new AbortController(),serial:++groupSerial};groupControllers.set(key,request)
   const signal=request.controller.signal,current=groupTracks.value[key]||{}
   groupTracks.value={...groupTracks.value,[key]:{...current,loading:true,error:''}}
-  const params={q:term.value,personal:personalFilter.value,limit,offset:next*limit}
+  const personal=groupPersonal(key),params={q:term.value,personal,limit,offset:next*limit}
   try{
     const result=await api(groupEndpoint(key)+'?'+query(params),'GET',undefined,signal)
     if(groupControllers.get(key)!==request||signal.aborted)return
-    groupTracks.value={...groupTracks.value,[key]:{items:result.items||[],total:result.total||0,counts:result.counts||{},page:next,loading:false,error:'',query:term.value,personal:personalFilter.value}}
+    groupTracks.value={...groupTracks.value,[key]:{items:result.items||[],total:result.total||0,counts:result.counts||{},page:next,loading:false,error:'',query:term.value,personal}}
     groupKnownIds.value={...groupKnownIds.value,[key]:[...new Set([...(groupKnownIds.value[key]||[]),...(result.items||[]).map(item=>item.id)])]}
     if(!(result.items||[]).length&&next>0&&next*limit>=result.total)await loadGroup(key,Math.max(0,Math.ceil(result.total/limit)-1))
   }catch(e){if(groupControllers.get(key)===request&&!signal.aborted)groupTracks.value={...groupTracks.value,[key]:{...groupTracks.value[key],loading:false,error:e.message}}}
@@ -106,16 +107,16 @@ async function toggleExpanded(row){
   if(groupExpanded(key)){expanded.value=expanded.value.filter(item=>item!==key);return}
   expanded.value=[...expanded.value,key]
   const current=groupTracks.value[key]
-  if(!current||current.query!==term.value||current.personal!==personalFilter.value)await loadGroup(key,0)
+  if(!current||current.query!==term.value||current.personal!==groupPersonal(key))await loadGroup(key,0)
 }
-async function fetchGroupIds(key){
+async function fetchGroupIds(key,searchTerm=term.value,remember=true){
   const ids=[];let offset=0,totalCount=0
   do{
-    const params={q:term.value,personal:personalFilter.value,limit:selectLimit,offset}
-      const result=await api(groupEndpoint(key)+'?'+query(params))
+    const params={q:searchTerm,personal:groupPersonal(key),limit:selectLimit,offset}
+    const result=await api(groupEndpoint(key)+'?'+query(params))
     ids.push(...(result.items||[]).map(item=>item.id));totalCount=result.total||0;offset+=(result.items||[]).length
   }while(offset<totalCount)
-  groupKnownIds.value={...groupKnownIds.value,[key]:ids}
+  if(remember&&searchTerm===term.value)groupKnownIds.value={...groupKnownIds.value,[key]:ids}
   return ids
 }
 async function toggleGroupSelection(row,value){
@@ -144,6 +145,15 @@ function toggleGroupPage(key,value){
   if(!value&&groupAllSelected.value[key])groupAllSelected.value={...groupAllSelected.value,[key]:false}
 }
 function openRemoval(ids){if(!panelBusy.value&&!panelLoading.value)removal.value={ids}}
+async function cleanAlbum(row){
+  if(panelBusy.value||panelLoading.value)return
+  const key=String(row.id);selectionBusy.value=true;error.value=''
+  let ids=[]
+  try{ids=await fetchGroupIds(key,'',false)}
+  catch(e){error.value=e.message}
+  finally{selectionBusy.value=false}
+  if(ids.length)openRemoval(ids)
+}
 async function removed(ids){
   const removedIds=new Set(ids||[])
   selectedTrackIds.value=selectedTrackIds.value.filter(id=>!removedIds.has(id));groupAllSelected.value={};removal.value=null
@@ -196,7 +206,7 @@ async function searchTargets(){
   const sourceId=selected.value?.id
   targetSearching.value=true;error.value='';manualCandidates.value=[]
   try{
-    const result=await api('/albums?'+query({q,limit:50,offset:0}),'GET')
+    const result=await api(endpoint+'/search?'+query({q,limit:50,offset:0}),'GET')
     if(selected.value?.id!==sourceId)return
     manualCandidates.value=(result.items||[]).filter(item=>item.id!==sourceId)
   }catch(e){if(selected.value?.id===sourceId)error.value=e.message}
@@ -235,7 +245,7 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
 <template>
   <div class="album-maintenance">
     <UiSearchField v-model="search" layout="text" class="album-search" :input-attrs="{class:'field',placeholder:'搜索专辑、曲目或艺术家','aria-label':'搜索专辑、曲目或艺术家'}" :submit-attrs="{class:'btn',disabled:loading||selectionBusy||busy}" :show-clear="!!search" :clear-attrs="{class:'btn','aria-label':'清除搜索'}" @submit="searchList" @clear="search='';searchList()"/>
-    <UiChoiceGroup class="album-filters" label="个人数据筛选" :items="filters" :model-value="personalFilter" :disabled="loading||selectionBusy||busy" @update:model-value="setPersonal"><template #default="{item}">{{item.label}} <span>{{trackCounts[item.id]||0}}</span></template></UiChoiceGroup>
+    <UiChoiceGroup class="album-filters" label="个人数据筛选" :items="filters" :model-value="personalFilter" :disabled="loading||selectionBusy||busy" @update:model-value="setPersonal"><template #default="{item}">{{item.label}} <span>{{albumCounts[item.id]||0}}</span></template></UiChoiceGroup>
     <div class="album-selection">
       <span class="muted small">已选 {{selectedTrackIds.length}} 首曲目</span>
       <button v-if="selectedTrackIds.length" class="btn" :disabled="selectionBusy||busy" @click="selectedTrackIds=[];groupAllSelected={}">取消选择</button>
@@ -256,7 +266,7 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
           <div class="album-child-head"><UiCheckbox :model-value="groupPageSelected('__unassigned__')" :indeterminate="groupPageMixed('__unassigned__')" :disabled="groupLoading('__unassigned__')||!groupItems('__unassigned__').length" @update:model-value="toggleGroupPage('__unassigned__',$event)">全选本页</UiCheckbox><span class="muted small">共 {{groupTotal('__unassigned__')}} 首</span></div>
           <div v-for="t in groupItems('__unassigned__')" :key="t.id" class="album-track-row">
             <UiCheckbox :model-value="selectedTrackIds.includes(t.id)" :disabled="groupLoading('__unassigned__')||selectionBusy||busy" :aria-label="'选择 '+t.title" @update:model-value="toggleTrack(t.id,$event,'__unassigned__')"/>
-            <button type="button" class="album-track-main" :disabled="groupLoading('__unassigned__')||selectionBusy||busy" @click="emit('merge-track',t.id)"><Cover class="album-track-cover" :cover="t.cover"/><span class="album-track-label"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.source||'Unknown'}} · {{t.disc||1}}-{{t.track||'—'}}</small><small :title="t.rel">{{t.rel}}</small><small v-if="reasons[t.unavailable_reason]" :class="t.unavailable_reason==='offline'||t.unavailable_reason==='unknown'||t.unavailable_reason==='present'?'error-text':''">{{reasons[t.unavailable_reason]}}</small></span><span v-if="t.has_personal_data" class="pill">有个人数据</span><span class="pill">{{t.related_count||0}} 个版本</span><ArrowRight class="ic album-arrow"/></button>
+            <button type="button" class="album-track-main" :disabled="groupLoading('__unassigned__')||selectionBusy||busy||!t.has_personal_data" :title="t.has_personal_data?'单曲精细迁移':'没有需要迁移的个人数据'" @click="emit('merge-track',t.id)"><Cover class="album-track-cover" :cover="t.cover"/><span class="album-track-label"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.source||'Unknown'}} · {{t.disc||1}}-{{t.track||'—'}}</small><small :title="t.rel">{{t.rel}}</small><small v-if="reasons[t.unavailable_reason]" :class="t.unavailable_reason==='offline'||t.unavailable_reason==='unknown'||t.unavailable_reason==='present'?'error-text':''">{{reasons[t.unavailable_reason]}}</small></span><span v-if="t.has_personal_data" class="pill">有个人数据</span><span class="pill">{{t.related_count||0}} 个版本</span><ArrowRight class="ic album-arrow"/></button>
             <button class="icon-btn album-track-remove" type="button" :disabled="groupLoading('__unassigned__')||selectionBusy||busy" :aria-label="'移除失效 '+t.title" title="移除失效" @click="openRemoval([t.id])"><Trash2 class="ic"/></button>
           </div>
           <p v-if="groupLoading('__unassigned__')" class="muted small" role="status">正在加载曲目…</p><p v-else-if="groupError('__unassigned__')" class="error-text small" role="alert">{{groupError('__unassigned__')}}</p><p v-else-if="!groupItems('__unassigned__').length" class="muted small">没有符合条件的失效曲目</p>
@@ -268,16 +278,17 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
           <UiCheckbox :model-value="groupSelected(String(r.id))" :indeterminate="groupIndeterminate(String(r.id))" :disabled="panelLoading||selectionBusy||busy||!r.filtered_unavailable_tracks" :aria-label="'选择 ' + r.album + ' 的失效曲目'" @update:model-value="toggleGroupSelection(r,$event)"/>
           <button type="button" class="album-row-main" :aria-expanded="groupExpanded(String(r.id))" :disabled="loading||selectionBusy||busy" @click="toggleExpanded(r)">
             <Cover v-if="r.cover" class="album-cover" :cover="r.cover"/><span v-else class="album-cover album-placeholder"><Disc3 class="ic"/></span>
-            <span class="album-label"><strong>{{r.album||'未知专辑'}}</strong><small>{{r.artist||'未知艺术家'}} · {{r.source||'Unknown'}}</small><small>{{r.unavailable_tracks}} 首失效 · {{r.available_tracks}} 首仍可用 · 共 {{r.total_tracks}} 首</small><small>{{r.filtered_unavailable_tracks}} 首符合筛选 · {{r.metadata_count}} 项资料 · {{r.identifier_count}} 个商品关联<span v-if="r.favorite"> · 已收藏</span><span v-if="r.hidden"> · 含未启用字段</span></small></span>
+            <span class="album-label"><strong>{{r.album||'未知专辑'}}</strong><small>{{r.artist||'未知艺术家'}} · {{r.source||'Unknown'}}</small><small>{{r.unavailable_tracks}} 首失效 · {{r.available_tracks}} 首仍可用 · 共 {{r.total_tracks}} 首</small><small>{{r.personal_tracks}} 首曲目有个人数据 · {{r.metadata_count}} 项专辑资料 · {{r.identifier_count}} 个商品关联<span v-if="r.favorite"> · 已收藏</span><span v-if="r.hidden"> · 含未启用字段</span><span v-if="r.has_data&&r.available_tracks"> · 专辑资料保留在现有曲目</span></small></span>
             <ChevronDown v-if="groupExpanded(String(r.id))" class="album-arrow"/><ChevronRight v-else class="album-arrow"/>
           </button>
-          <button type="button" class="btn album-transfer-button" :disabled="panelLoading||busy||selectionBusy" @click="open(r)">整专辑迁移</button>
+          <button v-if="r.has_personal_data" type="button" class="btn album-transfer-button" :disabled="panelLoading||busy||selectionBusy" @click="open(r)">整专辑迁移</button>
+          <button v-else type="button" class="btn album-transfer-button" :disabled="panelLoading||busy||selectionBusy" @click="cleanAlbum(r)">清理</button>
         </div>
         <div v-if="groupExpanded(String(r.id))" class="album-children">
           <div class="album-child-head"><UiCheckbox :model-value="groupPageSelected(String(r.id))" :indeterminate="groupPageMixed(String(r.id))" :disabled="groupLoading(String(r.id))||!groupItems(String(r.id)).length" @update:model-value="toggleGroupPage(String(r.id),$event)">全选本页</UiCheckbox><span class="muted small">共 {{groupTotal(String(r.id))}} 首</span></div>
           <div v-for="t in groupItems(String(r.id))" :key="t.id" class="album-track-row">
             <UiCheckbox :model-value="selectedTrackIds.includes(t.id)" :disabled="groupLoading(String(r.id))||selectionBusy||busy" :aria-label="'选择 '+t.title" @update:model-value="toggleTrack(t.id,$event,String(r.id))"/>
-            <button type="button" class="album-track-main" :disabled="groupLoading(String(r.id))||selectionBusy||busy" @click="emit('merge-track',t.id)"><Cover class="album-track-cover" :cover="t.cover"/><span class="album-track-label"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.source||r.source||'Unknown'}} · {{t.disc||1}}-{{t.track||'—'}}</small><small :title="t.rel">{{t.rel}}</small><small v-if="reasons[t.unavailable_reason]" :class="t.unavailable_reason==='offline'||t.unavailable_reason==='unknown'||t.unavailable_reason==='present'?'error-text':''">{{reasons[t.unavailable_reason]}}</small></span><span v-if="t.has_personal_data" class="pill">有个人数据</span><span class="pill">{{t.related_count||0}} 个版本</span><ArrowRight class="ic album-arrow"/></button>
+            <button type="button" class="album-track-main" :disabled="groupLoading(String(r.id))||selectionBusy||busy||!t.has_personal_data" :title="t.has_personal_data?'单曲精细迁移':'没有需要迁移的个人数据'" @click="emit('merge-track',t.id)"><Cover class="album-track-cover" :cover="t.cover"/><span class="album-track-label"><strong>{{t.title}}</strong><small>{{t.artist}} · {{t.source||r.source||'Unknown'}} · {{t.disc||1}}-{{t.track||'—'}}</small><small :title="t.rel">{{t.rel}}</small><small v-if="reasons[t.unavailable_reason]" :class="t.unavailable_reason==='offline'||t.unavailable_reason==='unknown'||t.unavailable_reason==='present'?'error-text':''">{{reasons[t.unavailable_reason]}}</small></span><span v-if="t.has_personal_data" class="pill">有个人数据</span><span class="pill">{{t.related_count||0}} 个版本</span><ArrowRight class="ic album-arrow"/></button>
             <button class="icon-btn album-track-remove" type="button" :disabled="groupLoading(String(r.id))||selectionBusy||busy" :aria-label="'移除失效 '+t.title" title="移除失效" @click="openRemoval([t.id])"><Trash2 class="ic"/></button>
           </div>
           <p v-if="groupLoading(String(r.id))" class="muted small" role="status">正在加载曲目…</p><p v-else-if="groupError(String(r.id))" class="error-text small" role="alert">{{groupError(String(r.id))}}</p><p v-else-if="!groupItems(String(r.id)).length" class="muted small">没有符合条件的失效曲目</p>
@@ -292,7 +303,8 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
       <div class="album-transfer">
         <div class="album-transfer-source">
           <div><strong>{{selected.album||'未知专辑'}}</strong><small>{{selected.artist||selected.id}}<span v-if="selected.source"> · {{selected.source}}</span></small></div>
-          <p class="muted small">{{selected.unavailable_tracks}} 首失效曲目，{{selected.available_tracks}} 首仍可用。</p>
+          <p class="muted small">{{selected.unavailable_tracks}} 首失效曲目 · {{selected.available_tracks}} 首仍可用 · {{selected.personal_tracks}} 首曲目有个人数据 · {{selected.metadata_count}} 项专辑资料 · {{selected.identifier_count}} 个商品关联<span v-if="selected.favorite"> · 已收藏</span><span v-if="selected.hidden"> · 含未启用字段</span></p>
+          <div v-if="!plan" class="album-location-list"><small v-for="location in selected.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small><small v-if="!selected.locations?.length">未找到所属音乐库目录</small></div>
         </div>
         <section class="album-target-section">
           <div class="album-target-heading"><strong>目标专辑</strong><span v-if="targetId" class="pill">{{targetId===autoTargetId?'自动匹配':'已选择'}}</span></div>
@@ -301,7 +313,7 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
             <button v-for="t in targetCandidates" :key="t.id" type="button" class="album-target-candidate" :class="{selected:targetId===t.id}" :aria-pressed="targetId===t.id" :disabled="busy||loading" @click="chooseTarget(t)">
               <Cover v-if="t.cover" :cover="t.cover" class="album-cover"/>
               <span v-else class="album-cover album-placeholder">♪</span>
-              <span><strong>{{t.album}}</strong><small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}} · {{t.tracks}} 首</small><small>{{t.id===selected.id?'当前专辑内的可用曲目':t.album_identity_match?'专辑名与艺术家一致':t.albumartist_match?'专辑艺术家一致':'按曲目名称、艺人及曲序匹配'}} · 自动匹配 {{t.matched_tracks}} / {{selected.unavailable_tracks}} 首曲目</small></span>
+              <span><strong>{{t.album}}</strong><small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}} · {{t.tracks}} 首</small><small>{{t.id===selected.id?'当前专辑内的可用曲目':t.album_identity_match?'专辑名与艺术家一致':t.albumartist_match?'专辑艺术家一致':'按曲目名称、艺人及曲序匹配'}} · 自动匹配 {{t.matched_tracks}} / {{selected.unavailable_tracks}} 首曲目</small><div v-if="!plan" class="album-location-list"><small v-for="location in t.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small></div></span>
               <Check v-if="targetId===t.id" class="ic"/>
               <ArrowRight v-else class="ic"/>
             </button>
@@ -316,7 +328,7 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
                 <button v-for="t in manualCandidates" :key="t.id" type="button" class="album-target-candidate" :disabled="busy||loading" @click="chooseTarget(t)">
                   <Cover v-if="t.cover" :cover="t.cover" class="album-cover"/>
                   <span v-else class="album-cover album-placeholder">♪</span>
-                  <span><strong>{{t.album}}</strong><small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}}</small></span>
+                  <span><strong>{{t.album}}</strong><small>{{t.albumartist||t.artist||'未知艺术家'}} · {{t.source||'Unknown'}}</small><small v-for="location in t.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small></span>
                   <ArrowRight class="ic"/>
                 </button>
               </div>
@@ -324,9 +336,10 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
           </details>
         </section>
         <template v-if="plan">
+          <p v-if="plan.album_has_data&&plan.remaining>0" class="warning-text small">源专辑仍有 {{plan.remaining}} 首曲目保留，专辑资料不会迁移，仍留在原专辑。</p>
           <div class="album-compare">
-            <div class="album-side"><span class="muted small">源专辑</span><strong>{{plan.source.album||'未知专辑'}}</strong><small>{{plan.source.artist||plan.source.id}} · {{plan.source.source||'Unknown'}}</small><small>{{Object.keys(plan.source.meta||{}).length}} 项资料 · {{Object.keys(plan.source.identifiers||{}).length}} 个商品关联</small></div>
-            <div class="album-side"><span class="muted small">目标专辑</span><strong>{{plan.target.album||'未知专辑'}}</strong><small>{{plan.target.artist||'未知艺术家'}} · {{plan.target.source||'Unknown'}}</small><small>{{Object.keys(plan.target.meta||{}).length}} 项资料 · {{Object.keys(plan.target.identifiers||{}).length}} 个商品关联</small></div>
+            <div class="album-side"><span class="muted small">源专辑</span><strong>{{plan.source.album||'未知专辑'}}</strong><small>{{plan.source.artist||plan.source.id}} · {{plan.source.source||'Unknown'}}</small><small>{{plan.source.personal_tracks}} 首曲目有个人数据 · {{Object.keys(plan.source.meta||{}).length}} 项资料 · {{Object.keys(plan.source.identifiers||{}).length}} 个商品关联{{plan.source.favorite?' · 已收藏':' · 未收藏'}}<span v-if="plan.source.hidden"> · 含未启用字段</span></small><div class="album-location-list"><small v-for="location in plan.source.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small><small v-if="!plan.source.locations?.length">未找到所属音乐库目录</small></div></div>
+            <div class="album-side"><span class="muted small">目标专辑</span><strong>{{plan.target.album||'未知专辑'}}</strong><small>{{plan.target.artist||'未知艺术家'}} · {{plan.target.source||'Unknown'}}</small><small>{{plan.target.personal_tracks}} 首曲目有个人数据 · {{Object.keys(plan.target.meta||{}).length}} 项资料 · {{Object.keys(plan.target.identifiers||{}).length}} 个商品关联{{plan.target.favorite?' · 已收藏':' · 未收藏'}}<span v-if="plan.target.hidden"> · 含未启用字段</span></small><div class="album-location-list"><small v-for="location in plan.target.locations||[]" :key="location.library_id+':'+location.path">音乐库：{{location.library_name}} · 路径：{{location.path}}</small><small v-if="!plan.target.locations?.length">未找到所属音乐库目录</small></div></div>
           </div>
           <p class="muted small">自动匹配 {{plan.matched}} 首 · 未匹配 {{plan.unmatched.length}} 首 · 阻止迁移 {{plan.blocked}} 首。未匹配曲目会留在源专辑。</p>
           <div class="album-track-matches">
@@ -379,7 +392,7 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
 .album-pages{justify-content:flex-end}
 .album-transfer{display:grid;gap:12px;min-width:0}.album-transfer-source{display:grid;gap:5px}.album-transfer-source>div{display:grid;gap:3px}.album-transfer-source small{color:var(--muted);font-size:12px}.album-transfer p{margin:0}
 .album-target-section{display:grid;gap:8px}.album-target-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.album-target-candidates{display:grid;gap:3px;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
-.album-target-candidate{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);text-align:left;cursor:pointer}.album-target-candidate:hover,.album-target-candidate.selected{background:var(--surface2);border-color:var(--line2)}.album-target-candidate>span{display:grid;gap:3px;flex:1;min-width:0}.album-target-candidate strong{font-size:12px}.album-target-candidate small{font-size:11px;color:var(--muted)}
+.album-target-candidate{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);text-align:left;cursor:pointer}.album-target-candidate:hover,.album-target-candidate.selected{background:var(--surface2);border-color:var(--line2)}.album-target-candidate>span{display:grid;gap:3px;flex:1;min-width:0}.album-target-candidate strong{font-size:12px}.album-target-candidate small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .album-manual-search{font-size:12px}.album-manual-search summary{cursor:pointer;color:var(--muted)}.album-manual-search-body{display:grid;gap:8px;padding-top:8px}
 .album-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.album-side{display:grid;gap:4px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}.album-side strong{font-size:13px}.album-side small{font-size:11px;color:var(--muted)}
 .album-track-matches{display:grid;gap:6px;max-height:360px;overflow:auto}.album-track-match{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,1fr);gap:6px 10px;padding:8px;border:1px solid var(--line);border-radius:7px}
@@ -491,7 +504,10 @@ defineExpose({refresh,trackMerged,loading:panelLoading,busy:panelBusy,hasDialog:
 .album-placeholder .ic{width:22px;height:22px}
 .album-filters{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}
 .album-filters :deep(.btn){font-size:12px;padding:5px 10px}
-.album-filters :deep(.btn span){color:var(--muted);font-size:11px}
+.album-filters :deep(.btn.active){border-color:var(--accent);color:var(--accent);background:var(--surface2)}
+.album-filters :deep(.btn span){color:inherit;font-size:11px}
+.album-location-list{display:grid;gap:3px;min-width:0}
+.album-location-list small{font-size:10px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
 .album-selection{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}
 .album-selection>.muted{margin-right:auto}
 .album-children{

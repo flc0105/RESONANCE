@@ -5,6 +5,7 @@ from backend.collections.favorites import repository as favorites_repo
 from backend.collections import reference_repository as references
 from backend.collections.references import transfer_track_data
 from backend.library.tracks import repository as repo
+from backend.library import repository as library_repo
 from backend.collections.listening import repository as listening_repo
 from backend.media import lyric_repository
 from backend.collections.playlists import repository as playlist_repo
@@ -54,6 +55,47 @@ class TrackMaintenance:
             library_row=row['library_id']
             if library_row in libraries and libraries[library_row]!=current.get(library_row): reasons[row['id']]='unknown'
         return reasons
+
+    def _album_personal_state(self, c, album_id, unavailable_rows):
+        snapshot=album_meta.snapshot(c,album_id)
+        album_has_data=bool(snapshot['meta'] or snapshot['identifiers'] or
+                            snapshot['favorite'] is not None or metadata.protect_album(c,album_id))
+        return album_has_data,repo.personal_track_count(c,[row['id'] for row in unavailable_rows])
+
+    def album_locations(self, c, album_ids, *, available_only=False):
+        ids=list(dict.fromkeys(album_ids))
+        result={album_id:[] for album_id in ids}
+        if not ids:
+            return result
+        libraries={row['id']:row for row in library_repo.rows(c)}
+        seen={album_id:set() for album_id in ids}
+        for row in repo.album_location_rows(c,ids,available_only=available_only):
+            library=libraries.get(row['library_id'])
+            relative=Path(str(row['rel']).replace('\\','/')).parent.as_posix()
+            if relative=='.':
+                relative=''
+            library_root=str(Path(library['path']).expanduser()) if library else ''
+            path=str(Path(library_root)/relative) if library_root and relative else library_root or relative or str(row['rel'])
+            key=(row['library_id'],path)
+            if key in seen[row['album_id']]:
+                continue
+            seen[row['album_id']].add(key)
+            result[row['album_id']].append(dict(
+                library_id=row['library_id'],
+                library_name=library['name'] if library else row['library_id'],
+                library_root=library_root,
+                relative_path=relative,
+                path=path))
+        for album_id in result:
+            result[album_id].sort(key=lambda item:(item['library_name'].casefold(),item['path'].casefold()))
+        return result
+
+    def album_search_targets(self, q='', limit=50, offset=0):
+        with self.database.connect() as c:
+            c.execute('BEGIN')
+            result=self.tracks.albums.album_page(c,q=q,limit=limit,offset=offset)
+            locations=self.album_locations(c,[row['id'] for row in result['items']],available_only=True)
+            return dict(result,items=[dict(row,locations=locations.get(row['id'],[])) for row in result['items']])
 
     def unavailable_tracks(self, q='', limit=50, offset=0, personal='all', album_id=None, unassigned=False):
         if personal not in ('all','personal','empty'): raise ValueError('Invalid personal data filter')
@@ -240,9 +282,15 @@ class TrackMaintenance:
         source_rows = repo.unavailable_album_rows(c, source_album)
         if not source_rows:
             raise ValueError('源专辑没有失效曲目')
+        album_has_data,source_personal_tracks=self._album_personal_state(c,source_album,source_rows)
+        if not album_has_data and not source_personal_tracks:
+            raise ValueError('源专辑没有需要迁移的个人数据，请使用清理')
         target_rows = repo.available_album_rows(c, target_album)
         if not target_rows:
             raise ValueError('目标专辑没有可用曲目')
+        target_personal_tracks=repo.personal_track_count(c,[row['id'] for row in target_rows])
+        locations=self.album_locations(c,[source_album,target_album],available_only=False)
+        target_locations=self.album_locations(c,[target_album],available_only=True).get(target_album,[])
         total_source = repo.album_member_count(c, source_album)
         available_source = repo.album_available_member_count(c, source_album)
         source_info = dict(source_rows[0])
@@ -253,11 +301,15 @@ class TrackMaintenance:
             source=source_info['source'], total_tracks=total_source, unavailable_tracks=len(source_rows),
             available_tracks=available_source, cover=source_info['cover'],
             meta=source_snapshot['meta'], sources=source_snapshot['sources'],
-            identifiers=source_snapshot['identifiers'], favorite=source_snapshot['favorite'])
+            identifiers=source_snapshot['identifiers'], favorite=source_snapshot['favorite'],
+            personal_tracks=source_personal_tracks,
+            hidden=metadata.protect_album(c,source_album),
+            locations=locations.get(source_album,[]))
         target_album_info = dict(id=target_album, album=target_info['album'], artist=target_info['albumartist'],
             source=target_info['source'], tracks=len(target_rows), cover=target_info['cover'],
             meta=target_snapshot['meta'], sources=target_snapshot['sources'],
-            identifiers=target_snapshot['identifiers'], favorite=target_snapshot['favorite'])
+            identifiers=target_snapshot['identifiers'], favorite=target_snapshot['favorite'],
+            personal_tracks=target_personal_tracks,hidden=metadata.protect_album(c,target_album),locations=target_locations)
 
         overrides = {}
         if mappings is not None:
@@ -373,10 +425,14 @@ class TrackMaintenance:
             if not source_rows:
                 raise ValueError('源专辑没有失效曲目')
             source = source_rows[0]
+            album_has_data,source_personal_tracks=self._album_personal_state(c,source_album,source_rows)
+            if not album_has_data and not source_personal_tracks:
+                raise ValueError('源专辑没有需要迁移的个人数据，请使用清理')
             album_key, artist_key = norm(source['album'] or ''), norm(source['albumartist'] or '')
             candidate_ids=repo.available_album_ids_for_tracks(c,source_rows)
             candidate_ids.update(repo.available_album_ids_for_name(c,source['album'],source['albumartist']))
             groups = [dict(row) for row in repo.available_album_groups(c,candidate_ids)]
+            locations=self.album_locations(c,candidate_ids,available_only=True)
             candidates = []
             for group in groups:
                 target_rows = repo.available_album_rows(c, group['id'])
@@ -396,7 +452,7 @@ class TrackMaintenance:
                                        and (not artist_key or artist_match))
                 candidates.append(dict(group, matched_tracks=matched, positioned_matches=positioned,
                                         match_ratio=matched / len(source_rows), album_identity_match=identity_match,
-                                        albumartist_match=artist_match))
+                                        albumartist_match=artist_match,locations=locations.get(group['id'],[])))
             candidates.sort(key=lambda row: (-row['matched_tracks'], -row['positioned_matches'],
                                              -int(row['album_identity_match']), -int(row['albumartist_match']),
                                              norm(row['source'] or ''), row['id']))
