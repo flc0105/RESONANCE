@@ -43,21 +43,37 @@ def local_identity(library,id):
         artist=tracks_repo.lyrics_artist(c, id)
     return artist or t['artist'],t['title']
 
-def matched_file(library,id):
-    t=library.tracks.track(id); p=library.settings.path(t); cfg=library.settings.config().get('lyrics',{}); choices=[]
-    if cfg.get('sidecar',True): choices.append(('sidecar',p.parent,p.stem+'.lrc'))
+def _local_sources(library, id):
+    """Build the existing local LRC source candidates in configured order."""
+    t=library.tracks.track(id); p=library.settings.path(t)
+    cfg=library.settings.config().get('lyrics',{})
+    sources=[]
+    if cfg.get('sidecar',True):
+        sources.append(('sidecar',p.parent,p.stem+'.lrc'))
     directory=cfg.get('directory','')
     if directory:
         artist,title=local_identity(library,id)
-        choices.append(('directory',Path(directory),lyric_filename(artist,title)))
-        # Keep previously supported filenames as fallback (e.g. colon on Linux).
+        sources.append(('directory',Path(directory),lyric_filename(artist,title)))
+        # Keep the previously supported unsanitized filename as a fallback.
         old=f'{artist} - {title}.lrc'
-        if old!=lyric_filename(artist,title): choices.append(('directory',Path(directory),old))
-    if cfg.get('priority')=='directory': choices.sort(key=lambda v:v[0]!='directory')
-    for mode,parent,name in choices:
+        if old!=lyric_filename(artist,title): sources.append(('directory',Path(directory),old))
+    if cfg.get('priority')=='directory':
+        sources.sort(key=lambda source: source[0]!='directory')
+    return sources
+
+
+def resolve_local_source(library, id):
+    """Resolve the first valid configured local LRC source."""
+    for mode,parent,name in _local_sources(library,id):
         f=find_exact(parent,name)
-        if f and f.stat().st_size<=2*1024**2: return mode,f
+        if f and f.stat().st_size<=2*1024**2:
+            return mode,f
     return None,None
+
+
+def matched_file(library,id):
+    """Compatibility wrapper for callers that need the selected LRC file."""
+    return resolve_local_source(library,id)
 
 def read_lrc(f):
     data=f.read_bytes()
@@ -84,7 +100,7 @@ def save_lyric_offset(library, id, offset_ms):
 
 
 def resolve(library,id):
-    mode,f=matched_file(library,id)
+    mode,f=resolve_local_source(library,id)
     return {'mode':mode,'file':f.name if f else None,
             'lines':parse_lrc(read_lrc(f)) if f else [],
             'offset_ms':lyric_offset(library,id)}
