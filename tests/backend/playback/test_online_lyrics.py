@@ -8,6 +8,7 @@ from unittest.mock import patch
 from backend.library.service import Library
 from backend.media.lyrics import resolve, lyric_filename, save_lyric_offset
 from backend.extensions.netease_lyrics import provider as online
+from backend.metadata.repository import upsert_track
 
 # Synthetic fixtures; no actual song lyrics or live requests in tests.
 DATA = {'lrc':{'version':7,'lyric':'[ar:remote]\n[00:01.239] 原文 \n[00:02:50]次の行\n[00:03.000]\n[00:03.000]\n[00:04.001][00:07.000]multi\n[00:05]ignored\n[00:06.9999]終'},'tlyric':{'lyric':'[00:01.239]译文\n[00:02.500]下一行\n[00:03.000]\n[00:04.001]多时间戳\n[00:06.9999]结束'},'lyricUser':{'nickname':'author'},'transUser':{'nickname':'translator'}}
@@ -139,6 +140,37 @@ class SaveTests(unittest.TestCase):
         side=self.music/'test.lrc';side.write_text('[00:01.00]sidecar')
         cfg=self.lib.settings.config();cfg['lyrics']['priority']='sidecar';self.lib.settings.set_config(cfg);self.save()
         self.assertEqual(resolve(self.lib,'track')['mode'],'sidecar');self.assertEqual(side.read_text(),'[00:01.00]sidecar');self.assertTrue(self.dest.exists())
+
+    def save_metadata_lyrics(self, text):
+        with self.lib.database.connect() as c:
+            upsert_track(c, 'track', {'meta': {'lyrics': [text]}, 'sources': {'lyrics': 'mora'}})
+
+    def test_metadata_static_lyrics_fallback_is_optional(self):
+        self.save_metadata_lyrics('第一行\n第二行')
+        result = resolve(self.lib, 'track')
+        self.assertEqual(result['mode'], 'metadata')
+        self.assertIsNone(result['file'])
+        self.assertEqual(result['lines'], [
+            {'time_ms': None, 'text': '第一行', 'translation': ''},
+            {'time_ms': None, 'text': '第二行', 'translation': ''},
+        ])
+
+        cfg = self.lib.settings.config()
+        cfg['lyrics']['metadata'] = False
+        self.lib.settings.set_config(cfg)
+        self.assertEqual(resolve(self.lib, 'track')['lines'], [])
+
+    def test_metadata_lrc_uses_timed_line_contract(self):
+        self.save_metadata_lyrics('[00:01.250]第一行\n[00:02.500]第二行')
+        self.assertEqual(resolve(self.lib, 'track')['lines'], [
+            {'time_ms': 1250, 'text': '第一行', 'translation': ''},
+            {'time_ms': 2500, 'text': '第二行', 'translation': ''},
+        ])
+
+    def test_metadata_table_is_optional_to_standard_lyrics(self):
+        with self.lib.database.connect() as c:
+            c.execute('DROP TABLE track_meta')
+        self.assertEqual(resolve(self.lib, 'track')['lines'], [])
 
 try:
     from backend.app import create_app

@@ -22,7 +22,7 @@ defineExpose({scroll,resetScroll})
 </script>
 <template>
   <div ref="scroller" class="lyric-lines live-lyrics" :class="{'compact-lyrics':compact}" @wheel.passive="pauseFollow" @touchstart.passive="!mobile&&pauseFollow()" @touchmove.passive="mobile&&pauseFollow()">
-    <button v-for="(line,i) in lines" :key="i" type="button" class="lyric-line plain-button" :class="i===active?'current':i<active?'past':'future'" :data-active="i===active" :disabled="!seekable" @click="emit('seek',line)"><b>{{line.text||'···'}}</b><small v-if="translation&&line.translation">{{line.translation}}</small></button>
+    <button v-for="(line,i) in lines" :key="i" type="button" class="lyric-line plain-button" :class="i===active?'current':i<active?'past':'future'" :data-active="i===active" :disabled="!seekable||typeof line.time_ms!=='number'" @click="emit('seek',line)"><b>{{line.text||'···'}}</b><small v-if="translation&&line.translation">{{line.translation}}</small></button>
     <p v-if="!lines.length&&emptyText" class="empty-state">{{emptyText}}</p>
   </div>
 </template>

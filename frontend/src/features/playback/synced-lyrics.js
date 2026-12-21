@@ -22,7 +22,7 @@ export function useSyncedLyrics({target,isCurrent,player,workspace,api,onError,s
     if(!isCurrent.value||loadedLyricId.value!==target.value||!target.value)return -1
     const a=lyrics.value.lines||[],x=(player.position+offset.value)*1000
     let lo=0,hi=a.length-1,result=-1
-    while(lo<=hi){const m=(lo+hi)>>1;if(a[m].time_ms<=x){result=m;lo=m+1}else hi=m-1}
+    while(lo<=hi){const m=(lo+hi)>>1;const time=a[m]?.time_ms;if(typeof time==='number'&&time<=x){result=m;lo=m+1}else hi=m-1}
     return result
   })
   function resetLyrics(){++serial;lyrics.value={lines:[]};offset.value=0;loadedLyricId.value=null;follow.value=true}
@@ -47,7 +47,7 @@ export function useSyncedLyrics({target,isCurrent,player,workspace,api,onError,s
     if(session.override.value?.id===id)session.override.value={...session.override.value,data:{...session.override.value.data,offset_ms:ms}}
     workspace.saveLyricOffset?.(id,ms,api).catch(e=>onError(new Error('歌词偏移保存失败：'+e.message)))
   }
-  function seekLine(line){if(!isCurrent.value||loadedLyricId.value!==target.value||!target.value)return;player.seek(Math.max(0,line.time_ms/1000-offset.value));follow.value=true}
+  function seekLine(line){if(!isCurrent.value||loadedLyricId.value!==target.value||!target.value||typeof line?.time_ms!=='number')return;player.seek(Math.max(0,line.time_ms/1000-offset.value));follow.value=true}
   onScopeDispose(()=>{++serial})
   return {lyrics,offset,loadedLyricId,follow,active,resetLyrics,loadLyrics,applyLyricsResult,adjustOffset,seekLine}
 }

@@ -38,14 +38,18 @@ def lyric_filename(artist,title):
     return re.sub(r'[\\/:*?"<>|\x00]', '_', f'{artist} - {title}.lrc')
 
 def local_identity(library,id):
-    t=library.tracks.track(id)
     with library.database.connect() as c:
+        t=tracks_repo.get(c, id)
+        if not t: raise KeyError('Track not found')
         artist=tracks_repo.lyrics_artist(c, id)
     return artist or t['artist'],t['title']
 
 def _local_sources(library, id):
     """Build the existing local LRC source candidates in configured order."""
-    t=library.tracks.track(id); p=library.settings.path(t)
+    with library.database.connect() as c:
+        t=tracks_repo.get(c, id)
+    if not t: raise KeyError('Track not found')
+    p=library.settings.path(t)
     cfg=library.settings.config().get('lyrics',{})
     sources=[]
     if cfg.get('sidecar',True):
@@ -79,6 +83,59 @@ def read_lrc(f):
     data=f.read_bytes()
     return data.decode('utf-16') if data.startswith((b'\xff\xfe',b'\xfe\xff')) else data.decode('utf-8-sig')
 
+
+def _metadata_lyrics(library, id):
+    """Read optional static lyrics metadata without making playback depend on it."""
+    from backend.metadata.read import track as read_track
+    with library.database.connect() as c:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='track_meta'").fetchone():
+            return ''
+        value = read_track(c, id).get('meta', {}).get('lyrics')
+    if isinstance(value, list):
+        value = value[0] if len(value) == 1 else ''
+    return value if isinstance(value, str) and value.strip() else ''
+
+
+def _plain_lines(text):
+    return [{'time_ms': None, 'text': line, 'translation': ''}
+            for line in text.splitlines()]
+
+
+def _metadata_lines(text):
+    timed = parse_lrc(text)
+    return timed if timed else _plain_lines(text)
+
+
+def _resolve_local_lrc(library, id):
+    mode, lyric_file = resolve_local_source(library, id)
+    if not lyric_file:
+        return None
+    return {
+        'mode': mode,
+        'file': lyric_file.name,
+        'lines': parse_lrc(read_lrc(lyric_file)),
+    }
+
+
+def _resolve_metadata_lyrics(library, id):
+    if not library.settings.config().get('lyrics', {}).get('metadata', True):
+        return None
+    text = _metadata_lyrics(library, id)
+    if not text:
+        return None
+    return {
+        'mode': 'metadata',
+        'file': None,
+        'lines': _metadata_lines(text),
+    }
+
+
+# Ordered source contract. Each resolver returns a complete lyric result or None.
+LYRIC_SOURCE_RESOLVERS = (
+    ('local_lrc', _resolve_local_lrc),
+    ('metadata', _resolve_metadata_lyrics),
+)
+
 def lyric_offset(library, id):
     with library.database.connect() as c:
         row = repo.offset_row(c, id)
@@ -100,7 +157,10 @@ def save_lyric_offset(library, id, offset_ms):
 
 
 def resolve(library,id):
-    mode,f=resolve_local_source(library,id)
-    return {'mode':mode,'file':f.name if f else None,
-            'lines':parse_lrc(read_lrc(f)) if f else [],
-            'offset_ms':lyric_offset(library,id)}
+    result = None
+    for _, resolver in LYRIC_SOURCE_RESOLVERS:
+        result = resolver(library, id)
+        if result is not None:
+            break
+    return {**(result or {'mode': None, 'file': None, 'lines': []}),
+            'offset_ms': lyric_offset(library, id)}

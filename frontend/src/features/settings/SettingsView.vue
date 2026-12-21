@@ -57,6 +57,7 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
           <SettingField label="同目录同名 LRC"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.sidecar" :disabled="settingsBusy">启用</UiCheckbox></template></SettingField>
           <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" :disabled="settingsBusy" class="field" placeholder="/mnt/lyrics"></template></SettingField>
           <SettingField label="匹配优先级"><template #default="{id}"><UiSelect :id="id" aria-label="匹配优先级" v-model="cfg.lyrics.priority" :disabled="settingsBusy" :options="lyricOptions"/></template></SettingField>
+          <SettingField label="元数据歌词 fallback" description="本地 LRC 不存在时读取曲目元数据中的歌词。"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.metadata" :disabled="settingsBusy">启用</UiCheckbox></template></SettingField>
           <template #footer><button class="btn primary" :disabled="!canSave('lyrics')" @click="save('lyrics')">保存设置</button></template>
         </SettingsPanel>
         <SettingsPanel title="专辑封面" description="首选来源不可用时自动尝试另一种来源。">

@@ -15,8 +15,12 @@ from backend.library.indexes.genres import repository as genre_repo
 
 
 def read_config(config_file):
-    cfg=json.loads(config_file.read_text(encoding='utf-8')) if config_file.exists() else {'lyrics':{'sidecar':True,'directory':'','priority':'sidecar'}}
+    cfg=json.loads(config_file.read_text(encoding='utf-8')) if config_file.exists() else {'lyrics':{'sidecar':True,'directory':'','priority':'sidecar','metadata':True}}
     if not isinstance(cfg,dict) or set(cfg)-{'lyrics','artwork','streaming','artist_rules'}: raise ValueError('Invalid persisted settings fields')
+    lyrics=cfg.get('lyrics')
+    if lyrics is None: lyrics={}
+    if not isinstance(lyrics,dict): raise ValueError('Invalid persisted lyrics settings')
+    cfg['lyrics']={**lyrics,'metadata':bool(lyrics.get('metadata',True))}
     cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
     cfg['streaming']=streaming_settings(cfg.get('streaming'))
     cfg['artist_rules']=ArtistRules(cfg.get('artist_rules')).config
@@ -80,7 +84,9 @@ class LibrarySettings:
             p=Path(directory).expanduser()
             if not p.is_absolute(): raise ValueError('Lyrics directory must be absolute')
             directory=str(p.resolve())
-        return {'sidecar':bool(l.get('sidecar',True)), 'directory':directory,'priority':'directory' if l.get('priority')=='directory' else 'sidecar'}
+        return {'sidecar':bool(l.get('sidecar',True)), 'directory':directory,
+                'priority':'directory' if l.get('priority')=='directory' else 'sidecar',
+                'metadata':bool(l.get('metadata',True))}
 
     def _normalize_artwork(self, value):
         if not isinstance(value,dict) or value.get('priority') not in ('directory','embedded'): raise ValueError('Invalid artwork priority')
