@@ -37,7 +37,7 @@ class ConversionTests(unittest.TestCase):
 class SaveTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);root=Path(tmp.name);self.music=root/'Music';self.music.mkdir();self.lyrics=root/'Lyrics';self.lyrics.mkdir();self.audio=self.music/'test.flac';self.audio.write_bytes(b'audio fixture unchanged')
-        self.lib=Library(root/'data',root/'data/config.json');self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'priority':['directory_lrc','sidecar_lrc','metadata']}})
+        self.lib=Library(root/'data',root/'data/config.json');self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'priority':['directory_lrc','sidecar_lrc','tag','metadata']}})
         with self.lib.database.connect() as c:c.execute('INSERT INTO tracks(id,library_id,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',self.lib.settings.enabled_libraries()[0]['id'],'test.flac','Local:Title','Local / Other','Local/Artist'))
         self.dest=self.lyrics/'Local_Artist - Local_Title.lrc';self.digest=hashlib.sha256(self.audio.read_bytes()).digest()
     def save(self,text=EXPECTED,ctx=None):
@@ -138,7 +138,7 @@ class SaveTests(unittest.TestCase):
             self.assertEqual(online.check_update(self.lib,'track')['state'],'unavailable');call.assert_not_called()
     def test_priority_unchanged(self):
         side=self.music/'test.lrc';side.write_text('[00:01.00]sidecar')
-        cfg=self.lib.settings.config();cfg['lyrics']['priority']=['sidecar_lrc','directory_lrc','metadata'];self.lib.settings.set_config(cfg);self.save()
+        cfg=self.lib.settings.config();cfg['lyrics']['priority']=['sidecar_lrc','directory_lrc','tag','metadata'];self.lib.settings.set_config(cfg);self.save()
         self.assertEqual(resolve(self.lib,'track')['mode'],'sidecar');self.assertEqual(side.read_text(),'[00:01.00]sidecar');self.assertTrue(self.dest.exists())
 
     def save_metadata_lyrics(self, text):
@@ -156,7 +156,7 @@ class SaveTests(unittest.TestCase):
         ])
 
         cfg = self.lib.settings.config()
-        cfg['lyrics']['priority'] = ['sidecar_lrc', 'directory_lrc', 'metadata']
+        cfg['lyrics']['priority'] = ['sidecar_lrc', 'directory_lrc', 'tag', 'metadata']
         self.lib.settings.set_config(cfg)
         self.assertEqual(resolve(self.lib, 'track')['mode'], 'metadata')
 
@@ -167,6 +167,38 @@ class SaveTests(unittest.TestCase):
             {'time_ms': 2500, 'text': '第二行', 'translation': ''},
         ])
 
+    def test_flac_embedded_lyrics_support_static_and_lrc_text(self):
+        from backend.media import lyrics as lyric_service
+
+        class FakeFlac:
+            def __init__(self, value): self.tags = {'LYRICS': [value]}
+
+        cfg = self.lib.settings.config()
+        cfg['lyrics']['priority'] = ['tag', 'metadata', 'sidecar_lrc', 'directory_lrc']
+        self.lib.settings.set_config(cfg)
+        with patch.object(lyric_service, 'FLAC', return_value=FakeFlac('第一行\n第二行')):
+            self.assertEqual(resolve(self.lib, 'track')['lines'], [
+                {'time_ms': None, 'text': '第一行', 'translation': ''},
+                {'time_ms': None, 'text': '第二行', 'translation': ''},
+            ])
+        with patch.object(lyric_service, 'FLAC', return_value=FakeFlac('[00:01.250]第一行\n[00:02.500]第二行')):
+            self.assertEqual(resolve(self.lib, 'track')['lines'], [
+                {'time_ms': 1250, 'text': '第一行', 'translation': ''},
+                {'time_ms': 2500, 'text': '第二行', 'translation': ''},
+            ])
+
+    def test_flac_without_embedded_lyrics_remains_optional(self):
+        from backend.media import lyrics as lyric_service
+
+        class EmptyFlac:
+            tags = {}
+
+        cfg = self.lib.settings.config()
+        cfg['lyrics']['priority'] = ['tag', 'metadata', 'sidecar_lrc', 'directory_lrc']
+        self.lib.settings.set_config(cfg)
+        with patch.object(lyric_service, 'FLAC', return_value=EmptyFlac()):
+            self.assertEqual(resolve(self.lib, 'track')['lines'], [])
+
     def test_priority_orders_each_lyric_source(self):
         self.save_metadata_lyrics('metadata')
         self.dest.write_text('[00:01.00]directory')
@@ -174,9 +206,9 @@ class SaveTests(unittest.TestCase):
         side.write_text('[00:01.00]sidecar')
         cfg = self.lib.settings.config()
         for priority, expected in (
-                (['metadata', 'sidecar_lrc', 'directory_lrc'], 'metadata'),
-                (['directory_lrc', 'metadata', 'sidecar_lrc'], 'directory'),
-                (['sidecar_lrc', 'metadata', 'directory_lrc'], 'sidecar')):
+                (['metadata', 'sidecar_lrc', 'directory_lrc', 'tag'], 'metadata'),
+                (['directory_lrc', 'metadata', 'sidecar_lrc', 'tag'], 'directory'),
+                (['sidecar_lrc', 'metadata', 'directory_lrc', 'tag'], 'sidecar')):
             cfg['lyrics']['priority'] = priority
             self.lib.settings.set_config(cfg)
             self.assertEqual(resolve(self.lib, 'track')['mode'], expected)

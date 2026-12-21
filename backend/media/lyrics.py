@@ -4,12 +4,15 @@ from backend.library.tracks import repository as tracks_repo
 import re, unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from mutagen import MutagenError
+from mutagen.flac import FLAC
 from backend.core.text import norm
 from backend.library.paths import safe_path
 from backend.library.paths import hidden_media_path
 from backend.media.lyrics_contract import DEFAULT_LYRIC_PRIORITY, normalize_lyric_priority
 STAMP=re.compile(r'\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]')
 OFFSET=re.compile(r'^\[offset:\s*([+-]?\d+)\s*\]$',re.I)
+EMBEDDED_LYRIC_TAGS=frozenset(('lyrics','lyric','syncedlyrics','unsyncedlyrics','lrc'))
 
 def parse_lrc(text):
     events=[]; offset=0; previous=None
@@ -92,14 +95,15 @@ def _directory_candidates(context):
     return tuple(candidates)
 
 
-def _metadata_candidates(context):
+def _empty_candidates(context):
     return ()
 
 
 LOCAL_SOURCE_CANDIDATE_BUILDERS = {
     'sidecar_lrc': _sidecar_candidates,
     'directory_lrc': _directory_candidates,
-    'metadata': _metadata_candidates,
+    'tag': _empty_candidates,
+    'metadata': _empty_candidates,
 }
 
 
@@ -147,7 +151,7 @@ def _plain_lines(text):
             for line in text.splitlines()]
 
 
-def _metadata_lines(text):
+def _lyric_text_lines(text):
     timed = parse_lrc(text)
     return timed if timed else _plain_lines(text)
 
@@ -169,6 +173,32 @@ def _resolve_directory_lrc(library, id):
     return _resolve_lrc_source(library, id, 'directory_lrc')
 
 
+def _embedded_lyrics(library, id):
+    context=_source_context(library,id)
+    if context.track_path.suffix.lower() != '.flac': return ''
+    try:
+        audio=FLAC(context.track_path)
+    except (OSError, ValueError, MutagenError):
+        return ''
+    tags=audio.tags
+    if tags is None: return ''
+    values=[]
+    for key, raw in tags.items():
+        if str(key).casefold() not in EMBEDDED_LYRIC_TAGS: continue
+        values.extend(raw if isinstance(raw,list) else [raw])
+    return next((str(value) for value in values if isinstance(value,str) and value.strip()), '')
+
+
+def _resolve_tag_lyrics(library, id):
+    text=_embedded_lyrics(library,id)
+    if not text: return None
+    return {
+        'mode': 'tag',
+        'file': None,
+        'lines': _lyric_text_lines(text),
+    }
+
+
 def _resolve_metadata_lyrics(library, id):
     text = _metadata_lyrics(library, id)
     if not text:
@@ -176,7 +206,7 @@ def _resolve_metadata_lyrics(library, id):
     return {
         'mode': 'metadata',
         'file': None,
-        'lines': _metadata_lines(text),
+        'lines': _lyric_text_lines(text),
     }
 
 
@@ -184,6 +214,7 @@ def _resolve_metadata_lyrics(library, id):
 LYRIC_SOURCE_RESOLVERS = {
     'sidecar_lrc': _resolve_sidecar_lrc,
     'directory_lrc': _resolve_directory_lrc,
+    'tag': _resolve_tag_lyrics,
     'metadata': _resolve_metadata_lyrics,
 }
 

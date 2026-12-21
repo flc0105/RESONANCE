@@ -15,10 +15,10 @@ from backend.library.indexes.genres import repository as genre_repo
 from backend.media.lyrics_contract import DEFAULT_LYRIC_PRIORITY, normalize_lyric_priority
 
 
-def _lyrics_config(value, *, allow_legacy=False):
+def _lyrics_config(value):
     if not isinstance(value, dict): raise ValueError('Invalid lyrics settings')
     extra=set(value)-{'directory','priority'}
-    if extra and (not allow_legacy or extra-{'sidecar','metadata'}): raise ValueError('Invalid lyrics settings')
+    if extra: raise ValueError('Invalid lyrics settings')
     directory = str(value.get('directory', '')).strip()
     if directory:
         p = Path(directory).expanduser()
@@ -29,9 +29,6 @@ def _lyrics_config(value, *, allow_legacy=False):
         priority = normalize_lyric_priority(priority)
     elif priority is None:
         priority = list(DEFAULT_LYRIC_PRIORITY)
-    elif allow_legacy and priority in ('sidecar','directory'):
-        local = ['directory_lrc', 'sidecar_lrc'] if priority == 'directory' else ['sidecar_lrc', 'directory_lrc']
-        priority = local + ['metadata']
     else:
         raise ValueError('Invalid lyrics priority')
     return {'directory': directory, 'priority': priority}
@@ -40,7 +37,7 @@ def _lyrics_config(value, *, allow_legacy=False):
 def read_config(config_file):
     cfg=json.loads(config_file.read_text(encoding='utf-8')) if config_file.exists() else {'lyrics':{'directory':'','priority':DEFAULT_LYRIC_PRIORITY}}
     if not isinstance(cfg,dict) or set(cfg)-{'lyrics','artwork','streaming','artist_rules'}: raise ValueError('Invalid persisted settings fields')
-    cfg['lyrics']=_lyrics_config(cfg.get('lyrics') or {}, allow_legacy=True)
+    cfg['lyrics']=_lyrics_config(cfg.get('lyrics') or {})
     cfg['artwork']={'priority':'embedded' if (cfg.get('artwork') or {}).get('priority')=='embedded' else 'directory'}
     cfg['streaming']=streaming_settings(cfg.get('streaming'))
     cfg['artist_rules']=ArtistRules(cfg.get('artist_rules')).config

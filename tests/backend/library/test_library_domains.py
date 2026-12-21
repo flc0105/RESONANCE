@@ -40,7 +40,7 @@ class LibraryDomainTests(unittest.TestCase):
             lib=Library(base/'data',base/'config.json')
             settings=lib.settings
             initial=settings.set_config({'libraries':[{'path':str(music),'name':'Music'}],
-                'lyrics':{'directory':'','priority':['metadata','sidecar_lrc','directory_lrc']},'streaming':{'ttl_hours':48},
+                'lyrics':{'directory':'','priority':['metadata','sidecar_lrc','directory_lrc','tag']},'streaming':{'ttl_hours':48},
                 'artist_rules':{'separators':[' & '],'aliases':{'A':'B'}}})
             out=settings.patch_config({'streaming':{'default_quality':'aac320'}})
             self.assertEqual(out['streaming']['ttl_hours'],48)

@@ -26,7 +26,7 @@ const activeTab=computed({get:()=>settingsSection(route.query.section,workspace.
 const visible=computed(()=>settingsVisibility({online:workspace.online,draftMode:draftMode.value,player,cacheSettings:CacheSettings}))
 const settingsBusy=serverLocked
 const navigationOpen=ref(false),mobileNavigationOpen=ref(false),homeLayoutOpen=ref(false)
-const lyricSourceLabels={sidecar_lrc:'同目录同名 LRC',directory_lrc:'独立目录 LRC',metadata:'曲目元数据'}
+const lyricSourceLabels={sidecar_lrc:'同目录同名 LRC',directory_lrc:'独立目录 LRC',tag:'音频内嵌歌词',metadata:'曲目元数据'}
 const lyricDragIndex=ref(-1)
 function shiftLyricSource(index,delta){
   const priority=cfg.value?.lyrics?.priority

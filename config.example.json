@@ -1,8 +1,7 @@
 {
   "lyrics": {
-    "sidecar": true,
     "directory": "/mnt/lyrics",
-    "priority": "sidecar"
+    "priority": ["sidecar_lrc", "directory_lrc", "tag", "metadata"]
   },
   "artwork": {
     "priority": "directory"
