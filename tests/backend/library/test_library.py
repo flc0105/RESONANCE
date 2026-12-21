@@ -25,7 +25,7 @@ class LibraryTests(unittest.TestCase):
     def tearDownClass(cls): cls.tmp.cleanup()
     def setUp(self):
         self.work=tempfile.TemporaryDirectory(); self.addCleanup(self.work.cleanup)
-        self.lib=Library(Path(self.work.name)/'data',Path(self.work.name)/'config.json'); self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'sidecar':True,'directory':str(self.lyrics)}});self.lib.scanner.scan()
+        self.lib=Library(Path(self.work.name)/'data',Path(self.work.name)/'config.json'); self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'priority':['sidecar_lrc','directory_lrc','metadata']}});self.lib.scanner.scan()
         self.track=self.lib.tracks.tracks()['items'][0]
     def merge_fixture(self):
         music=Path(self.work.name)/'merge';music.mkdir()
@@ -450,8 +450,8 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.file.read_bytes()).hexdigest(),self.digest)
     def test_lyrics(self):
         r=resolve(self.lib,self.track['id']);self.assertEqual(r['mode'],'sidecar');self.assertEqual(r['lines'][0],{'time_ms':200,'text':'原文','translation':'译文'})
-        cfg=self.lib.settings.config();cfg['lyrics']['priority']='directory';self.lib.settings.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'][0]['translation'],'external')
-        cfg['lyrics']['sidecar']=False;cfg['lyrics']['directory']='';self.lib.settings.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'],[])
+        cfg=self.lib.settings.config();cfg['lyrics']['priority']=['directory_lrc','sidecar_lrc','metadata'];self.lib.settings.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'][0]['translation'],'external')
+        cfg['lyrics']['directory']='';(self.album/'01.lrc').unlink();self.lib.settings.set_config(cfg);self.assertEqual(resolve(self.lib,self.track['id'])['lines'],[])
     def test_playlists(self):
         p=self.lib.playlists.create_playlist('お気に入り');i=p['id'];t=self.track['id']
         with self.lib.database.connect() as c: c.execute("INSERT INTO tracks(id,library_id,rel,title,available) VALUES('second',?,'second.flac','Second',1)",(self.track['library_id'],))

@@ -37,7 +37,7 @@ class ConversionTests(unittest.TestCase):
 class SaveTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);root=Path(tmp.name);self.music=root/'Music';self.music.mkdir();self.lyrics=root/'Lyrics';self.lyrics.mkdir();self.audio=self.music/'test.flac';self.audio.write_bytes(b'audio fixture unchanged')
-        self.lib=Library(root/'data',root/'data/config.json');self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'sidecar':True,'priority':'directory'}})
+        self.lib=Library(root/'data',root/'data/config.json');self.lib.settings.set_config({'libraries':[{'name':'Music','path':str(self.music)}],'lyrics':{'directory':str(self.lyrics),'priority':['directory_lrc','sidecar_lrc','metadata']}})
         with self.lib.database.connect() as c:c.execute('INSERT INTO tracks(id,library_id,rel,title,artist,lyrics_artist,available) VALUES(?,?,?,?,?,?,1)',('track',self.lib.settings.enabled_libraries()[0]['id'],'test.flac','Local:Title','Local / Other','Local/Artist'))
         self.dest=self.lyrics/'Local_Artist - Local_Title.lrc';self.digest=hashlib.sha256(self.audio.read_bytes()).digest()
     def save(self,text=EXPECTED,ctx=None):
@@ -138,14 +138,14 @@ class SaveTests(unittest.TestCase):
             self.assertEqual(online.check_update(self.lib,'track')['state'],'unavailable');call.assert_not_called()
     def test_priority_unchanged(self):
         side=self.music/'test.lrc';side.write_text('[00:01.00]sidecar')
-        cfg=self.lib.settings.config();cfg['lyrics']['priority']='sidecar';self.lib.settings.set_config(cfg);self.save()
+        cfg=self.lib.settings.config();cfg['lyrics']['priority']=['sidecar_lrc','directory_lrc','metadata'];self.lib.settings.set_config(cfg);self.save()
         self.assertEqual(resolve(self.lib,'track')['mode'],'sidecar');self.assertEqual(side.read_text(),'[00:01.00]sidecar');self.assertTrue(self.dest.exists())
 
     def save_metadata_lyrics(self, text):
         with self.lib.database.connect() as c:
             upsert_track(c, 'track', {'meta': {'lyrics': [text]}, 'sources': {'lyrics': 'mora'}})
 
-    def test_metadata_static_lyrics_fallback_is_optional(self):
+    def test_metadata_static_lyrics_is_a_priority_source(self):
         self.save_metadata_lyrics('第一行\n第二行')
         result = resolve(self.lib, 'track')
         self.assertEqual(result['mode'], 'metadata')
@@ -156,9 +156,9 @@ class SaveTests(unittest.TestCase):
         ])
 
         cfg = self.lib.settings.config()
-        cfg['lyrics']['metadata'] = False
+        cfg['lyrics']['priority'] = ['sidecar_lrc', 'directory_lrc', 'metadata']
         self.lib.settings.set_config(cfg)
-        self.assertEqual(resolve(self.lib, 'track')['lines'], [])
+        self.assertEqual(resolve(self.lib, 'track')['mode'], 'metadata')
 
     def test_metadata_lrc_uses_timed_line_contract(self):
         self.save_metadata_lyrics('[00:01.250]第一行\n[00:02.500]第二行')
@@ -166,6 +166,27 @@ class SaveTests(unittest.TestCase):
             {'time_ms': 1250, 'text': '第一行', 'translation': ''},
             {'time_ms': 2500, 'text': '第二行', 'translation': ''},
         ])
+
+    def test_priority_orders_each_lyric_source(self):
+        self.save_metadata_lyrics('metadata')
+        self.dest.write_text('[00:01.00]directory')
+        side = self.music / 'test.lrc'
+        side.write_text('[00:01.00]sidecar')
+        cfg = self.lib.settings.config()
+        for priority, expected in (
+                (['metadata', 'sidecar_lrc', 'directory_lrc'], 'metadata'),
+                (['directory_lrc', 'metadata', 'sidecar_lrc'], 'directory'),
+                (['sidecar_lrc', 'metadata', 'directory_lrc'], 'sidecar')):
+            cfg['lyrics']['priority'] = priority
+            self.lib.settings.set_config(cfg)
+            self.assertEqual(resolve(self.lib, 'track')['mode'], expected)
+
+    def test_priority_contract_rejects_missing_or_duplicate_sources(self):
+        cfg = self.lib.settings.config()
+        for priority in (['metadata'], ['metadata', 'metadata', 'sidecar_lrc'], ['metadata', 'sidecar_lrc', 'tag']):
+            cfg['lyrics']['priority'] = priority
+            with self.assertRaises(ValueError):
+                self.lib.settings.set_config(cfg)
 
     def test_metadata_table_is_optional_to_standard_lyrics(self):
         with self.lib.database.connect() as c:

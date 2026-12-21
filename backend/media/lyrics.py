@@ -6,6 +6,7 @@ from pathlib import Path
 from backend.core.text import norm
 from backend.library.paths import safe_path
 from backend.library.paths import hidden_media_path
+from backend.media.lyrics_contract import DEFAULT_LYRIC_PRIORITY, normalize_lyric_priority
 STAMP=re.compile(r'\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]')
 OFFSET=re.compile(r'^\[offset:\s*([+-]?\d+)\s*\]$',re.I)
 
@@ -45,30 +46,32 @@ def local_identity(library,id):
     return artist or t['artist'],t['title']
 
 def _local_sources(library, id):
-    """Build the existing local LRC source candidates in configured order."""
+    """Build local LRC candidates in the configured source order."""
     with library.database.connect() as c:
         t=tracks_repo.get(c, id)
     if not t: raise KeyError('Track not found')
     p=library.settings.path(t)
     cfg=library.settings.config().get('lyrics',{})
+    priority=cfg.get('priority', DEFAULT_LYRIC_PRIORITY)
     sources=[]
-    if cfg.get('sidecar',True):
-        sources.append(('sidecar',p.parent,p.stem+'.lrc'))
-    directory=cfg.get('directory','')
-    if directory:
-        artist,title=local_identity(library,id)
-        sources.append(('directory',Path(directory),lyric_filename(artist,title)))
-        # Keep the previously supported unsanitized filename as a fallback.
-        old=f'{artist} - {title}.lrc'
-        if old!=lyric_filename(artist,title): sources.append(('directory',Path(directory),old))
-    if cfg.get('priority')=='directory':
-        sources.sort(key=lambda source: source[0]!='directory')
+    artist_title=None
+    for source_id in priority:
+        if source_id=='sidecar_lrc':
+            sources.append(('sidecar_lrc','sidecar',p.parent,p.stem+'.lrc'))
+        elif source_id=='directory_lrc' and cfg.get('directory',''):
+            if artist_title is None: artist_title=local_identity(library,id)
+            artist,title=artist_title
+            filename=lyric_filename(artist,title)
+            sources.append(('directory_lrc','directory',Path(cfg['directory']),filename))
+            # Keep the previously supported unsanitized filename as a fallback.
+            old=f'{artist} - {title}.lrc'
+            if old!=filename: sources.append(('directory_lrc','directory',Path(cfg['directory']),old))
     return sources
 
 
 def resolve_local_source(library, id):
     """Resolve the first valid configured local LRC source."""
-    for mode,parent,name in _local_sources(library,id):
+    for _,mode,parent,name in _local_sources(library,id):
         f=find_exact(parent,name)
         if f and f.stat().st_size<=2*1024**2:
             return mode,f
@@ -106,20 +109,24 @@ def _metadata_lines(text):
     return timed if timed else _plain_lines(text)
 
 
-def _resolve_local_lrc(library, id):
-    mode, lyric_file = resolve_local_source(library, id)
-    if not lyric_file:
-        return None
-    return {
-        'mode': mode,
-        'file': lyric_file.name,
-        'lines': parse_lrc(read_lrc(lyric_file)),
-    }
+def _resolve_lrc_source(library, id, source_id):
+    for candidate_id, mode, parent, name in _local_sources(library, id):
+        if candidate_id != source_id: continue
+        matched=find_exact(parent, name)
+        if matched and matched.stat().st_size<=2*1024**2:
+            return {'mode': mode, 'file': matched.name, 'lines': parse_lrc(read_lrc(matched))}
+    return None
+
+
+def _resolve_sidecar_lrc(library, id):
+    return _resolve_lrc_source(library, id, 'sidecar_lrc')
+
+
+def _resolve_directory_lrc(library, id):
+    return _resolve_lrc_source(library, id, 'directory_lrc')
 
 
 def _resolve_metadata_lyrics(library, id):
-    if not library.settings.config().get('lyrics', {}).get('metadata', True):
-        return None
     text = _metadata_lyrics(library, id)
     if not text:
         return None
@@ -131,10 +138,11 @@ def _resolve_metadata_lyrics(library, id):
 
 
 # Ordered source contract. Each resolver returns a complete lyric result or None.
-LYRIC_SOURCE_RESOLVERS = (
-    ('local_lrc', _resolve_local_lrc),
-    ('metadata', _resolve_metadata_lyrics),
-)
+LYRIC_SOURCE_RESOLVERS = {
+    'sidecar_lrc': _resolve_sidecar_lrc,
+    'directory_lrc': _resolve_directory_lrc,
+    'metadata': _resolve_metadata_lyrics,
+}
 
 def lyric_offset(library, id):
     with library.database.connect() as c:
@@ -158,8 +166,9 @@ def save_lyric_offset(library, id, offset_ms):
 
 def resolve(library,id):
     result = None
-    for _, resolver in LYRIC_SOURCE_RESOLVERS:
-        result = resolver(library, id)
+    priority = library.settings.config().get('lyrics', {}).get('priority', DEFAULT_LYRIC_PRIORITY)
+    for source_id in normalize_lyric_priority(priority):
+        result = LYRIC_SOURCE_RESOLVERS[source_id](library, id)
         if result is not None:
             break
     return {**(result or {'mode': None, 'file': None, 'lines': []}),

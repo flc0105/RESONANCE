@@ -14,18 +14,46 @@ import UiDialog from '../../shared/ui/UiDialog.vue'
 import ExtensionSettings from '../../extensions/ExtensionSettings.vue'
 import UiTabs from '../../shared/ui/UiTabs.vue'
 import NativePlaybackSettings from './components/NativePlaybackSettings.vue'
-import StreamingSettings from './components/StreamingSettings.vue';import {usePlayer} from '../playback/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen} from 'lucide-vue-next';import {theme,coverBlur} from '../../shared/styles/theme';import {useLibrary} from '../library/library';import UiSelect from '../../shared/ui/UiSelect.vue';import UiCheckbox from '../../shared/ui/UiCheckbox.vue';import SettingsPanel from '../../shared/ui/SettingsPanel.vue';import SettingField from '../../shared/ui/SettingField.vue';import IconButton from '../../shared/ui/IconButton.vue';
+import StreamingSettings from './components/StreamingSettings.vue';import {usePlayer} from '../playback/player';import {Plus,Trash2,RefreshCw,LogOut,FolderOpen,ArrowUp,ArrowDown,GripVertical} from 'lucide-vue-next';import {theme,coverBlur} from '../../shared/styles/theme';import {useLibrary} from '../library/library';import UiSelect from '../../shared/ui/UiSelect.vue';import UiCheckbox from '../../shared/ui/UiCheckbox.vue';import SettingsPanel from '../../shared/ui/SettingsPanel.vue';import SettingField from '../../shared/ui/SettingField.vue';import IconButton from '../../shared/ui/IconButton.vue';
 import {useSettingsPage,settingsVisibility} from './settings-page.js'
 import {useAdminSettings} from './admin-settings.js'
 const workspace=getWorkspace(),CacheSettings=workspace.downloads?.Settings,route=useRoute(),router=useRouter()
 const l=useLibrary(),player=usePlayer(),draftMode=ref(player.playbackTarget)
-const {cfg,busy,serverLocked,canSave,canScanNew,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedLibrary,canScanLibrary,scanLibrary,scanAll,lyricOptions,coverOptions,themes}=useSettingsPage({l,player,online:workspace.online})
+const {cfg,busy,serverLocked,canSave,canScanNew,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedLibrary,canScanLibrary,scanLibrary,scanAll,coverOptions,themes}=useSettingsPage({l,player,online:workspace.online})
 // Keep panels mounted across tab changes so local drafts and in-flight operations survive.
 const tabs=settingsTabs(workspace.online)
 const activeTab=computed({get:()=>settingsSection(route.query.section,workspace.online),set:section=>router.push(settingsLocation(section))})
 const visible=computed(()=>settingsVisibility({online:workspace.online,draftMode:draftMode.value,player,cacheSettings:CacheSettings}))
 const settingsBusy=serverLocked
 const navigationOpen=ref(false),mobileNavigationOpen=ref(false),homeLayoutOpen=ref(false)
+const lyricSourceLabels={sidecar_lrc:'同目录同名 LRC',directory_lrc:'独立目录 LRC',metadata:'曲目元数据'}
+const lyricDragIndex=ref(-1)
+function shiftLyricSource(index,delta){
+  const priority=cfg.value?.lyrics?.priority
+  if(!priority)return
+  const target=index+delta
+  if(target<0||target>=priority.length)return
+  const [source]=priority.splice(index,1)
+  priority.splice(target,0,source)
+}
+function startLyricDrag(index,event){
+  if(settingsBusy.value)return
+  lyricDragIndex.value=index
+  if(event.dataTransfer){
+    event.dataTransfer.effectAllowed='move'
+    event.dataTransfer.setData('text/plain',String(index))
+  }
+}
+function dropLyricSource(index,event){
+  const from=lyricDragIndex.value
+  if(from<0||from===index)return endLyricDrag()
+  const priority=cfg.value?.lyrics?.priority
+  if(!priority)return endLyricDrag()
+  const [source]=priority.splice(from,1)
+  priority.splice(index,0,source)
+  endLyricDrag()
+}
+function endLyricDrag(){lyricDragIndex.value=-1}
 const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePassword,logout}=useAdminSettings(l)
 </script>
 <template>
@@ -54,10 +82,8 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
           <template #footer><button class="btn" :disabled="settingsBusy" @click="scanAll()"><RefreshCw class="ic"/>增量扫描</button><button class="btn" :disabled="settingsBusy" @click="scanAll(true)">完整重扫</button><button class="btn" :disabled="settingsBusy" @click="invalidOpen=true">音乐库维护</button></template>
         </SettingsPanel>
         <SettingsPanel title="同步歌词" description="同一 LRC 文件内相邻相同时间戳的两行识别为原文和译文。">
-          <SettingField label="同目录同名 LRC"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.sidecar" :disabled="settingsBusy">启用</UiCheckbox></template></SettingField>
+          <SettingField label="歌词来源优先级" description="从上到下依次尝试。拖动排序，或使用箭头调整。"><template #default="{id}"><div :id="id" class="lyrics-priority-list" role="list"><div v-for="(source,index) in cfg.lyrics.priority" :key="source" class="lyrics-priority-row" :class="{'is-dragging':lyricDragIndex===index}" role="listitem" :draggable="!settingsBusy" @dragstart="startLyricDrag(index,$event)" @dragover.prevent @drop.prevent="dropLyricSource(index,$event)" @dragend="endLyricDrag"><GripVertical class="ic lyrics-priority-grip"/><span>{{lyricSourceLabels[source]||source}}</span><div class="lyrics-priority-actions"><button type="button" class="plain-button" :disabled="settingsBusy||index===0" :aria-label="`将${lyricSourceLabels[source]}上移`" @click="shiftLyricSource(index,-1)"><ArrowUp class="ic"/></button><button type="button" class="plain-button" :disabled="settingsBusy||index===cfg.lyrics.priority.length-1" :aria-label="`将${lyricSourceLabels[source]}下移`" @click="shiftLyricSource(index,1)"><ArrowDown class="ic"/></button></div></div></div></template></SettingField>
           <SettingField label="独立歌词目录" description="ARTIST - TITLE.lrc"><template #default="{id}"><input :id="id" v-model="cfg.lyrics.directory" :disabled="settingsBusy" class="field" placeholder="/mnt/lyrics"></template></SettingField>
-          <SettingField label="匹配优先级"><template #default="{id}"><UiSelect :id="id" aria-label="匹配优先级" v-model="cfg.lyrics.priority" :disabled="settingsBusy" :options="lyricOptions"/></template></SettingField>
-          <SettingField label="元数据歌词 fallback" description="本地 LRC 不存在时读取曲目元数据中的歌词。"><template #default="{id}"><UiCheckbox :id="id" v-model="cfg.lyrics.metadata" :disabled="settingsBusy">启用</UiCheckbox></template></SettingField>
           <template #footer><button class="btn primary" :disabled="!canSave('lyrics')" @click="save('lyrics')">保存设置</button></template>
         </SettingsPanel>
         <SettingsPanel title="专辑封面" description="首选来源不可用时自动尝试另一种来源。">
@@ -102,4 +128,12 @@ const {changing,currentPassword,newPassword,confirmation,passwordBusy,updatePass
 .personalization-panel :deep(.setting-control-row){grid-template-columns:minmax(0,1fr) auto}
 .personalization-panel :deep(.setting-control){justify-self:end}
 .root-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+.lyrics-priority-list{display:grid;gap:6px;min-width:260px}
+.lyrics-priority-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);cursor:grab}
+.lyrics-priority-row.is-dragging{opacity:.45}
+.lyrics-priority-grip{color:var(--muted);width:15px;height:15px}
+.lyrics-priority-row>span{flex:1;font-size:12px}
+.lyrics-priority-actions{display:flex;gap:2px}
+.lyrics-priority-actions button{padding:3px;color:var(--muted)}
+.lyrics-priority-actions button:disabled{opacity:.3}
 </style>

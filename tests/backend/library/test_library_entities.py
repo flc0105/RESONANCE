@@ -96,7 +96,7 @@ class LibraryEntityTests(unittest.TestCase):
     def test_settings_owns_library_lifecycle_and_diff(self):
         calls=[]; self.lib.settings.on_libraries_changed=lambda ids: calls.append((ids,self.lib.lock.locked()))
         with patch.object(self.lib.events,'publish',wraps=self.lib.events.publish) as event:
-            self.lib.settings.patch_config({'lyrics':{'sidecar':False}})
+            self.lib.settings.patch_config({'lyrics':{'priority':['metadata','sidecar_lrc','directory_lrc']}})
             self.assertFalse(calls);event.assert_not_called()
             self.roots[1]['enabled']=False
             result=self.lib.settings.patch_config({'libraries':self.roots})

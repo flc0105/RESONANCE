@@ -40,7 +40,7 @@ class LibraryDomainTests(unittest.TestCase):
             lib=Library(base/'data',base/'config.json')
             settings=lib.settings
             initial=settings.set_config({'libraries':[{'path':str(music),'name':'Music'}],
-                'lyrics':{'directory':'','sidecar':False},'streaming':{'ttl_hours':48},
+                'lyrics':{'directory':'','priority':['metadata','sidecar_lrc','directory_lrc']},'streaming':{'ttl_hours':48},
                 'artist_rules':{'separators':[' & '],'aliases':{'A':'B'}}})
             out=settings.patch_config({'streaming':{'default_quality':'aac320'}})
             self.assertEqual(out['streaming']['ttl_hours'],48)
@@ -51,7 +51,7 @@ class LibraryDomainTests(unittest.TestCase):
             self.assertEqual(out['artist_rules']['separators'],[' & '])
             self.assertEqual(out['artist_rules']['protected_names'],['A & B'])
             out=settings.patch_config({'lyrics':{'directory':str(base/'lyrics')}})
-            self.assertFalse(out['lyrics']['sidecar']); self.assertEqual(out['libraries'],initial['libraries'])
+            self.assertEqual(out['lyrics']['priority'],initial['lyrics']['priority']); self.assertEqual(out['libraries'],initial['libraries'])
             for invalid in ({},{'libraries':[],'lyrics':{}},{'streaming':{'typo':True}},{'artist_rules':{'aliases':{},'separators':[]}}, {'lyrics':{},'artist_merge':{}}, {'libraries':[{'path':'relative'}]}):
                 with self.assertRaises(ValueError): settings.patch_config(invalid)
                 self.assertEqual(settings.config(),out)

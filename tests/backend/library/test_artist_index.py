@@ -104,11 +104,11 @@ class ArtistIdentityTests(unittest.TestCase):
         self.assertIn('merge_plan',preview)
         self.assertEqual(settings.config(),original)
         settings.patch_config({'streaming':{'ttl_hours':48}})
-        settings.patch_config({'lyrics':{'sidecar':False}})
+        settings.patch_config({'lyrics':{'priority':['metadata','sidecar_lrc','directory_lrc']}})
         result=settings.patch_config({**change,'artist_merge':{'signature':preview['merge_plan']['signature']}})
         self.assertEqual(result['artist_rules']['aliases'],{'A':'B'})
         self.assertEqual(result['streaming']['ttl_hours'],48)
-        self.assertFalse(result['lyrics']['sidecar'])
+        self.assertEqual(result['lyrics']['priority'],['metadata','sidecar_lrc','directory_lrc'])
         self.assertEqual(result['libraries'],original['libraries'])
         self.assertEqual(set(self.rows()),{'B'})
 

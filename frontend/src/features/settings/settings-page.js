@@ -59,8 +59,7 @@ export function useSettingsPage({l,player,online}){
   async function runScan(force,scope){if(serverLocked.value)return;busy.value=true;try{await l.start(force,scope)}catch(e){l.fail(e)}finally{busy.value=false}}
   function scanLibrary(library){if(canScanLibrary(library))return runScan(false,{library_id:savedLibrary(library).id})}
   function scanAll(force=false){return runScan(force,{})}
-  const lyricOptions=[{value:'sidecar',label:'同目录优先'},{value:'directory',label:'独立目录优先'}]
   const coverOptions=[{value:'directory',label:'目录封面优先（默认）'},{value:'embedded',label:'音频内嵌封面优先'}]
   const themes=[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'system',label:'System'}]
-  return {cfg,busy,serverLocked,canSave,canScanNew,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedLibrary,canScanLibrary,scanLibrary,scanAll,lyricOptions,coverOptions,themes}
+  return {cfg,busy,serverLocked,canSave,canScanNew,mergePlan,mergeChoices,save,saveArtistRules,confirmArtistMerge,cancelArtistMerge,invalidOpen,savedLibrary,canScanLibrary,scanLibrary,scanAll,coverOptions,themes}
 }
