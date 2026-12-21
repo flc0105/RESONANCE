@@ -4,7 +4,7 @@
   "enabled": true,
   "order": 21,
   "handlers": {
-    "search": "mora_lyrics.search",
+    "search": "mora.search",
     "metadata": "mora_lyrics.metadata",
     "decode": "json.decode",
     "resources": {

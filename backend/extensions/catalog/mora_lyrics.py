@@ -22,10 +22,6 @@ USER_AGENT = (
 )
 
 
-def search(*args, **kwargs):
-    raise CatalogError('operation_unsupported', 'mora Lyrics 不支持独立搜索')
-
-
 class MoraRedirectHandler(HTTPRedirectHandler):
     def __init__(self, hosts):
         self.hosts = hosts

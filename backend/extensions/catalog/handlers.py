@@ -102,7 +102,6 @@ for _name, (_module, _entry) in {
     'apple.credits_value': ('.apple_credits', 'value'),
     'qobuz.credits_value': ('.qobuz_credits', 'value'),
     'ototoy.search': ('.ototoy', 'search'), 'ototoy.metadata': ('.ototoy', 'candidate'), 'ototoy.description': ('.ototoy', 'description'),
-    'mora_lyrics.search': ('.mora_lyrics', 'search'),
 }.items():
     register_handler(_name, partial(_call_implementation, _module, _entry))
 

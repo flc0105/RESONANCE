@@ -173,13 +173,6 @@ class MoraLyricsTests(unittest.TestCase):
         self.service.save_settings({'profile': profile})
         self.assertEqual(self.service.policy()['track']['lyrics'], ['mora_lyrics'])
 
-    def test_mora_lyrics_provider_does_not_offer_an_independent_search(self):
-        with self.assertRaises(CatalogError) as error:
-            self.service.search_metadata({
-                'albumId': 'album', 'provider': 'mora_lyrics', 'field': 'lyrics', 'keyword': 'Artist Album',
-            })
-        self.assertEqual(error.exception.code, 'operation_unsupported')
-
     def test_get_lyrics_request_is_post_and_returns_plain_text_unchanged(self):
         lyrics = '  一行歌词\n第二行歌词\n'
         body = json.dumps({
