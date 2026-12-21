@@ -31,7 +31,7 @@ const CACHE_TAB='orphanCache'
 const cache=useCacheMaintenance(call,alive,()=>reload())
 const cacheDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString()}
 const cacheTitle=r=>r.title||r.ref
-const providerDetails=ref([]),providers=computed(()=>providerDetails.value.filter(p=>p.enabled||p.storedOnly).map(p=>p.id)),providerNames=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label])))
+const providerDetails=ref([]),providers=computed(()=>providerDetails.value.filter(p=>p.enabled||p.storedOnly).map(p=>p.id)),providerNames=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
 const statusNames={cached:'已缓存',bound:'缺缓存',unbound:'未关联',error:'读取失败'}
 const scopes=['album','track'],scopeNames={album:'Album',track:'Track'}
 const rows=ref([]),libraries=ref([]),profile=ref(null),selected=ref([]),loading=ref(false),error=ref('')

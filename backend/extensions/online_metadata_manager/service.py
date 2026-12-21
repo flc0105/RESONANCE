@@ -154,7 +154,16 @@ class MetadataManager:
         registry = self.metadata.registry
         identity_changes = {provider: ref for provider, ref in changes.items() if provider in registry.ids()}
         records = normalize_links(identity_changes, registry) if identity_changes else {}
-        return save_meta(self.library, album_id, params.get('meta'), params.get('sources'), params.get('track_changes'), records,
+        def source_name(value):
+            cfg = registry.configs.get(value)
+            return cfg.get('presentation', {}).get('sourceLabel', value) if cfg else value
+        sources = {key: source_name(value) for key, value in (params.get('sources') or {}).items()}
+        track_changes = []
+        for change in params.get('track_changes') or []:
+            item = dict(change)
+            item['sources'] = {key: source_name(value) for key, value in (change.get('sources') or {}).items()}
+            track_changes.append(item)
+        return save_meta(self.library, album_id, params.get('meta'), sources, track_changes, records,
                          clear_tracks=params.get('clear_tracks', False), expected_identifiers=params.get('expected_identifiers'), remove=params.get('remove'))
 
     def search_metadata(self,params):

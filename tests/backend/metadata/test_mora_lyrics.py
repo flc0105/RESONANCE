@@ -122,7 +122,7 @@ class MoraLyricsTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             records = identifiers_for(c, 'album')
             self.assertEqual(saved(c, 'a')['meta']['lyrics'], [lyrics['22563653']])
-            self.assertEqual(saved(c, 'a')['sources']['lyrics'], 'mora_lyrics')
+            self.assertEqual(saved(c, 'a')['sources']['lyrics'], 'mora')
             self.assertEqual(saved(c, 'b')['meta']['lyrics'], [lyrics['22563654']])
         self.assertEqual(records, {'mora': {'url': PRODUCT_URL}, 'mora_lyrics': {'url': PRODUCT_URL}})
         self.assertEqual(field_values('lyrics', [lyrics['22563653']]), [lyrics['22563653']])

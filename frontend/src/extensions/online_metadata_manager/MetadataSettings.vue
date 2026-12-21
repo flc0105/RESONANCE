@@ -21,7 +21,7 @@ const settingsRefs=ref({}),visited=ref([])
 const currentSettings=computed(()=>settingsRefs.value[tab.value])
 const dialogBusy=computed(()=>busy.value||Object.values(settingsRefs.value).some(component=>Boolean(component?.busy)))
 function selectTab(id){if(!dialogBusy.value&&tabs.value.some(t=>t.id===id)){tab.value=id;if(!visited.value.includes(id))visited.value.push(id)}}
-function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.sourceLabel||providerDetails.value.find(p=>p.id===id)?.label||metadataSourceLabel(id)}
+function nameOf(id){return providerDetails.value.find(p=>p.id===id)?.label||metadataSourceLabel(id)}
 const controller=new AbortController()
 const copy=value=>JSON.parse(JSON.stringify(value))
 const call=(action,params={})=>dispatch(ID,action,params,controller.signal)
