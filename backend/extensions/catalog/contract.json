@@ -12,6 +12,7 @@
     "SAVE": "metadata.save",
     "SEARCH": "metadata.search",
     "FETCH": "metadata.fetch",
+    "FIELD_CANDIDATES": "metadata.field.candidates",
     "BATCH": "metadata.batch",
     "FILL_LIST": "metadata.fill.list",
     "FILL_PREVIEW": "metadata.fill.preview",

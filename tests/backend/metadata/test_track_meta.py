@@ -837,6 +837,49 @@ class TrackMetaTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM track_meta').fetchone()[0],0)
 
+    def test_field_candidates_separate_album_and_track_values_from_linked_products(self):
+        from backend.extensions.catalog.identifiers import cache_key
+        svc = manager_for(self.lib)
+        mora_url = 'https://mora.jp/package/123/CAT/'
+        save_meta(self.lib, 'album', {}, {}, identifier_changes=normalize_links(
+            {'apple':'123', 'mora':mora_url}, svc.metadata.registry))
+        with self.lib.database.connect() as c:
+            for i in range(3, 11):
+                self.lib.indexer.index_track(c, local(str(i), str(i), i))
+        songs = [apple_song(str(i), title, i, genreNames=['Rock', 'Music'], releaseDate='2020-01-02')
+                 for i, title in enumerate(['A', 'B', *map(str, range(3, 11))], 1)]
+        apple = apple_response(songs)
+        apple['data'][0]['attributes'].update(genreNames=['Jazz', 'Music'], copyright='Apple album', releaseDate='2019-03-04')
+        for locale in ('ja', 'en-US'):
+            svc.metadata.cache.save('apple', '123', 'jp', locale, json.dumps(apple))
+        mora = dict(title='Album', artistName='Artist', packageId='CAT', master='mora album',
+                    trackList=[dict(musicId='1', title='A', trackNo=1, duration=100, master='mora track')])
+        svc.metadata.cache.save(*cache_key('mora', mora_url), 'moraCallback('+json.dumps(mora)+');')
+
+        def candidates(scope, field):
+            result = svc.field_candidates(dict(albumId='album', scope=scope, field=field))
+            self.assertEqual((result['scope'], result['field'], result['failures']), (scope, field, {}))
+            return result['candidates']
+
+        with patch.object(svc.metadata.adapter('apple').client, 'catalog', side_effect=AssertionError('unexpected request')), \
+             patch('backend.extensions.catalog.mora.metadata', side_effect=AssertionError('unexpected request')):
+            self.assertEqual(candidates('album', 'copyright'), {'apple':'Apple album', 'mora':'mora album'})
+            self.assertEqual(candidates('track', 'copyright'), {'mora':{'a':['mora track']}})
+            self.assertEqual(candidates('album', 'release_date')['apple'], '2019-03-04')
+            self.assertEqual(candidates('track', 'release_date')['apple']['b'], ['2020-01-02'])
+            self.assertEqual(candidates('album', 'genre')['apple'], ['Jazz', 'Music'])
+            genres = candidates('track', 'genre')['apple']
+            self.assertEqual(len(genres), 10)
+            self.assertTrue(all(value == ['Rock', 'Music'] for value in genres.values()))
+            self.assertEqual(candidates('album', 'copyright'), {'apple':'Apple album', 'mora':'mora album'})
+
+    def test_field_candidates_require_scope_and_canonical_field(self):
+        svc = manager_for(self.lib)
+        for params in [dict(field='genre'), dict(scope=[], field='genre'), dict(scope='album', field='isrc'),
+                       dict(scope='track', field='track_genre'), dict(scope='track', field='description')]:
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                svc.field_candidates(dict(albumId='album', **params))
+
     def test_fixed_sources_and_tag_recommendations_with_cached_products(self):
         from backend.library.sources import MORA_ISRC
         from backend.metadata.track import isrc_tags

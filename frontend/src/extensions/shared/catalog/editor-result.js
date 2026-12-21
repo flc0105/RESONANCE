@@ -1,5 +1,6 @@
 import {albumFields,trackFields} from '../../../features/metadata/metadata-fields.js'
 import {validTrackValue} from '../../../features/metadata/track-value.js'
+import {validAlbumValue} from '../../../features/metadata/accepted-edits.js'
 import {EditOperation} from '../../../features/metadata/metadata-editor.js'
 import {FieldStatus} from './contracts.js'
 import {defaultGenres} from './genre.js'
@@ -42,22 +43,29 @@ export function singleEditorResult(field,source,ref,value,selected=[],missing=[]
   const links={};remember(links,source,ref)
   return {edits,links}
 }
+export function defaultEditorValue(scope,field,raw){
+  const valid=scope==='album'?validAlbumValue:validTrackValue
+  if(!valid(field,raw))return
+  if(field!=='genre')return raw
+  const genres=defaultGenres(raw)
+  if(genres.length)return genres
+}
 export function batchEditorResult(scope,data,session){
   const edits=[],links={},issues={}
   const state=catalogSession(session),results=data.results||{},failures=data.missing||{}
   for(const f of scope==='album'?albumFields:trackFields){
     const result=results[f.action],fallback=failures[f.action]||'暂无此信息'
     if(scope==='album'){
-      const raw=result?.meta?.[f.key],value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
-      if(f.key==='genre'?value.length:typeof value==='string'&&value.trim()){
+      const value=defaultEditorValue(scope,f.key,result?.meta?.[f.key])
+      if(value!==undefined){
         edits.push(set(scope,f.key,value,result.source));remember(links,result.source,result.productRef);delete state.candidates[result.source]
       }else issues[f.key]={message:fallback}
       continue
     }
     const rows={};issues[f.key]={message:result?'未匹配':fallback,tracks:rows}
     for(const row of result?.trackCredits||[]){
-      const raw=row[f.key],value=f.key==='genre'?defaultGenres(Array.isArray(raw)?raw:[]):raw
-      if(availableTrack(row)&&validTrackValue(f.key,value)){
+      const value=defaultEditorValue(scope,f.key,row[f.key])
+      if(availableTrack(row)&&value!==undefined){
         const source=row.source||result.source
         edits.push(set(scope,f.key,value,source,row.id));remember(links,source,source===result.source?(row.productRef??result.productRef):row.productRef);delete state.candidates[source]
       }else{

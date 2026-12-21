@@ -1,14 +1,37 @@
 import {MetadataAction} from '../shared/catalog/contracts.js'
-import {batchEditorResult,catalogSession,stagedEditorResult} from '../shared/catalog/editor-result.js'
+import {batchEditorResult,catalogSession,defaultEditorValue,stagedEditorResult} from '../shared/catalog/editor-result.js'
 import {Mount,SettingsAction} from '../extension-contracts.js'
 import {albumFields,trackFields} from '../../features/metadata/metadata-fields.js'
 
 export const BATCH_CONFIRM_MOUNT='metadata-manager.batch.confirm'
-export async function loadSources(_, {call}){
+async function loadFieldCandidates({albumId,scope,field,editorSession},call){
+  const result=await call(MetadataAction.FIELD_CANDIDATES,{
+    albumId,scope,field,...(editorSession?{pendingLinks:catalogSession(editorSession).links}:{})
+  })
+  if(result?.scope!==scope||result.field!==field)throw new Error('未收到有效响应')
+  const candidates={}
+  for(const [source,raw] of Object.entries(result.candidates)){
+    if(source==='tag'){candidates[source]=raw;continue}
+    if(scope==='album'){
+      const value=defaultEditorValue(scope,field,raw)
+      if(value!==undefined)candidates[source]=value
+    }else{
+      const rows={}
+      for(const [id,item] of Object.entries(raw)){
+        const value=defaultEditorValue(scope,field,item)
+        if(value!==undefined)rows[id]=value
+      }
+      if(Object.keys(rows).length)candidates[source]=rows
+    }
+  }
+  return {...result,candidates}
+}
+export async function loadSources(context={}, {call}){
   const data=await call(SettingsAction.GET,{})
+  const fieldCandidates=context.albumId&&context.field?await loadFieldCandidates(context,call):undefined
   return {
-    providers:(data.providerDetails||[]).map(p=>({value:p.id,label:p.sourceLabel||p.label})),
-    fieldProviders:data.fieldProviders||{}
+    providers:(data.providerDetails||[]).map(p=>({value:p.id,label:p.id==='mora_lyrics'?p.label:(p.sourceLabel||p.label),sourceLabel:p.sourceLabel})),
+    fieldProviders:data.fieldProviders||{},fieldCandidates
   }
 }
 

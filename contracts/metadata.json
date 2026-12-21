@@ -4,17 +4,17 @@
     "release_date": {"label": "专辑发行日期", "type": "date"},
     "copyright": {"label": "版权", "type": "text"},
     "record_label": {"label": "唱片公司", "type": "text"},
-    "genre": {"label": "流派", "type": "genre"},
+    "genre": {"label": "流派", "type": "genre", "tagFields": ["GENRE"]},
     "release_type": {"label": "发行类别", "type": "release_type"}
   },
   "track": {
     "release_date": {"label": "发行日期", "type": "date", "action": "track_release_date"},
-    "isrc": {"label": "ISRC", "type": "isrc"},
+    "isrc": {"label": "ISRC", "type": "isrc", "tagFields": ["93a74bea-ce97-5571-a56a-c5084dba9873", "ISRC"]},
     "copyright": {"label": "版权", "type": "text", "action": "track_copyright"},
-    "composer": {"label": "作曲", "type": "names"},
+    "composer": {"label": "作曲", "type": "names", "tagFields": ["COMPOSER"]},
 
     "credits": {"label": "制作人员", "type": "credits"},
-    "genre": {"label": "流派", "type": "genre", "action": "track_genre"},
+    "genre": {"label": "流派", "type": "genre", "action": "track_genre", "tagFields": ["GENRE"]},
     "lyrics": {"label": "歌词", "type": "long_text"}
   }
 }

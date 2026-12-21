@@ -130,11 +130,13 @@ def album_tracks(library, album_id):
         c.execute('BEGIN')
         rows = album_rows(c, album_id)
         overlays = read.tracks(c, rows)
+        from backend.metadata.effective import track_tags
+        protected = library.artists.rules.protected
         result = []
         for r in rows:
             overlay = overlays.get(r['id'], {'meta': {}, 'sources': {}})
             result.append(dict({k: r[k] for k in ('id','title','disc','track')}, saved_track_meta=overlay,
-                               track_meta=overlay))
+                               track_meta=overlay, tag_meta=track_tags(r, protected)))
         return result
 
 

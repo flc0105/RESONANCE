@@ -291,7 +291,7 @@ test('album and track source pickers preserve saved source identities when regis
  await vm.loadTracks();const [a,b]=vm.trackRows.value;assert.equal(a.sources.genre,'official');assert.equal(vm.trackSource(b,'genre'),'tag')
  vm.editTrack(a,'genre',['Corrected']);assert.equal(a.sources.genre,'official');vm.editTrack(a,'isrc',['Corrected']);assert.equal(a.sources.isrc,'mora');vm.editTrack(b,'genre',['New']);assert.equal(b.sources.genre,'custom')
  await vm.save();assert.equal(calls.at(-1)[2].track_changes[0].sources.genre,'official')
- assert.match(text,/:options=\"fieldSourceOptions\(sources\[f.key\],'album',f.key\)\"/);assert.match(text,/:options=\"fieldSourceOptions\(t.sources\[trackField\],'track',trackField\)\"/)
+ assert.match(text,/:options=\"fieldSourceOptions\(sources\[f.key\],'album',f.key\)\"/);assert.match(text,/:options=\"fieldSourceOptions\(t.sources\[trackField\],'track',trackField,t.id\)\"/)
 })
 
 test('one-click acquisition applies only the requested album or track draft with partial failures and no save',async()=>{
@@ -623,12 +623,79 @@ test('association keyword shortcuts are lightweight fill buttons and all-platfor
 })
 
 
-test('field capabilities determine provenance options while source policy controls automatic use',async()=>{
+test('source picker keeps linked album values separate from ten tracks and uses the same genre defaults as batch',async()=>{
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue'),requests=[],saved=[]
+ const tracks=Array.from({length:10},(_,i)=>({id:String(i),title:'Track '+i}))
+ const genres=['Music','Rock','Jazz'],album={copyright:{apple:'Apple album',mora:'mora album'},release_date:{apple:'2020-01-02'},genre:{apple:genres,qobuz:['Music']}}
+ const track={genre:{apple:Object.fromEntries(tracks.map(({id})=>[id,id==='9'?['Music']:['Pop','Music','Jazz']]))}}
+ const extensions={actions:key=>registeredActions(['online_metadata_manager'],key)}
+ const dispatch=async(_,action,params)=>{
+   if(action===SettingsAction.GET)return {providerDetails:details}
+   requests.push(params)
+   const {scope,field}=params
+   return {scope,field,candidates:({album,track})[scope][field],failures:{}}
+ }
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album_meta:{meta:{copyright:'Old'},sources:{copyright:'Apple Music'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch,
+   api:async(_,method,data)=>{if(method==='GET')return tracks;saved.push(data);return data}},
+   'loadTracks,trackRows,loadFieldCandidates,fieldSourceOptions,sourceSelectionId,selectAlbumSource,selectTrackSource,sources,draft,save')
+ await vm.loadTracks()
+ for(const field of ['copyright','release_date','genre'])await vm.loadFieldCandidates('album',field)
+ await vm.loadFieldCandidates('track','genre')
+ assert.deepEqual(requests.map(p=>[p.scope,p.field]),[['album','copyright'],['album','release_date'],['album','genre'],['track','genre']])
+ assert.equal(vm.sourceSelectionId(vm.sources.value.copyright,'album','copyright'),'apple')
+ for(const source of ['mora','apple','mora','apple']){
+   vm.selectAlbumSource('copyright',source)
+   assert.equal(vm.draft.value.copyright,album.copyright[source])
+   assert.deepEqual(vm.fieldSourceOptions(vm.sources.value.copyright,'album','copyright').map(o=>o.value),['apple','mora','custom'])
+ }
+ vm.selectAlbumSource('release_date','apple')
+ vm.selectAlbumSource('genre','apple')
+ assert.deepEqual(vm.fieldSourceOptions('','album','genre').map(o=>o.value),['apple','custom'])
+ assert.deepEqual(vm.draft.value.genre,['Rock'])
+ assert.deepEqual(vm.draft.value.genre,editorResult.batchEditorResult('album',{results:{genre:{source:'apple',meta:{genre:genres}}}}).edits[0].value)
+ assert.deepEqual(genres,['Music','Rock','Jazz'])
+ vm.selectTrackSource(vm.trackRows.value[0],'genre','apple')
+ assert.deepEqual(vm.trackRows.value[0].meta.genre,['Pop'])
+ assert.deepEqual(vm.fieldSourceOptions('','track','genre','9').map(o=>o.value),['custom'])
+ await vm.save()
+ assert.deepEqual(saved[0].meta,{copyright:'Apple album',release_date:'2020-01-02',genre:['Rock']})
+ assert.deepEqual(saved[0].track_changes.map(t=>t.meta),[{genre:['Pop']}])
+})
+
+test('source picker rejects mismatched responses and stale candidates after an association change',async()=>{
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
+ let resolveOld,commit,reply
+ const extensions={actions:key=>registeredActions(['online_metadata_manager'],key),open:(_,context,accept)=>commit=accept}
+ const dispatch=async(_,action)=>action===SettingsAction.GET?{providerDetails:details}:reply
+ const vm=make(text,{ref,computed,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch},
+   'editAssociation,loadFieldCandidates,sourceCandidateErrors,fieldSourceOptions,selectAlbumSource,draft')
+ const load=()=>vm.loadFieldCandidates('album','copyright')
+ reply={scope:'track',field:'copyright',candidates:{apple:{t:['wrong']}}}
+ await load()
+ assert.ok(vm.sourceCandidateErrors.value['album.copyright'].length)
+ reply=new Promise(resolve=>resolveOld=resolve)
+ const old=load()
+ await new Promise(resolve=>setImmediate(resolve))
+ vm.editAssociation({});commit({committedLinks:{apple:'123'}})
+ reply={scope:'album',field:'copyright',candidates:{apple:'New',mora:{t:['wrong']}}}
+ await load()
+ resolveOld({...reply,candidates:{apple:'Old'}});await old
+ assert.deepEqual(vm.fieldSourceOptions('','album','copyright').map(o=>o.value),['apple','custom'])
+ vm.selectAlbumSource('copyright','apple')
+ assert.equal(vm.draft.value.copyright,'New')
+})
+
+test('linked nonempty values determine provenance options while source policy controls automatic use',async()=>{
  const text=await read('features/metadata/components/AlbumMetaDialog.vue'),opened=[],calls=[];let mount
  const manual={id:'ototoy',label:'OTOTOY',enabled:true,supported:1}
  const extensions={actions:key=>registeredActions(['online_metadata_manager'],key),open:(...args)=>opened.push(args),active:ref(null),close(){}}
- const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',album_meta:{meta:{copyright:'Rights'},sources:{copyright:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch:async()=>({providerDetails:[...details,manual],fieldProviders:{album:{description:['apple','mora','qobuz','ototoy'],copyright:['apple','mora','qobuz']},track:{composer:['apple','mora','qobuz']}}}),api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,fetchField,fieldSourceOptions,sourceOptions,save')
+ const dispatch=async(_,action,{scope,field})=>action===MetadataAction.FIELD_CANDIDATES
+   ?{scope,field,candidates:field==='description'?{ototoy:'Anime ED'}:{apple:'Rights'},failures:{}}
+   :{providerDetails:[...details,manual],fieldProviders:{album:{description:['apple','mora','qobuz','ototoy'],copyright:['apple','mora','qobuz']},track:{composer:['apple','mora','qobuz']}}}
+ const vm=make(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a',album:'Album',album_meta:{meta:{copyright:'Rights'},sources:{copyright:'apple'}}}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch,api:async(...args)=>{calls.push(args);return args[2]}},'draft,sources,actions,fetchField,fieldSourceOptions,loadFieldCandidates,sourceOptions,save')
  await mount();assert.equal(vm.sourceOptions.value.some(x=>x.value==='ototoy'),true)
+ assert.deepEqual(vm.fieldSourceOptions('','album','description').map(o=>o.value),['custom'])
+ await vm.loadFieldCandidates('album','description');await vm.loadFieldCandidates('album','copyright')
  assert.equal(vm.fieldSourceOptions('','album','description').some(x=>x.value==='ototoy'),true)
  assert.equal(vm.fieldSourceOptions('','album','copyright').some(x=>x.value==='ototoy'),false)
  vm.fetchField('description',vm.actions.value.description[0]);acceptFixture(opened[0],{source:'ototoy',productRef:'1266083',meta:{description:'Anime ED'}})

@@ -35,10 +35,14 @@ def read_contract(path):
             action = field.get('action', key)
             label = field.get('label')
             kind = field.get('type')
-            if (set(field) - {'type', 'label', 'action'}
+            tag_fields = field.get('tagFields', [])
+            if (set(field) - {'type', 'label', 'action', 'tagFields'}
                     or not isinstance(kind, str) or kind not in kinds
                     or not isinstance(action, str) or not _NAME.fullmatch(action) or action in actions
-                    or not isinstance(label, str) or not label.strip()):
+                    or not isinstance(label, str) or not label.strip()
+                    or not isinstance(tag_fields, list)
+                    or any(not isinstance(tag, str) or not tag.strip() for tag in tag_fields)
+                    or len({tag.casefold() for tag in tag_fields}) != len(tag_fields)):
                 raise ValueError(f'Invalid metadata field {scope}.{key}')
             actions.add(action)
     return data
@@ -66,9 +70,14 @@ def field_type(scope, key):
     return (field(scope, key) or {}).get('type')
 
 
+def tag_fields(scope, key):
+    return tuple((field(scope, key) or {}).get('tagFields', ()))
+
+
 def catalog():
     def descriptors(scope):
-        return [dict(key=key, label=spec['label'], type=spec['type'], action=spec.get('action', key))
+        return [dict(key=key, label=spec['label'], type=spec['type'], action=spec.get('action', key),
+                     **({'tagFields': list(spec['tagFields'])} if spec.get('tagFields') else {}))
                 for key, spec in _CONTRACT[scope].items()]
 
     return {'releaseTypes': {kind.name: kind.value for kind in ReleaseType},

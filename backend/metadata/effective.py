@@ -1,28 +1,37 @@
 """Original tag readers used by acquisition and library field resolution."""
 from backend.media.audio_info import row_tag_fields
-from backend.metadata.contract import field_type, keys
+from backend.metadata.contract import field_type, keys, tag_fields as declared_tag_fields
 from backend.metadata.album import genre_values, genre_key
-from backend.metadata.track import split_credit_names, credit_values, original_isrc
+from backend.metadata.track import split_credit_names, credit_values
 
 
 def raw_values(row, field, *, vorbis=True, fields=None):
     if vorbis and row['codec'] not in ('FLAC', 'VORBIS', 'OPUS'):
         return []
     fields = row_tag_fields(row) if fields is None else fields
-    return [v.strip() for v in fields.get(field, ()) if isinstance(v, str) and v.strip()]
+    return [v.strip() for v in fields.get(field.casefold(), ()) if isinstance(v, str) and v.strip()]
 
 
-def genre_tags(row, *, fields=None):
+def genre_tags(row, *, fields=None, scope='track'):
     try:
-        return genre_values(raw_values(row, 'genre', fields=fields))
+        return genre_values(declared_values(row, scope, 'genre', fields=fields))
     except ValueError:
         return []
 
 
+def declared_values(row, scope, key, *, fields=None):
+    """Read the first nonempty tag field declared for this metadata field."""
+    values = row_tag_fields(row) if fields is None else fields
+    for tag in declared_tag_fields(scope, key):
+        found = raw_values(row, tag, fields=values)
+        if found:
+            return found
+    return []
+
+
 def can_read_tags(scope, key):
     """Whether the Tag source can extract this declared field."""
-    kind = field_type(scope, key)
-    return (key == 'genre' and kind == 'genre') if scope == 'album' else kind in ('genre', 'names', 'isrc')
+    return bool(declared_tag_fields(scope, key))
 
 
 def original_names(row, key, protected=(), *, fields=None):
@@ -41,9 +50,17 @@ def track_tags(row, protected=()):
             continue
         kind = field_type('track', key)
         if kind == 'isrc':
-            values = original_isrc(fields)
+            values = []
+            from backend.metadata.track import isrc_value
+            for tag in declared_tag_fields('track', key):
+                candidates = {isrc_value(value) for value in raw_values(row, tag, fields=fields)} - {''}
+                if len(candidates) == 1:
+                    values = [next(iter(candidates))]
+                    break
+                if len(candidates) > 1:
+                    break
         elif kind == 'genre':
-            values = genre_tags(row)
+            values = genre_tags(row, fields=fields, scope='track')
         else:
             values = original_names(row, key, protected, fields=fields)
         if values:
@@ -60,7 +77,7 @@ def album_tags(rows):
 def album_genres(rows):
     seen, values = set(), []
     for row in rows:
-        for value in genre_tags(row):
+        for value in genre_tags(row, scope='album'):
             key = genre_key(value)
             if key and key not in seen:
                 seen.add(key)

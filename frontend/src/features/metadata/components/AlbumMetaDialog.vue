@@ -50,7 +50,11 @@ function switchTab(value){if(!finishCreditsEdit())return;tab.value=value;allNoti
 const tabs=[{id:'album',label:'专辑'},{id:'tracks',label:'曲目'}]
 function switchTrackField(value){if(!finishCreditsEdit())return;trackField.value=value;batchNotice.value=''}
 function selectTrackSource(t,key,value){
-  if(Object.hasOwn(t.meta,key)){t.sources[key]=value;t.dirty=true}
+  if(value==='custom'){
+    if(Object.hasOwn(t.meta,key)){t.sources[key]=value;t.dirty=true}
+    return
+  }
+  applySourceCandidate('track',key,value,t.id)
 }
 const editorSession={}
 let commitDraft
@@ -60,6 +64,7 @@ function applyEdits(result,scope,onlyField){
   const accepted=acceptedMetadataEdits(result,scope,onlyField,rows)
   if(accepted.length&&result.stage){
     try{commitDraft=result.stage()||commitDraft}catch(e){error.value=e.message;return []}
+    if(Object.keys(result.links||{}).length)invalidateCandidates()
   }
   for(const change of accepted){
     const {field,operation,value,source,trackId}=change
@@ -84,9 +89,19 @@ function fetchTrackField(action){
   })
 }
 function editAssociation(action){
-  extensions.open(action,editorContext(),result=>{if(alive&&result?.notice){allNotice.value=result.notice;allMissing.value=[]}})
+  extensions.open(action,editorContext(),result=>{
+    if(!alive)return
+    if(result?.committedLinks)invalidateCandidates()
+    if(result?.notice){allNotice.value=result.notice;allMissing.value=[]}
+  })
 }
-const suppliedSources=ref({providers:[],fieldProviders:{}})
+const suppliedSources=ref({providers:[],fieldProviders:{}}),sourceCandidates=ref({}),sourceCandidateErrors=ref({})
+const candidateRequests=new Map()
+function invalidateCandidates(){
+  candidateRequests.clear()
+  sourceCandidates.value={}
+  sourceCandidateErrors.value={}
+}
 const sourceOptions=computed(()=>{
   const values=new Map(suppliedSources.value.providers.map(p=>[p.value,p.label]))
   const saved=[...Object.values(sources.value),...trackRows.value.flatMap(t=>Object.values(t.sources))]
@@ -94,12 +109,62 @@ const sourceOptions=computed(()=>{
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
 function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.value.providers)}
-function fieldSourceOptions(value,scope,field){
-  const allowed=new Set(suppliedSources.value.fieldProviders?.[scope]?.[field]||[])
-  const options=sourceOptions.value.filter(p=>allowed.has(p.value)).map(p=>({...p}))
-  if(allowed.has('tag')&&!options.some(p=>p.value==='tag'))options.push({value:'tag',label:sourceLabel('tag')})
-  if(value&&value!=='custom'&&!options.some(p=>p.value===value))options.push({value,label:sourceLabel(value)})
+function sourceCandidateValue(scope,field,source,trackId){
+  if(source==='tag'){
+    if(scope==='track')return trackRows.value.find(row=>row.id===trackId)?.tag_meta?.[field]
+    const values=trackRows.value.flatMap(row=>row.tag_meta?.[field]||[])
+    return [...new Set(values)]
+  }
+  const values=sourceCandidates.value[scope]?.[field]?.[source]
+  return scope==='track'?values?.[trackId]:values
+}
+function applySourceCandidate(scope,field,source,trackId){
+  const value=sourceCandidateValue(scope,field,source,trackId)
+  applyEdits({edits:[{operation:EditOperation.SET,scope,field,source,trackId,value}]},scope,field)
+}
+function sourceSelectionId(value,scope,field,trackId){
+  if(!value||value==='custom'||value==='tag')return value||'custom'
+  const candidates=sourceCandidates.value[scope]?.[field]||{}
+  const mapped=Object.keys(candidates).filter(source=>{
+    const provider=suppliedSources.value.providers.find(item=>item.value===source)
+    return provider?.sourceLabel===value&&(scope!=='track'||Object.hasOwn(candidates[source]||{},trackId))
+  })
+  return mapped.length===1?mapped[0]:value
+}
+function fieldSourceOptions(value,scope,field,trackId){
+  const candidates=sourceCandidates.value[scope]?.[field]||{}
+  const options=Object.keys(candidates).filter(source=>scope!=='track'||Object.hasOwn(candidates[source]||{},trackId))
+    .map(source=>({value:source,label:sourceLabel(source)}))
+  const tagValue=sourceCandidateValue(scope,field,'tag',trackId)
+  if((Array.isArray(tagValue)?tagValue.length:!!tagValue)&&!options.some(p=>p.value==='tag'))options.push({value:'tag',label:sourceLabel('tag')})
+  const selected=sourceSelectionId(value,scope,field,trackId)
+  if(selected&&selected!=='custom'&&!options.some(p=>p.value===selected))options.push({value:selected,label:sourceLabel(value)})
   return options.concat({value:'custom',label:'自定义'})
+}
+async function loadFieldCandidates(scope,field){
+  const id=`${scope}.${field}`
+  if((sourceCandidates.value[scope]?.[field]&&!sourceCandidateErrors.value[id]?.length)||candidateRequests.has(id))return
+  if(scope==='album'&&fields.find(f=>f.key===field)?.tagFields?.length&&!trackLoaded.value)loadTracks()
+  const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0]
+  if(!action)return
+  const request=Symbol()
+  candidateRequests.set(id,request)
+  try{
+    const data=await extensions.invoke(action,{...editorContext(),scope,field},controller.signal)
+    if(!alive||!data||candidateRequests.get(id)!==request)return
+    const result=data.fieldCandidates||{candidates:{},failures:{}}
+    sourceCandidates.value={...sourceCandidates.value,[scope]:{...sourceCandidates.value[scope],[field]:result.candidates||{}}}
+    sourceCandidateErrors.value={...sourceCandidateErrors.value,[id]:Object.entries(result.failures||{}).map(([provider,message])=>`${sourceLabel(provider)}：${message}`)}
+    if(data.providers)suppliedSources.value=normalizeMetadataSources(data)
+  }catch(e){if(alive&&candidateRequests.get(id)===request)sourceCandidateErrors.value={...sourceCandidateErrors.value,[id]:[e.message]}}
+  finally{if(candidateRequests.get(id)===request)candidateRequests.delete(id)}
+}
+function selectAlbumSource(field,value){
+  if(value==='custom'){
+    if(Object.hasOwn(draft.value,field))sources.value[field]=value
+    return
+  }
+  applySourceCandidate('album',field,value)
 }
 onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=normalizeMetadataSources(data)}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
@@ -118,6 +183,7 @@ async function fetchAll(scope=tab.value==='tracks'?'track':'album'){
   try{
     const data=await extensions.invoke(action,{...editorContext(),scope},controller.signal)
     if(!alive||!data)return
+    if(data.committedLinks)invalidateCandidates()
     if(data.error){error.value=data.error;return}
     if(!data.edits)return
     if(scope==='track')await loadTracks()
@@ -168,10 +234,11 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div class="album-meta-label">
           <label v-if="f.type!=='genre'" :for="'album-meta-'+f.key">{{f.label}}</label><span v-else>{{f.label}}</span>
           <div class="album-meta-actions">
-            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sources[f.key]||'custom'" :options="fieldSourceOptions(sources[f.key],'album',f.key)" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
+            <UiSelect compact class="album-source-select" :model-value="sourceSelectionId(sources[f.key],'album',f.key)" :options="fieldSourceOptions(sources[f.key],'album',f.key)" :disabled="busy" :aria-label="f.label+' 来源'" @click="loadFieldCandidates('album',f.key)" @update:model-value="v=>selectAlbumSource(f.key,v)"/>
             <button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><CloudDownload class="ic"/>获取</button>
           </div>
         </div>
+        <p v-for="message in sourceCandidateErrors['album.'+f.key]||[]" :key="message" class="error-text" role="status">{{message}}</p>
         <textarea v-if="f.type==='long_text'" :id="'album-meta-'+f.key" class="field album-meta-value album-meta-description" rows="5" :value="draft[f.key]||''" :disabled="busy" :placeholder="'输入'+f.label" @input="edit(f.key,$event.target.value)"/>
         <UiTokenInput v-else-if="f.type==='genre'" :ref="editor=>setTokenEditor('album-genre',editor)" :model-value="draft[f.key]??[]" :label="f.label" :placeholder="'输入'+f.label" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
         <UiSelect v-else-if="f.type==='release_type'" :id="'album-meta-'+f.key" :model-value="draft[f.key]||''" :options="[{value:'',label:'—'},...releaseTypes.map(value=>({value,label:value}))]" :disabled="busy" @update:model-value="edit(f.key,$event)"/>
@@ -185,6 +252,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
       <div class="track-meta-field-actions"><strong>{{currentField.label}}</strong><button v-for="a in trackActions" :key="a.key" type="button" class="btn album-meta-fetch" :disabled="busy||!trackLoaded" @click="fetchTrackField(a)"><CloudDownload class="ic"/>获取此字段</button></div>
       <p v-if="batchNotice" class="muted" role="status">{{batchNotice}}</p>
       <p v-if="trackLoading" class="muted">正在加载…</p><p v-if="trackError" class="error-text">{{trackError}} <button class="btn" @click="loadTracks">重试</button></p>
+      <p v-for="message in sourceCandidateErrors['track.'+trackField]||[]" :key="message" class="error-text" role="status">{{message}}</p>
       <div v-if="trackLoaded" class="track-meta-scroll"><div class="track-meta-list" :class="{'track-meta-credits':currentField.type==='credits'}">
         <div class="track-meta-row track-meta-head"><span>#</span><span>曲目</span><span>{{currentField.label}}</span><span>来源</span><span></span></div>
         <div v-for="t in trackRows" :key="t.id" class="track-meta-row">
@@ -194,7 +262,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
           <textarea v-else-if="currentField.type==='long_text'" class="field track-meta-long-text" rows="4" :placeholder="'输入'+currentField.label" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
           <input v-else-if="['text','isrc','date'].includes(currentField.type)" class="field" :placeholder="'输入'+currentField.label" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
           <UiTokenInput v-else :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :placeholder="'输入'+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
-          <UiSelect v-if="currentField.type!=='credits'&&Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="trackSource(t,trackField)||sourceValue(t.sources[trackField])" :options="fieldSourceOptions(t.sources[trackField],'track',trackField)" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>selectTrackSource(t,trackField,v)"/><span v-else class="track-meta-source muted" :title="sourceLabel(trackSource(t,trackField))">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <UiSelect compact class="track-meta-source source-select" :model-value="sourceSelectionId(trackSource(t,trackField)||sourceValue(t.sources[trackField]),'track',trackField,t.id)" :options="fieldSourceOptions(t.sources[trackField],'track',trackField,t.id)" :disabled="busy" :aria-label="t.title+' 来源'" @click="loadFieldCandidates('track',trackField)" @update:model-value="v=>selectTrackSource(t,trackField,v)"/>
           <div class="track-meta-row-actions">
             <button v-if="currentField.type==='credits'" type="button" class="icon-btn track-meta-reset" :disabled="busy" :aria-expanded="editingCredits===t.id" :title="editingCredits===t.id?'完成编辑':'编辑制作人员'" :aria-label="t.title+' · '+(editingCredits===t.id?'完成编辑':'编辑制作人员')" @click="toggleCreditsEdit(t)"><Check v-if="editingCredits===t.id" class="ic"/><Pencil v-else class="ic"/></button>
             <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="移除元数据" aria-label="移除元数据" @click="resetTrackField(t)"><RotateCcw class="ic"/></button>

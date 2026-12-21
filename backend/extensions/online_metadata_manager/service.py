@@ -4,7 +4,7 @@ from collections import defaultdict
 from threading import RLock
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
 from backend.library.local_music import LocalRelease
-from backend.metadata.contract import TAG_SOURCE
+from backend.metadata.contract import TAG_SOURCE, TRACK_ACTIONS
 from backend.metadata.effective import album_tags, can_read_tags, track_tags
 from backend.metadata.album import save_identifiers, save_meta
 from backend.metadata.read import identifiers_for
@@ -28,6 +28,7 @@ class MetadataManager:
         self.policy_path = self.source_policy.path
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
                         MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
+                        MetadataAction.FIELD_CANDIDATES: self.field_candidates,
                         MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
                         MetadataAction.CACHE_LIST: self.cache_list, MetadataAction.CACHE_CLEAN: self.cache_clean,
                         MetadataAction.PROVIDER_SETTINGS: self.metadata.settings}
@@ -192,6 +193,54 @@ class MetadataManager:
             result.update(isrc_preview(self.metadata, params['provider'], result,
                                        album_rows(c, params['albumId']), product=product))
         return wire_results(result)
+
+    def field_candidates(self, params):
+        """Return nonempty values from linked providers and declared local tags."""
+        scope, key = params.get('scope'), params.get('field')
+        if scope not in ('album', 'track') or not isinstance(key, str) or key not in FIELD_KEYS[scope]:
+            raise ValueError('无效元数据字段')
+        action = TRACK_ACTIONS[key] if scope == 'track' else key
+        local = self.metadata_context(dict(params, field=action), include_tracks=True)
+        pending = params.get('pendingLinks', {})
+        if not isinstance(pending, dict):
+            raise ValueError('无效平台商品关联')
+        if set(pending) - set(self.metadata.registry.ids()):
+            raise ValueError('无效平台商品关联')
+        records = dict(local['identifiers'])
+        for provider, record in normalize_links(pending, self.metadata.registry).items():
+            if record is None:
+                records.pop(provider, None)
+            else:
+                records[provider] = record
+        links = links_from_identifiers(records, self.metadata.registry)
+        candidates = {}
+        failures = {}
+        if can_read_tags(scope, key):
+            tagged = self.tag_values(scope, local['trackRows'])
+            value = tagged.get(key) if scope == 'album' else {
+                tid: fields[key] for tid, fields in tagged.items() if fields.get(key)}
+            if value:
+                candidates[TAG_SOURCE] = value
+        registry = self.metadata.registry
+        for provider in registry.field_ids(scope, key):
+            url = links.get(provider)
+            if not url:
+                linked = registry.get(provider).get('presentation', {}).get('linkedProvider')
+                url = links.get(linked) if linked else None
+            if not url:
+                continue
+            try:
+                result = self.fetch_metadata(dict(albumId=params['albumId'], field=action, provider=provider, url=url))
+                if scope == 'album':
+                    value = result.get('meta', {}).get(key)
+                else:
+                    value = {row['id']: row[key] for row in result.get('trackCredits', [])
+                             if row.get('matched') and row.get('fieldResult', {}).get('status') == FieldStatus.AVAILABLE.value and row.get(key)}
+                if value:
+                    candidates[provider] = value
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+                failures[provider] = failure(exc).message
+        return dict(scope=scope, field=key, candidates=candidates, failures=failures)
 
     def _fetch(self, params, local, candidate=None, *, cache_only=False, product=None):
         registry=self.metadata.registry; provider=params['provider']; cfg=registry.get(provider)

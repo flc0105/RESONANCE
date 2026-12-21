@@ -30,7 +30,7 @@ const associationChanges=computed(()=>Object.fromEntries(Object.entries(associat
 const {editorSession,pendingLinks:preflightLinks,preflightMissing,...requestContext}=props.context
 const pendingLinks=preflightLinks??session.links
 const providerDetails=ref([])
-const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.label])))
+const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.id==='mora_lyrics'?p.label:(p.sourceLabel||p.label)])))
 const providers=ref([]),provider=ref('')
 const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
 const storedOnly=computed(()=>local.value?.storedOnlyProviders?.includes(provider.value)||false)
@@ -58,7 +58,7 @@ const valid=()=>!controller.signal.aborted
 const send=props.request
 const call=(action,params={},signal=controller.signal)=>send(action,{...requestContext,...params},signal)
 const providerName=computed(()=>descriptor.value.label||provider.value)
-function nameOf(p){const d=providerDetails.value.find(d=>d.id===p);return d?.label||p}
+function nameOf(p){const d=providerDetails.value.find(d=>d.id===p);return d?.id==='mora_lyrics'?d.label:(d?.sourceLabel||d?.label||p)}
 function dismissNotice(){noticeVersion++;clearTimeout(noticeTimer);notice.value='';retryNotice.value=null}
 async function showNotice(message,isError=false,retry=null){
   if(retryNotice.value&&!retry)return
