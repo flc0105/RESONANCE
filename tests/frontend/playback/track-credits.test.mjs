@@ -25,7 +25,16 @@ test('missing detailed Composer uses projected original tag composer; no data pr
  assert.deepEqual(trackCreditRows({track_meta:{meta:{credits:{Vocals:['鎖那']}}}}),[['Vocals',['鎖那']]])
 })
 
-test('long credits keep all entries and use the existing playback scroll container',()=>{
+test('only the projected label links to a matching browse dimension when available',()=>{
+ const targets={'album.saved.record_label':'record_label','album.effective.record_label':'album_effective_record_label'}
+ const d={...detail({'Record Label':['Other']}),record_label_origin:'album.saved.record_label'}
+ assert.deepEqual(trackCreditRows(d,targets).slice(-3,-1),[['Record Label',['Other']],['Record Label',['sanapri'],'record_label']])
+ d.record_label_origin='album.tracks.label'
+ assert.deepEqual(trackCreditRows(d,targets).at(-2),['Record Label',['sanapri'],'album_effective_record_label'])
+ for(const unavailable of [null,{}])assert.deepEqual(trackCreditRows(d,unavailable).at(-2),['Record Label',['sanapri']])
+})
+
+test('long credits scroll independently of the full panel backdrop',()=>{
  const group=Object.fromEntries(Array.from({length:100},(_,i)=>['Role '+i,['Person '+i]]))
  const rows=trackCreditRows(detail(group))
  assert.equal(rows.length,104)
@@ -35,12 +44,12 @@ test('long credits keep all entries and use the existing playback scroll contain
  assert.equal((panel.match(/<h1>Track Credits<\/h1>/g)||[]).length,1)
  assert.equal((panel.match(/<dl\b/g)||[]).length,1)
  assert.doesNotMatch(panel,/detailedCreditRows|detailed-credits|<h2>/)
- assert.match(panel,/\.credits-stage\{[^}]*min-height:100%;display:flex;flex-direction:column;/)
+ assert.match(panel,/\.credits-stage\{[^}]*height:100%;overflow:hidden/)
+ assert.match(panel,/<PlaybackBackdrop[^>]*\/>\s*<div :key="t.id" class="credits-scroll" data-more-scroll>/)
+ assert.match(panel,/\.credits-scroll\{[^}]*height:100%;overflow:auto;/)
  assert.match(panel,/\.credits-content\{[^}]*flex:none;margin-block:auto/)
- assert.match(css,/\.playback-panel\{[^}]*overflow:auto/)
- assert.match(view,/trackCreditRows\(details.value\?\.id===target.value\?details.value:null\)/)
- assert.match(view,/panel.value.scrollTop=0/)
- assert.match(css,/\.playback-panel\.is-credits\.has-track\{scrollbar-gutter:stable both-edges;/)
- assert.match(css,/\.playback-panel\.is-credits\.has-track:hover/)
- assert.doesNotMatch(panel+view,/credits-scroll|credits-viewport|createCreditsScroll/)
+ assert.match(view,/trackCreditRows\(details.value\?\.id===target.value\?details.value:null,offline\?null:l.stats.browseTargets\)/)
+ assert.match(panel,/:to="browseLocation\(browseField,value\)"/)
+ assert.match(css,/\.credits-scroll\{scrollbar-gutter:stable both-edges;/)
+ assert.doesNotMatch(css,/\.playback-panel\.is-credits\.has-track\{scrollbar-gutter:stable/)
 })

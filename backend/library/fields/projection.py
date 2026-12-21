@@ -18,12 +18,12 @@ def album_details(album):
 
 def track_details(track):
     effective = {name: track.get(name) for name in RULES if name.startswith('track.')}
-    label = track.album.get('album.effective.record_label')
+    label = track.album.resolve('album.effective.record_label')
     credits = {
         'primary_artist': effective['track.effective.primary_artist'] or [],
         'composer': effective['track.effective.composer'] or [],
         'copyright': effective['track.effective.copyright'] or [],
-        'record_label': [label] if label else [],
+        'record_label': [label.value] if label.value else [],
     }
     info = []
     for key in keys('track'):
@@ -35,4 +35,5 @@ def track_details(track):
     original = track_tag_date(track.tags) or calendar_value(track.get('track.date'))
     if original and any(row['key'] == 'release_date' and row['value'] == [original] for row in info):
         original = None
-    return dict(credits=credits, metadata_info=info, effective=effective, original_date=original)
+    return dict(credits=credits, record_label_origin=label.origin, metadata_info=info,
+                effective=effective, original_date=original)

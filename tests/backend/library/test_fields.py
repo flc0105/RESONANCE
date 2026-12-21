@@ -50,6 +50,19 @@ class LibraryFieldsTests(TestCase):
         self.assertEqual(track.get('track.saved.release_date'), ['2020-04-02'])
         self.assertEqual(track.get('track.saved.composer'), ['Outer'])
 
+    def test_record_label_credit_keeps_the_resolved_album_origin(self):
+        evidence = row([['LABEL', 'Tag label']])
+        for meta, rows, labels, origin in [
+            (saved(record_label='Universal Music LLC'), [evidence], ['Universal Music LLC'], 'album.saved.record_label'),
+            (saved(), [evidence], ['Tag label'], 'album.tracks.label'),
+            (saved(), [row([['ORGANIZATION', 'Company']])], ['Company'], 'album.tracks.organization'),
+            (saved(), [], [], ''),
+        ]:
+            with self.subTest(origin=origin):
+                detail = track_details(Track(row(), saved(), Album(meta, rows)))
+                self.assertEqual(detail['credits']['record_label'], labels)
+                self.assertEqual(detail['record_label_origin'], origin)
+
     def test_genre_isrc_precedence_and_explicit_empty(self):
         evidence = row([['GENRE','Jazz'],['ISRC','us-abc-25-12345']])
         album = Album(saved(genre=['Pop']), [evidence])
