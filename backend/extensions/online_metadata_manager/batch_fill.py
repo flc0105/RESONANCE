@@ -62,20 +62,19 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
     album = metadata_read.album(c, aid)
     registry = service.metadata.registry
     identifiers = identifiers_for(c, aid)
-    links = {p:ref for p,ref in links_from_identifiers(identifiers, registry).items()
-             if not registry.is_supplemental(p)}
-    stored_only = {p:record for p,record in identifiers.items() if p not in registry.configs}
-    # An unavailable source referenced by the acquisition policy still has a
-    # batch error to report. Other unknown records are stored associations only.
+    # Only configured acquisition sources participate in batch discovery and diagnostics.
     policy_sources = {p for fields in profile.values() for order in fields.values() for p in order}
+    links = {p: ref for p, ref in links_from_identifiers(identifiers, registry).items() if p in policy_sources}
+    stored_only = {p:record for p,record in identifiers.items() if p not in registry.configs}
     unavailable_sources = stored_only.keys() & policy_sources
     overlays = metadata_read.tracks(c, rows)
     missing_album = [key for key in fields['album'] if key not in album['meta']]
     missing_tracks = {row['id']: [key for key in fields['track'] if key not in overlays[row['id']]['meta']]
                       for row in rows}
     # Display saved associations even when the enabled implementation is unavailable.
-    status = {entry['id']: 'bound' if links.get(entry['id']) else 'unbound'
-              for entry in service.metadata.registry.describe() if entry['enabled']}
+    status = {provider: 'bound' if links.get(provider) else 'unbound'
+              for provider in policy_sources
+              if provider in registry.configs and registry.get(provider).get('enabled', True)}
     candidates, products = {}, {}
     cache_failures = {p:field_result(FieldStatus.UNAVAILABLE, reason='config_invalid', message='来源配置不可用或未注册') for p in stored_only if p in unavailable_sources}
     status.update({p:'error' for p in cache_failures})
@@ -139,7 +138,6 @@ def plan_album(service, c, aid, fields, profile, *, compare_isrc=True, compare_o
         attempts=[]
         for p in profile[scope][field]:
             registry=service.metadata.registry
-            if registry.is_supplemental(p): continue
             if p == TAG_SOURCE: state=(FieldStatus.MISSING.value,'field_empty','原始标签暂无此信息')
             elif p in stored_only: state=(FieldStatus.UNAVAILABLE.value,'config_invalid',cache_failures[p].message)
             elif p not in registry.ids(): state=(FieldStatus.UNAVAILABLE.value,'provider_disabled','来源已停用或未注册')
@@ -252,7 +250,8 @@ def list_albums(service, params):
     # Only policy-referenced unavailable sources need batch columns. Other
     # stored records remain accessible via the album's association entry.
     stored_providers = sorted({p for album in albums for p in album.get('storedIdentifiers', {}) if p in album['status']})
-    details = service.metadata.registry.describe()
+    policy_sources = {p for fields in profile.values() for order in fields.values() for p in order}
+    details = [entry for entry in service.metadata.registry.describe() if entry['id'] in policy_sources]
     details.extend(dict(id=p, label=p, enabled=False, storedOnly=True) for p in stored_providers)
     for album in albums:
         for p in stored_providers:

@@ -8,7 +8,8 @@ from backend.extensions.catalog.identifiers import normalize_links
 from backend.library.service import Library
 from backend.metadata.album import save_meta, relocate_meta
 from backend.metadata.repository import get_meta, identifiers_for
-from backend.extensions.online_metadata_manager.service import MetadataManager, POLICY_PRESET
+from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 from backend.extensions.metadata_cache import MetadataCache
 
 
@@ -20,7 +21,15 @@ class MetadataManagerTests(unittest.TestCase):
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(self.lib.data.parent / 'fixture-r')))
         with self.lib.database.connect() as c:
             self.lib.indexer.index_track(c, dict(id='t', library_id='r', rel='t.flac', album_id='a', artist='A', albumartist='A', album='Album', title='T', disc=1, track=1, available=1, duration=1, tags='[]', search='T'))
-        self.svc = MetadataManager(self.lib)
+        self.svc = manager_for(self.lib)
+        self.initial_profile = self.svc.policy()
+
+    def test_missing_source_policy_is_not_defaulted(self):
+        missing = self.svc.policy_path.with_name('missing-source-policy.json')
+        manager = MetadataManager(self.lib, policy_path=missing, registry=self.svc.metadata.registry)
+        with self.assertRaises(FileNotFoundError):
+            manager.get_settings({})
+        self.assertFalse(missing.exists())
 
     def test_association_search_context_preserves_album_identity(self):
         with self.lib.database.connect() as c:
@@ -33,32 +42,35 @@ class MetadataManagerTests(unittest.TestCase):
         self.assertNotIn('trackTitle', self.svc.metadata_context({'albumId':'a','field':'description'}))
 
     def test_disabled_library_identifiers_are_not_exposed(self):
-        save_meta(self.lib,'a',{}, {}, [], identifier_changes=normalize_links({'apple':'123'},registry_for(self.lib.data)))
+        save_meta(self.lib,'a',{}, {}, [], identifier_changes=normalize_links({'apple':'123'},self.svc.metadata.registry))
         self.assertTrue(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['identifiers'])
         with self.lib.database.connect() as c: c.execute("UPDATE library SET enabled=0 WHERE id='r'")
         with self.assertRaises(KeyError): self.svc.metadata_context({'albumId':'a','field':'identifiers'})
 
     def test_profile_is_server_owned_persisted_and_validated(self):
         info = self.svc.get_settings({})
-        self.assertEqual(info['profile'], POLICY_PRESET)
+        self.assertEqual(info['profile'], self.svc.policy())
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'composer'})['preferredProvider'], 'mora')
         with self.assertRaises(ValueError):
             self.svc.metadata_context({'albumId':'a','field':'undeclared_field'})
         profile = info['profile']; profile['album']['release_date'] = ['qobuz','mora']
         self.svc.save_settings({'profile':profile})
-        self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
+        self.assertEqual(manager_for(self.lib).get_settings({})['profile']['album']['release_date'], ['qobuz','mora'])
         self.assertEqual(info['fieldProviders']['track']['composer'], ['apple','mora','qobuz','tag'])
         self.assertEqual(info['fieldProviders']['track']['lyricist'], ['mora','tag'])
         self.assertNotIn('defaults', info)
         self.assertNotIn('capabilities', info)
+        self.assertNotIn('factoryProfile', info)
+        self.assertFalse((self.data/'extensions/metadata-manager/source-policy.json').exists())
+        self.assertEqual(self.svc.policy_path, self.svc.policy_path.resolve())
         for invalid in (['mora','mora'], ['tag'], ['custom'], [None], [{}], ['bad id']):
             profile = self.svc.get_settings({})['profile']; profile['album']['description'] = invalid
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
-        for old in ({'allowed':POLICY_PRESET,'defaults':POLICY_PRESET}, {'profile':POLICY_PRESET}):
+        for old in ({'allowed':self.initial_profile,'defaults':self.initial_profile}, {'profile':self.initial_profile}):
             with self.assertRaises(ValueError): self.svc.save_settings({'profile':old})
         profile = self.svc.get_settings({})['profile']; profile['album']['description'] = []
         self.svc.save_settings({'profile':profile})
-        self.assertEqual(MetadataManager(self.lib).get_settings({})['profile']['album']['description'],[])
+        self.assertEqual(manager_for(self.lib).get_settings({})['profile']['album']['description'],[])
         context=self.svc.metadata_context({'albumId':'a','field':'description'})
         self.assertEqual(context['preferredProvider'],'')
         self.assertTrue(context['providers'])
@@ -77,7 +89,7 @@ class MetadataManagerTests(unittest.TestCase):
         self.svc.policy_path.write_text(json.dumps(policy))
         self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'release_date'})['preferredProvider'],'mora')
         self.assertEqual(self.svc.get_settings({})['profile']['album']['release_date'],['mora','apple'])
-        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora','qobuz'])
+        self.assertEqual(self.svc.metadata_context({'albumId':'a','field':'identifiers'})['providers'], ['apple','mora'])
         policy['track']['isrc'] = ['apple','mora']
         self.svc.save_settings({'profile':policy})
         self.assertEqual(json.loads(self.svc.policy_path.read_text()),policy)
@@ -88,7 +100,7 @@ class MetadataManagerTests(unittest.TestCase):
     def test_manual_search_and_fetch_ignore_profile_for_every_field(self):
         from backend.extensions.catalog import mora
         from backend.extensions.catalog.track_credits import TRACK_FIELDS
-        providers = self.svc.metadata.registry.ids()
+        providers = ('apple','mora','qobuz')
         profile = self.svc.get_settings({})['profile']
         profile['album']['description'] = ['apple']
         profile['album']['release_date'] = ['apple']
@@ -107,10 +119,12 @@ class MetadataManagerTests(unittest.TestCase):
              patch.object(self.svc.metadata.adapter('apple').client,'catalog',return_value=apple), \
              patch.object(mora,'metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), \
              patch.object(self.svc.metadata.adapter('qobuz').cache,'load',return_value=(qobuz_data,json.dumps(qobuz_data).encode(),{},'cache')):
+            expected_calls = {'apple':0,'mora':0,'qobuz':0}
             for field in fields:
-                field_providers = providers
-                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], field_providers+(['ototoy'] if field=='description' else []))
-                for provider in field_providers:
+                field_providers = self.svc.providers({'field':field})
+                self.assertEqual(self.svc.metadata_context({'albumId':'a','field':field})['providers'], field_providers)
+                for provider in (provider for provider in field_providers if provider in refs):
+                    expected_calls[provider] += 1
                     with self.subTest(field=field,provider=provider):
                         params = {'albumId':'a','field':field,'provider':provider,'url':refs[provider],'keyword':' A Album '}
                         self.assertTrue(self.svc.search_metadata(params))
@@ -133,32 +147,34 @@ class MetadataManagerTests(unittest.TestCase):
                             self.assertTrue(result['trackCredits'][0]['matched'])
                             expected = {'composer':[provider.replace('apple','Apple').replace('qobuz','Qobuz')+' Composer'],'lyricist':['mora Writer'],'arranger':['mora Arranger'],'producer':['mora Producer'],'release_date':['2022-01-12'],'genre':['Rock'],'credits':{'Composer':['mora Composer'],'Lyricist':['mora Writer'],'Arranger':['mora Arranger'],'Producer':['mora Producer']} if provider=='mora' else {'Composer':['Qobuz Composer'],'Lyricist':['Qobuz Composer']} if provider=='qobuz' else {},'copyright':[provider.replace('qobuz','Qobuz')+' track rights'],'isrc':['JPABC2512345' if provider=='apple' else 'USABC2512345']}[key] if supported else ({} if key=='credits' else [])
                             self.assertEqual(result['trackCredits'][0][key],expected)
+            for provider,search in (('apple',apple_search),('mora',mora_search),('qobuz',qobuz_search)):
+                self.assertEqual(search.call_count,expected_calls[provider])
             for search in (apple_search,mora_search,qobuz_search):
-                self.assertEqual(search.call_count,len(fields))
-            for search in (apple_search,qobuz_search):
-                self.assertEqual(search.call_args.args,('A Album',))
-                self.assertEqual(search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
-            self.assertEqual(mora_search.call_args.args,('A Album',))
-            self.assertEqual(mora_search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
+                if search.call_count:
+                    self.assertEqual(search.call_args.args,('A Album',))
+                    self.assertEqual(search.call_args.kwargs['local']['trackRows'][0]['title'],'T')
             # One-click acquisition checks actual adopted providers in both scopes.
             for scope, field in (('album','copyright'), ('track','isrc')):
                 for order in (['qobuz','apple'], ['apple','qobuz']):
                     policy = self.svc.get_settings({})['profile']
                     policy[scope][field] = order
-                    batch = self.svc.batch_metadata({'albumId':'a','scope':scope,'pendingLinks':refs},
+                    pending={p:v for p,v in refs.items() if p in self.svc.source_policy.association_targets(policy)}
+                    batch = self.svc.batch_metadata({'albumId':'a','scope':scope,'pendingLinks':pending},
                                                      profile=policy, only_fields=[field])
-                    self.assertEqual(batch['results'][field]['source'],order[0])
+                    self.assertEqual(batch['results'][field]['source'], order[0])
                     expected = [dict(id='t',title='T',disc=1,track=1,tagIsrc='JPABC2512345',remoteIsrc='USABC2512345',provider='qobuz')] if order[0]=='qobuz' else []
                     self.assertEqual(batch['isrcConflicts'],expected)
             with self.lib.database.connect() as c:
                 c.execute("UPDATE tracks SET tags='[]' WHERE id='t'")
             policy['track']['isrc']=['qobuz']
-            batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':refs},profile=policy,only_fields=['isrc'])
+            pending={p:v for p,v in refs.items() if p in self.svc.source_policy.association_targets(policy)}
+            batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':pending},profile=policy,only_fields=['isrc'])
             self.assertEqual(batch['isrcConflicts'],[])
             with self.lib.database.connect() as c:
                 c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([('ISRC','USABC2512345')]),'t'))
             policy['track']['isrc']=['apple']
-            batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':refs},profile=policy,only_fields=['isrc'])
+            pending={p:v for p,v in refs.items() if p in self.svc.source_policy.association_targets(policy)}
+            batch=self.svc.batch_metadata({'albumId':'a','scope':'track','pendingLinks':pending},profile=policy,only_fields=['isrc'])
             self.assertEqual(batch['isrcConflicts'],[dict(id='t',title='T',disc=1,track=1,tagIsrc='USABC2512345',remoteIsrc='JPABC2512345',provider='apple')])
         for params in ({'field':'unknown','provider':'apple'},{'field':'copyright','provider':'unknown'}):
             with self.assertRaises(ValueError): self.svc.search_metadata(dict(params,albumId='a',keyword='A'))
@@ -169,7 +185,7 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertEqual(identifiers_for(c,'a'),{})
 
     def test_identifiers_only_and_cache_independence(self):
-        save_meta(self.lib, 'a', {}, {}, identifier_changes=normalize_links({'apple':'123','mora':'https://mora.jp/package/123/CAT/'}, registry_for(self.lib.data)))
+        save_meta(self.lib, 'a', {}, {}, identifier_changes=normalize_links({'apple':'123','mora':'https://mora.jp/package/123/CAT/'}, self.svc.metadata.registry))
         with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'a'), {'apple':{'id':'123','storefront':'jp'},'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a'), {'meta':{},'sources':{}})
@@ -184,7 +200,7 @@ class MetadataManagerTests(unittest.TestCase):
             self.assertEqual(self.svc.fetch_metadata(params)['cacheOrigin'],'online')
             self.assertEqual(network.call_count,4)
             self.assertEqual([call.args[1].split('l=')[-1] for call in network.call_args_list],['ja','en-US']*2)
-        save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':None}, registry_for(self.lib.data)))
+        save_meta(self.lib,'a',{'copyright':'℗ Label'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':None}, self.svc.metadata.registry))
         with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'a'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
             self.assertEqual(get_meta(c,'a')['sources'],{'copyright':'apple'})
@@ -194,5 +210,5 @@ class MetadataManagerTests(unittest.TestCase):
             relocate_meta(c,{'a':{'b'}})
             self.assertEqual(identifiers_for(c,'a'),{})
             self.assertEqual(identifiers_for(c,'b'),{'mora':{'url':'https://mora.jp/package/123/CAT/'}})
-        save_meta(self.lib,'b',{}, {},identifier_changes=normalize_links({'mora':None}, registry_for(self.lib.data)))
+        save_meta(self.lib,'b',{}, {},identifier_changes=normalize_links({'mora':None}, self.svc.metadata.registry))
         with self.lib.database.connect() as c:self.assertEqual(c.execute('SELECT count(*) FROM album_meta').fetchone()[0],0)

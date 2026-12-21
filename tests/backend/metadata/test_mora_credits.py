@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.mapping import extract
-from backend.extensions.catalog.registry import preset_registry
+from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.track_credits import match
-from backend.extensions.online_metadata_manager.service import MetadataManager, POLICY_PRESET
+from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 from backend.library.service import Library
 from backend.metadata.album import save_meta
 from metadata.test_track_meta import local
@@ -18,7 +19,7 @@ from metadata.test_track_meta import local
 
 class MoraCreditsTests(unittest.TestCase):
     def test_native_roles_names_and_status(self):
-        cfg = preset_registry().get('mora')
+        cfg = registry_for().get('mora')
         row = {'composer': 'MYTH & ROID / TK,Not Applicable', 'lyrics': 'Not Applicable',
                'arranger': 'A、B', 'producer': 'Giga,TeddyLoid', 'performers': 'unrelated'}
         before = copy.deepcopy(row)
@@ -46,7 +47,7 @@ class MoraCreditsTests(unittest.TestCase):
             with lib.database.connect() as c:
                 c.execute('INSERT INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)',('root','root',str(base/'music')))
                 lib.indexer.index_track(c,local('a','A',1,[('COMPOSER','Tag C')]))
-            svc=MetadataManager(lib)
+            svc=manager_for(lib)
             policy_before=svc.policy_path.read_bytes()
             url='https://mora.jp/package/123/CAT/'
             raw='moraCallback('+json.dumps({'title':'Album','artistName':'Artist','trackList':[dict(title='A',trackNo=1,duration=100,composer='C',lyrics='L',arranger='A',producer='P')]})+');'
@@ -56,9 +57,9 @@ class MoraCreditsTests(unittest.TestCase):
             sources={k:'mora' if k!='credits' else 'apple' for k in old}
             save_meta(lib,'album',{}, {},[dict(id='a',meta=old,sources=sources)])
             params={'albumId':'album','provider':'mora','url':url,'field':'credits'}
-            self.assertEqual(svc.metadata_context(params)['providers'],['apple','mora','qobuz'])
+            self.assertEqual(svc.metadata_context(params)['providers'],['apple','mora','qobuz','ototoy'])
             self.assertEqual(svc.metadata_context(params)['preferredProvider'],'apple')
-            self.assertEqual(svc.get_settings({})['profile'],POLICY_PRESET)
+            self.assertEqual(svc.get_settings({})['profile'],svc.policy())
             self.assertEqual(svc.get_settings({})['fieldProviders']['track']['credits'],['apple','mora','qobuz'])
             with patch('backend.extensions.catalog.mora.metadata',side_effect=AssertionError('network forbidden')), \
                  patch.object(svc.metadata,'adapter',side_effect=AssertionError('other provider adapter forbidden')):
@@ -96,11 +97,11 @@ class MoraCreditsTests(unittest.TestCase):
                 (target/'backend/extensions/catalog'/name).unlink()
             (target/'backend/extensions/apple_catalog.py').unlink()
             shutil.rmtree(target/'backend/extensions/qobuz_provider')
-            code = """from backend.extensions.catalog.registry import preset_registry
+            code = """from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.mapping import extract
 from backend.extensions.catalog.track_credits import match
 import json, sys
-registry=preset_registry()
+registry=registry_for()
 assert registry.supports('mora','track','credits')
 assert extract(registry.get('mora'),'track','credits',{'composer':'C','lyrics':'L'}).value=={'Composer':['C'],'Lyricist':['L']}
 raw='moraCallback('+json.dumps({'trackList':[{'title':'Song','trackNo':1,'duration':100,'composer':'C'}]})+');'

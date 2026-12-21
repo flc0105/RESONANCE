@@ -12,7 +12,7 @@ import {dispatch} from '../dispatch.js'
 import {metadataFields} from '../shared/catalog/fields.js'
 import {metadataSourceLabel} from '../../features/metadata/metadata-source-labels.js'
 const emit=defineEmits(['close'])
-const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),factoryProfile=ref(null),busy=ref(false),error=ref(''),status=ref('')
+const tab=ref('profile'),profile=ref(null),fieldProviders=ref({}),busy=ref(false),error=ref(''),status=ref('')
 const providerDetails=ref([]),providerPath=ref(''),providerErrors=ref({})
 const settingsTabs=computed(()=>providerDetails.value.filter(p=>p.settings&&providerSettings[p.settings]).map(p=>({id:'provider:'+p.id,provider:p.id,label:providerSettings[p.settings].label,settings:p.settings})))
 const tabs=computed(()=>[{id:'profile',label:'来源获取规范'},{id:'providers',label:'Providers'},...settingsTabs.value])
@@ -28,7 +28,7 @@ const call=(action,params={})=>dispatch(ID,action,params,controller.signal)
 const providerRequest=(provider,action,params,signal)=>dispatch(ID,MetadataAction.PROVIDER_SETTINGS,{provider,action,params},signal)
 async function run(action,params={}){
   busy.value=true;error.value='';status.value=''
-  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;factoryProfile.value=result.factoryProfile;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';providerErrors.value=result.providerErrors||{};if(!tabs.value.some(t=>t.id===tab.value))tab.value='profile';if(action===SettingsAction.SAVE)status.value='已保存';else if(action===MetadataAction.PROVIDERS_RELOAD)status.value='已重新加载'}
+  try{const result=await call(action,params);if(controller.signal.aborted)return;profile.value=copy(result.profile);fieldProviders.value=result.fieldProviders;providerDetails.value=result.providerDetails||[];providerPath.value=result.providerPath||'';providerErrors.value=result.providerErrors||{};if(!tabs.value.some(t=>t.id===tab.value))tab.value='profile';if(action===SettingsAction.SAVE)status.value='已保存';else if(action===MetadataAction.PROVIDERS_RELOAD)status.value='已重新加载'}
   catch(e){if(!controller.signal.aborted)error.value=e.message}finally{if(!controller.signal.aborted)busy.value=false}
 }
 function move(values,i,step){const j=i+step;if(j<0||j>=values.length)return;[values[i],values[j]]=[values[j],values[i]];status.value=''}
@@ -68,7 +68,7 @@ onMounted(()=>run(SettingsAction.GET));onBeforeUnmount(()=>controller.abort())
     </template><p v-else-if="busy" class="muted">正在加载…</p>
     </section>
     <p v-if="error&&!tab.startsWith('provider:')" class="error-text" role="alert">{{error}} <button v-if="!profile" class="btn" @click="run(SettingsAction.GET)">重试</button></p><p v-if="status&&!tab.startsWith('provider:')" class="muted" role="status">{{status}}</p>
-    <template #footer><button v-if="tab==='profile'" class="btn" :disabled="dialogBusy||!factoryProfile" @click="profile=copy(factoryProfile);status=''">恢复默认</button><button class="btn" :disabled="dialogBusy" @click="emit('close')">关闭</button><button v-if="tab==='profile'" class="btn primary" :disabled="dialogBusy||!profile" @click="run(SettingsAction.SAVE,{profile})">保存</button><button v-if="tab.startsWith('provider:')" class="btn primary" :disabled="dialogBusy||!currentSettings?.saved" @click="currentSettings?.save()">{{currentSettings?.busy==='save'?'保存中…':'保存'}}</button></template>
+    <template #footer><button class="btn" :disabled="dialogBusy" @click="emit('close')">关闭</button><button v-if="tab==='profile'" class="btn primary" :disabled="dialogBusy||!profile" @click="run(SettingsAction.SAVE,{profile})">保存</button><button v-if="tab.startsWith('provider:')" class="btn primary" :disabled="dialogBusy||!currentSettings?.saved" @click="currentSettings?.save()">{{currentSettings?.busy==='save'?'保存中…':'保存'}}</button></template>
   </UiDialog>
 </template>
 <style scoped>

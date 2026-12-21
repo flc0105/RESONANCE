@@ -2,8 +2,7 @@
   "album": {
     "description": [
       "qobuz",
-      "apple",
-      "mora"
+      "apple"
     ],
     "release_date": [
       "apple"
@@ -34,6 +33,7 @@
     "composer": [
       "mora"
     ],
+    "lyrics": [],
     "lyricist": [
       "mora"
     ],

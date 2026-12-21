@@ -46,9 +46,10 @@ def mora_product_ref(value):
 
 
 def product_ref(provider, value, registry=None):
-    from .registry import preset_registry
+    from .registry import registry_for
     from .handlers import resolve_handler
-    cfg=(registry or preset_registry()).get(provider)['identity']
+    registry = registry or registry_for()
+    cfg = registry.get(provider)['identity']
     if 'handler' in cfg: return resolve_handler(cfg['handler'])(value)
     if isinstance(value,str) and 'urlPattern' in cfg:
         matched=re.fullmatch(cfg['urlPattern'],value.strip())
@@ -60,29 +61,32 @@ def product_ref(provider, value, registry=None):
 
 def cache_identity(provider, value, registry=None):
     """Product identity used by all snapshot scopes and locales."""
-    from .registry import preset_registry
+    from .registry import registry_for
     from .handlers import resolve_handler
-    registry=registry or preset_registry(); cfg=registry.get(provider)['identity']
+    registry=registry or registry_for(); cfg=registry.get(provider)['identity']
     ref=product_ref(provider,value,registry)
     if 'cacheHandler' in cfg: ref=resolve_handler(cfg['cacheHandler'])(ref)
     return provider,ref
 
 
 def cache_key(provider, value, registry=None):
-    from .registry import preset_registry
-    registry=registry or preset_registry(); cfg=registry.get(provider)['identity']
+    from .registry import registry_for
+    registry=registry or registry_for(); cfg=registry.get(provider)['identity']
     if cfg.get('managedCache'): raise ValueError('此来源使用独立缓存范围')
     return (*cache_identity(provider,value,registry),cfg.get('cacheScope',''),cfg.get('cacheLocale',''))
 
 
 def links_from_identifiers(identifiers, registry):
-    """Decode stored product records using the caller's explicit registry."""
+    """Read each provider's product reference from its own identifier record."""
     links = {}
-    for provider, value in identifiers.items():
-        if provider in registry.configs and isinstance(value, dict):
-            ref = value.get(registry.get(provider)['identity'].get('storageKey', 'id'))
-            if isinstance(ref, str) and ref:
-                links[provider] = ref
+    for provider, cfg in registry.configs.items():
+        value = identifiers.get(provider)
+        if not isinstance(value, dict):
+            continue
+        storage_key = cfg['identity'].get('storageKey', 'id')
+        ref = value.get(storage_key)
+        if isinstance(ref, str) and ref:
+            links[provider] = ref
     return links
 
 
@@ -91,14 +95,21 @@ def links_for(c, album_id, registry):
 
 
 def normalize_links(changes, registry):
-    """Validate product references before passing opaque records to storage."""
-    if not isinstance(changes, dict) or set(changes) - set(registry.ids(role=None)):
+    """Normalize each provider reference into that provider's identifier record."""
+    if not isinstance(changes, dict):
         raise ValueError('无效平台商品关联')
+    enabled = set(registry.ids())
     result = {}
     for provider, value in changes.items():
-        if value is None:
-            result[provider] = None
-            continue
+        if not isinstance(provider, str) or provider not in enabled:
+            raise ValueError('无效平台商品关联')
         cfg = registry.get(provider)['identity']
-        result[provider] = {**cfg.get('extra', {}), cfg.get('storageKey', 'id'): product_ref(provider, value, registry)}
+        if value is None:
+            record = None
+        else:
+            ref = product_ref(provider, value, registry)
+            if ref is None:
+                raise ValueError('无效平台商品关联')
+            record = {**cfg.get('extra', {}), cfg.get('storageKey', 'id'): ref}
+        result[provider] = record
     return result

@@ -47,8 +47,8 @@ test('batch page filters without dropping selection, reuses association, preview
 
 test('single field defaults to first configured provider without disabling other platforms',async()=>{
  const text=await src('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose;const calls=[]
- const vm=state(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'isrc'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'A',album:'B',providers:['apple','mora','qobuz'],preferredProvider:'mora',links:{}}:[]}},'provider,providers,switchProvider,search')
- await mount();assert.equal(vm.provider.value,'mora');assert.deepEqual(vm.providers.value,['apple','mora','qobuz']);await vm.switchProvider('qobuz');await vm.search();assert.equal(calls.at(-1).params.provider,'qobuz');dispose()
+ const vm=state(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'isrc'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'A',album:'B',providers:['apple','mora','qobuz','ototoy'],preferredProvider:'mora',links:{}}:[]}},'provider,providers,switchProvider,search')
+ await mount();assert.equal(vm.provider.value,'mora');assert.deepEqual(vm.providers.value,['apple','mora','qobuz','ototoy']);await vm.switchProvider('qobuz');await vm.search();assert.equal(calls.at(-1).params.provider,'qobuz');dispose()
 })
 
 

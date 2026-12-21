@@ -10,7 +10,8 @@ from unittest.mock import patch
 from backend.extensions.catalog.apple import AppleMetadata, match_title
 from backend.extensions.catalog.qobuz import audio_spec
 from backend.extensions.catalog.metadata import OnlineMetadata
-from backend.extensions.catalog.registry import preset_registry
+from backend.extensions.catalog.registry import registry_for, ProviderRegistry, PROVIDERS
+from metadata.test_support import project_for_tests
 from backend.extensions.catalog.release_match import product_match
 from backend.library.service import Library
 from backend.library.sources import MORA_ISRC, qobuz_tag_id
@@ -59,7 +60,7 @@ def qobuz_result(data):
 
 class ProductDetailsTests(unittest.TestCase):
     def setUp(self):
-        self.registry=preset_registry()
+        self.registry=registry_for(); self.registry.reload()
         self.apple_cfg=self.registry.get('apple')
         self.qobuz_cfg=self.registry.get('qobuz')
 
@@ -339,30 +340,35 @@ class ProductDetailsTests(unittest.TestCase):
                     self.assertIs(projected[0]['fieldResult'].status,FieldStatus.UNSUPPORTED)
         self.assertEqual((or_['bits'],or_['rate']),('24','48000'))
 
-    def test_installed_provider_previews_and_cache_do_not_need_shipped_presets(self):
-        from backend.extensions.catalog import registry
+    def test_provider_configuration_is_read_only_from_project_directory(self):
+        import shutil
         from backend.extensions.catalog.identifiers import cache_key
         from backend.library.service import Library
         with tempfile.TemporaryDirectory() as directory:
             base=Path(directory)
             library=Library(base/'data',base/'config.json')
-            service=OnlineMetadata(library.data)
+            provider_dir=base/'project'/'providers'
+            shutil.copytree(PROVIDERS,provider_dir)
+            registry=ProviderRegistry(provider_dir)
+            service=OnlineMetadata(library.data,registry=registry)
+            self.assertFalse((library.data/'extensions/catalog/providers').exists())
             raw=json.dumps(apple())
             service.cache.save(*('apple','123','jp','ja'),raw)
             params={'provider':'apple','field':'identifiers','url':AURL}
             local=context(local_track(1),local_track(2))
             original=service.candidate(params,local,cache_only=True)
-            presets=base/'broken-presets';presets.mkdir()
-            (presets/'apple.json').write_text('{')
-            for where in (base/'absent-presets',presets):
-                with self.subTest(where=where),patch.object(registry,'PRESETS',where):
-                    # Cold registry with an intact installed manifest and actual saved raw cache.
-                    service.registry.reload()
-                    self.assertEqual(service.candidate(params,local,cache_only=True),original)
-                    with patch.object(service.adapter('apple').client,'catalog',return_value={'results':{'albums':apple()}}):
-                        hits=service.search({'provider':'apple','field':'identifiers','keyword':'Album'},local)
-                    self.assertEqual(len(hits),1)
-                    self.assertEqual(hits[0]['url'],AURL)
+            path=provider_dir/'apple.json'
+            moved=provider_dir/'apple.disabled'
+            path.rename(moved)
+            registry.reload()
+            self.assertNotIn('apple',registry.ids())
+            moved.rename(path)
+            registry.reload()
+            self.assertEqual(service.candidate(params,local,cache_only=True),original)
+            with patch.object(service.adapter('apple').client,'catalog',return_value={'results':{'albums':apple()}}):
+                hits=service.search({'provider':'apple','field':'identifiers','keyword':'Album'},local)
+            self.assertEqual(len(hits),1)
+            self.assertEqual(hits[0]['url'],AURL)
 
     def test_configured_match_mapping_does_not_change_native_preview(self):
         from backend.extensions.catalog.product_facts import ProductFacts
@@ -390,7 +396,8 @@ class ProductDetailsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             lib = Library(root/'data',root/'config.json')
-            service = OnlineMetadata(lib.data)
+            registry, _ = project_for_tests(root)
+            service = OnlineMetadata(lib.data,registry=registry)
             path = service.registry.path/'apple.json'
             cfg = json.loads(path.read_text())
             cfg['handlers']['decode'] = 'fixture.product_decode'

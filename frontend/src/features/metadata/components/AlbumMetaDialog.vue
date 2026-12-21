@@ -3,7 +3,7 @@ import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {CloudDownload,Link2,RotateCcw,Trash2,Pencil,Check} from 'lucide-vue-next'
 import UiDialog from '../../../shared/ui/UiDialog.vue'
 import UiTabs from '../../../shared/ui/UiTabs.vue'
-import {metadataSourceLabel} from '../metadata-source-labels.js'
+import {metadataSourceLabel,normalizeMetadataSources} from '../metadata-source-labels.js'
 import UiTokenInput from '../../../shared/ui/UiTokenInput.vue'
 import CreditsEditor from './CreditsEditor.vue'
 import UiSelect from '../../../shared/ui/UiSelect.vue'
@@ -86,18 +86,22 @@ function fetchTrackField(action){
 function editAssociation(action){
   extensions.open(action,editorContext(),result=>{if(alive&&result?.notice){allNotice.value=result.notice;allMissing.value=[]}})
 }
-const suppliedSources=ref([])
+const suppliedSources=ref({providers:[],fieldProviders:{}})
 const sourceOptions=computed(()=>{
+  const values=new Map(suppliedSources.value.providers.map(p=>[p.value,p.label]))
   const saved=[...Object.values(sources.value),...trackRows.value.flatMap(t=>Object.values(t.sources))]
-  const restricted=new Set(suppliedSources.value.filter(p=>!p.selectable).map(p=>p.value))
-  const values=new Map(suppliedSources.value.filter(p=>p.selectable).map(p=>[p.value,p.label]))
-  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value)&&!restricted.has(value))values.set(value,metadataSourceLabel(value))
+  for(const value of saved)if(value&&value!=='tag'&&value!=='custom'&&!values.has(value))values.set(value,metadataSourceLabel(value))
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
-function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.value)}
-// A source may be visible only for its already adopted field.
-function fieldSourceOptions(value){return (value==='tag'||suppliedSources.value.some(p=>p.value===value&&!p.selectable))?[{value,label:sourceLabel(value)},...sourceOptions.value]:sourceOptions.value}
-onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=data}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
+function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.value.providers)}
+function fieldSourceOptions(value,scope,field){
+  const allowed=new Set(suppliedSources.value.fieldProviders?.[scope]?.[field]||[])
+  const options=sourceOptions.value.filter(p=>allowed.has(p.value)).map(p=>({...p}))
+  if(allowed.has('tag')&&!options.some(p=>p.value==='tag'))options.push({value:'tag',label:sourceLabel('tag')})
+  if(value&&value!=='custom'&&!options.some(p=>p.value===value))options.push({value,label:sourceLabel(value)})
+  return options.concat({value:'custom',label:'自定义'})
+}
+onMounted(async()=>{const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0];if(!action)return;try{const data=await extensions.invoke(action,{},controller.signal);if(alive&&data)suppliedSources.value=normalizeMetadataSources(data)}catch(e){/* Saved source identities remain available even if the extension is unavailable. */}})
 function edit(key,value){draft.value[key]=key==='genre'?[...value]:value;sources.value[key]=sourceValue(sources.value[key])}
 function fetchField(field,action){
   if(!commitTokens())return
@@ -164,7 +168,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div class="album-meta-label">
           <label v-if="f.type!=='genre'" :for="'album-meta-'+f.key">{{f.label}}</label><span v-else>{{f.label}}</span>
           <div class="album-meta-actions">
-            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sources[f.key]||'custom'" :options="fieldSourceOptions(sources[f.key])" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
+            <UiSelect v-if="draft[f.key]" compact class="album-source-select" :model-value="sources[f.key]||'custom'" :options="fieldSourceOptions(sources[f.key],'album',f.key)" :disabled="busy" :aria-label="f.label+' 来源'" @update:model-value="v=>sources[f.key]=v"/>
             <button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><CloudDownload class="ic"/>获取</button>
           </div>
         </div>
@@ -189,7 +193,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
           <div v-if="currentField.type==='credits'" class="track-credit-value">{{editingCredits===t.id?'':formatTrackValue(trackValues(t,trackField))||'—'}}</div>
           <input v-else-if="['text','isrc','date'].includes(currentField.type)" class="field" :placeholder="'输入'+currentField.label" :value="trackValues(t,trackField)[0]||''" :aria-label="t.title+' '+currentField.label" :disabled="busy" @input="editTrack(t,trackField,$event.target.value?[$event.target.value]:[])"/>
           <UiTokenInput v-else :key="trackField" :ref="editor=>setTokenEditor(t.id,editor)" :model-value="trackValues(t,trackField)" :label="t.title+' '+currentField.label" :placeholder="'输入'+currentField.label" :disabled="busy" @update:model-value="editTrack(t,trackField,$event)"/>
-          <UiSelect v-if="currentField.type!=='credits'&&Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="trackSource(t,trackField)||sourceValue(t.sources[trackField])" :options="fieldSourceOptions(t.sources[trackField])" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>selectTrackSource(t,trackField,v)"/><span v-else class="track-meta-source muted" :title="sourceLabel(trackSource(t,trackField))">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
+          <UiSelect v-if="currentField.type!=='credits'&&Object.hasOwn(t.meta,trackField)" compact class="track-meta-source source-select" :model-value="trackSource(t,trackField)||sourceValue(t.sources[trackField])" :options="fieldSourceOptions(t.sources[trackField],'track',trackField)" :disabled="busy" :aria-label="t.title+' 来源'" @update:model-value="v=>selectTrackSource(t,trackField,v)"/><span v-else class="track-meta-source muted" :title="sourceLabel(trackSource(t,trackField))">{{sourceLabel(trackSource(t,trackField))||'—'}}</span>
           <div class="track-meta-row-actions">
             <button v-if="currentField.type==='credits'" type="button" class="icon-btn track-meta-reset" :disabled="busy" :aria-expanded="editingCredits===t.id" :title="editingCredits===t.id?'完成编辑':'编辑制作人员'" :aria-label="t.title+' · '+(editingCredits===t.id?'完成编辑':'编辑制作人员')" @click="toggleCreditsEdit(t)"><Check v-if="editingCredits===t.id" class="ic"/><Pencil v-else class="ic"/></button>
             <button v-if="Object.hasOwn(t.meta,trackField)" type="button" class="icon-btn track-meta-reset" :disabled="busy" title="移除元数据" aria-label="移除元数据" @click="resetTrackField(t)"><RotateCcw class="ic"/></button>

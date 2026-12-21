@@ -7,7 +7,7 @@ from pathlib import Path
 _NAME = re.compile(r'[a-z][a-z0-9_]*\Z')
 _TYPES = {
     'album': {'long_text', 'text', 'genre', 'release_type', 'date'},
-    'track': {'text', 'date', 'isrc', 'names', 'genre', 'credits'},
+    'track': {'text', 'long_text', 'date', 'isrc', 'names', 'genre', 'credits'},
 }
 
 

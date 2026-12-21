@@ -21,6 +21,7 @@ from backend.library.locations import relocate_files, same_location
 from backend.media.lyrics import save_lyric_offset, resolve
 from backend.extensions.album_organizer.service import AlbumOrganizer, spec_label
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for, project_for_tests
 from backend.extensions.state import ExtensionState
 from backend.extensions.catalog import mora
 from backend.extensions.album_organizer.rules import year_for
@@ -86,10 +87,11 @@ class OrganizerTests(unittest.TestCase):
         library=Library(data,data/'config.json')
         library.settings.set_config({'libraries':[{'path':str(self.music)},{'path':str(self.target)}]})
         r,t=[root['id'] for root in library.settings.enabled_libraries()]
-        manifest=data/'extensions/catalog/providers/mora.json'
-        manifest.parent.mkdir(parents=True)
+        registry, _ = project_for_tests(self.lib.data.parent/'invalid-provider-project')
+        manifest=registry.path/'mora.json'
         manifest.write_text('{')
-        service=AlbumOrganizer(library)
+        registry.reload()
+        service=AlbumOrganizer(library,registry=registry)
         self.addCleanup(service.close)
         scan=service.scan({'library_id':r,'path':'incoming'})
         self.assertEqual(scan['errors'],[])
@@ -105,8 +107,8 @@ class OrganizerTests(unittest.TestCase):
         self.assertIn('qobuz',result['providers'])
         self.assertIn(manifest.name,service.metadata.registry.errors)
         self.assertEqual(manifest.read_text(),'{')
-        from backend.extensions.catalog.registry import PRESETS
-        manifest.write_bytes((PRESETS/'mora.json').read_bytes())
+        from backend.extensions.catalog.registry import PROVIDERS
+        manifest.write_bytes((PROVIDERS/'mora.json').read_bytes())
         service.metadata.registry.reload()
         result=service.metadata_context(params)
         self.assertEqual(result['native']['qobuzId'],'abc')
@@ -134,7 +136,7 @@ class OrganizerTests(unittest.TestCase):
             audio=FLAC(self.file)
             audio['fixture-code']=['X','Y'];audio['fixture-link']=['same'];audio.save()
             self.lib.scanner.scan(True)
-            manager=MetadataManager(self.lib)
+            manager=manager_for(self.lib)
             indexed=manager.metadata_context({'albumId':self.lib.tracks.track(self.old)['album_id'],'field':'identifiers'})
             scan=self.scan();group=scan['groups'][0]
             scanned=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
@@ -164,7 +166,7 @@ class OrganizerTests(unittest.TestCase):
             audio.save()
         digests={path:hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.file,second)}
         self.lib.scanner.scan(True)
-        manager=MetadataManager(self.lib)
+        manager=manager_for(self.lib)
         aid=self.lib.tracks.track(self.old)['album_id']
         indexed=manager.metadata_context({'albumId':aid,'field':'identifiers'},include_tracks=True)
         scan=self.scan();self.assertEqual(scan['errors'],[]);self.assertEqual(len(scan['groups']),1)
@@ -185,7 +187,7 @@ class OrganizerTests(unittest.TestCase):
         audio=FLAC(self.file)
         audio[PRODUCT]=['CAT1','CAT2'];audio[TRACK]=['T1','T2'];audio.save()
         self.lib.scanner.scan(True)
-        manager=MetadataManager(self.lib)
+        manager=manager_for(self.lib)
         indexed=manager.metadata_context({'albumId':self.lib.tracks.track(self.old)['album_id'],'field':'identifiers'})
         scan=self.scan();group=scan['groups'][0]
         local=self.svc.metadata_context({'scanId':scan['id'],'groupId':group['id']})
@@ -275,18 +277,23 @@ class OrganizerTests(unittest.TestCase):
         audio=FLAC(self.file);audio[PRODUCT]='CAT';audio[TRACK]='T1';audio.save();self.lib.scanner.scan()
         album_id=self.lib.tracks.track(self.old)['album_id']
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']};album={'albumId':album_id,'field':'description'}
-        manager=MetadataManager(self.lib)
+        manager=manager_for(self.lib)
         local=self.svc.metadata_context(scope)
         context=manager.metadata_context(album)
         self.assertEqual(context.pop('providers'),['apple','mora','qobuz','ototoy'])
-        self.assertEqual(context['providerDetails'].pop()['role'], 'supplemental')
-        self.assertEqual(dict(local,links={},preferredProvider='qobuz',providerDetails=local['providerDetails'],identifiers={}),dict(context,providers=local['providers']))
-        for action, params in ((self.svc.search_metadata,dict(scope,provider='ototoy',keyword='Album')),
-                               (self.svc.fetch_metadata,dict(scope,provider='ototoy',url='1266083'))):
-            with self.assertRaises(ValueError): action(params)
+        self.assertEqual(local['providers'],['apple','mora','qobuz','ototoy'])
+        self.assertTrue(any(p['id']=='ototoy' for p in local['providerDetails']))
+        for key in ('album','artist','native'):
+            self.assertEqual(local[key],context[key])
+        with patch.object(self.svc.metadata,'search',return_value=[]) as search:
+            self.assertEqual(self.svc.search_metadata(dict(scope,provider='ototoy',keyword='Album')),[])
+            search.assert_called_once()
+        with patch.object(self.svc.metadata,'product_preview',return_value={'meta':{}}) as fetch:
+            self.assertEqual(self.svc.fetch_metadata(dict(scope,provider='ototoy',url='1266083'))['meta'],{})
+            fetch.assert_called_once()
         from backend.metadata.album import save_meta
-        save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':'1266083'}, registry_for(self.lib.data)))
-        self.assertNotIn('ototoy',self.svc.metadata_context(scope).get('links',{}))
+        save_meta(self.lib,album_id,{'description':'ED'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':'1266083'}, registry_for()))
+        self.assertIn('ototoy',self.svc.metadata_context(scope).get('links',{}))
         self.assertEqual(manager.metadata_context(album)['links']['ototoy'],'1266083')
         self.assertEqual(local['native']['catalogs'],['CAT']);self.assertEqual(local['native']['trackIds'],['T1'])
         for svc,context in ((self.svc,scope),(manager,album)):
@@ -335,7 +342,7 @@ class OrganizerTests(unittest.TestCase):
         from backend.metadata.album import save_meta
         album_id=self.lib.tracks.track(self.old)['album_id']
         url='https://mora.jp/package/43000188/AICL04124B00Z/'
-        save_meta(self.lib,album_id,{}, {},identifier_changes=normalize_links({'mora':url}, registry_for(self.lib.data)))
+        save_meta(self.lib,album_id,{}, {},identifier_changes=normalize_links({'mora':url}, registry_for()))
         scan=self.scan();scope={'scanId':scan['id'],'groupId':scan['groups'][0]['id']}
         self.assertEqual(self.svc.metadata_context(scope)['links'],{'mora':url})
         data={'title':'Album','artistName':'Artist','dispStartDate':'2020/12/04 14:00:00','trackList':[{'title':'Song'}]}
@@ -355,7 +362,8 @@ class OrganizerTests(unittest.TestCase):
         self.assertNotIn('links',self.svc.metadata_context(scope))
 
     def test_metadata_and_organizer_disable_independently(self):
-        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':AlbumOrganizer,'online_metadata_manager':MetadataManager},self.lib)
+        registry,policy_path=project_for_tests(self.lib.data.parent)
+        state=ExtensionState(self.lib.data/'test-extensions.json',{'organizer':lambda lib:AlbumOrganizer(lib,registry=registry),'online_metadata_manager':lambda lib:MetadataManager(lib,policy_path=policy_path,registry=registry)},self.lib)
         album={'albumId':self.lib.tracks.track(self.old)['album_id'],'field':'description'}
         state.set_enabled('organizer',False)
         self.assertEqual(state.dispatch('online_metadata_manager','metadata.context',album)['album'],'Album')

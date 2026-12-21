@@ -1,7 +1,7 @@
 <script setup>
 import {ref,watch,nextTick,onMounted,onBeforeUnmount} from 'vue'
 import UiDialog from '../../../shared/ui/UiDialog.vue'
-import {metadataSourceLabel} from '../metadata-source-labels.js'
+import {metadataSourceLabel,normalizeMetadataSources} from '../metadata-source-labels.js'
 import {useExtensions} from '../../../extensions/host.js'
 import {Mount} from '../../../extensions/extension-contracts.js'
 const props=defineProps({description:String,source:String,name:String})
@@ -15,7 +15,7 @@ watch(()=>expanded.value,async(open,_,onCleanup)=>{
   const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0]
   if(!action){sourceOptions.value=[];return}
   const controller=new AbortController();onCleanup(()=>controller.abort())
-  try{const data=await extensions.invoke(action,{},controller.signal);if(!controller.signal.aborted&&data)sourceOptions.value=data}catch{}
+  try{const data=await extensions.invoke(action,{},controller.signal);if(!controller.signal.aborted&&data)sourceOptions.value=normalizeMetadataSources(data).providers}catch{}
 })
 function measure(){
   const node=measureNode.value,text=measureText.value,more=measureMore.value

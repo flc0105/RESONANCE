@@ -8,6 +8,7 @@ from pathlib import Path
 from backend.library.service import Library
 from backend.core.json_store import atomic_json
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 
 
 class GenericCatalogTests(unittest.TestCase):
@@ -16,7 +17,7 @@ class GenericCatalogTests(unittest.TestCase):
             base = Path(tmp)
             lib = Library(base/'data', base/'config.json')
             with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(lib.data.parent / 'fixture-r')))
-            svc = MetadataManager(lib)
+            svc = manager_for(lib)
             row = dict(id='t1', library_id='r', rel='t1.flac', album_id='album', artist='Artist', albumartist='Artist',
                        album='Album', title='Song', disc=1, track=1, duration=100, source='fixture', codec='FLAC',
                        bits=24, rate=96000, channels=2, available=1, search='Song',
@@ -64,7 +65,7 @@ class GenericCatalogTests(unittest.TestCase):
                         self.assertEqual(len(calls),before+1)  # search only; cached detail is reused
                         # Matching is shared by Organizer as well as the metadata editor.
                         from backend.extensions.album_organizer.service import AlbumOrganizer
-                        org = AlbumOrganizer(lib)
+                        org = AlbumOrganizer(lib,registry=svc.metadata.registry)
                         try:
                             from unittest.mock import patch
                             local = svc.metadata_context(params,include_tracks=True)

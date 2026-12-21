@@ -1,14 +1,15 @@
-import {isSupplemental} from '../shared/catalog/providers.js'
 import {MetadataAction} from '../shared/catalog/contracts.js'
 import {batchEditorResult,catalogSession,stagedEditorResult} from '../shared/catalog/editor-result.js'
 import {Mount,SettingsAction} from '../extension-contracts.js'
 import {albumFields,trackFields} from '../../features/metadata/metadata-fields.js'
 
 export const BATCH_CONFIRM_MOUNT='metadata-manager.batch.confirm'
-// Translate catalog-specific source roles into the editor's generic option contract.
 export async function loadSources(_, {call}){
   const data=await call(SettingsAction.GET,{})
-  return (data.providerDetails||[]).map(p=>({value:p.id,label:p.sourceLabel||p.label,selectable:!isSupplemental(p)}))
+  return {
+    providers:(data.providerDetails||[]).map(p=>({value:p.id,label:p.sourceLabel||p.label})),
+    fieldProviders:data.fieldProviders||{}
+  }
 }
 
 export async function acquireBatch(context,{call,request}){

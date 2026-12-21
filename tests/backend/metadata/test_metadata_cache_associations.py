@@ -12,6 +12,7 @@ from backend.library.service import Library
 from backend.metadata.album import save_meta, relocate_meta
 
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 
 
 MORA_URL = 'https://mora.jp/package/43000074/TCJPR0000393903/'
@@ -60,7 +61,7 @@ class PersistedAssociationTests(unittest.TestCase):
     def test_cache_cleanup_rollback_and_library_write_reservation(self):
         import sqlite3
         from backend.extensions import cache_repository
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         cache=svc.metadata.cache
         for ref in ('a','b'):
             cache.save('retired',ref,'','',b'{}')
@@ -83,7 +84,7 @@ class PersistedAssociationTests(unittest.TestCase):
         self.assertEqual(svc.cache_clean(selection)['snapshots'],2)
 
     def test_obsolete_file_cache_is_never_loaded_or_migrated(self):
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         legacy=self.data/'metadata_cache/apple/jp/123.json'
         legacy.parent.mkdir(parents=True); raw=apple_raw(); legacy.write_bytes(raw)
         key=('apple','123','jp','ja')
@@ -96,29 +97,29 @@ class PersistedAssociationTests(unittest.TestCase):
         with svc.metadata.cache.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM metadata_cache').fetchone()[0],0)
 
     def test_links_are_confirmed_atomic_reused_after_restart_and_relocated(self):
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         raw=apple_raw()
         params={'albumId':'local','provider':'apple','url':APPLE_URL,'field':'copyright'}
         with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=json.loads(raw)) as network:
             candidate=svc.fetch_metadata(params);self.assertEqual(network.call_count,2)
         self.assertEqual(svc.metadata_context(params)['links'],{})
-        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
-        self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
+        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for()))
+        self.lib=Library(self.data,self.data/'config.json');svc2=manager_for(self.lib);self.addCleanup(svc2.close)
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
         profile=svc2.get_settings({})['profile'];profile['track']['isrc']=['apple'];svc2.save_settings({'profile':profile})
         with patch.object(svc2.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden')):
             again=svc2.fetch_metadata(dict(params,url=links['apple'],field='isrc'))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['trackCredits'][0]['isrc'],[])
-        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))
-        with self.lib.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
+        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for()))
+        with self.lib.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for()),links)
         save_meta(self.lib,'local',{}, {}) # clear metadata but not links
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='new' WHERE id='song'");relocate_meta(c,{'local':{'new'}})
-            self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)
+            self.assertEqual(links_for(c,'local', registry_for()),{});self.assertEqual(links_for(c,'new', registry_for()),links)
 
     def test_unassociated_cache_cleanup_protects_native_shared_and_orphan_references(self):
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         cache=svc.metadata.cache
         def put(ref,locale='ja'):
             raw=apple_raw().replace(b'/123',('/'+ref).encode()).replace(b'"123"',('"'+ref+'"').encode())
@@ -151,7 +152,7 @@ class PersistedAssociationTests(unittest.TestCase):
 
     def test_pending_qobuz_and_mora_native_product_remain_protected(self):
         from metadata.test_qobuz_metadata import response, AID
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close);cache=svc.metadata.cache
+        svc=manager_for(self.lib);self.addCleanup(svc.close);cache=svc.metadata.cache
         _,raw,ctx=response();cache.save('qobuz',AID,'history','',raw,ctx)
         path=self.data/'extensions'/'qobuz'/'tasks'/'pending'/'task.json';path.parent.mkdir(parents=True)
         path.write_text(json.dumps({'id':'pending','state':'paused','album':{'id':AID}}))
@@ -166,7 +167,7 @@ class PersistedAssociationTests(unittest.TestCase):
         with self.assertRaises(ValueError):svc.cache_clean({'products':[chosen]})
 
     def test_missing_source_cleanup_is_blocked_if_real_reference_appears(self):
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         cache=svc.metadata.cache
         cache.save('retired','demo-1','','',b'{}')
         row=svc.cache_list({})['products'][0]
@@ -179,7 +180,7 @@ class PersistedAssociationTests(unittest.TestCase):
         self.assertEqual(svc.cache_clean(selection)['snapshots'],1)
 
     def test_corrupt_snapshot_does_not_hide_valid_native_evidence(self):
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close);cache=svc.metadata.cache
+        svc=manager_for(self.lib);self.addCleanup(svc.close);cache=svc.metadata.cache
         key=cache_key('mora',MORA_URL,svc.metadata.registry)
         cache.save(*key,('moraCallback('+json.dumps({'title':'Album','artistName':'Artist','trackList':[{'distPartNo':'native-release'}]})+');').encode())
         cache.save(key[0],key[1],'bad','',b'{}')

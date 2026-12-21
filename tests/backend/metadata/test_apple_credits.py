@@ -13,6 +13,7 @@ from backend.extensions.catalog.apple_credits import project, value
 from backend.extensions.catalog.apple import CACHE_SCOPE, LOCALES
 from backend.extensions.catalog.results import CatalogError
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 from metadata.test_track_meta import local, apple_song, apple_response
 
 
@@ -99,7 +100,7 @@ class AppleCreditsTests(unittest.TestCase):
                 c.execute('INSERT INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)',('root','root',str(p/'root')))
                 lib.indexer.index_track(c,local('a','A',1,[('COMPOSER','Tag composer')]))
                 lib.indexer.index_track(c,local('b','B',2))
-            svc=MetadataManager(lib);self.addCleanup(svc.close)
+            svc=manager_for(lib);self.addCleanup(svc.close)
             registry=svc.metadata.registry
             self.assertTrue(registry.supports('apple','track','credits'))
             cfg=registry.get('apple')

@@ -48,7 +48,7 @@ class AlbumMetaTests(unittest.TestCase):
         from backend.metadata.repository import saved
         save_meta(self.lib,'album',{'description':'Intro'},{'description':'apple'},[
             {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}},
-            {'id':'two','meta':{'genre':[]},'sources':{'genre':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
+            {'id':'two','meta':{'genre':[]},'sources':{'genre':'custom'}}],identifier_changes=normalize_links({'apple':'123'}, registry_for()))
         save_meta(self.lib,'other',{'description':'Other'},{},[
             {'id':'three','meta':{'genre':['Other']},'sources':{'genre':'custom'}}])
         with self.lib.database.connect() as c:
@@ -62,7 +62,7 @@ class AlbumMetaTests(unittest.TestCase):
         save_meta(self.lib,'album',{}, {},clear_tracks=True)
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':{},'sources':{}})
-            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
+            self.assertEqual(links_for(c,'album', registry_for()),{'apple':'123'})
             for tid in ('one','two'): self.assertEqual(saved(c,tid),{'meta':{},'sources':{}})
             self.assertEqual(saved(c,'three')['meta'],{'genre':['Other']})
             self.assertEqual(get_meta(c,'other')['meta'],{'description':'Other'})
@@ -75,22 +75,22 @@ class AlbumMetaTests(unittest.TestCase):
         track = {'id':'one','meta':{'isrc':['JPABC2512345']},'sources':{'isrc':'apple'}}
         album = {'description':'Intro'}
         sources = {'description':'apple'}
-        save_meta(self.lib,'album',album,sources,[track],identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',album,sources,[track],identifier_changes=normalize_links({'apple':'123'}, registry_for()))
         save_meta(self.lib,'album',{}, {})
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{})
             self.assertEqual(saved(c,'one')['meta'],track['meta'])
-            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
+            self.assertEqual(links_for(c,'album', registry_for()),{'apple':'123'})
         save_meta(self.lib,'album',album,sources,clear_tracks=True)
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album'),{'meta':album,'sources':sources})
             self.assertEqual(saved(c,'one')['meta'],{})
-            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123'})
+            self.assertEqual(links_for(c,'album', registry_for()),{'apple':'123'})
 
     def test_copyright_storage_and_missing_values(self):
         from backend.extensions.catalog.mapping import extract
-        from backend.extensions.catalog.registry import preset_registry
-        cfg=preset_registry().get('mora')
+        from backend.extensions.catalog.registry import registry_for
+        cfg=registry_for().get('mora')
         for invalid in (None, '', '  ', 123, []):
             self.assertNotEqual(extract(cfg,'album','copyright',{'master':invalid}).status,'available')
         value='© 2025 Label ℗ 2025 Recording'
@@ -229,8 +229,8 @@ class AlbumMetaTests(unittest.TestCase):
 
     def test_qobuz_genre_is_explicitly_unsupported(self):
         from backend.extensions.catalog.mapping import extract
-        from backend.extensions.catalog.registry import preset_registry
-        cfg=preset_registry().get('qobuz')
+        from backend.extensions.catalog.registry import registry_for
+        cfg=registry_for().get('qobuz')
         self.assertEqual(extract(cfg,'album','genre',{'genre':{'name':'Rock'}}).status,'unsupported')
 
     def test_release_type_title_and_compilation_only(self):

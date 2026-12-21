@@ -12,6 +12,7 @@ from backend.metadata.track import album_tracks, credit_values, split_credit_nam
 from backend.metadata.repository import saved, upsert_track
 from backend.metadata.effective import track_tags
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 from backend.extensions.catalog.track_credits import match as _match
 from backend.extensions.qobuz_downloader.tagging import values as qobuz_tag_values
 from backend.library.sources import MORA_MARKER, MORA_TRACK, MORA_PRODUCT
@@ -146,7 +147,7 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(row['saved_track_meta'],{'meta':{},'sources':{}})
         self.assertNotIn('tag_meta',row)
         self.assertEqual(row['track_meta']['meta'],{})
-        manager = MetadataManager(self.lib)
+        manager = manager_for(self.lib)
         profile = manager.policy(); profile['track']['isrc'] = ['tag']
         manager.save_settings({'profile':profile})
         result = manager.fetch_metadata({'albumId':'album','provider':'tag','field':'isrc'})
@@ -199,7 +200,7 @@ class TrackMetaTests(unittest.TestCase):
     def test_apple_match_and_shared_cache(self):
         songs=[apple_song('2','B',2,'鎖那 & samayuzame'),apple_song('1','A',1,'First'),apple_song('3','Extra',3,'X')]
         data=apple_response(songs)
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         url='https://music.apple.com/jp/album/a/123'
         with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=data) as fetch:
             svc.fetch_metadata({'albumId':'album','provider':'apple','url':url,'field':'description'})
@@ -241,7 +242,7 @@ class TrackMetaTests(unittest.TestCase):
         # Exercise actual Organizer candidate and cache paths without a network request.
         with self.lib.database.connect() as c:
             for row in rows: self.lib.indexer.index_track(c,row)
-        svc = MetadataManager(self.lib); self.addCleanup(svc.close)
+        svc = manager_for(self.lib); self.addCleanup(svc.close)
         params = {'albumId':'mora-example','provider':'mora','url':'https://mora.jp/package/00000175/TCJPR0000393903/','field':'credits'}
         with patch('backend.extensions.catalog.mora.metadata', return_value=(data,raw)) as fetch:
             for _ in range(2):
@@ -306,7 +307,7 @@ class TrackMetaTests(unittest.TestCase):
             dict(id=2,title='B',track_number=2,media_number=1,duration=100,
                  performers='Another, Composer')]}}
         raw=json.dumps(data,ensure_ascii=False).encode('utf-8')
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         for origin in ('cache','history'):
             with self.subTest(origin=origin), patch.object(svc.metadata.adapter('qobuz').cache,'load',return_value=(data,raw,{},origin)), patch('backend.extensions.catalog.qobuz.Client') as client:
                 result=svc.fetch_metadata({'albumId':'album','provider':'qobuz','url':aid,'field':'description'})
@@ -385,7 +386,7 @@ class TrackMetaTests(unittest.TestCase):
             dict(musicId='a', title='A', trackNo=1, duration=100, composer='mikito', lyrics='鎖那,mikito'),
             dict(musicId='b', title='B', trackNo=2, duration=100, composer='鎖那', lyrics=None, lyricsKana='サナ')]}
         raw='moraCallback('+json.dumps(data,ensure_ascii=False)+');'
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         params={'albumId':'album','provider':'mora','url':'https://mora.jp/package/00000175/CAT/','field':'credits'}
         with patch('backend.extensions.catalog.mora.metadata',return_value=(data,raw)) as fetch:
             composer=svc.fetch_metadata(params)
@@ -404,7 +405,7 @@ class TrackMetaTests(unittest.TestCase):
         # English titles and order differ; genres must follow song IDs, not position or album classification.
         en=apple_response([apple_song('2','Translated B',2,'TK',genreNames=['Rock','Music','rock']),apple_song('1','Translated A',1,'TK',genreNames=['J-Pop','Music','Anime'])])
         en['data'][0]['attributes']['genreNames']=['J-Pop','Music']
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         params={'albumId':'album','provider':'apple','url':'123','field':'track_genre'}
         with patch.object(svc.metadata.adapter('apple').client,'catalog',side_effect=lambda region,path,deadline: en if 'l=en-US' in path else ja) as fetch:
             first=svc.fetch_metadata(params)
@@ -456,7 +457,7 @@ class TrackMetaTests(unittest.TestCase):
         self.assertEqual(self.lib.tracks.tracks(album='album')['album_meta']['meta']['genre'],['J-Pop'])
 
     def test_one_click_reuses_provider_data_and_never_saves(self):
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         url='https://mora.jp/package/00000175/CAT/'
         mora_data={'title':'Album','artistName':'Artist','packageId':'CAT','trackList':[
             dict(musicId='a',title='A',trackNo=1,duration=100,composer='New A',lyrics='Writer'),
@@ -465,7 +466,7 @@ class TrackMetaTests(unittest.TestCase):
         ja['data'][0]['attributes'].update(releaseDate='2020-01-01',copyright='℗ Label',editorialNotes={'standard':'Apple intro'})
         en=apple_response([apple_song('1','Translated A',1,genreNames=['J-Pop','Music','Anime']),apple_song('2','Translated B',2,genreNames=['Rock','Music'])])
         en['data'][0]['attributes']['genreNames']=['J-Pop','Music']
-        save_meta(self.lib,'album',{'copyright':'Old'},{'copyright':'qobuz'},[change('a',['Old'])],identifier_changes=normalize_links({'apple':'123','qobuz':'oldq'}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',{'copyright':'Old'},{'copyright':'qobuz'},[change('a',['Old'])],identifier_changes=normalize_links({'apple':'123','qobuz':'oldq'}, registry_for()))
         pending={'mora':url}
         with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')) as mora_fetch, \
              patch.object(svc.metadata.adapter('apple').client,'catalog',side_effect=lambda region,path,deadline:en if 'l=en-US' in path else ja) as apple_fetch, \
@@ -484,10 +485,10 @@ class TrackMetaTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Old'})
             self.assertEqual(saved(c,'a')['meta']['genre'],['Old'])
-            self.assertNotIn('mora',links_for(c,'album', registry_for(self.lib.data)))
+            self.assertNotIn('mora',links_for(c,'album', registry_for()))
 
     def test_one_click_allows_partial_associations_and_provider_failure_is_isolated(self):
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         ja=apple_response([apple_song('1','A',1),apple_song('2','B',2)])
         ja['data'][0]['attributes'].update(releaseDate='2020-01-01',copyright='℗ Label',genreNames=['Rock'],editorialNotes={'standard':'Apple intro'})
         for song in ja['data'][0]['relationships']['tracks']['data']:
@@ -496,7 +497,7 @@ class TrackMetaTests(unittest.TestCase):
             result=svc.batch_metadata({'albumId':'album','scope':'album'})
             self.assertEqual(set(result['missingProviders']),{'apple','mora','qobuz'})
             self.assertFalse(result['results']);search.assert_not_called();candidate.assert_not_called()
-        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'apple':'123','qobuz':'q1'}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'apple':'123','qobuz':'q1'}, registry_for()))
         with patch.object(svc.metadata,'search') as search, patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=ja), patch.object(svc.metadata.adapter('qobuz'),'candidate',side_effect=ValueError('offline')), patch('backend.extensions.catalog.mora.metadata') as mora_fetch:
             result=svc.batch_metadata({'albumId':'album','scope':'album'})
             self.assertNotIn('missingProviders',result)
@@ -523,13 +524,13 @@ class TrackMetaTests(unittest.TestCase):
             self.assertEqual(set(result['missingProviders']),{'apple','mora'})
 
     def test_track_batch_requires_only_track_providers_and_never_fetches_album_fields(self):
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         url='https://mora.jp/package/123/CAT/'
         with patch.object(svc.metadata,'candidate') as candidate:
             result=svc.batch_metadata({'albumId':'album','scope':'track'})
             self.assertEqual(set(result['missingProviders']),{'apple','mora'})
             candidate.assert_not_called()
-        save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123','mora':url}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123','mora':url}, registry_for()))
         with patch.object(svc.metadata,'candidate',side_effect=lambda params,local,**kwargs: {'url':params['url'],'meta':{},'raw':'{}'}) as candidate, \
              patch.object(svc,'_fetch',side_effect=lambda params,local,data,**kwargs: {'url':data['url'],'trackCredits':[]}) as fetch, \
              patch.object(svc.metadata,'search') as search:
@@ -555,7 +556,7 @@ class TrackMetaTests(unittest.TestCase):
         from backend.metadata.repository import get_meta
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep'})
-            self.assertEqual(set(links_for(c,'album', registry_for(self.lib.data))),{'apple','mora'})
+            self.assertEqual(set(links_for(c,'album', registry_for())),{'apple','mora'})
 
     def test_multidisc_mora_and_apple_bonus_track_matching(self):
         # The reported local release has two discs, 16 + 10 songs; Apple release has 27.
@@ -594,9 +595,9 @@ class TrackMetaTests(unittest.TestCase):
         self.assertFalse(match('apple',result,rows,field='genre',localized_genres=genres)[20]['matched'])
 
     def test_batch_reports_each_unmatched_track_even_if_all_fail(self):
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         url='https://mora.jp/package/123/CAT/'
-        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'mora':url,'apple':'123','qobuz':'q1'}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'mora':url,'apple':'123','qobuz':'q1'}, registry_for()))
         mora_data={'title':'Album','artistName':'Artist','packageId':'CAT','trackList':[dict(musicId='x',title='Wrong',trackNo=1,duration=180,composer='X',lyrics='Y')]}
         ja=apple_response([apple_song('1','A',1),apple_song('2','B',2)])
         with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')), patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=ja), patch.object(svc.metadata.adapter('qobuz'),'candidate',return_value={'url':'q1','meta':{}}):
@@ -822,11 +823,11 @@ class TrackMetaTests(unittest.TestCase):
         # Actual single-field and batch service paths use the same normalized positions.
         with self.lib.database.connect() as c:
             for row in rows:self.lib.indexer.index_track(c,dict(row,album='rye',artist='鹿乃',albumartist='鹿乃'))
-        save_meta(self.lib,'rye',{}, {},identifier_changes=normalize_links({'apple':'1862907111'}, registry_for(self.lib.data)))
+        save_meta(self.lib,'rye',{}, {},identifier_changes=normalize_links({'apple':'1862907111'}, registry_for()))
         en=json.loads(json.dumps(ja))
         for song in en['data'][0]['relationships']['tracks']['data']:
             song['attributes']['genreNames']=['J-Pop','Music']
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         with patch.object(svc.metadata.adapter('apple').client,'catalog',side_effect=lambda region,path,deadline: en if 'l=en-US' in path else ja) as fetch:
             single=svc.fetch_metadata({'albumId':'rye','provider':'apple','url':'1862907111','field':'track_genre'})
             batch=svc.batch_metadata({'albumId':'rye','scope':'track'})
@@ -841,7 +842,7 @@ class TrackMetaTests(unittest.TestCase):
         from backend.metadata.track import isrc_tags
         from backend.extensions.catalog.identifiers import cache_key
         from backend.metadata.repository import get_meta
-        svc = MetadataManager(self.lib)
+        svc = manager_for(self.lib)
         mora_url = 'https://mora.jp/package/123/CAT/'
         with self.lib.database.connect() as c:
             c.execute('UPDATE tracks SET tags=? WHERE id=?', (json.dumps([[MORA_ISRC.upper(), 'JP-ABC-25-12345'], ['ISRC', 'USABC2512345']]), 'a'))
@@ -859,7 +860,7 @@ class TrackMetaTests(unittest.TestCase):
         svc.metadata.cache.save(*('apple','123','jp','ja'),json.dumps(ja))
         svc.metadata.cache.save('apple','123','jp','en-US',json.dumps(en))
         svc.metadata.cache.save(*cache_key('mora',mora_url),'moraCallback('+json.dumps(mora_data)+');')
-        save_meta(self.lib,'album',{'copyright':'Old'}, {'copyright':'apple'}, [dict(id='a',meta={'isrc':['USABC2512345']},sources={'isrc':'custom'})],identifier_changes=normalize_links({'apple':'123','mora':mora_url,'qobuz':'q1'}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',{'copyright':'Old'}, {'copyright':'apple'}, [dict(id='a',meta={'isrc':['USABC2512345']},sources={'isrc':'custom'})],identifier_changes=normalize_links({'apple':'123','mora':mora_url,'qobuz':'q1'}, registry_for()))
         with patch.object(svc.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('unexpected Apple network')), \
              patch('backend.extensions.catalog.mora.metadata',side_effect=AssertionError('unexpected mora network')), \
              patch.object(svc.metadata.adapter('qobuz'),'candidate',return_value={'url':'https://play.qobuz.com/album/q1','meta':{'copyright':'Qobuz rights','record_label':'Wrong'}}) as qobuz:

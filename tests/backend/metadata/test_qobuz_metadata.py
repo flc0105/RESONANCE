@@ -7,6 +7,7 @@ from unittest.mock import patch
 from backend.library.service import Library
 from backend.extensions.state import ExtensionState
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import project_for_tests
 from backend.extensions.qobuz_downloader.service import QobuzDownloader
 from backend.extensions.qobuz_provider.client import Client, ProviderError, validate_catalog
 from backend.extensions.qobuz_provider.catalog_cache import CatalogCache, scope
@@ -32,7 +33,8 @@ class MetadataTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         root=Path(tmp.name);self.lib=Library(root/'data',root/'config.json')
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
-        self.state=ExtensionState(self.lib.data/'extensions.json',{'online_metadata_manager':MetadataManager,'qobuz_downloader':QobuzDownloader},self.lib)
+        registry,policy_path=project_for_tests(self.lib.data.parent)
+        self.state=ExtensionState(self.lib.data/'extensions.json',{'online_metadata_manager':lambda lib:MetadataManager(lib,policy_path=policy_path,registry=registry),'qobuz_downloader':QobuzDownloader},self.lib)
         self.addCleanup(lambda:self.state.set_enabled('qobuz_downloader',False));self.addCleanup(lambda:self.state.set_enabled('online_metadata_manager',False))
         self.call=lambda action,params={}:self.state.dispatch('online_metadata_manager',action,params)
         self.call('provider.settings',{'provider':'qobuz','action':'settings.save','params':CFG})

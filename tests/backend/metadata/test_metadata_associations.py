@@ -10,6 +10,7 @@ from backend.library.service import Library
 from backend.metadata.album import save_meta, relocate_meta, save_identifiers
 from backend.metadata.repository import identifiers_for
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for, project_for_tests
 
 MORA_URL = 'https://mora.jp/package/43000074/TCJPR0000393903/'
 APPLE_URL = 'https://music.apple.com/jp/album/test/123'
@@ -30,7 +31,7 @@ class MetadataAssociationTests(unittest.TestCase):
             self.lib.indexer.index_track(c,dict(id='song',library_id='root', rel='song.flac',album_id='local',artist='Artist',albumartist='Artist',album='Album',title='Song',disc=1,track=1,available=1,duration=100,tags='[]',search='Song'))
 
     def test_links_are_confirmed_atomic_reused_after_restart_and_relocated(self):
-        svc=MetadataManager(self.lib);self.addCleanup(svc.close)
+        svc=manager_for(self.lib);self.addCleanup(svc.close)
         raw=apple_raw()
         params={'albumId':'local','provider':'apple','url':APPLE_URL,'field':'copyright'}
         with patch.object(svc.metadata.adapter('apple').client,'catalog',return_value=json.loads(raw)) as network:
@@ -39,28 +40,28 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertEqual([call.args[1].split('l=')[-1] for call in network.call_args_list],['ja','en-US'])
         self.assertEqual(svc.metadata_context(params)['links'],{})
         self.assertEqual(svc.fetch_metadata(dict(params,field='identifiers'))['productRef'],'123')
-        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for(self.lib.data)))
-        self.lib=Library(self.data,self.data/'config.json');svc2=MetadataManager(self.lib);self.addCleanup(svc2.close)
+        save_meta(self.lib,'local',candidate['meta'],{'copyright':'apple'},identifier_changes=normalize_links({'apple':candidate['url'],'mora':MORA_URL+'?test=1'}, registry_for()))
+        self.lib=Library(self.data,self.data/'config.json');svc2=manager_for(self.lib);self.addCleanup(svc2.close)
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
         links=svc2.metadata_context(params)['links'];self.assertEqual(links,{'apple':'123','mora':MORA_URL})
         with patch.object(svc2.metadata.adapter('apple').client,'catalog',side_effect=AssertionError('network forbidden')):
             again=svc2.fetch_metadata(dict(params,url=links['apple']))
             self.assertEqual(again['cacheOrigin'],'cache');self.assertEqual(again['meta']['copyright'],'℗ 2025 Label')
-        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for(self.lib.data)))
-        with self.lib.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),links)
+        with self.assertRaises(ValueError):save_meta(self.lib,'local',{}, {},identifier_changes=normalize_links({'apple':'456','mora':'https://evil.test/package/a/b/'}, registry_for()))
+        with self.lib.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for()),links)
         save_meta(self.lib,'local',{}, {}) # clear metadata but not links
         with self.lib.database.connect() as c:
             c.execute("UPDATE tracks SET album_id='new' WHERE id='song'");relocate_meta(c,{'local':{'new'}})
-            self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{});self.assertEqual(links_for(c,'new', registry_for(self.lib.data)),links)
+            self.assertEqual(links_for(c,'local', registry_for()),{});self.assertEqual(links_for(c,'new', registry_for()),links)
 
     def test_explicit_associations_persist_independently_and_preflight_recognizes_all_three(self):
         from backend.metadata.repository import get_meta
-        svc=MetadataManager(self.lib)
-        save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123'}, registry_for(self.lib.data)))
+        svc=manager_for(self.lib)
+        save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=normalize_links({'apple':'123'}, registry_for()))
         result=svc.actions['metadata.associate']({'albumId':'local','links':{'mora':MORA_URL,'qobuz':'https://play.qobuz.com/album/q1'}})
         self.assertEqual(result,{'association':True,'links':{'mora':MORA_URL,'qobuz':'q1'},'identifiers':{'apple':{'id':'123','storefront':'jp'},'mora':{'url':MORA_URL},'qobuz':{'id':'q1'}}})
         # Closing the editor without saving, then reopening or restarting.
-        svc=MetadataManager(Library(self.data,self.data/'config.json'))
+        svc=manager_for(Library(self.data,self.data/'config.json'))
         expected={'apple':'123','mora':MORA_URL,'qobuz':'q1'}
         for field in ('identifiers','credits','isrc','description','copyright'):
             self.assertEqual(svc.metadata_context({'albumId':'local','field':field})['links'],expected)
@@ -73,9 +74,9 @@ class MetadataAssociationTests(unittest.TestCase):
         with svc.library.database.connect() as c:
             self.assertEqual(get_meta(c,'local'),{'meta':{'copyright':'Keep'},'sources':{'copyright':'apple'}})
         save_meta(svc.library,'local',{'copyright':'Edited'},{'copyright':'apple'})
-        with svc.library.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),expected)
+        with svc.library.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for()),expected)
         with self.assertRaises(ValueError):svc.associate_metadata({'albumId':'local','links':{'apple':'456','mora':'https://evil.test/package/a/b/'}})
-        with svc.library.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),expected)
+        with svc.library.database.connect() as c:self.assertEqual(links_for(c,'local', registry_for()),expected)
         svc.associate_metadata({'albumId':'local','links':{'mora':None}})
         with patch.object(svc.metadata,'candidate',side_effect=ValueError('offline')) as fetch:
             partial=svc.batch_metadata({'albumId':'local','scope':'track'})
@@ -83,11 +84,11 @@ class MetadataAssociationTests(unittest.TestCase):
             self.assertIn('未关联',partial['missing']['track_copyright'])
             self.assertEqual({call.args[0]['provider'] for call in fetch.call_args_list},{'apple'})
         with svc.library.database.connect() as c:
-            self.assertEqual(links_for(c,'local', registry_for(self.lib.data)),{'apple':'123','qobuz':'q1'})
+            self.assertEqual(links_for(c,'local', registry_for()),{'apple':'123','qobuz':'q1'})
             self.assertEqual(get_meta(c,'local')['meta'],{'copyright':'Edited'})
 
     def test_unlink_pending_only_known_provider_is_a_noop(self):
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         result=svc.associate_metadata({'albumId':'local','links':{'apple':None},'expectedIdentifiers':{}})
         self.assertEqual(result,{'association':True,'links':{'apple':None},'identifiers':{}})
         with self.lib.database.connect() as c:
@@ -95,7 +96,7 @@ class MetadataAssociationTests(unittest.TestCase):
 
     def test_plugin_save_is_atomic_and_allows_product_replacement(self):
         from backend.metadata.repository import get_meta
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         params={'albumId':'local','links':{'apple':'123'},'meta':{'copyright':'Original'},'sources':{'copyright':'apple'},'expected_identifiers':{}}
         bad=dict(params,track_changes=[{'id':'missing','meta':{'composer':['A']},'sources':{'composer':'apple'}}])
         with self.assertRaises((ValueError,KeyError)): svc.actions['metadata.save'](bad)
@@ -114,14 +115,14 @@ class MetadataAssociationTests(unittest.TestCase):
     def test_mora_downloaded_metadata_can_replace_product_and_keep_other_fields(self):
         from backend.metadata.repository import get_meta
         from backend.metadata.repository import saved
-        svc=MetadataManager(self.lib); self.addCleanup(svc.close)
+        svc=manager_for(self.lib); self.addCleanup(svc.close)
         old_url='https://mora.jp/package/43000074/OLD/'
-        old=normalize_links({'mora':old_url},registry_for(self.lib.data))
+        old=normalize_links({'mora':old_url},registry_for())
         track={'id':'song','meta':{'copyright':['Old rights'],'credits':{'Lyricist':['Keep lyricist']}},'sources':{'copyright':'mora','credits':'mora'}}
         save_meta(self.lib,'local',{'description':'Keep description','record_label':'Old label'},{'description':'mora','record_label':'mora'},[track],old)
         params={'albumId':'local','links':{'mora':MORA_URL},'meta':{'description':'Keep description','record_label':'New label'},'sources':{'description':'mora','record_label':'mora'},'track_changes':[{'id':'song','meta':{'copyright':['New rights'],'credits':{'Lyricist':['Keep lyricist']}},'sources':track['sources']}],'expected_identifiers':old}
         result=svc.actions['metadata.save'](params)
-        expected=normalize_links({'mora':MORA_URL},registry_for(self.lib.data))
+        expected=normalize_links({'mora':MORA_URL},registry_for())
         self.assertEqual(result['identifiers'],expected)
         with self.lib.database.connect() as c:
             self.assertEqual(get_meta(c,'local'),{'meta':params['meta'],'sources':params['sources']})
@@ -134,7 +135,7 @@ class MetadataAssociationTests(unittest.TestCase):
 
     def test_old_album_association_uses_same_action_without_network(self):
         from backend.metadata.repository import get_meta
-        svc=MetadataManager(self.lib)
+        svc=manager_for(self.lib)
         records={'apple':{'id':'123','storefront':'jp'},'unknown':{'id':'old'}}
         save_meta(self.lib,'local',{'copyright':'Keep'},{'copyright':'apple'},identifier_changes=records)
         with self.lib.database.connect() as c: c.execute("UPDATE tracks SET available=0 WHERE id='song'")
@@ -172,7 +173,7 @@ class MetadataAssociationTests(unittest.TestCase):
     def test_link_lookup_uses_explicit_registry_even_for_memory_database(self):
         import sqlite3
         from backend.extensions.catalog.registry import ProviderRegistry
-        registry=ProviderRegistry(self.data)
+        registry, _ = project_for_tests(self.data.parent)
         path=registry.path/'mora.json'
         cfg=json.loads(path.read_text());cfg['identity']['storageKey']='fixture_key';path.write_text(json.dumps(cfg));registry.reload()
         c=sqlite3.connect(':memory:')

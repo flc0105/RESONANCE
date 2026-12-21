@@ -46,8 +46,9 @@ def album_base(path):
 
 
 class AlbumOrganizer:
-    def __init__(self,library):
+    def __init__(self,library, *, registry=None):
         self.library=library
+        self.registry=registry
         directory=library.data/'extensions'/'organizer'
         self._metadata = None
         self.plan_path=directory/'last-plan.json'
@@ -69,7 +70,7 @@ class AlbumOrganizer:
     def metadata(self):
         with self.lock:
             if self._metadata is None:
-                self._metadata = OnlineMetadata(self.library.data)
+                self._metadata = OnlineMetadata(self.library.data, registry=self.registry)
             return self._metadata
 
     def close(self):
@@ -203,8 +204,7 @@ class AlbumOrganizer:
             if rows and all(r and r['album']==g['album'] and r['albumartist']==g['artist'] for r in rows):
                 ids={r['album_id'] for r in rows}
                 if len(ids)==1:
-                    links={p:ref for p,ref in links_for(c,next(iter(ids)),self.metadata.registry).items()
-                           if not self.metadata.registry.is_supplemental(p)}
+                    links=links_for(c,next(iter(ids)),self.metadata.registry)
                     if links:local['links']=links
         local['providers']=self.metadata.registry.ids()
         local['providerDetails']=self.metadata.registry.describe()

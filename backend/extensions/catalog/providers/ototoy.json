@@ -2,7 +2,6 @@
   "id": "ototoy",
   "label": "OTOTOY",
   "enabled": true,
-  "role": "supplemental",
   "order": 40,
   "handlers": {
     "search": "ototoy.search",

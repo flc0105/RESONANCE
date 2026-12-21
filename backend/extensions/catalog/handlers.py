@@ -90,6 +90,8 @@ for _name, _method in {
 
 for _name, (_module, _entry) in {
     'mora.decode': ('.mora', 'parse_metadata'),
+    'mora_lyrics.metadata': ('.mora_lyrics', 'metadata'),
+    'mora_lyrics.lyrics': ('.mora_lyrics', 'lyrics_resource'),
     'qobuz.id': ('..qobuz_provider.product', 'qobuz_album_id'),
     'qobuz.title': ('..qobuz_provider.product', 'display_title'),
     'qobuz.position': ('..qobuz_provider.product', 'track_pos'),
@@ -100,6 +102,7 @@ for _name, (_module, _entry) in {
     'apple.credits_value': ('.apple_credits', 'value'),
     'qobuz.credits_value': ('.qobuz_credits', 'value'),
     'ototoy.search': ('.ototoy', 'search'), 'ototoy.metadata': ('.ototoy', 'candidate'), 'ototoy.description': ('.ototoy', 'description'),
+    'mora_lyrics.search': ('.mora_lyrics', 'search'),
 }.items():
     register_handler(_name, partial(_call_implementation, _module, _entry))
 

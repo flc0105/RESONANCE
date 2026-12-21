@@ -1,13 +1,10 @@
 """Online metadata editing and source profile, independent of directory organization."""
 from . import repository as repo
-import json
 from collections import defaultdict
 from threading import RLock
-from pathlib import Path
 from ..catalog.results import CatalogError, field_result, failure, FieldStatus, wire_results
-from backend.core.json_store import atomic_json
 from backend.library.local_music import LocalRelease
-from backend.metadata.contract import TAG_SOURCE, keys
+from backend.metadata.contract import TAG_SOURCE
 from backend.metadata.effective import album_tags, can_read_tags, track_tags
 from backend.metadata.album import save_identifiers, save_meta
 from backend.metadata.read import identifiers_for
@@ -19,37 +16,16 @@ from ..catalog.contracts import MetadataAction
 from ..contracts import SettingsAction
 from ..catalog.track_credits import match as match_track_metadata, isrc_preview, TRACK_FIELDS
 from ..catalog.identifiers import product_ref, links_from_identifiers, normalize_links
-from ..catalog.registry import ID
-
-POLICY_PRESET = json.loads(Path(__file__).with_name('source-policy.json').read_text(encoding='utf-8'))
-FIELD_KEYS = {scope: keys(scope) for scope in ('album', 'track')}
-
-
-def validate_profile(profile):
-    if not isinstance(profile, dict) or set(profile) != set(FIELD_KEYS):
-        raise ValueError('无效来源获取规范')
-    for scope, fields in FIELD_KEYS.items():
-        values = profile[scope]
-        if not isinstance(values, dict):
-            raise ValueError('无效来源获取规范字段')
-        for key in fields:
-            providers = values.get(key, POLICY_PRESET[scope].get(key, []))
-            if (not isinstance(providers, list) or
-                any(not isinstance(v, str) or not ID.fullmatch(v) or v == 'custom' or (v == TAG_SOURCE and not can_read_tags(scope, key)) for v in providers) or
-                len(set(providers)) != len(providers)):
-                raise ValueError('无效来源获取规范来源')
-    return {scope: {key: profile[scope].get(key, POLICY_PRESET[scope].get(key, [])) for key in fields}
-            for scope, fields in FIELD_KEYS.items()}
+from .source_policy import SourcePolicy, FIELD_KEYS
 
 
 class MetadataManager:
-    def __init__(self, library):
+    def __init__(self, library, *, policy_path=None, registry=None):
         self.library = library
         self.lock = RLock()
-        self.policy_path = library.data / 'extensions' / 'metadata-manager' / 'source-policy.json'
-        if not self.policy_path.exists():
-            atomic_json(self.policy_path, POLICY_PRESET)
-        self.metadata = OnlineMetadata(library.data)
+        self.metadata = OnlineMetadata(library.data, registry=registry)
+        self.source_policy = SourcePolicy(self.metadata.registry, policy_path)
+        self.policy_path = self.source_policy.path
         self.actions = {SettingsAction.GET: self.get_settings, SettingsAction.SAVE: self.save_settings, MetadataAction.PROVIDERS_RELOAD: self.reload_providers,
                         MetadataAction.CONTEXT: self.metadata_context, MetadataAction.ASSOCIATE: self.associate_metadata, MetadataAction.SAVE: self.save_metadata, MetadataAction.SEARCH: self.search_metadata, MetadataAction.FETCH: self.fetch_metadata, MetadataAction.BATCH: self.batch_metadata,
                         MetadataAction.FILL_LIST: self.fill_list, MetadataAction.FILL_PREVIEW: self.fill_preview, MetadataAction.FILL_APPLY: self.fill_apply,
@@ -60,11 +36,7 @@ class MetadataManager:
         pass  # Registry drains synchronous requests before closing.
 
     def policy(self):
-        profile=validate_profile(json.loads(self.policy_path.read_text(encoding='utf-8')))
-        # Supplemental providers stay outside the core source policy, even in an edited policy file.
-        registry=self.metadata.registry
-        return {scope:{field:[p for p in providers if not registry.is_supplemental(p)]
-                       for field,providers in fields.items()} for scope,fields in profile.items()}
+        return self.source_policy.read()
 
     def reload_providers(self, params):
         with self.lock:
@@ -75,33 +47,27 @@ class MetadataManager:
         with self.lock:
             profile = self.policy()
             registry = self.metadata.registry
-            field_providers = {scope: {field: [p for p in registry.ids() if registry.supports(p, scope, field)] + ([TAG_SOURCE] if can_read_tags(scope, field) else [])
-                                      for field in fields} for scope, fields in FIELD_KEYS.items()}
-            details = registry.describe(role=None, include_settings=True)
+            field_providers = {scope: {field: registry.field_ids(scope, field) + ([TAG_SOURCE] if can_read_tags(scope, field) else [])
+                                         for field in fields}
+                               for scope, fields in FIELD_KEYS.items()}
+            details = registry.describe(include_settings=True)
             return {'profile': profile, 'fieldProviders': field_providers,
-                    'factoryProfile': validate_profile(POLICY_PRESET), 'providerDetails': details, 'providerPath': str(registry.path), 'providerErrors': dict(registry.errors)}
+                    'providerDetails': details, 'providerPath': str(registry.path), 'policyPath': str(self.policy_path),
+                    'providerErrors': dict(registry.errors)}
 
     def save_settings(self, params):
         with self.lock:
-            profile=validate_profile(params.get('profile'))
-            if any(self.metadata.registry.is_supplemental(p) for fields in profile.values() for providers in fields.values() for p in providers):
-                raise ValueError('仅手动来源不能加入来源获取规范')
-            stored = json.loads(self.policy_path.read_text(encoding='utf-8'))
-            validate_profile(stored)
-            atomic_json(self.policy_path, {scope: {**stored[scope], **values} for scope, values in profile.items()})
+            self.source_policy.save(params.get('profile'))
         return self.get_settings({})
 
     def providers(self, params):
         field = params.get('field')
         if field == 'identifiers':
-            return self.metadata.registry.ids()
+            return self.source_policy.association_targets()
         scope, key = ('track', TRACK_FIELDS[field]) if isinstance(field,str) and field in TRACK_FIELDS else ('album', field)
         if not isinstance(key,str) or key not in FIELD_KEYS[scope]:
             raise ValueError('无效元数据字段')
-        registry = self.metadata.registry
-        providers = registry.field_ids(scope, key)
-        if scope == 'track' and key == 'credits':
-            providers = [p for p in providers if registry.supports(p, scope, key)]
+        providers = self.metadata.registry.ids()
         return providers + ([TAG_SOURCE] if TAG_SOURCE in self.policy()[scope][key] else [])
 
     def check_provider(self, params):
@@ -135,7 +101,8 @@ class MetadataManager:
                              rows[0]['album'] if rows else (old['album'] if old else params.get('name','')))
         for row in rows: release.add(row)
         result=release.context(include_tracks=include_tracks)
-        links={p:ref for p,ref in links.items() if not self.metadata.registry.is_supplemental(p) or p in providers}
+        if params.get('field') != 'identifiers':
+            links = {provider: ref for provider, ref in links.items() if provider in providers}
         result.update(links=links,providers=providers,registrySignature=self.metadata.registry.signature(),identifiers=identifiers)
         if params.get('field') != 'identifiers':
             field = params['field']
@@ -146,7 +113,7 @@ class MetadataManager:
             if TAG_SOURCE in providers:
                 result['providerDetails'].append(dict(id=TAG_SOURCE, label='标签', enabled=True, supportsField=True, localSource=True))
         else:
-            result['providerDetails']=[p for p in self.metadata.registry.describe(role=None) if p['id'] in providers or p['id'] in identifiers]
+            result['providerDetails']=[p for p in self.metadata.registry.describe() if p['id'] in providers or p['id'] in identifiers]
             result['storedOnlyProviders']=[p for p in identifiers if not rows or p not in providers]
             if stored_details: result['storedOnlyDetails']=stored_details
             if not rows: result['providers']=[]
@@ -180,7 +147,9 @@ class MetadataManager:
         changes = params.get('links')
         if not isinstance(changes, dict) or not changes or any(ref is None for ref in changes.values()):
             raise ValueError('无效平台商品关联')
-        records = normalize_links(changes, self.metadata.registry)
+        registry = self.metadata.registry
+        identity_changes = {provider: ref for provider, ref in changes.items() if provider in registry.ids()}
+        records = normalize_links(identity_changes, registry) if identity_changes else {}
         return save_meta(self.library, album_id, params.get('meta'), params.get('sources'), params.get('track_changes'), records,
                          clear_tracks=params.get('clear_tracks', False), expected_identifiers=params.get('expected_identifiers'), remove=params.get('remove'))
 
@@ -275,18 +244,21 @@ class MetadataManager:
         local = self.metadata_context(dict(params, field='identifiers'), include_tracks=True)
         profile = profile if profile is not None else self.policy()
         actions = {key: action for action, key in TRACK_FIELDS.items()} if scope == 'track' else {}
-        fields = [(actions.get(key, key), [p for p in profile[scope][key] if not self.metadata.registry.is_supplemental(p)]) for key in FIELD_KEYS[scope]]
+        fields = [(actions.get(key, key), profile[scope][key]) for key in FIELD_KEYS[scope]]
         if only_fields is not None:
             fields = [(f, p) for f, p in fields if f in only_fields]
         pending = params.get('pendingLinks', {})
         if not isinstance(pending, dict):
             raise ValueError('无效平台商品关联')
-        pending={p:v for p,v in pending.items() if not self.metadata.registry.is_supplemental(p)}
-        if set(pending) - set(self.metadata.registry.ids()):
+        if set(pending) - set(self.source_policy.association_targets(profile)):
             raise ValueError('无效平台商品关联')
-        refs = dict(local['links'])
-        for provider, value in pending.items():
-            refs[provider] = product_ref(provider, value,self.metadata.registry) if value is not None else None
+        records = dict(local['identifiers'])
+        for provider, record in normalize_links(pending, self.metadata.registry).items():
+            if record is None:
+                records.pop(provider, None)
+            else:
+                records[provider] = record
+        refs = links_from_identifiers(records, self.metadata.registry)
         needed = dict.fromkeys(p for field, providers in fields for p in providers
                                if p in self.metadata.registry.ids()
                                and self.metadata.registry.supports(p,scope,TRACK_FIELDS.get(field,field) if scope=='track' else field))
@@ -296,7 +268,7 @@ class MetadataManager:
         tag_candidates = {field:self.tag_candidate(field, tags, local['trackRows']) for field in tag_fields}
         has_tags = any(data['fieldResult'].status is FieldStatus.AVAILABLE for data in tag_candidates.values())
         if not cache_only and unlinked and len(unlinked) == len(needed) and not has_tags:
-            return dict(results={}, missing={}, missingProviders=unlinked)
+            return dict(results={}, missing={}, missingProviders=self.metadata.registry.association_targets(unlinked))
         resolved, failures = {}, {}
         products = {} if products is None else products
         errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)

@@ -43,7 +43,7 @@ def field_values(field, values):
         return structured_credits(values)
     if kind == 'genre':
         return genre_values(values)
-    if kind in ('text', 'isrc', 'date'):
+    if kind in ('text', 'long_text', 'isrc', 'date'):
         if not isinstance(values, list) or len(values) > 1 or any(not isinstance(v, str) or len(v) > 65536 for v in values):
             raise ValueError('无效曲目元数据内容')
         if kind == 'date':
@@ -53,7 +53,8 @@ def field_values(field, values):
             if not value:
                 raise ValueError('无效 ISRC')
             return [value]
-        return [v.strip() for v in values if v.strip()]
+        return ([v for v in values if v.strip()] if kind == 'long_text'
+                else [v.strip() for v in values if v.strip()])
     if kind != 'names':
         raise ValueError('无效曲目元数据字段')
     return credit_values(values)

@@ -2,19 +2,14 @@
 import json
 import hashlib
 import re
-from enum import Enum
 from pathlib import Path
+from threading import RLock
+from weakref import WeakValueDictionary
 from .handlers import resolve_handler, metadata_capability
 from backend.metadata.contract import keys
 
-PRESETS = Path(__file__).with_name('presets')
+PROVIDERS = Path(__file__).with_name('providers')
 ID = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')
-
-
-class ProviderRole(str, Enum):
-    """Eligibility for the regular catalog workflow, independent of field mapping."""
-    CORE = 'core'
-    SUPPLEMENTAL = 'supplemental'
 
 
 def validate(cfg):
@@ -26,12 +21,6 @@ def validate(cfg):
         raise ValueError('无效 Provider 名称')
     if not isinstance(cfg.get('enabled', True), bool) or not isinstance(cfg.get('order', 100), int):
         raise ValueError('无效 Provider 状态')
-    if 'manualOnly' in cfg:
-        raise ValueError('无效 Provider 角色声明')
-    try:
-        cfg['role'] = ProviderRole(cfg.get('role', ProviderRole.CORE))
-    except (ValueError, TypeError):
-        raise ValueError('无效 Provider 角色') from None
     handlers = cfg.get('handlers', {})
     for name in ('search','metadata','decode'):
         if name in handlers:
@@ -39,15 +28,17 @@ def validate(cfg):
         elif name != 'decode' and name not in cfg.get('api', {}):
             raise ValueError('缺少 '+name+' 请求配置')
     identity = cfg.get('identity', {})
-    if not isinstance(identity,dict) or not isinstance(identity.get('storageKey','id'),str):
+    if not isinstance(identity,dict):
         raise ValueError('无效商品身份规则')
-    cfg.setdefault('identity',identity)
-    for name in ('handler','cacheHandler'):
-        if name in identity: check_handler(identity[name])
+    if not isinstance(identity.get('storageKey','id'),str):
+        raise ValueError('无效商品身份规则')
+    if 'handler' in identity: check_handler(identity['handler'])
     if 'handler' not in identity:
         re.compile(identity.get('pattern', r'[A-Za-z0-9_-]+'))
         if 'urlPattern' in identity and re.compile(identity['urlPattern']).groups!=1:
             raise ValueError('商品链接规则需要一个 ID 捕获组')
+    if 'cacheHandler' in identity: check_handler(identity['cacheHandler'])
+    cfg.setdefault('identity',identity)
     if identity.get('managedCache') and 'metadata' not in handlers:
         raise ValueError('独立缓存需要 metadata Handler')
     from .mapping import path_value
@@ -112,27 +103,13 @@ def read_config(path):
 
 
 class ProviderRegistry:
-    def __init__(self, data_dir=None):
-        self.path = Path(data_dir)/'extensions/catalog/providers' if data_dir is not None else PRESETS
-        self._install_errors = {}
-        if data_dir is not None:
-            self.path.mkdir(parents=True,exist_ok=True)
-            for preset in PRESETS.glob('*.json'):
-                target = self.path/preset.name
-                if target.exists():
-                    continue
-                try:
-                    content = preset.read_text(encoding='utf-8')
-                    with target.open('x',encoding='utf-8') as f: f.write(content)
-                except FileExistsError:
-                    pass
-                except (OSError, UnicodeError) as exc:
-                    self._install_errors[preset.name] = str(exc)
+    def __init__(self, provider_dir=None):
+        self.path = Path(provider_dir) if provider_dir is not None else PROVIDERS
+        self.path.mkdir(parents=True,exist_ok=True)
         self.reload()
 
     def reload(self):
         configs, errors, owners, duplicates = {}, {}, {}, set()
-        errors.update({name: reason for name, reason in self._install_errors.items() if not (self.path/name).exists()})
         for path in sorted(self.path.glob('*.json')):
             try:
                 cfg = read_config(path)
@@ -147,6 +124,7 @@ class ProviderRegistry:
                 errors[path.name] = str(exc)
         for provider in duplicates:
             configs.pop(provider, None)
+
         # Publish one complete snapshot, never reuse a stale invalid configuration.
         self._state = (dict(sorted(configs.items(), key=lambda item: (item[1].get('order',100),item[0]))), errors)
 
@@ -165,48 +143,42 @@ class ProviderRegistry:
         if provider not in self.configs: raise ValueError('无效元数据来源')
         return self.configs[provider]
 
-    def role(self, provider) -> ProviderRole | None:
-        return self.configs.get(provider, {}).get('role')
+    def ids(self):
+        return [p for p,cfg in self.configs.items() if cfg.get('enabled',True)]
 
-    def is_supplemental(self, provider) -> bool:
-        return self.role(provider) is ProviderRole.SUPPLEMENTAL
-
-    def ids(self, *, role: ProviderRole | None = ProviderRole.CORE):
-        return [p for p,cfg in self.configs.items() if cfg.get('enabled',True)
-                and (role is None or self.role(p) is role)]
+    def association_targets(self, providers):
+        selected = set(providers)
+        return [provider for provider in self.ids() if provider in selected]
 
     def field_ids(self, scope, field):
-        # Core tabs retain their usual behavior; supplemental sources expose supported fields.
-        return [p for p in self.ids(role=None)
-                if not self.is_supplemental(p) or self.supports(p,scope,field)]
+        return [p for p in self.ids() if self.supports(p,scope,field)]
 
-    def describe(self, scope=None, field=None, *, role: ProviderRole | None = ProviderRole.CORE, include_settings=False):
+    def describe(self, scope=None, field=None, *, include_settings=False):
         return [dict(id=p,label=c['label'],enabled=c.get('enabled',True),
                      supported=sum(v is not None for m in c['mapping'].values() for v in m.values()),
                      supportsField=c['mapping'][scope].get(field) is not None if scope else True,
-                     role=self.role(p).value,
                      **({'settings': capability[0]} if include_settings and (capability := metadata_capability(c, 'settings')) else {}),
                      **{k:v for k,v in c.get('presentation',{}).items() if k in ('inputLabel','placeholder','sourceLabel','nativeSources','nativeLink','audioDetails','dateLabel','defaultForUnspecified','alwaysRefresh')})
-                for p,c in self.configs.items() if role is None or self.role(p) is role or
-                (scope and role is ProviderRole.CORE and self.supports(p,scope,field))]
+                for p,c in self.configs.items()]
 
     def supports(self, provider, scope, field):
         return self.get(provider)['mapping'][scope].get(field) is not None
 
 
-def preset_registry():
-    return ProviderRegistry()
 
-
-from threading import RLock
-from weakref import WeakValueDictionary
 _REGISTRIES=WeakValueDictionary()
 _LOCK=RLock()
+_PROJECT_REGISTRY=None
 
 
-def registry_for(data_dir=None):
-    if data_dir is None: return preset_registry()
-    key=str(Path(data_dir).resolve())
+def registry_for(provider_dir=None):
+    global _PROJECT_REGISTRY
+    if provider_dir is None:
+        with _LOCK:
+            if _PROJECT_REGISTRY is None:
+                _PROJECT_REGISTRY=ProviderRegistry()
+            return _PROJECT_REGISTRY
+    key=str(Path(provider_dir).resolve())
     with _LOCK:
         registry=_REGISTRIES.get(key)
         if registry is None:

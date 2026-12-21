@@ -2,7 +2,7 @@
 from collections import Counter
 from backend.metadata.track import isrc_tags, isrc_value, empty_field_value
 
-from .registry import preset_registry
+from .registry import registry_for
 from .mapping import track_roots, track_attrs
 from .product_facts import (ProductFacts, TrackMapping, local_row, disc_positions,
                             field_isrc, same_name, duration_compatible)
@@ -110,7 +110,7 @@ def matched_rows(cfg, result, rows, remote, *, use_isrc=True):
 
 
 def match(provider, result, rows, protected=(), field='composer', registry=None, resource=None, *, product=None):
-    cfg=(registry or preset_registry()).get(provider)
+    cfg=(registry or registry_for()).get(provider)
     if field not in cfg['mapping']['track']:
         raise ValueError('无效曲目元数据来源')
     product = ProductFacts.for_response(cfg, result['raw'], product)

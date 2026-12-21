@@ -10,11 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.identifiers import links_for, normalize_links
 from backend.library.service import Library
 from backend.core.json_store import atomic_json
-from backend.extensions.catalog.registry import preset_registry, validate, ProviderRole, ProviderRegistry
+from backend.extensions.catalog.registry import validate, ProviderRegistry, registry_for
 from backend.extensions.catalog.mapping import album_fields, extract, path_value
 from backend.extensions.catalog.metadata import HttpJsonProvider, OnlineMetadata
 from backend.extensions.catalog import handlers
@@ -26,6 +25,7 @@ from backend.extensions.catalog import ototoy
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.catalog.results import CatalogError
 from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for, project_for_tests
 from backend.metadata.album import save_meta
 from backend.metadata.repository import get_meta, identifiers_for
 from backend.metadata.repository import saved
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory() as temp:
     settings=service.get_settings({})
     assert settings['fieldProviders']['track']['composer']==['apple','mora','qobuz','tag']
     registry = service.metadata.registry
-    assert provider in registry.ids(role=None)
+    assert provider in registry.ids()
     descriptor=next(p for p in settings['providerDetails'] if p['id']==provider)
     assert descriptor['enabled']  # Valid manifest; actual requested operation diagnoses missing code.
     assert local_row(row, registry.get('qobuz'), ['abc'])['provider_id']=='42'
@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as d:
  cfg['mapping']['album']['release_type']={'handler':'release_type_from_title','inputs':{'title':'title','compilation':'compilation'}}
  cfg['mapping']['album']['description']={'handler':'ototoy.description'}
  (reg.path/'fixture.json').write_text(json.dumps(cfg)); reg.reload()
- assert 'fixture' in reg.ids(role=None),reg.errors
+ assert 'fixture' in reg.ids(),reg.errors
  assert product_ref('apple','123',reg)=='123'
  with patch.object(HttpJsonProvider,'request',return_value=json.dumps({'results':[{'id':'r1','title':'Album'}]})) as req:
   assert len(svc.search({'provider':'fixture','keyword':'Album'}))==1
@@ -212,31 +212,31 @@ with tempfile.TemporaryDirectory() as d:
             base=Path(temp)
             lib=Library(base/'data',base/'config.json')
             with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
-            service=MetadataManager(lib)
+            service=manager_for(lib)
             registry=service.metadata.registry
             path=registry.path/'mora.json'
             original=path.read_bytes()
             before=registry.signature()
             path.write_text('{',encoding='utf-8')
             settings=service.reload_providers({})
-            self.assertEqual(registry.ids(),['apple','qobuz'])
+            self.assertEqual(registry.ids(),['apple','qobuz','ototoy'])
             self.assertIn(path.name,settings['providerErrors'])
             self.assertNotEqual(before,registry.signature())
             self.assertEqual(path.read_text(),'{')
-            fresh=ProviderRegistry(lib.data)
+            fresh=ProviderRegistry(registry.path)
             self.assertEqual(fresh.ids(),registry.ids())
             self.assertEqual(fresh.errors,registry.errors)
             with patch.object(service.metadata.adapter('apple'),'search',return_value=[{'url':'123'}]):
                 self.assertEqual(service.metadata.search({'provider':'apple','keyword':'Album'}),[{'url':'123'}])
             path.write_bytes(original)
             self.assertEqual(service.reload_providers({})['providerErrors'],{})
-            self.assertEqual(registry.ids(),['apple','mora','qobuz'])
+            self.assertEqual(registry.ids(),['apple','mora','qobuz','ototoy'])
             self.assertEqual(registry.signature(),before)
             duplicate=registry.path/'duplicate.json'
             duplicate.write_bytes(original)
             settings=service.reload_providers({})
             self.assertEqual(set(settings['providerErrors']),{path.name,duplicate.name})
-            self.assertEqual(registry.ids(),['apple','qobuz'])
+            self.assertEqual(registry.ids(),['apple','qobuz','ototoy'])
             duplicate.unlink()
             self.assertEqual(service.reload_providers({})['providerErrors'],{})
             self.assertEqual(registry.signature(),before)
@@ -248,7 +248,7 @@ with tempfile.TemporaryDirectory() as d:
             base=Path(temp)
             library=Library(base/'data',base/'config.json')
             with library.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('r','r',str(library.data.parent / 'fixture-r')))
-            service=MetadataManager(library)
+            service=manager_for(library)
             self.assertNotIn('qobuz',service.metadata._adapters)
             service.get_settings({})
             self.assertNotIn('qobuz',service.metadata._adapters)
@@ -266,7 +266,7 @@ with tempfile.TemporaryDirectory() as d:
                 factory.assert_called_once_with(library.data)
 
     def test_field_result_has_enum_and_explicit_wire_boundary(self):
-        cfg=preset_registry().get('apple')
+        cfg=registry_for().get('apple')
         result=extract(cfg,'album','release_type',{'name':'Foo - EP','isCompilation':False})
         self.assertIsInstance(result,FieldResult)
         self.assertIs(result.status,FieldStatus.AVAILABLE)
@@ -278,7 +278,7 @@ with tempfile.TemporaryDirectory() as d:
         self.assertEqual(MetadataAction.BATCH,'metadata.batch')
 
     def test_fixed_mapping_matrix_and_roots(self):
-        r = preset_registry()
+        r = registry_for()
         expected = {
             'apple': (['editorialNotes.standard','releaseDate','copyright',{'path':'genreNames','resource':'album_en'},'recordLabel',{'handler':'release_type_from_title','inputs':{'title':'name','compilation':'isCompilation'}}],
                       ['composerName',None,None,None,{'handler':'apple.credits_value','resource':'tracks_en','joinBy':'track_id'},{'path':'genreNames','resource':'tracks_en','joinBy':'track_id'},None,'isrc','releaseDate']),
@@ -302,52 +302,50 @@ with tempfile.TemporaryDirectory() as d:
         self.assertEqual(extract(apple,'album','release_type',{'name':'Foo - EP','isCompilation':False}).value,'EP')
         with self.assertRaises(CatalogError): album_fields(apple,{'bad':{}})
 
-    def test_role_manifest_rejects_legacy_without_rewriting(self):
+    def test_provider_directory_is_authoritative_and_identifiers_are_provider_owned(self):
         with tempfile.TemporaryDirectory() as temp:
-            registry=ProviderRegistry(temp)
-            path=registry.path/'ototoy.json'
-            original=json.loads(path.read_text())
-            legacy=copy.deepcopy(original)
-            del legacy['role']
-            legacy['manualOnly']=True
-            legacy['enabled']=False
-            atomic_json(path,legacy)
-            snapshot=path.read_bytes()
-            signature=registry.signature()
-            with self.assertRaises(ValueError): validate(copy.deepcopy(legacy))
-            registry.reload()
-            self.assertEqual(path.read_bytes(),snapshot)
-            self.assertNotEqual(registry.signature(),signature)
-            self.assertIn(path.name,registry.errors)
-            self.assertNotIn('ototoy',registry.configs)
-            self.assertEqual(registry.ids(),['apple','mora','qobuz'])
-            fresh=ProviderRegistry(temp)
-            self.assertEqual(fresh.errors,registry.errors)
-            self.assertEqual(fresh.ids(),registry.ids())
-            self.assertEqual(path.read_bytes(),snapshot)
-            atomic_json(path,{**original,'enabled':False})
-            registry.reload()
-            self.assertIs(registry.role('ototoy'),ProviderRole.SUPPLEMENTAL)
-            self.assertNotIn('ototoy',registry.ids(role=None))
-            self.assertIs(registry.role('apple'),ProviderRole.CORE)
-            self.assertEqual(registry.ids(role=ProviderRole.SUPPLEMENTAL),[])
-            for bad_role in ('unknown',None,True,[],'CORE'):
-                with self.subTest(role=bad_role):
-                    with self.assertRaises(ValueError): validate({**original,'role':bad_role})
-            signature=registry.signature()
-            atomic_json(path,{**original,'manualOnly':False})
-            registry.reload()
-            self.assertNotEqual(registry.signature(),signature)
-            self.assertIn(path.name,registry.errors)
-            self.assertNotIn('ototoy',registry.configs)
-            self.assertEqual(registry.ids(),['apple','mora','qobuz'])
-            atomic_json(path,original)
-            registry.reload()
-            self.assertEqual(registry.ids(role=ProviderRole.SUPPLEMENTAL),['ototoy'])
-            self.assertNotIn('ototoy',registry.ids())
+            registry, policy_path = project_for_tests(temp)
+            lib=Library(Path(temp)/'data',Path(temp)/'config.json')
+            service=MetadataManager(lib,policy_path=policy_path,registry=registry)
+            self.assertEqual(registry.path,Path(temp)/'project-config/providers')
+            self.assertFalse((lib.data/'extensions/catalog/providers').exists())
+            self.assertNotIn('role',registry.get('ototoy'))
+            self.assertEqual(registry.ids(),['apple','mora','qobuz','ototoy'])
+            self.assertEqual(service.providers({'field':'identifiers'}),['apple','mora','qobuz'])
+            self.assertIn('ototoy',service.providers({'field':'description'}))
+
+            from backend.extensions.catalog.identifiers import links_from_identifiers, product_ref
+            url='https://mora.jp/package/43000074/TCJPR0000393903/'
+            ototoy_url='https://ototoy.jp/_/default/p/123/'
+            identifiers={'mora':{'url':url},'ototoy':{'id':'123'}}
+            links=links_from_identifiers(identifiers,registry)
+            self.assertEqual(links,{'mora':url,'ototoy':'123'})
+            self.assertEqual(product_ref('mora',url,registry),url)
+            expected_identity={'mora':{'url':url},'ototoy':{'id':'123'}}
+            self.assertEqual(normalize_links({'mora':url,'ototoy':ototoy_url},registry),expected_identity)
+            with self.assertRaises(ValueError): normalize_links({'unknown_provider':url},registry)
+
+            with patch('backend.extensions.online_metadata_manager.service.save_meta',return_value='saved') as save:
+                result=service.save_metadata({'albumId':'album','links':{'mora':url},'meta':{'track':{'composer':['Name']}},'sources':{}})
+            self.assertEqual(result,'saved')
+            self.assertEqual(save.call_args.args[5],{'mora':{'url':url}})
+
+            profile=service.policy()
+            profile['album']['description'].append('ototoy')
+            service.save_settings({'profile':profile})
+            self.assertIn('ototoy',service.providers({'field':'identifiers'}))
+            self.assertIn('ototoy',service.source_policy.association_targets())
+            for fields in profile.values():
+                for field, providers in fields.items():
+                    fields[field]=[provider for provider in providers if provider!='mora']
+            profile['track']['composer']=['unknown_provider']
+            service.save_settings({'profile':profile})
+            self.assertEqual(service.providers({'field':'identifiers'}),['apple','qobuz','ototoy'])
+            self.assertEqual(service.source_policy.association_targets(),['apple','qobuz','ototoy'])
+            self.assertNotIn('unknown_provider',service.providers({'field':'identifiers'}))
 
     def test_release_date_requires_complete_calendar_date_for_all_providers(self):
-        registry=preset_registry()
+        registry=registry_for()
         for provider,album_key,track_key in (('apple','releaseDate','releaseDate'),('mora','dispStartDate','startDate'),('qobuz','release_date_original','release_date_original')):
             cfg=registry.get(provider)
             for scope,key in (('album',album_key),('track',track_key)):
@@ -360,7 +358,7 @@ with tempfile.TemporaryDirectory() as d:
 
     def test_custom_http_registry_end_to_end(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
-        lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json'); svc=MetadataManager(lib)
+        lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json'); svc=manager_for(lib)
         with lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(lib.data.parent / 'fixture-root')))
         with lib.database.connect() as c:
             lib.indexer.index_track(c,local('a','Song',1))
@@ -402,7 +400,7 @@ with tempfile.TemporaryDirectory() as d:
         preflight=svc.batch_metadata({'albumId':'album','scope':'track'})
         self.assertEqual(preflight['missingProviders'],['apple','mora','fixture'])
         svc.associate_metadata({'albumId':'album','links':{'fixture':'r1'}})
-        with lib.database.connect() as c: self.assertEqual(links_for(c,'album', registry_for(lib.data))['fixture'],'r1')
+        with lib.database.connect() as c: self.assertEqual(links_for(c,'album', svc.metadata.registry)['fixture'],'r1')
         with self.assertRaises(CatalogError) as err: svc.fetch_metadata(dict(base,url='unknown'))
         self.assertEqual(err.exception.code,'product_not_found')
         policy=svc.policy();policy['track']['genre']=['fixture'];atomic_json(svc.policy_path,policy)
@@ -421,17 +419,17 @@ with tempfile.TemporaryDirectory() as d:
         self.assertIn(path.name,settings['providerErrors'])
         self.assertNotEqual(signature,svc.metadata.registry.signature())
         self.assertNotIn('fixture',svc.metadata.registry.ids())
-        self.assertEqual(svc.metadata.registry.ids(),['apple','mora','qobuz'])
+        self.assertEqual(svc.metadata.registry.ids(),['apple','mora','qobuz','ototoy'])
         atomic_json(path,cfg);svc.reload_providers({})
         self.assertEqual(svc.metadata.registry.get('fixture')['mapping']['track']['genre'],'credits.alternate')
 
 
-class OtotoySupplementalTests(unittest.TestCase):
+class OtotoyProviderTests(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.lib=Library(Path(temp.name)/'data',Path(temp.name)/'config.json')
         with self.lib.database.connect() as fixture_db: fixture_db.execute("INSERT OR IGNORE INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)",('root','root',str(self.lib.data.parent / 'fixture-root')))
-        self.svc=MetadataManager(self.lib)
+        self.svc=manager_for(self.lib)
         self.registry=self.svc.metadata.registry
         self.pid='1266083'; self.url=ototoy.BASE+'/_/default/p/'+self.pid
         self.base={'albumId':'album','provider':'ototoy','field':'description'}
@@ -442,33 +440,33 @@ class OtotoySupplementalTests(unittest.TestCase):
         self.tracks={'result':'OK','count':1,'tracks':[dict(pcode=self.pid,code='1',title='Song',ptitle='Album',aname='Artist',
                        track_num='1',disc_num=None,duration='100',bit_depth='24',freq='48000')]}
 
-    def test_sparse_mapping_and_supplemental_contexts(self):
-        cfg=self.registry.get('ototoy'); self.assertIs(cfg['role'],ProviderRole.SUPPLEMENTAL)
+    def test_sparse_mapping_and_field_capability_contexts(self):
+        cfg=self.registry.get('ototoy'); self.assertNotIn('role',cfg)
         self.assertEqual([k for k,v in cfg['mapping']['album'].items() if v is not None],['description'])
         self.assertFalse(any(cfg['mapping']['track'].values()))
         sparse=copy.deepcopy(cfg); sparse['mapping']={'album':{},'track':{}}
         self.assertFalse(any(validate(sparse)['mapping']['album'].values()))
         sparse['mapping']['album']['typo']='no'
         self.assertNotIn('typo', validate(sparse)['mapping']['album'])
-        bad=copy.deepcopy(cfg); bad['role']='unknown'
-        with self.assertRaises(ValueError): validate(bad)
-        self.assertEqual(self.registry.ids(),['apple','mora','qobuz'])
-        self.assertEqual(self.registry.ids(role=None),['apple','mora','qobuz','ototoy'])
+        self.assertEqual(self.registry.ids(),['apple','mora','qobuz','ototoy'])
+        self.assertEqual(self.registry.association_targets(self.registry.ids()),self.registry.ids())
         from backend.extensions.catalog.track_credits import TRACK_FIELDS
         for field in ('identifiers',*cfg['mapping']['album'],*TRACK_FIELDS):
             ctx=self.svc.metadata_context(dict(self.base,field=field))
-            self.assertEqual('ototoy' in ctx['providers'],field=='description')
-            self.assertEqual(any(p['id']=='ototoy' for p in ctx['providerDetails']),field=='description')
+            self.assertEqual('ototoy' in ctx['providers'],field!='identifiers')
+            detail=next((p for p in ctx['providerDetails'] if p['id']=='ototoy'),None)
+            self.assertEqual(detail is not None,field!='identifiers')
+            if detail is not None:
+                self.assertEqual(detail['supportsField'],field=='description')
             self.assertNotEqual(ctx.get('preferredProvider'),'ototoy')
-            if field!='description':
-                with self.assertRaises(ValueError): self.svc.search_metadata(dict(self.base,field=field,keyword='Album'))
-                with self.assertRaises(ValueError): self.svc.fetch_metadata(dict(self.base,field=field,url=self.url))
+        with patch.object(ototoy,'read_album',return_value=self.og), patch.object(ototoy,'read_response',return_value=(json.dumps(self.tracks).encode(),{})):
+            unsupported=self.svc.fetch_metadata(dict(self.base,field='composer',url=self.url))
+        self.assertFalse(unsupported['trackFieldSupported'])
         with self.assertRaises(ValueError): self.svc.associate_metadata({'albumId':'album','links':{'ototoy':self.pid}})
-        for field in (None,'identifiers','composer','release_date'):
-            with self.assertRaises(CatalogError): self.svc.metadata.provider(dict(provider='ototoy',field=field))
+        self.assertEqual(self.svc.metadata.provider(dict(provider='ototoy')),'ototoy')
         settings=self.svc.get_settings({})
-        self.assertNotIn('ototoy',settings['fieldProviders']['album']['description'])
-        self.assertEqual(next(p for p in settings['providerDetails'] if p['id']=='ototoy')['role'],ProviderRole.SUPPLEMENTAL.value)
+        self.assertIn('ototoy',settings['fieldProviders']['album']['description'])
+        self.assertNotIn('role',next(p for p in settings['providerDetails'] if p['id']=='ototoy'))
         self.assertEqual(next(p for p in settings['providerDetails'] if p['id']=='ototoy')['supported'],1)
 
     def test_stored_association_details_use_cache_and_saved_field_usage_without_network(self):
@@ -499,44 +497,42 @@ class OtotoySupplementalTests(unittest.TestCase):
         self.assertNotIn('<html',result['raw'])
         with self.lib.database.connect() as c: self.assertEqual(identifiers_for(c,'album'),{})
         # A manual preview caches only structured data; adopting/saving the value writes its identity.
-        save_meta(self.lib,'album',result['meta'],{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':result['url']}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',result['meta'],{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':result['url']}, self.registry))
         with self.lib.database.connect() as c:
             self.assertEqual(identifiers_for(c,'album'),{'ototoy':{'id':self.pid}})
             self.assertEqual(get_meta(c,'album')['sources'],{'description':'ototoy'})
         self.assertEqual(self.svc.metadata_context(self.base)['links'],{'ototoy':self.pid})
-        self.assertNotIn('ototoy',self.svc.metadata_context(dict(self.base,field='identifiers'))['links'])
-        # User-supplied policy cannot enable supplemental fallback, even when the cache exists.
+        self.assertIn('ototoy',self.svc.metadata_context(dict(self.base,field='identifiers'))['links'])
+        # Source Policy is the only control for automatic use and association search.
         profile=self.svc.policy(); profile['album']['description']=['ototoy','apple']
-        with self.assertRaises(ValueError): self.svc.save_settings({'profile':profile})
-        atomic_json(self.svc.policy_path,profile)
-        self.assertEqual(self.svc.policy()['album']['description'],['apple'])
+        self.svc.save_settings({'profile':profile})
+        self.assertEqual(self.svc.policy()['album']['description'],['ototoy','apple'])
+        self.assertIn('ototoy',self.svc.providers({'field':'identifiers'}))
         save_meta(self.lib,'album',{}, {}, identifier_changes=None)  # keep identifier and cache, clear field
         with patch.object(ototoy,'open_response',side_effect=AssertionError('network forbidden')):
             cached=self.svc.fetch_metadata(dict(self.base,url=self.pid))
             self.assertEqual(cached['cacheOrigin'],'cache')
             data=self.svc.fill_list({}); row=data['albums'][0]
-            self.assertEqual(row['status'],{'apple':'unbound','mora':'unbound','qobuz':'unbound'})
-            self.assertNotIn('ototoy',row['links']); self.assertEqual(row['counts'],{'album':0,'track':0})
-            self.assertTrue(all(p['id']!='ototoy' for p in data['providerDetails']))
+            self.assertEqual(row['status'],{'apple':'unbound','mora':'unbound','ototoy':'cached'})
+            self.assertIn('ototoy',row['links']); self.assertEqual(row['counts'],{'album':1,'track':0})
+            self.assertIn('ototoy', [p['id'] for p in data['providerDetails']])
             plan=self.svc.fill_preview({'albumId':'album','fields':{'album':['description'],'track':[]}})
-            self.assertEqual(plan['writes'],[])
-            self.assertTrue(all(a['provider']!='ototoy' for x in plan['skipped'] for a in x['attempts']))
+            self.assertTrue(any(w['field']=='description' and w['source']=='ototoy' for w in plan['writes']))
             batch=self.svc.batch_metadata({'albumId':'album','scope':'album','pendingLinks':{'ototoy':self.pid}},profile=profile)
-            self.assertNotIn('description',batch['results']); self.assertNotIn('ototoy',batch.get('missingProviders',[]))
-            # A linked ordinary provider with an empty Description must not fall back to OTOTOY.
+            self.assertEqual(batch['results']['description']['source'],'ototoy'); self.assertNotIn('ototoy',batch.get('missingProviders',[]))
+            # Source Policy explicitly places OTOTOY after mora, so an empty mora field falls through to OTOTOY.
             mora='https://mora.jp/package/123/CAT/'
-            save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'mora':mora}, registry_for(self.lib.data)))
+            save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'mora':mora}, self.registry))
             mora_data={'title':'Album','artistName':'Artist','packageId':'CAT','packageComment':'','trackList':[{'musicId':'1','title':'Song','trackNo':1}]}
             self.svc.metadata.cache.save(*cache_key('mora',mora),'moraCallback('+json.dumps(mora_data)+');')
             profile['album']['description']=['mora','ototoy']
             atomic_json(self.svc.policy_path,profile)
             plan=self.svc.fill_preview({'albumId':'album','fields':{'album':['description'],'track':[]}})
             self.assertEqual(plan['status']['mora'],'cached')
-            self.assertEqual(plan['writes'],[])
-            self.assertEqual([a['provider'] for a in plan['skipped'][0]['attempts']],['mora'])
+            self.assertTrue(any(w['field']=='description' and w['source']=='ototoy' for w in plan['writes']))
             with patch('backend.extensions.catalog.mora.metadata',return_value=(mora_data,'moraCallback('+json.dumps(mora_data)+');')):
                 batch=self.svc.batch_metadata({'albumId':'album','scope':'album'},only_fields=['description'])
-            self.assertNotIn('description',batch['results'])
+            self.assertEqual(batch['results']['description']['source'],'ototoy')
         self.assertEqual(json.loads(self.svc.metadata.cache.load(*cache_key('ototoy',self.pid))[0]),{'album':self.og,'track_response':self.tracks})
 
     def test_search_gzip_and_scope_validation(self):
@@ -586,7 +582,7 @@ class OtotoySupplementalTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError): self.svc.metadata.cache.load(*cache_key('ototoy',self.pid))
 
     def test_disable_and_remove_manifest_preserves_saved_data(self):
-        save_meta(self.lib,'album',{'description':'Saved'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':self.pid}, registry_for(self.lib.data)))
+        save_meta(self.lib,'album',{'description':'Saved'},{'description':'ototoy'},identifier_changes=normalize_links({'ototoy':self.pid}, self.registry))
         path=self.registry.path/'ototoy.json'; cfg=json.loads(path.read_text()); cfg['enabled']=False
         atomic_json(path,cfg); self.registry.reload()
         self.assertNotIn('ototoy',self.svc.metadata_context(self.base)['providers'])

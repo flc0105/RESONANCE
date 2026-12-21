@@ -12,9 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.extensions.catalog.mapping import extract
-from backend.extensions.catalog.registry import preset_registry
+from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.track_credits import match
-from backend.extensions.online_metadata_manager.service import MetadataManager, POLICY_PRESET
+from backend.extensions.online_metadata_manager.service import MetadataManager
+from metadata.test_support import manager_for
 from backend.extensions.qobuz_provider.catalog_cache import CatalogCache
 from backend.library.service import Library
 from backend.metadata.album import save_meta
@@ -120,7 +121,7 @@ CASES += [
 
 class QobuzCreditsTests(unittest.TestCase):
     def setUp(self):
-        self.registry = preset_registry()
+        self.registry = registry_for()
         self.cfg = self.registry.get('qobuz')
 
     def extract(self, raw):
@@ -217,7 +218,7 @@ class QobuzCreditsTests(unittest.TestCase):
                 c.execute('INSERT INTO library(id,name,path,enabled,position) VALUES(?,?,?,1,0)',
                           ('root','root',str(base/'music')))
                 lib.indexer.index_track(c, local('a', title, 1, [('COMPOSER','Tag C')]))
-            svc = MetadataManager(lib)
+            svc = manager_for(lib)
             policy = svc.policy_path.read_bytes()
             aid = 'fixture123'
             data = {'id':aid,'title':'daydream','artist':{'name':'Aimer'},'tracks_count':1,
@@ -233,9 +234,9 @@ class QobuzCreditsTests(unittest.TestCase):
             sources = {'composer':'mora','lyricist':'mora','credits':'apple'}
             save_meta(lib,'album',{}, {},[dict(id='a',meta=old,sources=sources)])
             params = {'albumId':'album','provider':'qobuz','url':aid,'field':'credits'}
-            self.assertEqual(svc.metadata_context(params)['providers'],['apple','mora','qobuz'])
+            self.assertEqual(svc.metadata_context(params)['providers'],['apple','mora','qobuz','ototoy'])
             self.assertEqual(svc.metadata_context(params)['preferredProvider'],'apple')
-            self.assertEqual(svc.get_settings({})['profile'],POLICY_PRESET)
+            self.assertEqual(svc.get_settings({})['profile'],svc.policy())
             with patch('backend.extensions.catalog.qobuz.Client',side_effect=AssertionError('network forbidden')), \
                  patch('backend.extensions.catalog.apple.catalog_candidate',side_effect=AssertionError('Apple forbidden')), \
                  patch('backend.extensions.catalog.mora.catalog_candidate',side_effect=AssertionError('mora forbidden')):
@@ -268,11 +269,11 @@ class QobuzCreditsTests(unittest.TestCase):
                 (target/'backend/extensions/catalog'/name).unlink()
             (target/'backend/extensions/apple_catalog.py').unlink()
             shutil.rmtree(target/'backend/extensions/qobuz_downloader')
-            code = """from backend.extensions.catalog.registry import preset_registry
+            code = """from backend.extensions.catalog.registry import registry_for
 from backend.extensions.catalog.track_credits import match
 from backend.extensions.catalog.mapping import extract
 import json, sys
-r=preset_registry()
+r=registry_for()
 assert extract(r.get('qobuz'),'track','credits',{'performers':'C, Flute, Composer'}).value=={'Flute':['C'],'Composer':['C']}
 raw=json.dumps({'tracks':{'items':[dict(id=1,title='Song',track_number=1,media_number=1,duration=100,performers='C, Composer')]}})
 row=dict(id='t',title='Song',disc=1,track=1,duration=100,tags='[]',codec='FLAC')

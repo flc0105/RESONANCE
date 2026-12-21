@@ -337,9 +337,7 @@ Provider 配置、缓存解析及 ISRC 比较失败分别展示错误原因；�
 
 ### 自定义 Provider
 
-Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预设见 [`backend/extensions/catalog/presets/`](backend/extensions/catalog/presets/)。修改配置后在 Providers 页签重新加载，`enabled: false` 停用对应来源。配置错误、重复 ID 或来源能力加载失败时显示对应错误；其他有效来源继续提供服务。修复配置后重新加载。
-
-`role: core`（默认）参与商品关联、来源获取规范和批量补全；`role: supplemental` 用于支持字段的手动获取。两种角色共用商品身份、字段映射与缓存。
+Provider 配置只保存在项目目录 [`backend/extensions/catalog/providers/`](backend/extensions/catalog/providers/) 中，运行时直接读取这些文件，不复制到 `DATA_DIR`。修改配置后在 Providers 页签重新加载，`enabled: false` 停用对应来源。配置错误、重复 ID 或来源能力加载失败时显示对应错误；其他有效来源继续提供服务。修复配置后重新加载。
 
 声明式 API 支持以下结构：
 
@@ -375,11 +373,11 @@ Provider 配置位于 `DATA_DIR/extensions/catalog/providers/*.json`，内置预
 }
 ```
 
-以上为示例接口，实际地址与字段按服务填写。`response` 指定响应根路径及曲目对象路径，映射使用相应对象的键、`.`、`[n]` 和 `$`。`null` 或未声明的标准字段表示不支持，未知字段视为无效配置。HTTP API 默认 GET，可指定 POST JSON、参数、Headers、超时及响应上限；本地 HTTP 服务需显式 `allowHttp: true`。特殊认证、分页和计算字段使用注册的 Python Handler。Provider ID 同时是持久化的来源及商品身份，变更前应确认已有绑定。
+以上为示例接口，实际地址与字段按服务填写。`response` 指定响应根路径及曲目对象路径，映射使用相应对象的键、`.`、`[n]` 和 `$`。`null` 或未声明的标准字段表示不支持，未知字段视为无效配置。HTTP API 默认 GET，可指定 POST JSON、参数、Headers、超时及响应上限；本地 HTTP 服务需显式 `allowHttp: true`。特殊认证、分页和计算字段使用注册的 Python Handler。Provider ID 是独立的元数据来源标识；每个 Provider 都声明自己的商品身份解析规则，确认后的商品标识保存在对应 Provider 的 identifier 记录中。
 
 声明式来源共用商品匹配、曲目对应及录音证据比较。`matching.localProductTag` 与 `localTrackTag` 可声明本地原生商品和曲目标签，名称使用归一化的小写键。音质匹配使用 `remoteTrack.bits`、`rate`（Hz）和可选的 `channels`，搜索摘要可映射最大值和曲数。完整商品缓存优先用于匹配；ISRC 映射同时提供录音证据与字段获取。连接设置由来源 Handler 及所属设置组件提供。
 
-来源顺序保存于 `DATA_DIR/extensions/metadata-manager/source-policy.json` 的 `album`、`track` 对象。实际字段映射与来源顺序分别管理，缓存可按更新后的映射重新提取。
+来源获取规范只保存在项目目录 `backend/extensions/online_metadata_manager/source-policy.json`，设置界面直接修改该文件，不从运行数据目录读取副本或生成默认配置。契约中的每个字段都必须在规范中有明确来源数组；数组顺序决定自动获取优先级，空数组关闭该字段的自动补全，但不影响已启用 Provider 的手动获取。商品关联界面的一键搜索只搜索规范中被引用、已启用且具备对应字段能力的 Provider；未被任何来源渠道引用的平台不会参与一键搜索。每个平台的商品身份独立保存到自身的 identifier 记录，不会归一化到其他 Provider。字段映射与来源顺序分别管理，缓存可按更新后的映射重新提取。
 
 ## 扩展
 

@@ -9,6 +9,7 @@ import unittest
 from backend.library.service import Library
 from backend.metadata import read, repository
 from backend.metadata.contract import read_contract
+from metadata.test_support import manager_for
 
 ROOT = Path(__file__).resolve().parents[3]
 VALUES = {
@@ -198,7 +199,7 @@ class FieldContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             lib = self.fixture(Path(tmp))
-            manager = MetadataManager(lib)
+            manager = manager_for(lib)
             creators = ['composer', 'lyricist', 'arranger', 'producer']
             fields = catalog()
             self.assertEqual([f['key'] for f in fields['track']], list(VALUES['track']))

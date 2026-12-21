@@ -14,6 +14,7 @@ from backend.metadata.repository import saved, upsert_track
 from backend.extensions.catalog.identifiers import cache_key
 from backend.extensions.online_metadata_manager.service import MetadataManager
 from metadata.test_track_meta import local, apple_response, apple_song
+from metadata.test_support import manager_for
 from metadata.test_qobuz_metadata import response, AID, CFG
 
 
@@ -23,7 +24,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         base = Path(temp.name)
         self.lib = Library(base/'data', base/'config.json')
         with self.lib.database.connect() as c: c.execute("INSERT INTO library(id,name,path,enabled,position) VALUES('root','Fixture',?,1,0)",(str(base/'music'),))
-        self.svc = MetadataManager(self.lib)
+        self.svc = manager_for(self.lib)
         self.cache = self.svc.metadata.cache
         self.mora = 'https://mora.jp/package/123/CAT/'
         self.fields = {'album':['record_label','copyright','description','genre','release_type'],
@@ -33,7 +34,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         with self.lib.database.connect() as c:
             for row in rows: self.lib.indexer.index_track(c,row)
         save_meta(self.lib,'album',{'copyright':'Keep'},{'copyright':'custom'},
-                  identifier_changes=normalize_links({'apple':'123','mora':self.mora,'qobuz':AID}, registry_for(self.lib.data)))
+                  identifier_changes=normalize_links({'apple':'123','mora':self.mora,'qobuz':AID}, self.svc.metadata.registry))
         with self.lib.database.connect() as c:
             upsert_track(c, 'a', {'meta': {'lyricist': []}, 'sources': {'lyricist': 'custom'}})
             upsert_track(c, 'b', {'meta': {'arranger': ['Tag arranger'], 'composer': ['Keep C']},
@@ -264,7 +265,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         verify(False)  # raw tags are not persisted results
         save_meta(self.lib,'unlinked',{}, {},[dict(id='c',meta={'genre':[]},sources={'genre':'custom'})])
         verify(False)  # explicit empty override is not a nonempty result
-        save_identifiers(self.lib,'unlinked',normalize_links({'apple':'456'},registry_for(self.lib.data)))
+        save_identifiers(self.lib,'unlinked',normalize_links({'apple':'456'},self.svc.metadata.registry))
         self.assertEqual(verify(False)['status']['apple'],'bound')
         save_meta(self.lib,'unlinked',{'description':'Manual'}, {'description':'custom'},[])
         verify(True)
@@ -301,7 +302,7 @@ class MetadataBatchFillTests(unittest.TestCase):
             self.assertEqual(get_meta(c,'album')['meta'],{'copyright':'Keep','record_label':'Mora Label'})
             self.assertEqual(saved(c,'a')['meta'],{'lyricist':[],'arranger':['A','B']})
             self.assertEqual(saved(c,'b')['meta'],{'composer':['Keep C'],'arranger':['Tag arranger']})
-            self.assertEqual(links_for(c,'album', registry_for(self.lib.data)),{'apple':'123','mora':self.mora,'qobuz':AID})
+            self.assertEqual(links_for(c,'album', self.svc.metadata.registry),{'apple':'123','mora':self.mora,'qobuz':AID})
         self.assertEqual(self.db_state()[2:],before[2:])
         with self.assertRaises(ValueError): self.apply(plan)
         new = self.preview(); self.apply(new, confirmIsrc=True)
@@ -504,7 +505,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         path.write_text('{')
         try:
             self.svc.reload_providers({})
-            fresh = ProviderRegistry(self.lib.data)
+            fresh = ProviderRegistry(registry.path)
             self.assertNotIn('apple', fresh.configs)
             with patch.object(self.svc.metadata, 'registry', fresh):
                 result = self.svc.fill_list({})
@@ -527,7 +528,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         self.assertEqual(self.svc.fill_list({}), expected)
         self.assertEqual(self.db_state(), before)
 
-    def test_unavailable_supplemental_association_does_not_become_batch_source(self):
+    def test_unconfigured_association_does_not_become_batch_source(self):
         from backend.extensions.catalog.registry import ProviderRegistry
         registry = self.svc.metadata.registry
         save_identifiers(self.lib, 'album', normalize_links({'ototoy':'1266083'}, registry))
@@ -536,7 +537,7 @@ class MetadataBatchFillTests(unittest.TestCase):
         path.write_text('{')
         try:
             registry.reload()
-            for current in (registry, ProviderRegistry(self.lib.data)):
+            for current in (registry, ProviderRegistry(registry.path)):
                 with patch.object(self.svc.metadata, 'registry', current):
                     result = self.svc.fill_list({})
                     self.assertEqual(result['providerDetails'], expected['providerDetails'])
@@ -790,7 +791,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(listed()['providerIsrcMismatchCount'],0)
         for network in self.network: network.assert_not_called()
 
-    def test_registered_provider_participates_by_role_and_mapping(self):
+    def test_registered_provider_participates_by_source_policy_and_mapping(self):
         from copy import deepcopy
         from backend.core.json_store import atomic_json
         registry=self.svc.metadata.registry
@@ -799,16 +800,17 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         cfg['mapping']['track']['isrc']='recordingCode'
         path=registry.path/'another-catalog.json'
         atomic_json(path,cfg);registry.reload()
-        save_identifiers(self.lib,'album',normalize_links({'another-catalog':'123'}, registry_for(self.lib.data)))
+        save_identifiers(self.lib,'album',normalize_links({'another-catalog':'123'}, self.svc.metadata.registry))
         data=apple_response([apple_song('1','A',1,recordingCode='GBABC2512345'),apple_song('2','B',2,recordingCode='JPXYZ2512345')])
         self.cache.save('another-catalog','123','jp','ja',json.dumps(data))
+        profile=self.svc.policy();profile['track']['isrc']=['apple','another-catalog'];self.svc.save_settings({'profile':profile})
         def listed(): return next(a for a in self.svc.fill_list({})['albums'] if a['albumId']=='album')
         self.assertEqual(listed()['providerIsrcMismatchCount'],1)
         detail=self.preview({'album':[],'track':[]})['isrcDiagnostics'][0]
         self.assertEqual(detail['providers'],{'apple':'USABC2512345','another-catalog':'GBABC2512345'})
-        cfg['role']='supplemental';atomic_json(path,cfg);registry.reload()
+        profile=self.svc.policy();profile['track']['isrc']=['apple'];self.svc.save_settings({'profile':profile})
         self.assertEqual(listed()['providerIsrcMismatchCount'],0)
-        # Role limits the batch workflow, not the explicitly requested product preview.
+        # Source Policy limits batch diagnostics; explicit product preview remains available.
         from backend.extensions.catalog.track_credits import isrc_preview
         result={'raw':json.dumps(data),'catalogs':['123'],'url':'123'}
         with self.lib.database.connect() as c:
@@ -828,7 +830,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.mora_data['trackList'].append(dict(musicId='3', title='C', trackNo=3, duration=100))
         self.cache_mora()
         self.assertEqual((row()['partial'], row()['remoteTrackCount']), (False, None))
-        save_identifiers(self.lib,'album',normalize_links({'apple':None}, registry_for(self.lib.data)))
+        save_identifiers(self.lib,'album',normalize_links({'apple':None}, self.svc.metadata.registry))
         before = self.db_state()
         result = row()
         self.assertEqual((result['partial'], result['tracks'], result['remoteTrackCount']), (True, 2, 3))
@@ -841,12 +843,12 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         with self.lib.database.connect() as c:
             self.lib.indexer.index_track(c,local('e','E',4))
         self.assertFalse(row()['partial'])
-        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, self.svc.metadata.registry))
         self.assertEqual((row()['partial'],row()['remoteTrackCount']), (False,None))
         for network in self.network: network.assert_not_called()
 
-    def test_partial_ignores_incomplete_and_supplemental_candidates(self):
-        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
+    def test_partial_ignores_incomplete_and_non_policy_candidates(self):
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, self.svc.metadata.registry))
         broken = apple_response([apple_song('1','A',1)])
         broken['data'][0]['attributes']['trackCount'] = 4
         broken['data'][0]['relationships']['tracks']['next'] = '/next'
@@ -858,8 +860,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
                 'track_response':{'result':'OK','count':3,'tracks':[
                     dict(pcode=pid,code=str(i),title=f'Song {i}',ptitle='Album',aname='Artist',track_num=str(i)) for i in range(1,4)]}}
         self.cache.save(*cache_key('ototoy',pid),json.dumps(data))
-        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'ototoy':pid}, registry_for(self.lib.data)))
-        # Confirm this is a usable supplemental cache with a larger count.
+        save_meta(self.lib,'album',{}, {},identifier_changes=normalize_links({'ototoy':pid}, self.svc.metadata.registry))
+        # Confirm this is a usable manual cache with a larger count.
         manual = self.svc.fetch_metadata({'albumId':'album','provider':'ototoy','field':'description','url':pid})
         self.assertEqual((manual['tracks'],manual['cacheOrigin']),(3,'cache'))
         before = self.db_state()
@@ -947,7 +949,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         with self.assertRaises(ValueError): self.apply(plan,applyFields={'album':['release_date'],'track':[]})
         self.assertEqual(self.db_state(),before)
         self.assertTrue(any(w['field']=='genre' and w['value']==['Rock'] for w in plan['writes']))
-        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, self.svc.metadata.registry))
         before = self.db_state()
         with self.assertRaisesRegex(ValueError,'重新预览'): self.apply(plan)
         self.assertEqual(self.db_state(),before)
@@ -973,7 +975,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         plan=self.preview()
         self.assertEqual(plan['status']['qobuz'],'cached')
         self.assertEqual(next(w['value'] for w in plan['writes'] if w['field']=='description'),'Qobuz intro')
-        save_identifiers(self.lib,'album',normalize_links({'mora':None}, registry_for(self.lib.data)))
+        save_identifiers(self.lib,'album',normalize_links({'mora':None}, self.svc.metadata.registry))
         plan=self.preview()
         self.assertFalse(any(w['field'] in ('composer','lyricist','arranger','record_label') for w in plan['writes']))
         from backend.extensions.catalog.track_credits import mapped_rows
@@ -984,13 +986,17 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         self.assertEqual(list(mapped_rows(ProductFacts(self.svc.metadata.registry.get('qobuz'),q['raw']),[],'composer'))[0]['values'],['Z'])
         for network in self.network: network.assert_not_called()
 
-    def test_preferred_provider_from_active_policy_and_registry_support(self):
+    def test_preferred_provider_from_active_policy_and_field_support(self):
         profile=self.svc.get_settings({})['profile'];profile['album']['description']=['mora','apple']
         self.svc.save_settings({'profile':profile})
+        expected_providers = {
+            field:['apple','mora','qobuz','ototoy']
+            for field in ('description','track_release_date','copyright','track_copyright')
+        }
         for field,expected in [('description','mora'),('track_release_date','apple'),('copyright','apple'),('track_copyright','mora')]:
             data=self.svc.metadata_context({'albumId':'album','field':field})
             self.assertEqual(data['preferredProvider'],expected)
-            self.assertEqual(data['providers'],['apple','mora','qobuz']+(['ototoy'] if field=='description' else []))
+            self.assertEqual(data['providers'],expected_providers[field])
         self.assertEqual(self.svc.get_settings({})['fieldProviders']['track']['arranger'],['mora','tag'])
         profile['track']['arranger']=['qobuz','mora']
         profile['track']['release_date']=['mora','apple','qobuz']
@@ -1003,8 +1009,8 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         from backend.metadata.repository import identifiers_for
         from backend.metadata.effective import can_read_tags
         from backend.metadata.track import save_changes
-        factory=self.svc.get_settings({})['factoryProfile']
-        profile={scope:{field: ['tag'] if can_read_tags(scope, field) else [] for field in fields} for scope,fields in factory.items()}
+        initial_profile=self.svc.policy()
+        profile={scope:{field: ['tag'] if can_read_tags(scope, field) else [] for field in fields} for scope,fields in initial_profile.items()}
         self.svc.save_settings({'profile':profile})
         for path in self.svc.metadata.registry.path.glob('*.json'):
             cfg=json.loads(path.read_text());cfg['enabled']=False;path.write_text(json.dumps(cfg))
@@ -1040,7 +1046,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
         self.assertEqual(row['counts'],{'album':1,'track':4});self.assertEqual(row['status'],{});self.assertTrue(row['hasSavedResult']);self.assertGreater(sum(row['missing'].values()),0)
         # Turning off Tag acquisition keeps saved values and missing-field classification.
-        self.svc.save_settings({'profile':factory})
+        self.svc.save_settings({'profile':initial_profile})
         row=next(r for r in self.svc.fill_list({})['albums'] if r['albumId']=='unlinked')
         self.assertEqual(row['counts'],{'album':0,'track':0})
         self.svc.save_settings({'profile':profile})
@@ -1060,7 +1066,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
         with self.assertRaises(ValueError):self.svc.fetch_metadata({'albumId':'unlinked','field':'copyright','provider':'tag'})
         with self.assertRaises(ValueError):self.svc.search_metadata({'albumId':'unlinked','field':'composer','provider':'tag'})
         with self.assertRaises(ValueError):self.svc.save_settings({'profile':{**profile,'album':{**profile['album'],'copyright':['tag']}}})
-        self.assertEqual(self.svc.get_settings({})['factoryProfile'],factory)
+        self.assertNotIn('factoryProfile',self.svc.get_settings({}))
         for network in self.network:network.assert_not_called()
 
     def test_saved_tag_values_remain_valid_when_original_evidence_changes(self):
@@ -1194,7 +1200,7 @@ with patch('socket.create_connection', side_effect=AssertionError('network forbi
             self.assertEqual(skipped[key]['attempts'][0]['provider'],'apple')
         self.assertNotIn(('track','a','isrc'),skipped)
         self.assertEqual(len(plan['skipped'])+len(plan['writes']),sum(plan['missing'].values()))
-        save_identifiers(self.lib,'album',normalize_links({'apple':None}, registry_for(self.lib.data)))
+        save_identifiers(self.lib,'album',normalize_links({'apple':None}, self.svc.metadata.registry))
         plan=self.preview({'album':[],'track':['isrc']})
         self.assertEqual([(w['trackId'],w['attempts']) for w in plan['skipped']],[(tid,[{'provider':'apple','reason':'未关联商品','status':'unavailable','code':'not_linked'}]) for tid in ('a','b')])
         # All fallback attempts appear in configured order, without attributing them to a track.

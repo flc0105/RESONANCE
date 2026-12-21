@@ -1,0 +1,57 @@
+{
+  "id": "mora_lyrics",
+  "label": "mora Lyrics",
+  "enabled": true,
+  "order": 21,
+  "handlers": {
+    "search": "mora_lyrics.search",
+    "metadata": "mora_lyrics.metadata",
+    "decode": "json.decode",
+    "resources": {
+      "lyrics": "mora_lyrics.lyrics"
+    }
+  },
+  "identity": {
+    "storageKey": "url",
+    "handler": "mora.id"
+  },
+  "response": {
+    "albumRoot": "$",
+    "tracksRoot": "$.trackList",
+    "trackAttributes": "$"
+  },
+  "mapping": {
+    "album": {},
+    "track": {
+      "lyrics": {
+        "path": "lyrics",
+        "resource": "lyrics"
+      }
+    }
+  },
+  "matching": {
+    "remoteTrack": {
+      "id": "materialNo",
+      "title": [
+        "title",
+        "musicTitle"
+      ],
+      "disc": [
+        "discNumber",
+        "discNo"
+      ],
+      "track": [
+        "trackNumber",
+        "trackNo"
+      ],
+      "duration": "duration",
+      "isrc": "isrc"
+    },
+    "localIdentityHandler": "mora.local_track",
+    "allowMissingDisc": true,
+    "allowReleaseWideNumbers": true
+  },
+  "presentation": {
+    "sourceLabel": "mora"
+  }
+}
