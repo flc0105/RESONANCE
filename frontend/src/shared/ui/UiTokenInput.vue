@@ -25,7 +25,7 @@ function onKey(e){
 defineExpose({commit})
 </script>
 <template>
-  <div class="token-field" :class="{disabled}" role="group" :aria-label="label">
+  <div class="field token-field" :class="{disabled}" role="group" :aria-label="label">
     <span v-for="(name,i) in modelValue" :key="i" class="token" :class="{editing:editing===i}">
       <button type="button" class="token-name" :title="name+' · 编辑'" :disabled="disabled" @click="edit(i)">{{name}}</button>
       <button type="button" class="token-remove" :title="'移除 '+name" :aria-label="'移除 '+name" :disabled="disabled" @click="remove(i)"><X class="ic"/></button>
@@ -34,5 +34,8 @@ defineExpose({commit})
   </div>
 </template>
 <style scoped>
-.token-field{display:flex;align-items:center;gap:4px;box-sizing:border-box;width:100%;min-width:0;height:34px;padding:3px 6px;border:1px solid var(--line2);border-radius:7px;background:var(--surface2);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}.token-field::-webkit-scrollbar{display:none}.token-field:focus-within{border-color:var(--accent)}.token-field.disabled{opacity:.6}.token{display:inline-flex;align-items:center;flex:none;min-width:0;max-width:100%;height:24px;border-radius:5px;background:color-mix(in srgb,var(--text) 8%,transparent)}.token.editing{opacity:.5}.token button{font:inherit;color:inherit;background:transparent;border:0;padding:0;cursor:pointer}.token-name{font-size:12px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:7px!important;min-width:0}.token-remove{display:grid;place-items:center;width:22px;height:24px;flex:none;color:var(--muted)!important}.token-remove .ic{width:12px;height:12px}.token-remove:hover,.token-name:hover{color:var(--accent)!important}.token-field input{flex:1 0 56px;min-width:56px;width:56px;outline:none;background:transparent;border:0;color:var(--text);font:inherit;font-size:13px;padding:0 2px}.token-field input::placeholder{color:var(--muted)}
+.token-field{display:flex;align-items:center;gap:4px;width:100%;height:var(--control-height);padding-block:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
+.token-field::-webkit-scrollbar{display:none}.token-field:focus-within{border-color:var(--accent)}.token-field.disabled{opacity:.6}
+.token{display:inline-flex;align-items:center;flex:none;min-width:0;max-width:100%;height:24px;border-radius:5px;background:color-mix(in srgb,var(--text) 8%,transparent)}.token.editing{opacity:.5}.token button{font:inherit;color:inherit;background:transparent;border:0;padding:0;cursor:pointer}.token-name{font-size:12px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:7px!important;min-width:0}.token-remove{display:grid;place-items:center;width:22px;height:24px;flex:none;color:var(--muted)!important}.token-remove .ic{width:12px;height:12px}.token-remove:hover,.token-name:hover{color:var(--accent)!important}
+.token-field input{flex:1 0 56px;min-width:56px;width:56px;outline:none;background:transparent;border:0;color:inherit;font:inherit;padding:0}.token-field input::placeholder{color:var(--muted)}
 </style>
