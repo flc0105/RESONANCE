@@ -69,7 +69,7 @@ class MetadataManager:
         if not isinstance(key,str) or key not in FIELD_KEYS[scope]:
             raise ValueError('无效元数据字段')
         providers = self.metadata.registry.ids()
-        return providers + ([TAG_SOURCE] if TAG_SOURCE in self.policy()[scope][key] else [])
+        return providers + ([TAG_SOURCE] if can_read_tags(scope, key) else [])
 
     def check_provider(self, params):
         provider = params.get('provider')

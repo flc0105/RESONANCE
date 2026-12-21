@@ -109,14 +109,15 @@ const sourceOptions=computed(()=>{
   return [...values].map(([value,label])=>({value,label})).concat({value:'custom',label:'自定义'})
 })
 function sourceLabel(value){return metadataSourceLabel(value,suppliedSources.value.providers)}
+function hasTagFields(scope,field){
+  return !!(scope==='album'?fields:trackFields).find(f=>f.key===field)?.tagFields?.length
+}
 function sourceCandidateValue(scope,field,source,trackId){
-  if(source==='tag'){
-    if(scope==='track')return trackRows.value.find(row=>row.id===trackId)?.tag_meta?.[field]
-    const values=trackRows.value.flatMap(row=>row.tag_meta?.[field]||[])
-    return [...new Set(values)]
-  }
   const values=sourceCandidates.value[scope]?.[field]?.[source]
-  return scope==='track'?values?.[trackId]:values
+  if(source==='tag'&&!hasTagFields(scope,field))return
+  if(source!=='tag'||values)return scope==='track'?values?.[trackId]:values
+  if(scope==='track')return trackRows.value.find(row=>row.id===trackId)?.tag_meta?.[field]
+  return [...new Set(trackRows.value.flatMap(row=>row.tag_meta?.[field]||[]))]
 }
 function applySourceCandidate(scope,field,source,trackId){
   const value=sourceCandidateValue(scope,field,source,trackId)
@@ -133,18 +134,18 @@ function sourceSelectionId(value,scope,field,trackId){
 }
 function fieldSourceOptions(value,scope,field,trackId){
   const candidates=sourceCandidates.value[scope]?.[field]||{}
-  const options=Object.keys(candidates).filter(source=>scope!=='track'||Object.hasOwn(candidates[source]||{},trackId))
+  const options=Object.keys(candidates).filter(source=>source!=='tag'&&(scope!=='track'||Object.hasOwn(candidates[source]||{},trackId)))
     .map(source=>({value:source,label:sourceLabel(source)}))
   const tagValue=sourceCandidateValue(scope,field,'tag',trackId)
-  if((Array.isArray(tagValue)?tagValue.length:!!tagValue)&&!options.some(p=>p.value==='tag'))options.push({value:'tag',label:sourceLabel('tag')})
+  if(tagValue?.length)options.push({value:'tag',label:sourceLabel('tag')})
   const selected=sourceSelectionId(value,scope,field,trackId)
-  if(selected&&selected!=='custom'&&!options.some(p=>p.value===selected))options.push({value:selected,label:sourceLabel(value)})
+  if(selected&&selected!=='custom'&&!options.some(p=>p.value===selected))options.push({value:selected,label:sourceLabel(value),disabled:selected==='tag'})
   return options.concat({value:'custom',label:'自定义'})
 }
 async function loadFieldCandidates(scope,field){
   const id=`${scope}.${field}`
   if((sourceCandidates.value[scope]?.[field]&&!sourceCandidateErrors.value[id]?.length)||candidateRequests.has(id))return
-  if(scope==='album'&&fields.find(f=>f.key===field)?.tagFields?.length&&!trackLoaded.value)loadTracks()
+  if(scope==='album'&&hasTagFields(scope,field)&&!trackLoaded.value)loadTracks()
   const action=extensions?.actions(Mount.ALBUM_META_SOURCES)[0]
   if(!action)return
   const request=Symbol()

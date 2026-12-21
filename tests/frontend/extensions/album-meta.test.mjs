@@ -453,13 +453,13 @@ test('cancel sole candidate disables save; explicit reselection survives tab swi
 
 test('single-field tabs follow album and track capabilities, including manual-only providers',async()=>{
  const text=await read('extensions/shared/catalog/MetadataPanel.vue')
- const platforms=['apple','mora','qobuz','ototoy','mora_lyrics']
+ const platforms=['apple','mora','qobuz','ototoy','mora_lyrics','tag']
  for(const [field,expected] of Object.entries({
    description:['apple','mora','qobuz','ototoy'],copyright:['apple','mora','qobuz'],track_copyright:['mora','qobuz'],
-   genre:['apple'],track_genre:['apple'],isrc:['apple','qobuz'],lyrics:['mora_lyrics'],composer:[]
+   genre:['apple','tag'],track_genre:['apple','tag'],isrc:['apple','qobuz','tag'],lyrics:['mora_lyrics'],composer:['tag'],release_type:[]
  })){
   let mount,dispose
-  const calls=[],providerDetails=platforms.map(id=>({id,label:id,enabled:true,supportsField:expected.includes(id)}))
+  const calls=[],providerDetails=platforms.map(id=>({id,label:id,enabled:true,supportsField:expected.includes(id),localSource:id==='tag'}))
   const request=async(action,params)=>{
     calls.push({action,params})
     if(action===MetadataAction.CONTEXT)return {artist:'A',album:'B',providers:platforms,providerDetails,preferredProvider:'',links:{}}
@@ -473,7 +473,12 @@ test('single-field tabs follow album and track capabilities, including manual-on
    assert.equal(vm.provider.value,'');assert.equal(calls.length,1)
    if(!expected.length)assert.equal(vm.actionStatus.value,'暂无支持此字段的来源')
    for(const p of expected){
-     await vm.switchProvider(p);await vm.search()
+     await vm.switchProvider(p)
+     if(p==='tag'){
+       assert.equal(calls.at(-1).action,MetadataAction.FETCH);assert.equal(calls.at(-1).params.provider,'tag')
+       continue
+     }
+     await vm.search()
      assert.equal(vm.candidates.value[0].url,p+'-product')
      await vm.fetchMetadata(vm.candidates.value[0].url)
      assert.equal(vm.provider.value,p);assert.equal(calls.at(-1).params.provider,p)
@@ -640,6 +645,32 @@ test('association keyword shortcuts are lightweight fill buttons and all-platfor
  assert.match(text,/class="org-inline org-provider-tabs"/)
 })
 
+
+test('tag source picker uses declared nonempty local values without the online extension or source policy',async()=>{
+ const text=await read('features/metadata/components/AlbumMetaDialog.vue')
+ const tags={isrc:['JPABC2512345'],composer:['Tag composer'],genre:['Rock']}
+ const rows=[{id:'a',title:'With tags',tag_meta:{...tags,copyright:['Undeclared']}},{id:'b',title:'Without tags',tag_meta:{}}]
+ const vm=make(text,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'a'}}),defineEmits:()=>()=>{},useExtensions:()=>({actions:()=>[]}),api:async()=>rows},
+  'loadTracks,trackRows,fieldSourceOptions,selectTrackSource,selectAlbumSource,draft')
+ await vm.loadTracks()
+ for(const [field,value] of Object.entries(tags)){
+  assert.ok(trackFields.find(f=>f.key===field).tagFields.length)
+  assert.deepEqual(vm.fieldSourceOptions('','track',field,'a').map(o=>o.value),['tag','custom'])
+  assert.deepEqual(vm.fieldSourceOptions('','track',field,'b').map(o=>o.value),['custom'])
+  vm.selectTrackSource(vm.trackRows.value[0],field,'tag')
+  assert.deepEqual(vm.trackRows.value[0].meta[field],value)
+ }
+ assert.deepEqual(vm.fieldSourceOptions('','track','copyright','a').map(o=>o.value),['custom'])
+ assert.deepEqual(vm.fieldSourceOptions('','album','genre').map(o=>o.value),['tag','custom'])
+ vm.selectAlbumSource('genre','tag')
+ assert.deepEqual(vm.draft.value.genre,['Rock'])
+ const albumGenre=fields.find(f=>f.key==='genre'),original=albumGenre.tagFields
+ try{
+  delete albumGenre.tagFields
+  assert.deepEqual(vm.fieldSourceOptions('','album','genre').map(o=>o.value),['custom'])
+  assert.deepEqual(vm.fieldSourceOptions('','track','genre','a').map(o=>o.value),['tag','custom'])
+ }finally{albumGenre.tagFields=original}
+})
 
 test('source picker keeps linked album values separate from ten tracks and uses the same genre defaults as batch',async()=>{
  const text=await read('features/metadata/components/AlbumMetaDialog.vue'),requests=[],saved=[]

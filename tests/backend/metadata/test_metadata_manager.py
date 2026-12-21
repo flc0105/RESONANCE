@@ -97,6 +97,67 @@ class MetadataManagerTests(unittest.TestCase):
         self.svc.policy_path.write_text(json.dumps({'defaults':policy}))
         with self.assertRaises(ValueError): self.svc.policy()
 
+    def test_manual_tag_sources_use_contract_and_policy_sets_preferred_provider(self):
+        profile = self.svc.get_settings({})['profile']
+        profile['track']['isrc'] = ['apple']
+        self.svc.save_settings({'profile': profile})
+
+        self.assertIn('tag', self.svc.providers({'field': 'isrc'}))
+        context = self.svc.metadata_context({'albumId': 'a', 'field': 'isrc'})
+        self.assertIn('tag', context['providers'])
+        self.assertEqual(context['preferredProvider'], 'apple')
+        self.assertTrue(next(item for item in context['providerDetails'] if item['id'] == 'tag')['supportsField'])
+
+        with self.lib.database.connect() as c:
+            c.execute("UPDATE tracks SET codec='FLAC', tags=? WHERE id=?", (json.dumps([('ISRC', 'JPABC2512345')]), 't'))
+        candidates = self.svc.field_candidates({'albumId': 'a', 'scope': 'track', 'field': 'isrc'})
+        self.assertEqual(candidates['candidates']['tag'], {'t': ['JPABC2512345']})
+
+        for order, preferred in ((['tag', 'apple'], 'tag'), (['apple'], 'apple'), ([], '')):
+            with self.subTest(order=order):
+                profile['track']['isrc'] = order
+                self.svc.save_settings({'profile': profile})
+                context = self.svc.metadata_context({'albumId': 'a', 'field': 'isrc'})
+                self.assertEqual(context['providers'], self.svc.metadata.registry.ids() + ['tag'])
+                self.assertEqual(context['preferredProvider'], preferred)
+                value = self.svc.fetch_metadata({'albumId': 'a', 'field': 'isrc', 'provider': 'tag'})
+                self.assertEqual(value['trackCredits'][0]['isrc'], ['JPABC2512345'])
+                batch = self.svc.batch_metadata({'albumId': 'a', 'scope': 'track'}, only_fields=['isrc'])
+                self.assertEqual('isrc' in batch['results'], 'tag' in order)
+
+        from backend.metadata import contract
+        spec = contract.field('track', 'isrc')
+        without_tags = {key: value for key, value in spec.items() if key != 'tagFields'}
+        with patch.dict(spec, without_tags, clear=True):
+            context = self.svc.metadata_context({'albumId': 'a', 'field': 'isrc'})
+            self.assertNotIn('tag', context['providers'])
+            self.assertFalse(any(item['id'] == 'tag' for item in context['providerDetails']))
+            candidates = self.svc.field_candidates({'albumId': 'a', 'scope': 'track', 'field': 'isrc'})
+            self.assertNotIn('tag', candidates['candidates'])
+            with self.assertRaises(ValueError):
+                self.svc.fetch_metadata({'albumId': 'a', 'field': 'isrc', 'provider': 'tag'})
+
+    def test_manual_field_sources_follow_declared_provider_and_tag_capabilities(self):
+        from backend.metadata.contract import catalog
+
+        profile = self.svc.policy()
+        for fields in profile.values():
+            for key in fields:
+                fields[key] = []
+        self.svc.save_settings({'profile': profile})
+        for scope in ('album', 'track'):
+            for field in catalog()[scope]:
+                with self.subTest(scope=scope, field=field['key']):
+                    context = self.svc.metadata_context({'albumId': 'a', 'field': field['action']})
+                    supported = [p['id'] for p in context['providerDetails']
+                                 if p['id'] in context['providers'] and p['supportsField']]
+                    self.assertEqual('tag' in supported, bool(field.get('tagFields')))
+                    self.assertEqual(supported, self.svc.get_settings({})['fieldProviders'][scope][field['key']])
+                    self.assertEqual(context['preferredProvider'], '')
+                    if not field.get('tagFields'):
+                        with self.assertRaises(ValueError):
+                            self.svc.fetch_metadata({'albumId': 'a', 'field': field['action'], 'provider': 'tag'})
+
     def test_manual_search_and_fetch_ignore_profile_for_every_field(self):
         from backend.extensions.catalog import mora
         from backend.extensions.catalog.track_credits import TRACK_FIELDS
