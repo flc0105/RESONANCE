@@ -170,6 +170,10 @@ async function initial(){
   local.value=data;keyword.value=associationMode?searchOptions.value[0].term:`${data.artist} ${data.album}`
   providerDetails.value=data.providerDetails||[]
   providers.value=[...new Set([...(data.providers||[]),...(associationMode?data.storedOnlyProviders||[]:[])])]
+  if(fieldMode&&!associationMode){
+    const supported=new Set(providerDetails.value.filter(p=>p.supportsField).map(p=>p.id))
+    providers.value=providers.value.filter(id=>supported.has(id))
+  }
   if(associationMode)for(const id of data.storedOnlyProviders||[])if(!providerDetails.value.some(p=>p.id===id))providerDetails.value.push({id,label:id})
   const source=String(props.context.source||'').toLowerCase()
   const native=providerDetails.value.find(p=>p.enabled&&p.nativeSources?.includes(source))?.id
@@ -298,7 +302,7 @@ const selectedCredits=computed(()=>trackKey?(metadata.value?.trackCredits||[]).f
 const missingTrackIds=computed(()=>trackKey?(metadata.value?.trackCredits||[]).filter(missingTrack).map(t=>t.id):[])
 function trackStatus(t){const state=t.fieldResult;return state?.status===FieldStatus.UNAVAILABLE?(state.message||'获取失败'):state?.status===FieldStatus.UNSUPPORTED?'该来源不支持此字段':(descriptor.value.localSource?'原始标签暂无此信息':'该商品暂无此信息')}
 const fieldStatus=computed(()=>trackKey?metadata.value?.fieldResult||null:metadata.value?.albumFieldResults?.[field]||null)
-const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(descriptor.value.supportsField===false||metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(descriptor.value.supportsField!==false&&selectedGenres.value.length?selectedGenres.value:''):fieldMode&&descriptor.value.supportsField!==false?metadata.value?.meta?.[field]||'':'')
+const candidateField=computed(()=>associationMode?Object.keys(associationChanges.value).length>0:trackKey?(metadata.value?.trackFieldSupported===false?0:selectedCredits.value.length+(clearableTrackField(trackKey)?missingTrackIds.value.length:0)):field==='genre'?(selectedGenres.value.length?selectedGenres.value:''):fieldMode?metadata.value?.meta?.[field]||'':'')
 // The footer and action handlers use the same eligibility state, across all tabs.
 const canAccept=computed(()=>valid()&&!anyBusy.value&&!isrcConflicts.value.length&&!!(props.selectYear?candidateYear.value:candidateField.value))
 const canUnlink=computed(()=>valid()&&associationMode&&!anyBusy.value&&!isrcConflicts.value.length&&!!savedLink(provider.value))
@@ -315,7 +319,8 @@ const actionStatus=computed(()=>{
   }
   if(props.selectYear)return candidateYear.value?'':metadata.value?'该商品暂无可用年份':'请选择商品。'
   if(!fieldMode||canAccept.value)return ''
-  if(descriptor.value.supportsField===false||fieldStatus.value?.status===FieldStatus.UNSUPPORTED)return '该来源不支持此字段'
+  if(local.value&&!providers.value.length)return '暂无支持此字段的来源'
+  if(fieldStatus.value?.status===FieldStatus.UNSUPPORTED)return '该来源不支持此字段'
   if(fieldStatus.value?.status===FieldStatus.UNAVAILABLE)return fieldStatus.value.message||'获取失败'
   if(!metadata.value)return '请选择商品。'
   return trackKey||field==='genre'?'暂无可采用的值，或尚未选择。':'该商品暂无此信息'
@@ -356,7 +361,6 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
     <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="submittingProviders.includes(p)" class="muted"> · 保存中…</small><small v-else-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-else-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
     <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
-    <p v-if="fieldMode&&!associationMode&&descriptor.supportsField===false" class="muted small">{{providerName}} 不提供 {{fieldLabels[field]}}</p>
     <div v-if="storedOnly" class="org-card">
       <strong v-if="storedDetails.title||storedDetails.artist">{{[storedDetails.artist,storedDetails.title].filter(Boolean).join(' — ')}}</strong>
       <strong v-else>{{providerName}}<small class="muted"> · 商品资料不可用</small></strong>
@@ -368,7 +372,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
         <template #actions><div class="org-product-actions"><button v-if="metadata.raw" type="button" class="icon-btn" :title="`下载原始元数据 (${metadata.format.toUpperCase()})`" :aria-label="`下载原始元数据 (${metadata.format.toUpperCase()})`" @click="downloadMetadata"><Download class="ic"/></button><button v-if="associationMode" type="button" class="icon-btn" title="取消选择" aria-label="取消选择" :disabled="busy" @click="cancelAssociationSelection"><X class="ic"/></button></div></template>
       </ProductFacts>
       <small v-if="metadata.cacheOrigin&&metadata.cacheOrigin!=='online'" class="muted">{{metadata.cacheOrigin==='history'?'下载任务历史元数据':'已缓存元数据'}}</small>
-      <template v-if="fieldMode&&!associationMode&&descriptor.supportsField!==false&&fieldStatus?.status!==FieldStatus.UNSUPPORTED">
+      <template v-if="fieldMode&&!associationMode&&fieldStatus?.status!==FieldStatus.UNSUPPORTED">
         <div v-if="trackKey" class="org-meta-preview">
           <div class="org-track-preview-head org-track-preview-row">
             <small class="muted">{{fieldLabels[field]}} · {{selectedCredits.length}} / {{metadata.trackCredits?.length||0}} 首</small>
@@ -387,7 +391,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
           </div>
         </div>
         <div v-else-if="field==='genre'&&genreOptions(metadata).length" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><div class="org-genre-options"><UiCheckbox v-for="value in genreOptions(metadata)" :key="value" :model-value="selectedGenres.includes(value)" :disabled="busy" @update:model-value="checked=>toggleGenre(value,checked)">{{value}}</UiCheckbox></div></div>
-        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status===FieldStatus.UNAVAILABLE?'error-text':'muted'">{{fieldStatus?.status===FieldStatus.UNAVAILABLE?(fieldStatus.message||'获取失败'):fieldStatus?.status===FieldStatus.UNSUPPORTED||descriptor.supportsField===false?'该来源不支持此字段':descriptor.localSource?'原始标签暂无此信息':'该商品暂无此信息'}}</p>
+        <div v-else-if="candidateField" class="org-meta-preview"><small class="muted">{{fieldLabels[field]}}</small><p>{{candidateField}}</p></div><p v-else :class="fieldStatus?.status===FieldStatus.UNAVAILABLE?'error-text':'muted'">{{fieldStatus?.status===FieldStatus.UNAVAILABLE?(fieldStatus.message||'获取失败'):descriptor.localSource?'原始标签暂无此信息':'该商品暂无此信息'}}</p>
       </template><button v-if="!descriptor.localSource&&(fieldMode||descriptor.alwaysRefresh)" type="button" class="btn" :disabled="busy" @click="fetchMetadata(metadata.url,true)">刷新在线元数据</button>
       <details v-if="!descriptor.localSource">
         <summary>曲目列表</summary>

@@ -45,10 +45,12 @@ test('batch page filters without dropping selection, reuses association, preview
  await vm.execute();const apply=calls.filter(c=>c.action.endsWith('.apply'));assert.equal(apply.length,1);assert.deepEqual(apply[0].params.applyFields,{album:[],track:['arranger']});assert.equal(apply[0].params.signature,'a-signed');assert.equal(vm.completed.value.stopped,true);assert.equal(vm.completed.value.track,1);assert.equal(library.revision,1);assert.deepEqual(vm.selected.value,['b']);dispose()
 })
 
-test('single field defaults to first configured provider without disabling other platforms',async()=>{
+test('single field defaults to the preferred provider and keeps other supported platforms selectable',async()=>{
  const text=await src('extensions/shared/catalog/MetadataPanel.vue');let mount,dispose;const calls=[]
- const vm=state(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'isrc'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'A',album:'B',providers:['apple','mora','qobuz','ototoy'],preferredProvider:'mora',links:{}}:[]}},'provider,providers,switchProvider,search')
- await mount();assert.equal(vm.provider.value,'mora');assert.deepEqual(vm.providers.value,['apple','mora','qobuz','ototoy']);await vm.switchProvider('qobuz');await vm.search();assert.equal(calls.at(-1).params.provider,'qobuz');dispose()
+ const providers=['apple','mora','qobuz','ototoy']
+ const providerDetails=providers.map(id=>({id,supportsField:['apple','qobuz'].includes(id)}))
+ const vm=state(text,{ref,computed,onMounted:f=>mount=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},defineProps:()=>({context:{albumId:'a',field:'isrc'}}),defineEmits:()=>()=>{},dispatch:async(ext,action,params)=>{calls.push({action,params});return action==='metadata.context'?{artist:'A',album:'B',providers,providerDetails,preferredProvider:'apple',links:{}}:[]}},'provider,providers,switchProvider,search')
+ await mount();assert.equal(vm.provider.value,'apple');assert.deepEqual(vm.providers.value,['apple','qobuz']);await vm.switchProvider('qobuz');await vm.search();assert.equal(calls.at(-1).params.provider,'qobuz');dispose()
 })
 
 
