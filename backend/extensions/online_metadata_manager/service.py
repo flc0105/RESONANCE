@@ -83,6 +83,10 @@ class MetadataManager:
         with self.library.database.connect() as c:
             identifiers=identifiers_for(c,album_id)
             links=links_from_identifiers(identifiers,self.metadata.registry)
+            for provider, cfg in self.metadata.registry.configs.items():
+                linked = cfg.get('presentation', {}).get('linkedProvider')
+                if linked and provider not in links and linked in links:
+                    links[provider] = links[linked]
             rows=repo.metadata_context_rows(c,album_id)
             if not rows and repo.hidden_album(c,album_id): raise KeyError('专辑不存在')
             if not rows and params.get('field') == 'identifiers' and not include_tracks:
@@ -167,8 +171,14 @@ class MetadataManager:
             field = params['field']
             scope = 'track' if field in TRACK_FIELDS else 'album'
             return wire_results(self.tag_candidate(field, self.tag_values(scope, local['trackRows']), local['trackRows']))
+        local = self.metadata_context(params, include_tracks=True)
+        if not params.get('url'):
+            cfg = self.metadata.registry.get(params['provider'])
+            linked = cfg.get('presentation', {}).get('linkedProvider')
+            if linked and linked in local.get('links', {}):
+                params = dict(params, url=local['links'][linked])
         product = ProductFacts(self.metadata.registry.get(params['provider']))
-        result = self._fetch(params, self.metadata_context(params, include_tracks=True), product=product)
+        result = self._fetch(params, local, product=product)
         with self.library.database.connect() as c:
             result.update(isrc_preview(self.metadata, params['provider'], result,
                                        album_rows(c, params['albumId']), product=product))

@@ -12,8 +12,9 @@
     "isrc": {"label": "ISRC", "type": "isrc"},
     "copyright": {"label": "版权", "type": "text", "action": "track_copyright"},
     "composer": {"label": "作曲", "type": "names"},
-    "lyrics": {"label": "歌词", "type": "long_text"},
+
     "credits": {"label": "制作人员", "type": "credits"},
-    "genre": {"label": "流派", "type": "genre", "action": "track_genre"}
+    "genre": {"label": "流派", "type": "genre", "action": "track_genre"},
+    "lyrics": {"label": "歌词", "type": "long_text"}
   }
 }

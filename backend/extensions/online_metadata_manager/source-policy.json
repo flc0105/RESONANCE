@@ -33,7 +33,9 @@
     "composer": [
       "mora"
     ],
-    "lyrics": [],
+    "lyrics": [
+      "mora_lyrics"
+    ],
     "lyricist": [
       "mora"
     ],

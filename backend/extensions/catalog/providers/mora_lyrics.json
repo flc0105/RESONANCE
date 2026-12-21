@@ -52,6 +52,7 @@
     "allowReleaseWideNumbers": true
   },
   "presentation": {
-    "sourceLabel": "mora"
+    "sourceLabel": "mora",
+    "linkedProvider": "mora"
   }
 }

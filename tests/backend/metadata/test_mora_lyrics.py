@@ -62,13 +62,13 @@ class MoraLyricsTests(unittest.TestCase):
         self.assertEqual(context['links']['mora'], PRODUCT_URL)
         self.assertNotEqual(cache_key('mora_lyrics', PRODUCT_URL, self.service.metadata.registry),
                             cache_key('mora', PRODUCT_URL, self.service.metadata.registry))
-        self.assertEqual(self.service.policy()['track']['lyrics'], [])
+        self.assertEqual(self.service.policy()['track']['lyrics'], ['mora_lyrics'])
         details = next(item for item in context['providerDetails'] if item['id'] == 'mora_lyrics')
         self.assertEqual(details['label'], 'mora Lyrics')
         self.assertEqual(details['sourceLabel'], 'mora')
         self.assertTrue(details['enabled'])
         self.assertIn('mora', self.service.providers({'field': 'identifiers'}))
-        self.assertNotIn('mora_lyrics', self.service.providers({'field': 'identifiers'}))
+        self.assertIn('mora_lyrics', self.service.providers({'field': 'identifiers'}))
 
         profile = self.service.policy()
         profile['track']['lyrics'] = ['mora_lyrics']
