@@ -2,6 +2,7 @@
 from backend.media import lyric_repository as repo
 from backend.library.tracks import repository as tracks_repo
 import re, unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 from backend.core.text import norm
 from backend.library.paths import safe_path
@@ -45,36 +46,78 @@ def local_identity(library,id):
         artist=tracks_repo.lyrics_artist(c, id)
     return artist or t['artist'],t['title']
 
-def _local_sources(library, id):
-    """Build local LRC candidates in the configured source order."""
+@dataclass(frozen=True)
+class _LyricSourceContext:
+    library: object
+    track_id: str
+    track_path: Path
+    config: dict
+
+
+@dataclass(frozen=True)
+class _LyricFileCandidate:
+    source_id: str
+    mode: str
+    parent: Path
+    name: str
+
+
+def _source_context(library, id):
     with library.database.connect() as c:
         t=tracks_repo.get(c, id)
     if not t: raise KeyError('Track not found')
-    p=library.settings.path(t)
-    cfg=library.settings.config().get('lyrics',{})
-    priority=cfg.get('priority', DEFAULT_LYRIC_PRIORITY)
-    sources=[]
-    artist_title=None
-    for source_id in priority:
-        if source_id=='sidecar_lrc':
-            sources.append(('sidecar_lrc','sidecar',p.parent,p.stem+'.lrc'))
-        elif source_id=='directory_lrc' and cfg.get('directory',''):
-            if artist_title is None: artist_title=local_identity(library,id)
-            artist,title=artist_title
-            filename=lyric_filename(artist,title)
-            sources.append(('directory_lrc','directory',Path(cfg['directory']),filename))
-            # Keep the previously supported unsanitized filename as a fallback.
-            old=f'{artist} - {title}.lrc'
-            if old!=filename: sources.append(('directory_lrc','directory',Path(cfg['directory']),old))
-    return sources
+    return _LyricSourceContext(
+        library=library,
+        track_id=id,
+        track_path=library.settings.path(t),
+        config=library.settings.config().get('lyrics', {}),
+    )
+
+
+def _sidecar_candidates(context):
+    return (_LyricFileCandidate(
+        'sidecar_lrc', 'sidecar', context.track_path.parent, context.track_path.stem + '.lrc'),)
+
+
+def _directory_candidates(context):
+    directory=context.config.get('directory','')
+    if not directory: return ()
+    artist,title=local_identity(context.library,context.track_id)
+    filename=lyric_filename(artist,title)
+    candidates=[_LyricFileCandidate('directory_lrc','directory',Path(directory),filename)]
+    # Keep the previously supported unsanitized filename as a fallback.
+    old=f'{artist} - {title}.lrc'
+    if old!=filename:
+        candidates.append(_LyricFileCandidate('directory_lrc','directory',Path(directory),old))
+    return tuple(candidates)
+
+
+def _metadata_candidates(context):
+    return ()
+
+
+LOCAL_SOURCE_CANDIDATE_BUILDERS = {
+    'sidecar_lrc': _sidecar_candidates,
+    'directory_lrc': _directory_candidates,
+    'metadata': _metadata_candidates,
+}
+
+
+def _local_sources(library, id):
+    """Build local LRC candidates in the configured source order."""
+    context=_source_context(library,id)
+    priority=normalize_lyric_priority(context.config.get('priority', DEFAULT_LYRIC_PRIORITY))
+    return tuple(candidate
+                 for source_id in priority
+                 for candidate in LOCAL_SOURCE_CANDIDATE_BUILDERS[source_id](context))
 
 
 def resolve_local_source(library, id):
     """Resolve the first valid configured local LRC source."""
-    for _,mode,parent,name in _local_sources(library,id):
-        f=find_exact(parent,name)
+    for candidate in _local_sources(library,id):
+        f=find_exact(candidate.parent,candidate.name)
         if f and f.stat().st_size<=2*1024**2:
-            return mode,f
+            return candidate.mode,f
     return None,None
 
 
@@ -110,11 +153,11 @@ def _metadata_lines(text):
 
 
 def _resolve_lrc_source(library, id, source_id):
-    for candidate_id, mode, parent, name in _local_sources(library, id):
-        if candidate_id != source_id: continue
-        matched=find_exact(parent, name)
+    context=_source_context(library,id)
+    for candidate in LOCAL_SOURCE_CANDIDATE_BUILDERS[source_id](context):
+        matched=find_exact(candidate.parent, candidate.name)
         if matched and matched.stat().st_size<=2*1024**2:
-            return {'mode': mode, 'file': matched.name, 'lines': parse_lrc(read_lrc(matched))}
+            return {'mode': candidate.mode, 'file': matched.name, 'lines': parse_lrc(read_lrc(matched))}
     return None
 
 
