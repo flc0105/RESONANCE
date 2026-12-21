@@ -14,6 +14,7 @@ import {useLibrary} from '../library/library'
 import {usePlayer} from '../playback/player'
 import Cover from '../library/components/Cover.vue'
 import IconButton from '../../shared/ui/IconButton.vue'
+import UiPageHeading from '../../shared/ui/UiPageHeading.vue'
 import {useHomePage} from './home-page.js'
 const l=useLibrary(),p=usePlayer(),route=useRoute()
 const storage=browserStorage(),layout=ref(readHomeLayout(storage))
@@ -33,7 +34,12 @@ const setCarousel=el=>{carousel.value=el}
 <template>
 <section class="view runtime-view home-view" id="home">
  <div class="home-layout">
-  <div class="page-heading"><div><div class="eyebrow">{{section&&!isActivity?'LISTENING':'HOME'}}</div><h1>{{titles[section]||'主页'}}</h1><p v-if="!section">你的音乐收藏与聆听记录</p></div><RouterLink v-if="section" class="btn" to="/home"><ChevronLeft class="ic"/>返回主页</RouterLink></div>
+  <UiPageHeading class="page-heading">
+   <template #eyebrow>{{section&&!isActivity?'LISTENING':'HOME'}}</template>
+   <template #title>{{titles[section]||'主页'}}</template>
+   <template v-if="!section" #subtitle>你的音乐收藏与聆听记录</template>
+   <template v-if="section" #actions><RouterLink class="btn" to="/home"><ChevronLeft class="ic"/>返回主页</RouterLink></template>
+  </UiPageHeading>
   <template v-for="region in renderRegions" :key="region">
   <div v-if="error&&(region==='shelves'||(section&&region==='listening'))" class="notice error-text">{{error}} <button class="btn" @click="load()">重试</button></div>
   <div v-if="region==='stats'" class="stats">
@@ -72,7 +78,7 @@ const setCarousel=el=>{carousel.value=el}
 .home-layout h3{font-size:17px;font-weight:630;margin:0}
 .home-layout .eyebrow{font-size:10px;letter-spacing:.16em;font-weight:680;color:var(--muted);margin-bottom:9px}
 .page-heading{display:flex;justify-content:space-between;align-items:end;gap:14px;margin-bottom:26px}
-.page-heading p{font-size:13px;color:var(--muted);margin-top:8px}
+.page-heading p{font-size:13px;color:var(--muted);margin-top:9px}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:29px}
 .stat{position:relative;display:flex;align-items:center;gap:15px;text-align:left;padding:20px 16px;min-height:99px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);transition:background .15s,border-color .15s;min-width:0}
 .stat:hover{background:var(--surface2);border-color:var(--line2)}

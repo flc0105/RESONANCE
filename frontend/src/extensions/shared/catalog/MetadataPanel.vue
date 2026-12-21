@@ -42,7 +42,9 @@ const selectedGenres=ref([]),selectedTracks=ref([]),selectedTrackGenres=ref({})
 const top=ref(null),notice=ref(''),noticeError=ref(false),retryNotice=ref(null),retryCurrent=ref(null)
 const tabStates=new Map(),loadedProviders=new Set(),pending=ref({}),globalBusy=ref(false),submittingProviders=ref([])
 const expandedLongText=ref(new Set())
-function longText(value,id){return Array.isArray(value)?value[0]||'':String(value||'')}
+const longTextLimit=240
+function longText(value){return Array.isArray(value)?value[0]||'':String(value||'')}
+function collapsedLongText(value){const text=longText(value);return text.length>longTextLimit?Array.from(text).slice(0,longTextLimit).join('').trimEnd()+'…':text}
 function toggleLongText(id){const next=new Set(expandedLongText.value);next.has(id)?next.delete(id):next.add(id);expandedLongText.value=next}
 const anyBusy=computed(()=>globalBusy.value||Object.keys(pending.value).length>0)
 const searchOptions=computed(()=>{
@@ -380,7 +382,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
             <div v-if="field==='track_genre'&&t.matched&&hasTrackValue(trackValues(t))" class="org-genre-options org-track-genre-options">
               <UiCheckbox v-for="value in trackValues(t)" :key="value" :model-value="trackGenreSelection(t).includes(value)" :disabled="busy" @update:model-value="checked=>toggleTrackGenre(t,value,checked)">{{value}}</UiCheckbox>
             </div>
-            <div v-else-if="field==='lyrics'&&hasTrackValue(trackValues(t))" class="org-track-preview-value org-long-text-preview" :class="{'expanded':expandedLongText.has(t.id)}"><span>{{expandedLongText.has(t.id)?longText(trackValues(t),t.id):longText(trackValues(t),t.id)}}</span><button v-if="longText(trackValues(t),t.id).length>240" type="button" class="btn org-long-text-toggle" @click="toggleLongText(t.id)">{{expandedLongText.has(t.id)?'收起':'显示更多'}}</button></div>
+            <div v-else-if="field==='lyrics'&&hasTrackValue(trackValues(t))" class="org-track-preview-value org-long-text-preview" :class="{'expanded':expandedLongText.has(t.id)}"><span>{{expandedLongText.has(t.id)?longText(trackValues(t)):collapsedLongText(trackValues(t))}}</span><button v-if="longText(trackValues(t)).length>longTextLimit" type="button" class="org-long-text-toggle" :aria-expanded="expandedLongText.has(t.id)" @click="toggleLongText(t.id)">{{expandedLongText.has(t.id)?'收起':'显示更多'}}</button></div>
             <span v-else class="org-track-preview-value" :class="{'error-text':t.fieldResult?.status===FieldStatus.UNAVAILABLE,muted:t.fieldResult?.status!==FieldStatus.UNAVAILABLE&&(!t.matched||!hasTrackValue(trackValues(t)))}">{{formatTrackValue(trackValues(t))||trackStatus(t)}}</span>
           </div>
         </div>
@@ -455,7 +457,7 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
 .org-track-preview-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .org-track-genre-options{margin:0;min-width:0;gap:6px 14px;align-items:center}
 .org-track-genre-options :deep(.ui-checkbox-label){min-width:0;overflow-wrap:anywhere}
-.org-track-preview-value{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}.org-long-text-preview{display:grid;gap:5px;min-width:0}.org-long-text-preview:not(.expanded)>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}.org-long-text-toggle{justify-self:start;padding:2px 6px;min-height:24px;font-size:11px}
+.org-track-preview-value{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}.org-long-text-preview{display:block;min-width:0}.org-long-text-toggle{height:auto;min-height:0;margin-inline-start:.4em;padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-size:inherit;line-height:inherit;vertical-align:baseline;white-space:nowrap}.org-long-text-toggle:hover,.org-long-text-toggle:focus-visible{text-decoration:underline}
 @media(max-width:540px){
   .org-track-preview-row{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px}
   .org-track-preview-name{white-space:normal;overflow-wrap:anywhere}

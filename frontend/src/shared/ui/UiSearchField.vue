@@ -9,7 +9,7 @@ function focus(){input.value?.focus()}
 defineExpose({focus})
 </script>
 <template>
-  <component :is="layout==='filter'?'div':'form'" @submit.prevent="emit('submit')">
+  <component :is="layout==='filter'?'div':'form'" class="ui-search-field" :class="'ui-search-field-'+layout" @submit.prevent="emit('submit')">
     <slot name="prefix"/>
     <button v-if="layout==='leading'" type="submit" v-bind="submitAttrs"><Search v-bind="iconAttrs"/></button>
     <Search v-else-if="layout==='filter'||layout==='key'" v-bind="iconAttrs"/>
