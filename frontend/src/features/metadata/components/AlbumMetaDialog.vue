@@ -235,7 +235,7 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
         <div class="album-meta-label">
           <label v-if="f.type!=='genre'" :for="'album-meta-'+f.key">{{f.label}}</label><span v-else>{{f.label}}</span>
           <div class="album-meta-actions">
-            <UiSelect class="album-source-select" :model-value="sourceSelectionId(sources[f.key],'album',f.key)" :options="fieldSourceOptions(sources[f.key],'album',f.key)" :disabled="busy" :aria-label="f.label+' 来源'" @click="loadFieldCandidates('album',f.key)" @update:model-value="v=>selectAlbumSource(f.key,v)"/>
+            <UiSelect compact class="album-source-select" :model-value="sourceSelectionId(sources[f.key],'album',f.key)" :options="fieldSourceOptions(sources[f.key],'album',f.key)" :disabled="busy" :aria-label="f.label+' 来源'" @click="loadFieldCandidates('album',f.key)" @update:model-value="v=>selectAlbumSource(f.key,v)"/>
             <button v-for="a in actions[f.key]" :key="a.key" type="button" class="btn album-meta-fetch" :aria-label="f.label+' · '+a.label" :title="a.label" :disabled="busy" @click="fetchField(f.key,a)"><CloudDownload class="ic"/>获取</button>
           </div>
         </div>
@@ -288,9 +288,8 @@ onBeforeUnmount(()=>{alive=false;controller.abort();if(extensions?.active?.value
 .album-meta-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex-wrap:wrap}
 .album-meta-fetch.btn{height:28px;padding:0 8px;gap:5px;font-size:12px}.album-meta-fetch .ic{width:13px;height:13px}
 .album-meta-value.field{display:block}.album-meta-description.field{height:auto;min-height:104px;resize:vertical;line-height:1.5}
-.album-meta-actions :deep(.album-source-select){width:auto;max-width:150px;font-weight:400}
-.album-meta-actions :deep(.album-source-select),.track-meta-row :deep(.track-meta-source){gap:4px}
-@media(max-width:740px){.album-meta-actions :deep(.album-source-select){max-width:105px}}
+.album-meta-actions :deep(.album-source-select){font-weight:400}
+.track-meta-row :deep(.track-meta-source){gap:4px}
 .album-meta-batch{font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5}.album-meta-batch details{margin-top:4px}.album-meta-batch ul{max-height:160px;overflow:auto;margin:5px 0;padding-left:20px}.album-meta-bulk-actions{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}.album-meta-action.btn,.album-meta-fetch.btn{background:transparent;border-color:transparent;color:var(--muted)}.album-meta-action.btn{height:30px;padding:0 6px;gap:5px}.album-meta-action.btn .ic{width:14px;height:14px}.album-meta-action.btn:hover:not(:disabled),.album-meta-fetch.btn:hover:not(:disabled){color:var(--text);background:var(--surface2)}.album-meta-clear.btn:hover:not(:disabled){color:#dc5252}.track-meta-field-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:13px}@media(max-width:480px){.album-meta-action.btn{padding-inline:4px;font-size:11px}.album-meta-bulk-actions{gap:2px}}
 @media(max-width:560px){.track-meta-list.track-meta-credits{min-width:0}.track-meta-credits .track-meta-row{grid-template-columns:20px minmax(65px,.85fr) minmax(85px,1.15fr) 44px 54px;gap:4px}}
 </style>
