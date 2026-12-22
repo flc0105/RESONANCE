@@ -61,12 +61,17 @@ test('genre ring preserves full circles, shares, remainder and empty states',asy
  for(const row of rows){assert.ok(!/NaN|Infinity/.test(row.path));assert.ok(row.path.endsWith('Z'));assert.equal((row.path.match(/A /g)||[]).length,6)}
 })
 
-test('genre ring hover leaves sector geometry stationary',async()=>{
+test('genre ring keeps the original hit area while the visible sector scales around the ring center',async()=>{
+ const genre=await readFeatureSource('features/home/GenreRank.vue')
  const {genreSegments}=await import('../../../frontend/src/features/home/genre-ring.js')
  const [first,second]=genreSegments([{id:'a',seconds:25,total_seconds:100},{id:'b',seconds:25}])
  assert.ok(first.path.startsWith('M '));assert.ok(second.path.startsWith('M '))
- assert.equal(Object.hasOwn(first,'midAngle'),false)
- assert.equal(Object.hasOwn(first,'transform'),false)
+ assert.match(genre,/<g [^>]*:data-genre-index="i"[^>]*fill-rule="evenodd">[\s\S]*?<path :d="row.path" fill="transparent"\/>\s*<path :d="row.path"[^>]*class="genre-segment"/)
+ assert.match(genre,/\.genre-segment\{[^}]*transform-box:view-box;transform-origin:center;[^}]*transition:transform/)
+ const scale=Number(genre.match(/\.genre-segment\.is-active\{transform:scale\(([\d.]+)\)/)?.[1])
+ const outerRadius=Number(first.path.match(/A ([\d.]+)/)[1])
+ assert.ok(scale>1&&scale*outerRadius<60)
+ assert.match(genre,/@media\(prefers-reduced-motion:reduce\)[^{]*\{[^}]*transition:none\}\.genre-segment\.is-active\{transform:none\}/)
 })
 
 test('home genre donut shares hover state between ring and legend and reuses the gated tooltip',async()=>{
@@ -88,8 +93,7 @@ test('home genre donut shares hover state between ring and legend and reuses the
  assert.match(genre,/<span>播放时长<\/span>/)
  assert.match(genre,/:to="row\.id===null\?undefined:target\(row\)"/)
  assert.doesNotMatch(genre,/genreSegmentOffset|:transform=/)
- assert.match(genre,/genre-segment\{transition:filter \.12s ease\}/)
- assert.doesNotMatch(genre,/transition:transform|translate\(/)
+ assert.doesNotMatch(genre,/brightness\(|translate\(/)
  assert.match(tooltip,/disabled:Boolean/)
  assert.match(tooltip,/watch\(\(\)=>props\.disabled/)
  assert.match(tooltip,/props\.focusable\?0:-1/)
@@ -108,12 +112,12 @@ test('genre hover highlights only the hovered sector clearly, sets the actual to
  vm.selectSegment(eventFor(0));assert.equal(vm.activeIndex.value,0);assert.equal(vm.activeGenre.value,segments[0]);assert.deepEqual(segments.filter((_,i)=>vm.activeIndex.value===i),[segments[0]])
  vm.selectSegment({target:{closest:()=>null}});assert.equal(vm.activeIndex.value,null)
  assert.equal((genre.match(/:class="\{'is-active':activeIndex===i\}"/g)||[]).length,2)
- assert.match(genre,/\.genre-segment\.is-active\{filter:brightness\(1\.22\)\}/)
- assert.match(genre,/\.genre-label:hover,\.genre-label\.is-active\{color:var\(--accent\)\}/)
- assert.match(genre,/\.genre-label i\{width:8px;height:8px;border-radius:50%;transition:box-shadow \.12s ease\}/)
- assert.match(genre,/\.genre-label\.is-active i\{box-shadow:0 0 0 2px color-mix\(in srgb,var\(--accent\) 22%,transparent\)\}/)
+ assert.match(genre,/\.genre-segment\.is-active\{[^}]*drop-shadow\([^}]*currentColor/)
+ assert.match(genre,/\.genre-label\.is-active \.genre-percent\{color:var\(--accent\)\}/)
+ assert.match(genre,/\.genre-label i\{[^}]*background:currentColor;transition:box-shadow/)
+ assert.match(genre,/\.genre-label\.is-active i\{box-shadow:[^}]*currentColor/)
  assert.equal((genre.match(/box-shadow\s*:/g)||[]).length,1)
- assert.doesNotMatch(genre,/saturate\(|drop-shadow\(|stroke(?:-width)?\s*:|\.genre-label\.is-active\{[^}]*background/)
+ assert.doesNotMatch(genre,/saturate\(|stroke(?:-width)?\s*:|\.genre-label\.is-active\{[^}]*background/)
  assert.doesNotMatch(genre,/genre-ring\.has-active\s+\.genre-segment:not\(\.is-active\)|\.genre-segment:not\(\.is-active\)|opacity\s*:/)
  assert.doesNotMatch(genre,/opacity:\.88|cursor:help|genre-chart-tooltip\.ui-tooltip-anchor/)
  assert.doesNotMatch(genre,/genre-chart-tooltip|cursor:help|cursor:default/)
