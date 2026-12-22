@@ -5,7 +5,7 @@ const text=await readFile(new URL('../../../frontend/src/features/folders/compon
 const script=text.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')
 function fixture(action,selection){
  const calls=[],events=[],libraries=[{id:'a',name:'Streaming',online:true},{id:'b',name:'Offline',online:false},{id:'c',name:'Hi-Res',online:true}];let reject=false
- const deps={ref:value=>({value}),computed:fn=>({get value(){return fn()}}),defineProps:()=>({operation:{action,selection},libraries}),defineEmits:()=>((...args)=>events.push(args)),api:async(...args)=>{calls.push(args);if(reject)throw new Error('目标名称已存在');return {library_id:'c',path:'Archive/Album',directory:true}}}
+ const deps={useId:()=>'file-form',ref:value=>({value}),computed:fn=>({get value(){return fn()}}),defineProps:()=>({operation:{action,selection},libraries}),defineEmits:()=>((...args)=>events.push(args)),api:async(...args)=>{calls.push(args);if(reject)throw new Error('目标名称已存在');return {library_id:'c',path:'Archive/Album',directory:true}}}
  const state=new Function(...Object.keys(deps),script+'\nreturn {name,destination,busy,error,sourceLabel,targetLabel,canSubmit,execute,close}')(...Object.values(deps))
  return {state,calls,events,fail:()=>reject=true,success:()=>reject=false}
 }

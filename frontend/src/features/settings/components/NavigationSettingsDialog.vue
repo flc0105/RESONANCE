@@ -18,7 +18,7 @@ function close(){emit('update:modelValue',false)}
 function save(){if(navigation.save(draft.value))close();else error.value='无法保存导航偏好，请检查浏览器存储设置。'}
 </script>
 <template>
-  <UiDialog :model-value="modelValue" title="侧栏导航" description="选择显示的入口，并调整各分组内的顺序。" dialog-class="bounded-confirm-dialog navigation-settings-dialog" @update:model-value="close">
+  <UiDialog :model-value="modelValue" title="侧栏导航" description="选择显示的入口，并调整各分组内的顺序。" dialog-class="navigation-settings-dialog" @update:model-value="close">
     <section v-for="g in groups" :key="g.label" class="navigation-settings-group" :aria-label="g.label">
       <h3 class="eyebrow">{{g.label}}</h3>
       <div v-for="(n,i) in g.items" :key="n[0]" class="navigation-settings-row" :class="{'navigation-hidden':!isNavigationVisible(n[0],draft)}">

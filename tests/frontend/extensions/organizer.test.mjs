@@ -18,7 +18,6 @@ const source=await readFile(new URL(root+'OrganizerDialog.vue',import.meta.url),
 const panel=await readFile(new URL(root+'../shared/catalog/MetadataPanel.vue',import.meta.url),'utf8')
 const productFacts=await readFile(new URL(root+'../shared/catalog/ProductFacts.vue',import.meta.url),'utf8')
 const productPresentation=new Function('defineProps','ProductMatch',productFacts.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*\n/gm,'')+'\nreturn {explicitAudioSpec,matchLabel,catalogAudioSpec}')(()=>{},ProductMatch)
-const css=await readFile(new URL(root+'../shared/catalog/organizer.css',import.meta.url),'utf8')
 const ref=value=>({value})
 const confirmationSource=await readFile(new URL('../../../frontend/src/extensions/shared/catalog/isrc-confirmation.js',import.meta.url),'utf8')
 const useIsrcConfirmation=new Function('ref',confirmationSource.replace(/^import .*\n/gm,'').replace('export function','function')+'\nreturn useIsrcConfirmation')(ref)
@@ -71,7 +70,8 @@ test('Organizer year query and raw data download are shared',async()=>{
   assert.ok(panel.indexOf('v-if="metadata"')<panel.indexOf('v-for="c in candidates"'));assert.match(panel,/link.download=metadata.value.filename/);assert.match(panel,/new Blob\(\[metadata.value.raw\]/);assert.doesNotMatch(panel,/keyword=id|Catalog 或曲目 ID|点击用作关键词/)
 })
 test('floating notice and unknown mora spec preserved',()=>{
-  assert.match(css,/\.organizer \.org-toast\{position:fixed;/);assert.doesNotMatch(css,/\.org-toast\{position:sticky/)
+  assert.match(panel,/<Teleport v-if="footerActions" :to="footerActions">\s*<div v-if="notice" class="org-toast">/)
+  assert.match(panel,/\.org-toast\{position:absolute;bottom:calc\(100% \+ 4px\)/)
   assert.equal(productPresentation.explicitAudioSpec({bits:null,rate:44100}),'位深未知 / 44100 Hz');assert.equal(productPresentation.explicitAudioSpec({bits:16,rate:44100}),'16 bit / 44100 Hz');assert.equal(productPresentation.explicitAudioSpec({bits:0,rate:null}),'位深未知 / 采样率未知')
   assert.equal(productPresentation.explicitAudioSpec({codec:'AAC-LC',bitrate:320000,bits:null,rate:44100}),'AAC-LC 320 kbps / 44100 Hz')
   assert.equal(productPresentation.explicitAudioSpec({codec:'FLAC',bits:24,rate:48000}),'FLAC 24 bit / 48000 Hz')

@@ -78,10 +78,8 @@ onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);controller?.abort();if(sc
 </template>
 <style scoped>
 /* Size to the content until the viewport limit; only long result lists need to scroll. */
-:global(.ui-dialog.scan-report-dialog){width:min(760px,calc(100vw - 24px));max-height:min(880px,calc(100dvh - 32px));overflow:hidden}
-:global(.ui-dialog.scan-report-dialog .ui-dialog-inner){display:flex;flex-direction:column;max-height:calc(min(880px,100dvh - 32px) - 2px);min-height:0}
-:global(.ui-dialog.scan-report-dialog .ui-dialog-head),:global(.ui-dialog.scan-report-dialog .ui-dialog-footer){flex:none}
-:global(.ui-dialog.scan-report-dialog .ui-dialog-content){display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow:hidden}
+:global(.ui-dialog.scan-report-dialog){width:min(760px,calc(100vw - 24px));max-height:min(880px,calc(var(--dialog-height) - 32px))}
+:global(.ui-dialog.scan-report-dialog .ui-dialog-content){display:flex;flex-direction:column;overflow:hidden}
 .scan-report{display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0;flex:0 1 auto}
 .scan-report>*{flex:none}
 .scan-report-scope{display:flex;align-items:center;gap:12px;min-width:0}.scan-report-scope>svg{color:var(--accent);flex:none}.scan-report-scope>div{min-width:0;overflow-wrap:anywhere}.scan-report-scope p{margin-top:4px;font-size:12px}.scan-report-intro{display:grid;gap:14px;justify-items:start}.scan-report-intro p{color:var(--muted);line-height:1.6}.scan-report-progress{display:grid;gap:12px;padding:16px;border:1px solid var(--line2);border-radius:12px;background:var(--surface2)}
@@ -97,7 +95,7 @@ onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);controller?.abort();if(sc
 .scan-report-search{position:relative;display:flex;align-items:center;min-width:0}.scan-report-search>:deep(svg){position:absolute;left:11px;color:var(--muted);pointer-events:none}.scan-report-search>:deep(.field){width:100%;padding-left:34px;min-height:36px}
 /* On short viewports, keep a single scroll area inside the dialog rather than clipping controls. */
 @media(max-height:740px),(max-width:480px) and (max-height:860px){
-  :global(.ui-dialog.scan-report-dialog .ui-dialog-content){overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;scrollbar-color:color-mix(in srgb,var(--muted) 35%,transparent) transparent}
+  :global(.ui-dialog.scan-report-dialog .ui-dialog-content){overflow:auto;scrollbar-color:color-mix(in srgb,var(--muted) 35%,transparent) transparent}
   .scan-report{flex:none;gap:12px}
   .scan-report-results{flex:none;overflow:visible}
 }

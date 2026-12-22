@@ -60,14 +60,14 @@ async function save(rows=mergeDraft.value){
       <div class="rule-entry"><small class="muted">{{aliases.length}} 条规则</small><button type="button" class="btn" :disabled="busy" @click="openMerge">归并艺术家</button></div>
     </SettingField>
   </SettingsPanel>
-  <UiDialog v-model="listOpen" :title="listRules[listKind].title" :description="listRules[listKind].description" :busy="busy" dialog-class="bounded-confirm-dialog">
+  <UiDialog v-model="listOpen" :title="listRules[listKind].title" :description="listRules[listKind].description" :busy="busy">
     <div class="artist-rule-list">
       <div v-for="(value,i) in listDraft" :key="i" class="artist-rule-row"><input v-model="listDraft[i]" class="field" :aria-label="listRules[listKind].label" :placeholder="listRules[listKind].placeholder" :disabled="busy"><button type="button" class="btn" :aria-label="listRules[listKind].remove" :disabled="busy" @click="listDraft.splice(i,1)"><Trash2 class="ic"/></button></div>
       <button type="button" class="btn" :disabled="busy" @click="listDraft.push('')"><Plus class="ic"/>{{listRules[listKind].add}}</button>
     </div>
     <template #footer><button type="button" class="btn" :disabled="busy" @click="listOpen=false">取消</button><button type="button" class="btn primary" :disabled="busy" @click="saveList">保存设置</button></template>
   </UiDialog>
-  <UiDialog v-model="mergeOpen" title="归并艺术家" description="多个名称归入同一个艺术家。" :busy="busy" dialog-class="artist-merge-rules-dialog bounded-confirm-dialog">
+  <UiDialog v-model="mergeOpen" title="归并艺术家" description="多个名称归入同一个艺术家。" :busy="busy" dialog-class="artist-merge-rules-dialog">
     <div class="artist-rule-list">
       <input v-model="mergeSearch" @input="filterMerge($event.target.value)" class="field" data-autofocus aria-label="搜索归并规则" placeholder="搜索原名称或归并目标">
       <div v-if="mergeDraft.length" class="merge-labels" aria-hidden="true"><span>原名称</span><span>归并目标</span></div>

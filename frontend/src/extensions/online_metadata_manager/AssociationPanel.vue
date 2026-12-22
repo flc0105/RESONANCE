@@ -19,8 +19,4 @@ const headerActions=ref(null),footerActions=ref(null),busy=ref(false)
 <style scoped>
 .association-header-actions{display:flex;align-items:center;flex:none}
 .association-footer-actions{display:contents}
-:global(.ui-dialog.organizer-dialog.association-dialog){overflow:hidden}
-:global(.association-dialog .ui-dialog-inner){display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 34px)}
-:global(.association-dialog .ui-dialog-head),:global(.association-dialog .ui-dialog-footer){flex:none}
-:global(.association-dialog .ui-dialog-content){min-height:0;overflow:auto;overscroll-behavior:contain}
 </style>

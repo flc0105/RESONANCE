@@ -28,7 +28,7 @@ function reset(){draft.value=normalizeHomeLayout();error.value=''}
 function save(){if(saveHomeLayout(storage,draft.value))close();else error.value='无法保存首页偏好，请检查浏览器存储设置。'}
 </script>
 <template>
-  <UiDialog :model-value="modelValue" title="首页布局" description="选择顶部统计内容、专辑分类及显示区域。" dialog-class="bounded-confirm-dialog home-layout-settings-dialog" @update:model-value="close">
+  <UiDialog :model-value="modelValue" title="首页布局" description="选择顶部统计内容、专辑分类及显示区域。" dialog-class="home-layout-settings-dialog" @update:model-value="close">
     <UiChoiceGroup class="home-layout-tabs" :items="tabs" :model-value="tab" label="首页布局设置" variant="tab" @update:model-value="selectTab"/>
     <div ref="body" class="home-settings-body">
       <section v-if="tab==='regions'" class="home-setting-group">
@@ -63,7 +63,7 @@ function save(){if(saveHomeLayout(storage,draft.value))close();else error.value=
 </template>
 <style scoped>
 :global(.ui-dialog.home-layout-settings-dialog){width:min(560px,calc(100vw - 32px))}
-:global(.ui-dialog.bounded-confirm-dialog.home-layout-settings-dialog .ui-dialog-content){display:flex;flex-direction:column;gap:12px;overflow:hidden;min-height:0}
+:global(.ui-dialog.home-layout-settings-dialog .ui-dialog-content){display:flex;flex-direction:column;gap:12px;overflow:hidden;min-height:0}
 .home-layout-tabs{display:flex;flex:none;gap:4px;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid var(--line)}
 .home-layout-tabs :deep(.tab){flex:none;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;padding:10px 8px;white-space:nowrap;cursor:pointer;border-bottom:2px solid transparent}
 .home-layout-tabs :deep(.tab[aria-selected=true]){color:var(--text);font-weight:650;border-bottom-color:var(--accent)}

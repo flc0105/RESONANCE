@@ -124,20 +124,56 @@ onBeforeUnmount(()=>{disposed=true;serial++;catalogRequest?.abort();request?.abo
   </template>
   <div v-if="error" class="notice error-text">{{error}} <button class="btn" @click="load()">重试</button></div><div v-else-if="busy||catalogBusy&&!catalog" class="empty-state">正在加载…</div>
   <UiDialog v-model="settingsOpen" title="分类设置" dialog-class="browse-settings-dialog">
-    <div class="browse-settings">
-      <div class="browse-settings-title"><strong>常用分类</strong><button class="btn" @click="draft=[...catalog.defaults]">恢复默认</button></div>
-      <div v-for="(f,i) in draftFields" :key="f.id" class="browse-setting-row"><UiCheckbox :model-value="true" :aria-label="f.label" @update:model-value="toggleField(f.id,$event)"/><component :is="fieldIcon(f)" class="ic"/><div class="browse-setting-copy"><strong>{{f.label}}</strong><small>{{fieldSource(f)}}</small></div><IconButton :icon="ChevronUp" :label="'上移 '+f.label" :disabled="i===0" @click="moveField(i,-1)"/><IconButton :icon="ChevronDown" :label="'下移 '+f.label" :disabled="i===draftFields.length-1" @click="moveField(i,1)"/></div>
-      <p v-if="!draftFields.length" class="muted small">至少选择一个分类。</p>
-      <div class="browse-settings-title"><strong>可选分类</strong></div>
-      <UiSearchField v-model="fieldSearch" class="browse-search" :input-attrs="{type:'search',placeholder:'搜索字段或 Credits 职责','aria-label':'搜索可选分类'}"/>
-      <div v-for="f in availableFields" :key="f.id" class="browse-setting-row"><UiCheckbox :model-value="false" :aria-label="f.label" @update:model-value="toggleField(f.id,$event)"/><component :is="fieldIcon(f)" class="ic"/><div class="browse-setting-copy"><strong>{{f.label}}</strong><small>{{fieldSource(f)}}</small></div></div>
-      <p v-if="!availableFields.length" class="muted small">没有其他匹配字段。</p>
+    <div v-if="settingsOpen" class="browse-settings">
+      <section class="browse-settings-group">
+        <div class="browse-settings-title"><strong>常用分类</strong><button class="btn" @click="draft=[...catalog.defaults]">恢复默认</button></div>
+        <div class="browse-settings-list">
+          <div v-for="(f,i) in draftFields" :key="f.id" class="browse-setting-row"><UiCheckbox :model-value="true" :aria-label="f.label" @update:model-value="toggleField(f.id,$event)"/><component :is="fieldIcon(f)" class="ic"/><div class="browse-setting-copy"><strong>{{f.label}}</strong><small>{{fieldSource(f)}}</small></div><IconButton :icon="ChevronUp" :label="'上移 '+f.label" :disabled="i===0" @click="moveField(i,-1)"/><IconButton :icon="ChevronDown" :label="'下移 '+f.label" :disabled="i===draftFields.length-1" @click="moveField(i,1)"/></div>
+          <p v-if="!draftFields.length" class="muted small">至少选择一个分类。</p>
+        </div>
+      </section>
+      <section class="browse-settings-group">
+        <div class="browse-settings-title"><strong>可选分类</strong><UiSearchField v-model="fieldSearch" class="browse-search" :input-attrs="{type:'search',placeholder:'搜索字段或 Credits 职责','aria-label':'搜索可选分类'}"/></div>
+        <div class="browse-settings-list">
+          <div v-for="f in availableFields" :key="f.id" class="browse-setting-row"><UiCheckbox :model-value="false" :aria-label="f.label" @update:model-value="toggleField(f.id,$event)"/><component :is="fieldIcon(f)" class="ic"/><div class="browse-setting-copy"><strong>{{f.label}}</strong><small>{{fieldSource(f)}}</small></div></div>
+          <p v-if="!availableFields.length" class="muted small">没有其他匹配字段。</p>
+        </div>
+      </section>
     </div>
     <template #footer><button class="btn" @click="settingsOpen=false">取消</button><button class="btn primary" :disabled="!draftFields.length" @click="saveSettings">保存</button></template>
   </UiDialog>
 </section>
 </template>
 <style scoped>
-.browse-heading{align-items:center}.browse-heading h1,.browse-view .breadcrumb span{overflow-wrap:anywhere;min-width:0}.browse-heading>div{min-width:0}.browse-tabs-wrap{margin-bottom:20px}.browse-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.browse-tabs :deep(.btn){gap:6px;white-space:normal;max-width:100%;overflow-wrap:anywhere}.browse-tabs :deep(.ic){flex:none}.browse-toolbar,.browse-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.browse-toolbar{margin-bottom:10px;justify-content:space-between}.browse-toolbar :deep(.ui-select){width:auto;min-width:124px;max-width:100%;flex:none}.browse-search{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 180px;max-width:420px;min-height:36px;padding:0 10px;border:1px solid var(--line2);border-radius:var(--radius);background:var(--search-bg)}.browse-search:focus-within{border-color:var(--accent)}.browse-search :deep(input){min-width:0;width:100%;flex:1;border:0;background:transparent;outline:none;color:var(--text);font:inherit}.browse-search :deep(.ic){flex:none;color:var(--muted)}.browse-search :deep(.icon-btn){width:26px;height:26px;flex:none}.browse-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 34px 8px 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.browse-list{border-top:1px solid var(--line)}.browse-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto 16px;align-items:center;gap:12px;padding:10px 12px;min-height:58px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--text)}.browse-row:hover{background:var(--surface2)}.browse-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.browse-row-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--surface2);color:var(--muted)}.browse-row-icon .ic{width:19px;height:19px}.browse-name{font-weight:550;overflow-wrap:anywhere}.browse-count{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}.browse-chevron{width:16px;height:16px;color:var(--muted)}.browse-detail-toolbar{margin-bottom:20px}.browse-settings{display:flex;flex-direction:column;gap:4px}.browse-settings-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}.browse-setting-row{display:flex;align-items:center;gap:8px;min-height:46px;padding:5px 0;border-bottom:1px solid var(--line)}.browse-setting-row>.ic{flex:none;color:var(--muted)}.browse-setting-copy{min-width:0;flex:1;overflow-wrap:anywhere}.browse-setting-copy strong,.browse-setting-copy small{display:block}.browse-setting-copy small{font-size:11px;color:var(--muted);margin-top:3px}.browse-setting-row :deep(.icon-btn){flex:none;width:28px;height:28px}.browse-settings .browse-search{max-width:none;flex:0 0 auto}.browse-settings .browse-settings-title:nth-of-type(n+2){margin-top:16px}
+.browse-heading{align-items:center}.browse-heading h1,.browse-view .breadcrumb span{overflow-wrap:anywhere;min-width:0}.browse-heading>div{min-width:0}.browse-tabs-wrap{margin-bottom:20px}.browse-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.browse-tabs :deep(.btn){gap:6px;white-space:normal;max-width:100%;overflow-wrap:anywhere}.browse-tabs :deep(.ic){flex:none}.browse-toolbar,.browse-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.browse-toolbar{margin-bottom:10px;justify-content:space-between}.browse-toolbar :deep(.ui-select){width:auto;min-width:124px;max-width:100%;flex:none}.browse-search{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 180px;max-width:420px;min-height:36px;padding:0 10px;border:1px solid var(--line2);border-radius:var(--radius);background:var(--search-bg)}.browse-search:focus-within{border-color:var(--accent)}.browse-search :deep(input){min-width:0;width:100%;flex:1;border:0;background:transparent;outline:none;color:var(--text);font:inherit}.browse-search :deep(.ic){flex:none;color:var(--muted)}.browse-search :deep(.icon-btn){width:26px;height:26px;flex:none}.browse-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 34px 8px 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.browse-list{border-top:1px solid var(--line)}.browse-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto 16px;align-items:center;gap:12px;padding:10px 12px;min-height:58px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--text)}.browse-row:hover{background:var(--surface2)}.browse-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.browse-row-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--surface2);color:var(--muted)}.browse-row-icon .ic{width:19px;height:19px}.browse-name{font-weight:550;overflow-wrap:anywhere}.browse-count{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}.browse-chevron{width:16px;height:16px;color:var(--muted)}.browse-detail-toolbar{margin-bottom:20px}
+:global(.ui-dialog.browse-settings-dialog){width:min(860px,calc(100vw - 32px))}
+:global(.browse-settings-dialog .ui-dialog-content){container-type:size;height:380px}
+.browse-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:20px;height:100%}
+.browse-settings-group{min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px}
+.browse-settings-group+.browse-settings-group{border-left:1px solid var(--line);padding-left:20px}
+.browse-settings-title{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px}
+.browse-settings-title>strong{flex:none}
+.browse-settings .browse-search{flex:1;max-width:260px}
+.browse-settings-list{min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.browse-setting-row{display:flex;align-items:center;gap:8px;min-height:48px;padding:5px 4px}
+.browse-setting-row+.browse-setting-row{border-top:1px solid var(--line)}
+.browse-setting-row>.ic{flex:none;color:var(--muted)}
+.browse-setting-copy{min-width:0;flex:1;overflow-wrap:anywhere}
+.browse-setting-copy strong,.browse-setting-copy small{display:block}
+.browse-setting-copy small{font-size:11px;color:var(--muted);margin-top:3px}
+.browse-setting-row :deep(.icon-btn){flex:none;width:28px;height:28px}
+@media(max-width:640px){
+  :global(.browse-settings-dialog .ui-dialog-content){height:520px}
+  .browse-settings{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr));gap:12px}
+  .browse-settings-group+.browse-settings-group{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}
+  .browse-settings-title{min-height:40px}
+  .browse-setting-row{gap:6px}
+  @container (max-height:280px){
+    .browse-settings{height:auto;grid-template-rows:auto auto}
+    .browse-settings-group{grid-template-rows:auto auto}
+    .browse-settings-list{overflow:visible}
+    .browse-settings-title{position:sticky;top:0;background:var(--surface);z-index:1}
+  }
+}
 @media(max-width:740px){.browse-tabs-wrap{margin-bottom:14px}.browse-tabs{gap:6px}.browse-tabs :deep(.btn){padding:7px 9px}.browse-row{padding:8px 6px;gap:9px;grid-template-columns:30px minmax(0,1fr) auto 14px;min-height:52px}.browse-row-icon{width:30px;height:30px}.browse-list-head{padding-right:26px}.browse-toolbar{gap:8px}.browse-search{max-width:none;flex-basis:130px;min-height:40px}.browse-toolbar :deep(.ui-select){min-width:112px}.browse-actions{gap:6px}.browse-heading h1{font-size:26px}}
 </style>

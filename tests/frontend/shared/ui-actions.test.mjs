@@ -31,4 +31,20 @@ test('shared dialog dismisses only a complete outside pointer gesture',async()=>
  assert.match(text,/@pointerdown="pointerDown"/);assert.match(text,/@click.self="backdrop"/)
 })
 
+test('open dialogs track the visible viewport and release listeners on close',async()=>{
+ const listeners=new Map(),values=new Map(),props={modelValue:true}
+ const viewport={height:780,offsetTop:0,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{assert.equal(listeners.get(name),fn);listeners.delete(name)}}
+ let change,cleanup
+ const {el}=instantiate(await src('shared/ui/UiDialog.vue'),{ref,watch:(_,fn)=>change=fn,nextTick:async()=>{},onBeforeUnmount:()=>{},useId:()=>1,defineProps:()=>props,defineEmits:()=>()=>{},window:{visualViewport:viewport},document:{activeElement:null}},'{el}')
+ el.value={style:{setProperty:(key,value)=>values.set(key,value)},showModal(){this.open=true},close(){this.open=false},querySelector:()=>null}
+ await change(true,false,fn=>cleanup=fn)
+ assert.equal(values.get('--dialog-height'),'780px')
+ viewport.height=320;listeners.get('resize')()
+ viewport.offsetTop=90;listeners.get('scroll')()
+ assert.equal(values.get('--dialog-height'),'320px')
+ assert.equal(values.get('--dialog-top'),'90px')
+ props.modelValue=false;cleanup();await change(false,true)
+ assert.equal(listeners.size,0);assert.equal(el.value.open,false)
+})
+
 

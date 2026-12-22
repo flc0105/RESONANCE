@@ -30,7 +30,7 @@ onMounted(preview)
 onBeforeUnmount(()=>{serial++;controller?.abort()})
 </script>
 <template>
-  <UiDialog :model-value="true" title="移除失效" dialog-class="bounded-confirm-dialog" :busy="busy" @update:model-value="emit('close')">
+  <UiDialog :model-value="true" title="移除失效" :busy="busy" @update:model-value="emit('close')">
     <div class="track-remove-content">
       <p v-if="loading" class="muted small" role="status">正在检查失效曲目…</p>
       <template v-if="plan">

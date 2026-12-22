@@ -187,14 +187,12 @@ onBeforeUnmount(()=>{serial++;controller?.abort()})
 </template>
 <style scoped>
 /* Dialog sizing remains specific to the maintenance and merge workflows. */
-:global(.ui-dialog.track-merge-dialog){width:min(1080px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:hidden}
+:global(.ui-dialog.track-merge-dialog){width:min(1080px,calc(100vw - 32px))}
 :global(.ui-dialog.merge-cache-dialog){width:min(720px,calc(100vw - 32px))}
 :global(.ui-dialog.merge-album-dialog){width:min(900px,calc(100vw - 32px))}
 :global(.ui-dialog.merge-index-dialog){height:min(880px,calc(100dvh - 48px))}
-:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-inner){display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-height:0;gap:14px}
-:global(.ui-dialog.merge-index-dialog .ui-dialog-inner){height:100%;max-height:100%}
-:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-head),:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-footer){flex:none}
-:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-content){display:flex;flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+:global(.ui-dialog.track-merge-dialog:not(.ui-reconciliation-dialog) .ui-dialog-inner){gap:14px}
+:global(.ui-dialog.track-merge-dialog .ui-dialog-content){display:flex}
 .merge-body{min-height:0}
 .merge-body .merge-search{display:flex;gap:8px;align-items:center;flex:none}
 .merge-search .field{flex:1;min-width:0}

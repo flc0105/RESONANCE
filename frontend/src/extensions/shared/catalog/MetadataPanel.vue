@@ -64,7 +64,7 @@ async function showNotice(message,isError=false,retry=null){
   if(retryNotice.value&&!retry)return
   dismissNotice();const version=noticeVersion;noticeError.value=isError;notice.value=message;retryNotice.value=retry
   await nextTick();if(version!==noticeVersion||!valid())return
-  if(!retry){top.value?.closest(associationMode&&props.footerActions?'.ui-dialog-content':'dialog')?.scrollTo({top:0});noticeTimer=setTimeout(()=>{if(version===noticeVersion)dismissNotice()},3000)}
+  if(!retry){top.value?.closest('.ui-dialog-content')?.scrollTo({top:0});noticeTimer=setTimeout(()=>{if(version===noticeVersion)dismissNotice()},3000)}
 }
 // Each platform owns its request and draft. Only the visible tab updates the visible refs.
 function patchTab(p,patch){
@@ -360,7 +360,6 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <Teleport v-if="associationMode&&headerActions" :to="headerActions"><button type="button" class="icon-btn" title="一键搜索" aria-label="一键搜索" :disabled="anyBusy||!local?.providers?.length||!keyword.trim()" @click="searchAll"><Search class="ic" aria-hidden="true"/></button></Teleport>
     <div v-if="local" class="org-status"><strong>{{local.artist}} — {{local.album}}</strong><small v-if="providers.length===1" class="muted">{{providerLabels[provider]||provider}}</small></div>
     <div v-if="providers.length>1||(!provider&&providers.length)" class="org-inline org-provider-tabs"><button v-for="p in providers" :key="p" type="button" class="btn" :class="{primary:provider===p}" :aria-pressed="provider===p" :disabled="globalBusy" @click="switchProvider(p)">{{providerLabels[p]||p}}<small v-if="submittingProviders.includes(p)" class="muted"> · 保存中…</small><small v-else-if="Object.hasOwn(pending,p)" class="muted"> · 获取中…</small><small v-else-if="associationMode&&Object.hasOwn(associationChanges,p)" class="muted"> · 待保存</small><small v-else-if="associationMode&&(local?.links?.[p]||local?.identifiers?.[p])" class="muted"> · 已关联</small></button></div>
-    <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
     <div v-if="storedOnly" class="org-card">
       <strong v-if="storedDetails.title||storedDetails.artist">{{[storedDetails.artist,storedDetails.title].filter(Boolean).join(' — ')}}</strong>
       <strong v-else>{{providerName}}<small class="muted"> · 商品资料不可用</small></strong>
@@ -419,13 +418,20 @@ onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNot
     <label v-if="!storedOnly&&!descriptor.localSource">{{descriptor.inputLabel||'专辑链接或 ID'}}<div class="org-search"><input v-model="url" class="field" :disabled="busy" :placeholder="descriptor.placeholder||''"/><button class="btn" :disabled="busy||!local||!provider||!url.trim()" @click="fetchMetadata(url)">获取</button></div></label>
     <p v-if="busy" class="muted" role="status">{{globalBusy&&local?'正在提交关联…':'正在查询…'}}</p><p v-if="error" class="error-text" role="alert">{{error}} <button v-if="retryCurrent" type="button" class="btn" :disabled="busy" @click="retryCurrent()">重试</button></p>
     <div v-for="c in candidates" :key="c.url" class="org-card"><ProductFacts :item="c" :descriptor="descriptor"/><div class="org-inline"><button class="btn" :disabled="busy" @click="fetchMetadata(c.url)">查看元数据</button><a v-if="/^https?:\/\//i.test(c.url)" :href="c.url" target="_blank" rel="noopener noreferrer">商品页</a></div></div>
-    <Teleport :to="footerActions||'body'" :disabled="!footerActions"><div class="org-actions" :class="{'org-actions-in-footer':footerActions}"><small v-if="actionStatus" class="org-action-status" :class="error&&!anyBusy?'error-text':'muted'" role="status">{{actionStatus}}</small><button v-if="associationMode&&savedLink(provider)" type="button" class="btn" :disabled="!canUnlink" @click="unlink">解除关联</button><button type="button" class="btn" :disabled="committing" @click="emit('close')">{{associationMode&&!candidateField?'关闭':selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" type="button" class="btn primary" :disabled="!canAccept" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="!canAccept" @click="acceptField">{{associationMode?(committing?'保存中…':'保存关联'):'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div></Teleport>
+    <Teleport v-if="footerActions" :to="footerActions">
+      <div v-if="notice" class="org-toast"><UiToast :message="notice" :error="noticeError" :retry="!!retryNotice" @retry="retryNotice?.()" @dismiss="dismissNotice"/></div>
+      <div class="org-actions-in-footer"><small v-if="actionStatus" class="org-action-status" :class="error&&!anyBusy?'error-text':'muted'" role="status">{{actionStatus}}</small><button v-if="associationMode&&savedLink(provider)" type="button" class="btn" :disabled="!canUnlink" @click="unlink">解除关联</button><button type="button" class="btn" :disabled="committing" @click="emit('close')">{{associationMode&&!candidateField?'关闭':selectYear||fieldMode?'取消':'关闭'}}</button><button v-if="selectYear" type="button" class="btn primary" :disabled="!canAccept" @click="acceptYear">使用 {{candidateYear||'年份'}}</button><button v-if="fieldMode" type="button" class="btn primary" :disabled="!canAccept" @click="acceptField">{{associationMode?(committing?'保存中…':'保存关联'):'使用'+(field==='release_date'?'发行日期':fieldLabels[field])}}</button></div>
+    </Teleport>
     <IsrcConfirmDialog :conflicts="isrcConflicts" @decision="finishIsrcConfirmation"/>
   </div>
 </template>
 <style scoped src="./organizer.css"></style>
 <style scoped>
-.org-action-status{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;line-height:1.4}
+:global(.organizer-dialog .ui-dialog-footer){position:relative}
+.org-toast{position:absolute;bottom:calc(100% + 4px);right:0;max-width:100%;z-index:1}
+.org-toast :deep(.ui-toast){position:static;min-width:0;max-width:min(420px,100%)}
+.org-toast :deep(.toast-copy strong){max-height:calc(var(--dialog-height) * .2);overflow:auto}
+.org-action-status{flex:1 1 100%;min-width:0;max-height:min(4.2em,var(--dialog-height) * .15);overflow:auto;overflow-wrap:anywhere;line-height:1.4}
 .org-actions-in-footer{display:contents}.org-actions-in-footer>.btn{height:38px;min-height:38px;max-width:100%;white-space:nowrap}
 .org-raw-section{position:relative;min-width:0}.org-raw-section summary{padding-right:78px}.org-raw-copy{position:absolute;top:0;right:0;padding:0 2px;border:0;background:transparent;color:var(--muted);font-size:11px;line-height:1.5;cursor:pointer}.org-raw-copy:hover,.org-raw-copy:focus-visible{color:var(--accent);text-decoration:underline}
 .org-provider-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.org-provider-tabs .btn{flex:none;white-space:nowrap}

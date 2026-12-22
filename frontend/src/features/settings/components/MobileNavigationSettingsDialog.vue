@@ -19,7 +19,7 @@ function close(){emit('update:modelValue',false)}
 function save(){if(navigation.save(draft.value))close();else error.value='无法保存导航偏好，请检查浏览器存储设置。'}
 </script>
 <template>
-  <UiDialog :model-value="modelValue" title="手机底部导航" description="选择两个常用入口，音乐库和更多固定。" dialog-class="bounded-confirm-dialog mobile-navigation-settings-dialog" @update:model-value="close">
+  <UiDialog :model-value="modelValue" title="手机底部导航" description="选择两个常用入口，音乐库和更多固定。" dialog-class="mobile-navigation-settings-dialog" @update:model-value="close">
     <div class="mobile-tab-settings">
       <div v-for="(item,i) in preview" :key="i" class="mobile-tab-row">
         <span class="mobile-tab-position">第 {{i+1}} 项</span>

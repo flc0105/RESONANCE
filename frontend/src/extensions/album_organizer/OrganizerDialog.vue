@@ -10,7 +10,7 @@ import MetadataPanel from '../shared/catalog/MetadataPanel.vue'
 import MusicLibraryPicker from '../../features/settings/components/MusicLibraryPicker.vue'
 import {dispatch} from '../dispatch.js'
 const metadataFooter=ref(null)
-const props=defineProps({context:{type:Object,required:true}})
+const props=defineProps({context:{type:Object,required:true},footerActions:Object})
 const emit=defineEmits(['close'])
 const scan=ref(null),destination=ref(null),edits=ref({}),plan=ref(null),job=ref(null),busy=ref(false),error=ref('')
 const metadataGroup=ref(null),metadataBusy=ref(false)
@@ -43,7 +43,7 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
       <UiProgress :value="job.completed" :max="job.total||1"/>
       <p v-if="job.current" class="muted small">{{job.current}}</p><p v-if="job.error" class="error-text" role="alert">{{job.error}}</p>
       <div v-for="result in job.results" :key="result.folder" class="org-card"><strong>{{result.folder}}</strong><span class="muted small">移动 {{result.tracks}} 首 · {{result.moved}} 个文件 · 复制 {{result.copied}} 个封面</span></div>
-      <div class="org-actions"><button class="btn" v-if="!running" :disabled="busy" @click="load">重新扫描</button><button class="btn" @click="emit('close')">关闭</button></div>
+      <Teleport v-if="footerActions" :to="footerActions"><button class="btn" v-if="!running" :disabled="busy" @click="load">重新扫描</button><button class="btn" @click="emit('close')">关闭</button></Teleport>
     </template>
     <template v-else>
       <div class="org-status"><span class="muted small">{{context.name||context.path||'音乐库'}}</span></div>
@@ -62,11 +62,11 @@ onMounted(initial);onBeforeUnmount(()=>{clearTimeout(timer);controller.abort()})
         <div v-if="plan" class="org-destination muted small">{{plan.sourcePath}} → {{plan.targetPath}}</div>
       </template>
       <p v-if="busy" class="muted" role="status">正在处理…</p>
-      <div class="org-actions"><button class="btn" :disabled="busy" @click="emit('close')">取消</button><button v-if="scan" class="btn" :disabled="busy||!scan.groups.length" @click="preview">预览整理结果</button><button v-if="scan" class="btn primary" :disabled="busy||!plan?.ready" @click="execute">确认整理</button><button v-else class="btn" :disabled="busy" @click="load">重新扫描</button></div>
+      <Teleport v-if="footerActions" :to="footerActions"><button class="btn" :disabled="busy" @click="emit('close')">取消</button><button v-if="scan" class="btn" :disabled="busy||!scan.groups.length" @click="preview">预览整理结果</button><button v-if="scan" class="btn primary" :disabled="busy||!plan?.ready" @click="execute">确认整理</button><button v-else class="btn" :disabled="busy" @click="load">重新扫描</button></Teleport>
     </template>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
   </div>
-  <UiDialog :model-value="!!metadataGroup" :busy="metadataBusy" title="获取在线元数据" dialog-class="organizer-dialog bounded-confirm-dialog" @update:model-value="closeMetadata">
+  <UiDialog :model-value="!!metadataGroup" :busy="metadataBusy" title="获取在线元数据" dialog-class="organizer-dialog" @update:model-value="closeMetadata">
     <MetadataPanel :request="call" v-if="metadataGroup" :key="metadataGroup.id" :context="{scanId:scan.id,groupId:metadataGroup.id,source:edits[metadataGroup.id].source}" select-year :footer-actions="metadataFooter" @busy="metadataBusy=$event" @year="acceptYear" @close="closeMetadata"/>
     <template #footer><div ref="metadataFooter" style="display:contents"/></template>
   </UiDialog>
