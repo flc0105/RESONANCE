@@ -25,13 +25,27 @@ test('missing detailed Composer uses projected original tag composer; no data pr
  assert.deepEqual(trackCreditRows({track_meta:{meta:{credits:{Vocals:['鎖那']}}}}),[['Vocals',['鎖那']]])
 })
 
-test('only the projected label links to a matching browse dimension when available',()=>{
- const targets={'album.saved.record_label':'record_label','album.effective.record_label':'album_effective_record_label'}
+test('projected labels use the matching album dimension independently of saved roles',()=>{
+ const stats={browseTargets:{'album.saved.record_label':'record_label','album.effective.record_label':'album_effective_record_label'},creditBrowse:{prefix:'credits:',roles:{}}}
  const d={...detail({'Record Label':['Other']}),record_label_origin:'album.saved.record_label'}
- assert.deepEqual(trackCreditRows(d,targets).slice(-3,-1),[['Record Label',['Other']],['Record Label',['sanapri'],'record_label']])
+ assert.deepEqual(trackCreditRows(d,stats).slice(-3,-1),[['Record Label',['Other'],'credits:Record Label'],['Record Label',['sanapri'],'record_label']])
  d.record_label_origin='album.tracks.label'
- assert.deepEqual(trackCreditRows(d,targets).at(-2),['Record Label',['sanapri'],'album_effective_record_label'])
+ assert.deepEqual(trackCreditRows(d,stats).at(-2),['Record Label',['sanapri'],'album_effective_record_label'])
  for(const unavailable of [null,{}])assert.deepEqual(trackCreditRows(d,unavailable).at(-2),['Record Label',['sanapri']])
+})
+
+test('credit links follow configured roles and preserve exact dynamic roles and artist identities',()=>{
+ const stats={browseTargets:{'track.effective.primary_artist':'primary','track.effective.composer':'composer','track.effective.copyright':'rights'},
+  creditBrowse:{prefix:'credits:',roles:{Lyrics:'writers',Lyricist:'writers','Lead Vocals':'vocals'}}}
+ const d={...detail({Lyrics:['A / B'],Lyricist:['A'], 'Lead Vocals':['B'],'Mix & Master':['C','D'],constructor:['E'],'Primary Artist':['鎖那']}),albumartist:'鎖那'}
+ const rows=trackCreditRows(d,stats)
+ assert.deepEqual(rows.map(row=>row[2]),['primary','composer','writers','writers','vocals','credits:Mix & Master','credits:constructor','credits:Primary Artist',undefined,'rights'])
+ assert.deepEqual(rows[2][1],['A / B'])
+ assert.deepEqual(rows[5][1],['C','D'])
+ d.albumartist_links=[{text:'鎖那',id:4}]
+ assert.deepEqual(trackCreditRows(d,stats)[0],['Primary Artist',['鎖那']])
+ assert.ok(trackCreditRows(d,null).every(row=>row.length===2))
+ assert.equal(trackCreditRows(d,{creditBrowse:null})[2][2],undefined)
 })
 
 test('long credits scroll independently of the full panel backdrop',()=>{
@@ -48,7 +62,7 @@ test('long credits scroll independently of the full panel backdrop',()=>{
  assert.match(panel,/<PlaybackBackdrop[^>]*\/>\s*<div :key="t.id" class="credits-scroll" data-more-scroll>/)
  assert.match(panel,/\.credits-scroll\{[^}]*height:100%;overflow:auto;/)
  assert.match(panel,/\.credits-content\{[^}]*flex:none;margin-block:auto/)
- assert.match(view,/trackCreditRows\(details.value\?\.id===target.value\?details.value:null,offline\?null:l.stats.browseTargets\)/)
+ assert.match(view,/trackCreditRows\(details.value\?\.id===target.value\?details.value:null,offline\?null:l.stats\)/)
  assert.match(panel,/:to="browseLocation\(browseField,value\)"/)
  assert.match(css,/\.credits-scroll\{scrollbar-gutter:stable both-edges;/)
  assert.doesNotMatch(css,/\.playback-panel\.is-credits\.has-track\{scrollbar-gutter:stable/)

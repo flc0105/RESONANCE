@@ -94,6 +94,20 @@ def navigation_targets():
     return targets
 
 
+def credit_navigation():
+    """Use the first configured dimension for each role, then its own catalog entry."""
+    if 'track.saved.credits' not in SAVED:
+        return None
+    roles = {}
+    for field in _FIELDS.values():
+        if not available(field):
+            continue
+        single = credit_role(field.path)
+        for role in (single,) if single else field.roles:
+            roles.setdefault(role, field.id)
+    return dict(prefix=_ROLE_PREFIX, roles=roles)
+
+
 def catalog(roles):
     fields = [*(_FIELDS.values()), *(role_dimension(role) for role in roles if valid_text(role, 256))]
     fields = [f for f in fields if available(f)]

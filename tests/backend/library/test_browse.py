@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from backend.library.discovery import browse, browse_repository
 from backend.library.service import Library
@@ -42,6 +43,27 @@ class BrowseTests(unittest.TestCase):
         self.assertEqual(self.d.browse_values('release_type'),[{'value':'Album','tracks':2,'albums':1},{'value':'Single','tracks':1,'albums':1}])
         self.assertEqual(self.d.browse_values('credits:Guitar "special"'),[{'value':'P','tracks':1,'albums':1}])
         self.assertEqual(self.d.browse_values('credits:Background Vocals'),[{'value':'B','tracks':1,'albums':1},{'value':'V','tracks':1,'albums':1}])
+
+    def test_credit_navigation_matches_catalog_and_result_membership(self):
+        navigation = self.d.stats()['creditBrowse']
+        ids = {field['id'] for field in self.d.browse_fields()['fields']}
+        for role, name, expected in [
+                ('Lyrics', 'Alice', {'a1', 'b1'}), ('Lyricist', 'Alice', {'a1', 'b1'}),
+                ('Lead Vocals', 'V', {'a1', 'b1'}), ('Background Vocals', 'B', {'a1'}),
+                ('Guitar "special"', 'P', {'a1'})]:
+            field = navigation['roles'].get(role, navigation['prefix'] + role)
+            self.assertIn(field, ids)
+            results = self.d.browse_results(field, name, 'tracks')
+            self.assertEqual({t['id'] for t in results['items']}, expected)
+
+        fields, _, _ = browse.read_contract({
+            'fields': [dict(id='mix', label='Mix', icon='Tag', path='track.saved.credits["Mixing Engineer"]'),
+                       dict(id='music', label='Music', icon='Tag', path='track.saved.credits', roles=['Mixing Engineer', 'Producer'])],
+            'defaultFields': ['mix'], 'creditRoleIcon': 'UserRound'})
+        with patch.object(browse, '_FIELDS', fields):
+            self.assertEqual(browse.credit_navigation()['roles'], {'Mixing Engineer': 'mix', 'Producer': 'music'})
+        with patch.object(browse, 'SAVED', {}):
+            self.assertIsNone(browse.credit_navigation())
 
     def test_results_and_random_use_same_membership(self):
         for field,value,expected in [('lyrics','Alice',{'a1','b1'}),('vocals','V',{'a1','b1'}),('record_label','Label & Co.',{'a1','a2','b1'}),('release_type','Album',{'a1','a2'}),('credits:Guitar "special"','P',{'a1'})]:

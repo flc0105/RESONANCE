@@ -13,4 +13,8 @@ export function browseValues(rows,search,sort,scope){
  return rows.filter(row=>row.value.normalize('NFC').toLocaleLowerCase().includes(q)).sort((a,b)=>sort==='count'?b[scope]-a[scope]||compare(a,b):compare(a,b))
 }
 export function browseLocation(field,value=null,scope=null){return {path:'/browse',query:{field,...(value===null?{}:{value}),...(scope?{scope}:{})}}}
+export function creditBrowseField(navigation,role){
+ if(!navigation)return null
+ return Object.hasOwn(navigation.roles,role)?navigation.roles[role]:navigation.prefix+role
+}
 export function browseScope(field){return field?.unit}

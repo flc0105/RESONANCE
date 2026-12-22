@@ -15,7 +15,7 @@ defineProps({t:{type:Object,required:true},creditRows:{type:Array,required:true}
           <template v-for="([role,values,browseField],index) in creditRows" :key="index">
             <dt>{{role}}</dt>
             <dd>
-              <ArtistCredit v-if="role==='Primary Artist'&&values.join(' / ')===t.albumartist" :track="t" primary/>
+              <ArtistCredit v-if="role==='Primary Artist'&&!browseField&&values.join(' / ')===t.albumartist" :track="t" primary/>
               <template v-else>
                 <div v-for="(value,i) in values" :key="i">
                   <RouterLink v-if="role==='Composer'&&composerLink(value)" class="artist-credit-link" :to="'/composers/'+composerLink(value)" @click.stop>{{value}}</RouterLink>
