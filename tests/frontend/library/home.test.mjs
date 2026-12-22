@@ -139,12 +139,15 @@ test('Home keeps its own Now Playing toggle while extensions share the library p
  const {readPanel,savePanel,readHomePanel,saveHomePanel}=await import('../../../frontend/src/app/session/session-state.js')
  const app=await readFile(new URL('../../../frontend/src/app/App.vue',import.meta.url),'utf8'),css=await readFile(new URL('../../../frontend/src/shared/styles/runtime.css',import.meta.url),'utf8')
  const header=await readFile(new URL('../../../frontend/src/app/shell/ShellHeader.vue',import.meta.url),'utf8')
- const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const pane=useSidebarPane()')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf('const searchControls=useShellSearch'))
+ const prefs=app.slice(app.indexOf('const storage=browserStorage()'),app.indexOf('const pane=useSidebarPane(')),wide=app.slice(app.indexOf('const playbackView=computed'),app.indexOf('const searchControls=useShellSearch'))
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)},r={path:'/home',query:{}},ref=value=>({value}),computed=fn=>({get value(){return fn()}})
  const init=()=>new Function('browserStorage','readPanel','savePanel','readHomePanel','saveHomePanel','ref','computed','r','extensions',prefs+wide+'\nreturn {wide,rightVisible,toggleRight,isHome,canToggleRight}')(()=>storage,readPanel,savePanel,readHomePanel,saveHomePanel,ref,computed,r,{pages:()=>[]})
  const view=init();assert.equal(view.wide.value,true);assert.equal(view.rightVisible.value,false);view.toggleRight();assert.equal(view.wide.value,false);assert.equal(view.rightVisible.value,true)
  r.path='/tracks';view.toggleRight();assert.equal(view.rightVisible.value,false);r.path='/home';assert.equal(init().rightVisible.value,true);assert.equal(view.wide.value,false)
  r.query.section='artists';assert.equal(view.wide.value,true);assert.equal(view.canToggleRight.value,false);r.query={};r.path='/lyrics';assert.equal(view.wide.value,true);assert.equal(view.canToggleRight.value,false);r.path='/home';view.toggleRight();assert.equal(init().rightVisible.value,false)
+ r.path='/browse';assert.equal(view.wide.value,false);assert.equal(view.canToggleRight.value,true);assert.equal(view.rightVisible.value,false)
+ view.toggleRight();r.query={field:'genre',value:'Rock'};assert.equal(init().rightVisible.value,true);assert.equal(view.wide.value,false)
+ r.path='/tracks';r.query={};assert.equal(view.rightVisible.value,true);view.toggleRight()
  // Both generic and explicitly registered extension routes share the library preference.
  for(const route of [{path:'/extensions/audio_visualizer/spectrum',name:'extension-page',meta:{}},{path:'/flac-manager',name:'extension-page:flac_manager:manager',meta:{extensionPage:true}},{path:'/extensions/qobuz_downloader/download',name:'extension-page',meta:{}}]){
   Object.assign(r,route);assert.equal(view.rightVisible.value,false);assert.equal(view.wide.value,true);assert.equal(view.canToggleRight.value,true)

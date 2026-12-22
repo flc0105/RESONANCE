@@ -3,22 +3,26 @@ import {useRoute} from 'vue-router'
 import {AudioLines,ArrowUpRight,ChevronRight,MicVocal,ListMusic,LocateFixed} from 'lucide-vue-next'
 import {replacePlaybackLink} from '../../features/playback/playback-context'
 import ArtistCredit from '../../features/library/components/ArtistCredit.vue'
+import TrackCollectionActions from '../../features/collections/components/TrackCollectionActions.vue'
 import Cover from '../../features/library/components/Cover.vue'
 import IconButton from '../../shared/ui/IconButton.vue'
 import SidebarLyrics from '../../features/playback/components/SidebarLyrics.vue'
 import QueueSummary from '../../features/playback/components/QueueSummary.vue'
 const props=defineProps({p:{type:Object,required:true},pane:{type:Object,required:true},lyrics:{type:Object,required:true}})
 const r=useRoute()
-const {rightPane,paneHeight,compactAt,startPaneResize,movePaneResize,stopPaneResize,keyPaneResize,sidebarView}=props.pane
+const {rightPane,paneHeight,compactAt,startPaneResize,movePaneResize,stopPaneResize,keyPaneResize,resetPaneHeight,sidebarView}=props.pane
 const {sidebarTarget,sidebarLyricData,sidebarFollow,sidebarActive,sidebarSeekLine,sidebarHasLines,sidebarBothEmpty}=props.lyrics
 </script>
 <template><aside class="rightbar" ref="rightPane" :class="{'both-empty':sidebarBothEmpty,'resized-identity':paneHeight!==null,'compact-identity':paneHeight!==null&&paneHeight<=compactAt}" :style="{'--right-identity-height':paneHeight===null?null:paneHeight+'px','--right-identity-overhead':(compactAt-70)+'px'}">
   <div class="right-title"><span>NOW PLAYING</span><RouterLink aria-label="展开" to="/now-playing" :replace="replacePlaybackLink(r,'/now-playing')"><ArrowUpRight class="ic"/></RouterLink></div>
   <div class="right-identity">
     <RouterLink class="right-cover" to="/now-playing" :replace="replacePlaybackLink(r,'/now-playing')"><Cover :cover="p.current?.cover"/></RouterLink>
-    <div class="right-song"><div><h2 :title="p.current?.title">{{p.current?.title||'未选择曲目'}}</h2><p :title="p.current?.artist"><ArtistCredit v-if="p.current?.artist" :track="p.current" live/><template v-else>选择音乐开始播放</template></p></div></div>
+    <div class="right-song">
+      <div class="right-song-copy"><h2 :title="p.current?.title">{{p.current?.title||'未选择曲目'}}</h2><p :title="p.current?.artist"><ArtistCredit v-if="p.current?.artist" :track="p.current" live/><template v-else>选择音乐开始播放</template></p></div>
+      <TrackCollectionActions v-if="p.current?.id" :track="p.current" compact only="favorite"/>
+    </div>
   </div>
-  <div class="right-pane-splitter" role="separator" tabindex="0" aria-label="调整播放侧栏上下空间" aria-orientation="horizontal" @pointerdown="startPaneResize" @pointermove="movePaneResize" @pointerup="stopPaneResize" @pointercancel="stopPaneResize" @lostpointercapture="stopPaneResize" @keydown="keyPaneResize" @dblclick="paneHeight=null"></div>
+  <div class="right-pane-splitter" role="separator" tabindex="0" aria-label="调整播放侧栏上下空间" aria-orientation="horizontal" @pointerdown="startPaneResize" @pointermove="movePaneResize" @pointerup="stopPaneResize" @pointercancel="stopPaneResize" @lostpointercapture="stopPaneResize" @keydown="keyPaneResize" @dblclick="resetPaneHeight"></div>
   <div class="right-lower">
     <RouterLink v-if="sidebarBothEmpty" class="right-quality" to="/signal" :replace="replacePlaybackLink(r,'/signal')"><span class="quality-icon"><AudioLines class="ic"/></span><div><strong>{{p.output.sidebarTitle}}</strong><small>{{p.output.sidebarDetail}}</small></div><ChevronRight class="ic"/></RouterLink>
     <div class="right-title queue-head right-view-head">

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
+import {MIN_PANEL_HEIGHT,readPanelSize,savePanelSize} from '../../../frontend/src/app/session/session-state.js'
 const source=readFileSync(new URL('../../../frontend/src/features/playback/PlaybackView.vue',import.meta.url),'utf8')
 const css=readFileSync(new URL('../../../frontend/src/shared/styles/runtime.css',import.meta.url),'utf8')
 const shared=readFileSync(new URL('../../../frontend/src/features/playback/synced-lyrics.js',import.meta.url),'utf8')
@@ -179,20 +180,29 @@ test('double-empty signal card is the first lower-pane child and never changes c
 })
 
 test('right pane drag preserves divider height across compact layout and reverses continuously',()=>{
- const ref=value=>({value}),code=sidebarState.slice(sidebarState.indexOf('const rightPane=ref(null)'),sidebarState.indexOf("const sidebarView=ref('queue')"))
- const s=new Function('ref','getComputedStyle',code+'\nreturn {rightPane,paneHeight,compactAt,startPaneResize,movePaneResize,stopPaneResize,keyPaneResize}')(ref,()=>({paddingTop:'20px',paddingBottom:'0px'}))
+ const ref=value=>({value}),code=sidebarState.replace(/^import .*\n/gm,'').replace(/^export /gm,'')
+ const values=new Map(),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}
+ const deps={ref,MIN_PANEL_HEIGHT,readPanelSize,savePanelSize,matchMedia:()=>({matches:true}),onMounted:()=>{},onUnmounted:()=>{},getComputedStyle:()=>({paddingTop:'20px',paddingBottom:'0px'})}
+ const make=new Function(...Object.keys(deps),code+'\nreturn useSidebarPane')(...Object.values(deps))
+ const s=make(storage)
  const height=()=>s.paneHeight.value??350,cover={getBoundingClientRect:()=>({height:s.paneHeight.value!==null&&height()<=s.compactAt.value?64:height()-60})}
  const identity={clientWidth:290,getBoundingClientRect:()=>({height:height()}),querySelector:()=>cover}
  s.rightPane.value={clientHeight:800,querySelector:()=>identity}
  let capture;const e={button:0,pointerId:1,clientY:400,currentTarget:{setPointerCapture:id=>capture=id}}
  s.startPaneResize(e);assert.equal(capture,1);assert.equal(s.compactAt.value,130);s.movePaneResize({...e,pointerId:2,clientY:250});assert.equal(s.paneHeight.value,null)
  for(let d=1;d<=286;d++){s.movePaneResize({...e,clientY:400-d});assert.equal(s.paneHeight.value,350-d)}
- s.movePaneResize({...e,clientY:0});assert.equal(s.paneHeight.value,64)
+ s.movePaneResize({...e,clientY:0});assert.equal(s.paneHeight.value,64);assert.equal(values.size,0)
  s.stopPaneResize(e);s.startPaneResize({...e,clientY:114});s.movePaneResize({...e,clientY:115});assert.equal(s.paneHeight.value,65);assert.equal(s.compactAt.value,130)
+ assert.equal(make(storage).paneHeight.value,64)
  for(let d=285;d>0;d--){s.movePaneResize({...e,clientY:400-d});assert.equal(s.paneHeight.value,350-d)}
  s.movePaneResize(e);assert.equal(s.paneHeight.value,null);s.stopPaneResize(e);s.movePaneResize({...e,clientY:0});assert.equal(s.paneHeight.value,null)
+ assert.equal(values.size,0)
+ cover.getBoundingClientRect=()=>({height:height()-88})
+ s.startPaneResize(e);s.movePaneResize({...e,clientY:190});s.stopPaneResize(e)
+ const restored=make(storage);assert.equal(restored.paneHeight.value,140);assert.equal(restored.compactAt.value,158)
+ restored.resetPaneHeight();assert.equal(make(storage).paneHeight.value,null)
  s.keyPaneResize({key:'Home',preventDefault(){}});assert.equal(s.paneHeight.value,64);s.keyPaneResize({key:'ArrowDown',preventDefault(){}});assert.equal(s.paneHeight.value,80);s.keyPaneResize({key:'End',preventDefault(){}});assert.equal(s.paneHeight.value,null)
- assert.doesNotMatch(code,/localStorage|sessionStorage|browserStorage/);assert.match(app,/class="right-pane-splitter"[^>]*@lostpointercapture="stopPaneResize"/);assert.match(css,/var\(--right-identity-height\)/);assert.doesNotMatch(css,/right-pane-splitter::after/)
+ assert.equal(values.size,0);assert.doesNotMatch(code,/localStorage|sessionStorage|browserStorage/);assert.match(app,/class="right-pane-splitter"[^>]*@lostpointercapture="stopPaneResize"/);assert.match(css,/var\(--right-identity-height\)/);assert.doesNotMatch(css,/right-pane-splitter::after/)
  assert.match(css,/\.rightbar\.compact-identity \.right-identity\{flex-direction:row;align-items:center;gap:10px\}/);assert.match(css,/@container \(max-height:440px\)\{[\s\S]*?flex-direction:row/);assert.match(css,/@container \(max-height:230px\)/)
  assert.match(app,/<QueueSummary :remaining=/);assert.match(source,/<PlaybackQueuePanel /);assert.match(readFileSync(new URL('../../../frontend/src/features/playback/components/PlaybackQueuePanel.vue',import.meta.url),'utf8'),/<QueueSummary :remaining=/)
 })

@@ -49,6 +49,16 @@ export function folderRedirect(storage,route){if(route.path!=='/folders'||Object
 export function clearFolder(storage){remove(storage,FOLDER)}
 export function readPanel(storage){return read(storage,PANEL)!==false}
 export function savePanel(storage,visible){write(storage,PANEL,!!visible)}
+const PANEL_SIZE='resonance.nowPlayingPaneSize'
+export const MIN_PANEL_HEIGHT=64
+export function readPanelSize(storage){
+ const size=read(storage,PANEL_SIZE)
+ return Number.isFinite(size?.height)&&size.height>=MIN_PANEL_HEIGHT&&Number.isFinite(size.compactAt)&&size.compactAt>=70?size:null
+}
+export function savePanelSize(storage,height,compactAt){
+ if(height===null)remove(storage,PANEL_SIZE)
+ else write(storage,PANEL_SIZE,{height,compactAt})
+}
 
 const HOME_PANEL='resonance.homeNowPlayingVisible', LIST_FILTERS='resonance.listFilters'
 export function readHomePanel(storage){return read(storage,HOME_PANEL)===true}

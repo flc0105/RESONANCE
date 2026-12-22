@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createSearchCache,searchCacheKey,searchKeyword} from '../../../frontend/src/features/search/global-search.js'
+import {MIN_PANEL_HEIGHT,readPanelSize,savePanelSize} from '../../../frontend/src/app/session/session-state.js'
 
 const source=path=>readFileSync(new URL('../../../frontend/src/app/'+path,import.meta.url),'utf8')
 const moduleCode=path=>source(path).replace(/^import .*\n/gm,'').replace(/^export /gm,'')
@@ -47,7 +48,7 @@ test('offline shell blocks global search without creating any navigation',()=>{
 test('sidebar geometry and selected mode belong to one App lifecycle, not a conditional DOM node',()=>{
  const mount=[],unmount=[],listeners=new Map()
  const media={matches:true,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{assert.equal(listeners.get(name),fn);listeners.delete(name)}}
- const deps={ref,computed,matchMedia:q=>{assert.equal(q,'(min-width:981px)');return media},onMounted:fn=>mount.push(fn),onUnmounted:fn=>unmount.push(fn)}
+ const deps={ref,computed,MIN_PANEL_HEIGHT,readPanelSize,savePanelSize,matchMedia:q=>{assert.equal(q,'(min-width:981px)');return media},onMounted:fn=>mount.push(fn),onUnmounted:fn=>unmount.push(fn)}
  const make=new Function(...Object.keys(deps),moduleCode('shell/sidebar-state.js')+'\nreturn useSidebarPane')(...Object.values(deps))
  const pane=make();mount.forEach(fn=>fn());assert.equal(pane.rightbarDesktop.value,true);assert.equal(pane.sidebarView.value,'queue')
  pane.paneHeight.value=96;pane.sidebarView.value='lyrics';pane.rightPane.value={};listeners.get('change')({matches:false});pane.rightPane.value=null
@@ -65,5 +66,7 @@ test('App alone initializes session and shared providers; shell components bind 
  assert.match(login,/\}=props.session/);assert.match(login,/v-model="username"/);assert.match(login,/v-model="newPassword"/)
  assert.match(header,/\}=props.searchControls/);assert.match(header,/<UiSearchField v-if="searchOpen" ref="searchInput" v-model="search"/)
  assert.match(sidebar,/\}=props.pane/);assert.match(sidebar,/\}=props.lyrics/);assert.match(sidebar,/ref="rightPane"/)
+ assert.match(sidebar,/<TrackCollectionActions v-if="p.current\?\.id" :track="p.current" compact only="favorite"/)
+ assert.match(sidebar,/@dblclick="resetPaneHeight"/)
  for(const view of [header,login,sidebar])assert.doesNotMatch(view,/useAppSession\(|createLyricSession\(|useShellSearch\(|useSidebarPane\(|useSidebarLyrics\(|p\.init\(/)
 })

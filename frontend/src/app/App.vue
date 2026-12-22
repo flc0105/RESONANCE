@@ -43,11 +43,11 @@ const storage=browserStorage(),libraryPanel=ref(readPanel(storage)),homePanel=re
 const isHome=computed(()=>r.path==='/home'&&!r.query.section)
 const rightVisible=computed(()=>isHome.value?homePanel.value:libraryPanel.value)
 function toggleRight(){if(isHome.value){homePanel.value=!homePanel.value;saveHomePanel(storage,homePanel.value)}else{libraryPanel.value=!libraryPanel.value;savePanel(storage,libraryPanel.value)}}
-const pane=useSidebarPane(),{rightbarDesktop,sidebarView}=pane
+const pane=useSidebarPane(storage),{rightbarDesktop,sidebarView}=pane
 const playbackView=computed(()=>['/now-playing','/lyrics','/credits','/signal','/info'].includes(r.path))
 // Extension page layout controls its own content, not access to the shared sidebar.
 const extensionView=computed(()=>r.name==='extension-page'||r.meta?.extensionPage===true)
-const wide=computed(()=>playbackView.value||(r.path==='/home'&&(!isHome.value||!homePanel.value))||['/settings','/genres','/browse'].includes(r.path)||(extensionView.value&&!rightVisible.value))
+const wide=computed(()=>playbackView.value||(r.path==='/home'&&(!isHome.value||!homePanel.value))||['/settings','/genres'].includes(r.path)||(extensionView.value&&!rightVisible.value))
 const canToggleRight=computed(()=>!wide.value||isHome.value||extensionView.value)
 const searchControls=useShellSearch({offline,r,router})
 const session=workspace.useSession({p,l,storage,onKey:searchControls.key})

@@ -235,7 +235,9 @@ html[data-theme="light"] .playback-panel.is-now-playing,html[data-theme="light"]
 .live-app .right-identity{display:flex;flex-direction:column;align-items:stretch;gap:12px;flex:none;min-width:0}
 .live-app .right-identity .right-cover{width:min(100%,max(70px,calc(100cqh - 225px)));aspect-ratio:1;align-self:center;flex:none}
 .live-app .right-identity .right-song{margin:0;min-width:0}
-.live-app .right-identity .right-song > div{min-width:0;width:100%}
+.live-app .right-song-copy{min-width:0;flex:1}
+.live-app .right-song .favorite-action{width:34px;height:34px}
+.live-app .right-song .favorite-action .ic{width:20px;height:20px;color:inherit}
 .live-app .right-identity .right-song h2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;line-height:1.25}
 .live-app .right-identity .right-song p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .live-app .right-lower{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;border-top:0}
