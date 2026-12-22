@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {selectedBrowseFields,readBrowseFields,saveBrowseFields,browseValues,browseLocation,browseScope} from '../../../frontend/src/features/library/browse-state.js'
+import {selectableBrowseFields,selectedBrowseFields,readBrowseFields,saveBrowseFields,browseValues,browseLocation,browseScope} from '../../../frontend/src/features/library/browse-state.js'
 import {readFile} from 'node:fs/promises'
-const catalog={fields:[{id:'release_type',unit:'albums'},{id:'lyrics',unit:'tracks'},{id:'credits:Guitar',unit:'tracks'}],defaults:['release_type','lyrics']}
+const catalog={fields:[{id:'release_type',unit:'albums',selectable:true},{id:'lyrics',unit:'tracks',selectable:true},{id:'credits:Guitar',unit:'tracks',selectable:true},{id:'credits:Lyrics',unit:'tracks',selectable:false},{id:'rights',unit:'tracks',selectable:false}],defaults:['release_type','lyrics']}
+test('hidden fields never enter settings or saved tabs and remain addressable',()=>{
+ assert.deepEqual(selectableBrowseFields(catalog).map(f=>f.id),['release_type','lyrics','credits:Guitar'])
+ assert.deepEqual(selectedBrowseFields(catalog,['credits:Lyrics','credits:Guitar','rights']),['credits:Guitar'])
+ assert.deepEqual(selectedBrowseFields(catalog,['rights','credits:Lyrics']),catalog.defaults)
+ assert.equal(browseScope(catalog.fields.find(f=>f.id==='credits:Lyrics')),'tracks')
+})
 test('contract defaults and local preferences preserve order, remove stale and duplicate fields',()=>{
  assert.deepEqual(selectedBrowseFields(catalog,null),catalog.defaults)
  assert.deepEqual(selectedBrowseFields(catalog,['credits:Guitar','gone','lyrics','lyrics']),['credits:Guitar','lyrics'])
@@ -40,8 +46,9 @@ test('library fact scopes, dynamic values and saved field choices',async()=>{
  const fields=Object.fromEntries(contract.fields.map(f=>[f.id,f]))
  assert.equal(fields.release_year.path,'album.effective.release_year')
  assert.equal(fields.audio_spec.path,'track.audio.spec');assert.equal(fields.source.path,'track.source')
- assert.deepEqual(selectedBrowseFields({fields:contract.fields,defaults:contract.defaultFields},['lyrics','source']),['lyrics','source'])
- assert.deepEqual(selectedBrowseFields({fields:contract.fields,defaults:contract.defaultFields},null),contract.defaultFields)
+ assert.ok(contract.defaultFields.every(id=>fields[id]&&fields[id].selectable!==false))
+ assert.equal(contract.creditRoles.selectable,true)
+ assert.equal(fields.track_effective_copyright.selectable,false)
  const rows=[{value:'16bit/44.1kHz',tracks:5,albums:2},{value:'20bit/11.025kHz',tracks:1,albums:1}]
  assert.deepEqual(browseValues(rows,'11.025','count','tracks'),[rows[1]])
  assert.deepEqual(browseLocation('audio_spec',rows[0].value),{path:'/browse',query:{field:'audio_spec',value:rows[0].value}})

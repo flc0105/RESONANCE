@@ -24,7 +24,7 @@ class BrowseTests(unittest.TestCase):
                 ('d1','d','on',0,{'Lyrics':['Alice'],'Offline Role':['X']}),
                 ('e1','e','on',1,{'Songwriter':['Alice']})]:
                 self.lib.indexer.index_track(c,dict(id=tid,album_id=aid,library_id=library,rel=tid+'.flac',album=aid,artist='Artist',albumartist='Artist',title=tid,tags=json.dumps([['LYRICIST','Tag Only']]),available=available))
-                metadata.upsert_track(c,tid,{'meta':{'credits':credits,'lyricist':['Outer Only']},'sources':{'credits':'apple','lyricist':'mora'}})
+                metadata.upsert_track(c,tid,{'meta':{'credits':credits},'sources':{'credits':'apple'}})
             for aid in 'abcd':
                 meta={'release_type':'Album' if aid!='b' else 'Single','record_label':'Label & Co.'}
                 metadata.upsert_album(c,aid,meta,{k:'apple' for k in meta},{})
@@ -44,6 +44,30 @@ class BrowseTests(unittest.TestCase):
         self.assertEqual(self.d.browse_values('credits:Guitar "special"'),[{'value':'P','tracks':1,'albums':1}])
         self.assertEqual(self.d.browse_values('credits:Background Vocals'),[{'value':'B','tracks':1,'albums':1},{'value':'V','tracks':1,'albums':1}])
 
+    def test_dynamic_roles_follow_saved_credits_and_keep_direct_links(self):
+        with self.lib.database.connect() as c:
+            metadata.upsert_track(c,'e1',{'meta':{'credits':{'Composer':['C'],'新职责 + A/B':['Z']}},'sources':{'credits':'custom'}})
+        fields = {f['id']: f for f in self.d.browse_fields()['fields']}
+        for key in ('lyrics', 'vocals', 'track_effective_composer', 'credits:Background Vocals', 'credits:新职责 + A/B'):
+            self.assertTrue(fields[key]['selectable'], key)
+        for role in ('Lyrics','Lyricist','Vocals','Lead Vocals','Composer'):
+            self.assertFalse(fields['credits:' + role]['selectable'], role)
+        self.assertFalse(fields['track_effective_copyright']['selectable'])
+        self.assertEqual(self.d.stats()['browseTargets']['track.effective.copyright'], 'track_effective_copyright')
+        self.assertEqual(self.d.stats()['creditBrowse']['roles']['Composer'], 'track_effective_composer')
+        self.assertEqual(self.d.browse_results('credits:Lyrics', 'Alice', 'tracks')['total'], 1)
+        self.assertEqual(self.d.browse_results('lyrics', 'Alice', 'tracks')['total'], 2)
+        with patch.dict(browse._CREDIT_ROLES, selectable=False):
+            fields = {f['id']: f for f in self.d.browse_fields()['fields']}
+            self.assertFalse(fields['credits:新职责 + A/B']['selectable'])
+            self.assertTrue(fields['lyrics']['selectable'])
+            self.assertEqual(self.d.browse_results('credits:新职责 + A/B', 'Z', 'tracks')['items'][0]['id'], 'e1')
+        with self.lib.database.connect() as c:
+            metadata.upsert_track(c,'e1',{'meta':{'credits':{'Renamed':['Z']}},'sources':{'credits':'custom'}})
+        fields = {f['id']: f for f in self.d.browse_fields()['fields']}
+        self.assertNotIn('credits:新职责 + A/B', fields)
+        self.assertTrue(fields['credits:Renamed']['selectable'])
+
     def test_credit_navigation_matches_catalog_and_result_membership(self):
         navigation = self.d.stats()['creditBrowse']
         ids = {field['id'] for field in self.d.browse_fields()['fields']}
@@ -59,11 +83,26 @@ class BrowseTests(unittest.TestCase):
         fields, _, _ = browse.read_contract({
             'fields': [dict(id='mix', label='Mix', icon='Tag', path='track.saved.credits["Mixing Engineer"]'),
                        dict(id='music', label='Music', icon='Tag', path='track.saved.credits', roles=['Mixing Engineer', 'Producer'])],
-            'defaultFields': ['mix'], 'creditRoleIcon': 'UserRound'})
+            'defaultFields': ['mix'], 'creditRoles': {'icon':'UserRound','selectable':True}})
         with patch.object(browse, '_FIELDS', fields):
             self.assertEqual(browse.credit_navigation()['roles'], {'Mixing Engineer': 'mix', 'Producer': 'music'})
+            self.assertFalse(browse.dimension('credits:Mixing Engineer').selectable)
+            self.assertTrue(browse.dimension('credits:Lyrics').selectable)
         with patch.object(browse, 'SAVED', {}):
             self.assertIsNone(browse.credit_navigation())
+            self.assertFalse(any(f['path']=='track.saved.credits' for f in browse.catalog(['Lyrics','Other'])['fields']))
+
+    def test_selectability_contract(self):
+        field = dict(id='artist',label='Artist',icon='UserRound',path='track.artist')
+        policy = dict(icon='Music',selectable=True)
+        data = dict(fields=[field],defaultFields=['artist'],creditRoles=policy)
+        self.assertTrue(browse.read_contract(data)[0]['artist'].selectable)
+        for invalid in [dict(field,selectable=False),dict(field,selectable=1),dict(field,selectable='true')]:
+            with self.assertRaises(ValueError):
+                browse.read_contract(dict(data,fields=[invalid]))
+        for invalid in [None,{},dict(icon='Music'),dict(policy,selectable=1),dict(policy,icon=''),dict(policy,extra=True)]:
+            with self.assertRaises(ValueError):
+                browse.read_contract(dict(data,creditRoles=invalid))
 
     def test_results_and_random_use_same_membership(self):
         for field,value,expected in [('lyrics','Alice',{'a1','b1'}),('vocals','V',{'a1','b1'}),('record_label','Label & Co.',{'a1','a2','b1'}),('release_type','Album',{'a1','a2'}),('credits:Guitar "special"','P',{'a1'})]:
@@ -197,12 +236,13 @@ class BrowseTests(unittest.TestCase):
             self.assertEqual(self.client.get(url,query_string=query).status_code,400)
 
     def test_contract_extensible_without_query_changes(self):
-        data={'fields':[{'id':'outer','label':'Outer','icon':'PenLine','path':'track.saved.lyricist'},
+        data={'fields':[{'id':'outer','label':'Outer','icon':'PenLine','path':'track.saved.composer'},
                         {'id':'genres','label':'Genres','icon':'Tag','path':'album.saved.genre'}],
-              'defaultFields':['outer'],'creditRoleIcon':'UserRound'}
+              'defaultFields':['outer'],'creditRoles':{'icon':'UserRound','selectable':True}}
         fields,_,_=browse.read_contract(data)
         with self.lib.database.connect() as c:
             self.assertTrue(browse.available(fields['outer']))
+            metadata.upsert_track(c,'a1',{'meta':{'composer':['Outer Only']},'sources':{'composer':'custom'}})
             sql,args=browse_repository.membership(c, fields['outer'])
             self.assertEqual({r['value'] for r in c.execute(sql,args)}, {'Outer Only'})
             metadata.upsert_track(c,'a1',{'meta':{'genre':['Baroque']},'sources':{'genre':'custom'}})
@@ -211,8 +251,8 @@ class BrowseTests(unittest.TestCase):
             sql,args=browse_repository.membership(c,active); self.assertIn('Baroque',{r['value'] for r in c.execute(sql,args)})
             metadata.upsert_album(c,'a',{'genre':['Rock','Pop']},{'genre':'custom'},{})
             sql,args=browse_repository.membership(c, fields['genres']); self.assertEqual({r['value'] for r in c.execute(sql,args)},{'Rock','Pop'})
-        for scope,field in [('track','lyricist'),('album','genre'),('album_fact','source'),('track_fact','release_year'),('track_fact','arbitrary_sql')]:
-            bad={'fields':[dict(id='bad',label='Bad',icon='Tag',scope=scope,field=field)],'defaultFields':['bad'],'creditRoleIcon':'UserRound'}
+        for scope,field in [('track','composer'),('album','genre'),('album_fact','source'),('track_fact','release_year'),('track_fact','arbitrary_sql')]:
+            bad={'fields':[dict(id='bad',label='Bad',icon='Tag',scope=scope,field=field)],'defaultFields':['bad'],'creditRoles':data['creditRoles']}
             with self.assertRaises(ValueError):browse.read_contract(bad)
         data['fields'][0]['path']='track.saved.not_a_field'
         fields,_,_=browse.read_contract(data)
@@ -252,7 +292,7 @@ class BrowseTests(unittest.TestCase):
                     ['ALBUMARTIST','Album A'],['LABEL','Label'],['DATE','2019-10-01']]
             c.execute("UPDATE tracks SET channels=2,disc=1,codec='FLAC',tags=?,mtime=1234000000000000000 WHERE album_id='a'",
                       (json.dumps(tags),))
-            meta = dict(composer=['Outer'], producer=['P'], arranger=['A'], credits={'Mixing Engineer':['X']})
+            meta = dict(composer=['Outer'], credits={'Mixing Engineer':['X']})
             metadata.upsert_track(c,'a2',{'meta':meta,'sources':{}})
         for field in self.d.browse_fields()['fields']:
             key = field['id']

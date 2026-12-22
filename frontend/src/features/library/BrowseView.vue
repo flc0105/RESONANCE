@@ -8,7 +8,7 @@ import {useLibrary} from './library'
 import {usePlayer} from '../playback/player'
 import {fetchLibraryPages} from './library-position.js'
 import {trackSortOptions} from './track-sort.js'
-import {selectedBrowseFields,readBrowseFields,saveBrowseFields,browseValues,browseLocation,browseScope} from './browse-state.js'
+import {selectableBrowseFields,selectedBrowseFields,readBrowseFields,saveBrowseFields,browseValues,browseLocation,browseScope} from './browse-state.js'
 import UiChoiceGroup from '../../shared/ui/UiChoiceGroup.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
 import UiSelect from '../../shared/ui/UiSelect.vue'
@@ -25,9 +25,10 @@ const route=useRoute(),router=useRouter(),l=useLibrary(),p=usePlayer(),storage=b
 const icons={Building2,Disc3,PenLine,MicVocal,UserRound,Shapes,Music,Users,Calendar,Tag,Guitar,AudioLines,Database}
 const fieldIcon=f=>Object.hasOwn(icons,f?.icon)?icons[f.icon]:Shapes
 const catalog=ref(null),preferred=ref(readBrowseFields(storage)),catalogError=ref(''),catalogBusy=ref(false)
+const selectable=computed(()=>selectableBrowseFields(catalog.value))
 const chosen=computed(()=>catalog.value?selectedBrowseFields(catalog.value,preferred.value):[])
 const requestedField=computed(()=>catalog.value?.fields.find(f=>f.id===route.query.field))
-const fieldId=computed(()=>requestedField.value?.id??chosen.value[0]??catalog.value?.fields[0]?.id)
+const fieldId=computed(()=>requestedField.value?.id??chosen.value[0]??selectable.value[0]?.id)
 const field=computed(()=>catalog.value?.fields.find(f=>f.id===fieldId.value))
 const tabs=computed(()=>{const ids=[...chosen.value];if(field.value&&!ids.includes(fieldId.value))ids.push(fieldId.value);return ids.map(id=>catalog.value.fields.find(f=>f.id===id))})
 const value=computed(()=>requestedField.value&&typeof route.query.value==='string'?route.query.value:null)
@@ -78,8 +79,8 @@ async function act(kind){
 }
 const settingsOpen=ref(false),draft=ref([]),fieldSearch=ref('')
 const fieldSource=f=>f.roles?.length ? f.path+' · '+f.roles.join(' / ') : f.path
-const availableFields=computed(()=>{const q=fieldSearch.value.trim().toLocaleLowerCase();return (catalog.value?.fields||[]).filter(f=>!draft.value.includes(f.id)&&[f.label,fieldSource(f)].some(s=>s.toLocaleLowerCase().includes(q)))})
-const draftFields=computed(()=>draft.value.map(id=>catalog.value?.fields.find(f=>f.id===id)).filter(Boolean))
+const availableFields=computed(()=>{const q=fieldSearch.value.trim().toLocaleLowerCase();return selectable.value.filter(f=>!draft.value.includes(f.id)&&[f.label,fieldSource(f)].some(s=>s.toLocaleLowerCase().includes(q)))})
+const draftFields=computed(()=>draft.value.map(id=>selectable.value.find(f=>f.id===id)).filter(Boolean))
 function openSettings(){draft.value=[...chosen.value];fieldSearch.value='';settingsOpen.value=true}
 function toggleField(id,enabled){draft.value=enabled?[...draft.value,id]:draft.value.filter(x=>x!==id)}
 function moveField(index,delta){const next=draftFields.value.map(f=>f.id),target=index+delta;if(target<0||target>=next.length)return;[next[index],next[target]]=[next[target],next[index]];draft.value=next}
@@ -88,7 +89,7 @@ function saveSettings(){
  const ids=draftFields.value.map(f=>f.id);preferred.value=ids
  if(!saveBrowseFields(storage,ids))l.notify('无法保存浏览偏好，本次会话仍然有效。')
  settingsOpen.value=false
- if(!ids.includes(fieldId.value))router.replace(browseLocation(ids[0]))
+ if(field.value?.selectable&&!ids.includes(fieldId.value))router.replace(browseLocation(ids[0]))
 }
 onBeforeUnmount(()=>{disposed=true;serial++;catalogRequest?.abort();request?.abort()})
 </script>

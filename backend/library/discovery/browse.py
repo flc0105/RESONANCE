@@ -14,9 +14,10 @@ class Dimension:
     path: str
     roles: tuple = ()
     format: str = ''
+    selectable: bool = True
 
     def public(self):
-        return dict(id=self.id, label=self.label, icon=self.icon, path=self.path,
+        return dict(id=self.id, label=self.label, icon=self.icon, path=self.path, selectable=self.selectable,
                     unit='albums' if self.path.startswith('album.') else 'tracks',
                     **({'roles': list(self.roles)} if self.roles else {}))
 
@@ -31,12 +32,13 @@ def valid_text(value, maximum):
 
 
 def read_contract(data):
-    if (not isinstance(data, dict) or set(data) != {'fields', 'defaultFields', 'creditRoleIcon'}
+    if (not isinstance(data, dict) or set(data) != {'fields', 'defaultFields', 'creditRoles'}
             or not isinstance(data['fields'], list)):
         raise ValueError('Invalid browse contract')
     fields = {}
     for item in data['fields']:
-        if (not isinstance(item, dict) or set(item) - {'id','label','icon','path','roles','format'}
+        if (not isinstance(item, dict) or set(item) - {'id','label','icon','path','roles','format','selectable'}
+                or ('selectable' in item and not isinstance(item['selectable'], bool))
                 or any(not valid_text(item.get(k),256) for k in ('id','label','icon','path'))
                 or item['id'] in fields or item['id'].startswith(_ROLE_PREFIX)):
             raise ValueError('Invalid browse declaration')
@@ -54,19 +56,24 @@ def read_contract(data):
             raise ValueError(f'Invalid browse format for {path}')
         fields[item['id']] = Dimension(**{**item, 'roles': tuple(roles)})
     defaults = data['defaultFields']
-    if not isinstance(defaults, list) or not defaults or any(not isinstance(k, str) or k not in fields for k in defaults) or len(set(defaults)) != len(defaults):
+    if (not isinstance(defaults, list) or not defaults
+            or any(not isinstance(k, str) or k not in fields or not fields[k].selectable for k in defaults)
+            or len(set(defaults)) != len(defaults)):
         raise ValueError('Invalid default browse fields')
-    if not valid_text(data['creditRoleIcon'], 256):
-        raise ValueError('Invalid browse credit icon')
-    return fields, defaults, data['creditRoleIcon']
+    policy = data['creditRoles']
+    if (not isinstance(policy, dict) or set(policy) != {'icon', 'selectable'}
+            or not valid_text(policy['icon'], 256) or not isinstance(policy['selectable'], bool)):
+        raise ValueError('Invalid browse credit roles')
+    return fields, defaults, policy
 
 
-_FIELDS, _DEFAULTS, _ROLE_ICON = read_contract(json.loads(
+_FIELDS, _DEFAULTS, _CREDIT_ROLES = read_contract(json.loads(
     (Path(__file__).resolve().parents[3] / 'contracts/browse.json').read_text(encoding='utf-8')))
 
 
-def role_dimension(role):
-    return Dimension(_ROLE_PREFIX + role, role, _ROLE_ICON, 'track.saved.credits', roles=(role,))
+def role_dimension(role, configured):
+    return Dimension(_ROLE_PREFIX + role, role, _CREDIT_ROLES['icon'], 'track.saved.credits', roles=(role,),
+                     selectable=_CREDIT_ROLES['selectable'] and role not in configured)
 
 
 def dimension(key):
@@ -74,7 +81,7 @@ def dimension(key):
         if key in _FIELDS:
             return _FIELDS[key]
         if key.startswith(_ROLE_PREFIX) and valid_text(key[len(_ROLE_PREFIX):], 256):
-            return role_dimension(key[len(_ROLE_PREFIX):])
+            return role_dimension(key[len(_ROLE_PREFIX):], _credit_targets())
     raise ValueError('Invalid browse field')
 
 
@@ -94,22 +101,30 @@ def navigation_targets():
     return targets
 
 
-def credit_navigation():
-    """Use the first configured dimension for each role, then its own catalog entry."""
-    if 'track.saved.credits' not in SAVED:
-        return None
+def _credit_targets():
+    """A configured role uses its first matching category in both navigation and settings."""
     roles = {}
     for field in _FIELDS.values():
         if not available(field):
             continue
-        single = credit_role(field.path)
-        for role in (single,) if single else field.roles:
+        for role in field.roles:
             roles.setdefault(role, field.id)
-    return dict(prefix=_ROLE_PREFIX, roles=roles)
+        # Effective fields can already cover a credit role through their input chain.
+        for path in RULES.get(field.path, (field.path,)):
+            if role := credit_role(path):
+                roles.setdefault(role, field.id)
+    return roles
+
+
+def credit_navigation():
+    if 'track.saved.credits' not in SAVED:
+        return None
+    return dict(prefix=_ROLE_PREFIX, roles=_credit_targets())
 
 
 def catalog(roles):
-    fields = [*(_FIELDS.values()), *(role_dimension(role) for role in roles if valid_text(role, 256))]
+    configured = _credit_targets()
+    fields = [*_FIELDS.values(), *(role_dimension(role, configured) for role in roles if valid_text(role, 256))]
     fields = [f for f in fields if available(f)]
     ids = {f.id for f in fields}
     return {'fields': [f.public() for f in fields], 'defaults': [key for key in _DEFAULTS if key in ids]}

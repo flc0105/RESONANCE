@@ -90,6 +90,7 @@
       "id": "track_effective_copyright",
       "label": "曲目版权",
       "icon": "Tag",
+      "selectable": false,
       "path": "track.effective.copyright"
     },
     {
@@ -207,24 +208,6 @@
       "path": "track.effective.release_date"
     },
     {
-      "id": "track_saved_lyricist",
-      "label": "已保存作词",
-      "icon": "Tag",
-      "path": "track.saved.lyricist"
-    },
-    {
-      "id": "track_saved_arranger",
-      "label": "已保存编曲",
-      "icon": "Tag",
-      "path": "track.saved.arranger"
-    },
-    {
-      "id": "track_saved_producer",
-      "label": "已保存制作人",
-      "icon": "Tag",
-      "path": "track.saved.producer"
-    },
-    {
       "id": "track_saved_composer",
       "label": "已保存作曲",
       "icon": "Tag",
@@ -268,5 +251,8 @@
     "audio_spec",
     "source"
   ],
-  "creditRoleIcon": "UserRound"
+  "creditRoles": {
+    "icon": "UserRound",
+    "selectable": true
+  }
 }

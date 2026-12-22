@@ -1,7 +1,10 @@
 // Only presentation preferences are persisted; classification values always come from the library.
 const KEY='resonance.browse.fields'
+export function selectableBrowseFields(catalog){
+ return catalog?catalog.fields.filter(field=>field.selectable):[]
+}
 export function selectedBrowseFields(catalog,preferred){
- const known=new Set(catalog.fields.map(f=>f.id))
+ const known=new Set(selectableBrowseFields(catalog).map(f=>f.id))
  const selected=Array.isArray(preferred)?[...new Set(preferred.filter(id=>known.has(id)))]:[]
  return selected.length?selected:catalog.defaults.filter(id=>known.has(id))
 }
