@@ -19,6 +19,9 @@ def validate(cfg):
         raise ValueError('无效 Provider ID')
     if not isinstance(cfg.get('label'), str) or not cfg['label'].strip():
         raise ValueError('无效 Provider 名称')
+    source = cfg.get('source', cfg['id'])
+    if not isinstance(source, str) or not ID.fullmatch(source) or source in ('tag', 'custom'):
+        raise ValueError('无效元数据来源 ID')
     if not isinstance(cfg.get('enabled', True), bool) or not isinstance(cfg.get('order', 100), int):
         raise ValueError('无效 Provider 状态')
     handlers = cfg.get('handlers', {})
@@ -153,8 +156,12 @@ class ProviderRegistry:
     def field_ids(self, scope, field):
         return [p for p in self.ids() if self.supports(p,scope,field)]
 
+    def metadata_source(self, provider):
+        """Resolve a saved field source independently of the provider identity."""
+        return self.configs.get(provider, {}).get('source', provider)
+
     def describe(self, scope=None, field=None, *, include_settings=False):
-        return [dict(id=p,label=c['label'],enabled=c.get('enabled',True),
+        return [dict(id=p,label=c['label'],source=self.metadata_source(p),enabled=c.get('enabled',True),
                      supported=sum(v is not None for m in c['mapping'].values() for v in m.values()),
                      supportsField=c['mapping'][scope].get(field) is not None if scope else True,
                      **({'settings': capability[0]} if include_settings and (capability := metadata_capability(c, 'settings')) else {}),

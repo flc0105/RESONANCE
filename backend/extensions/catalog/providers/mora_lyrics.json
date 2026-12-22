@@ -1,6 +1,7 @@
 {
   "id": "mora_lyrics",
   "label": "mora Lyrics",
+  "source": "mora",
   "enabled": true,
   "order": 21,
   "handlers": {
@@ -52,7 +53,6 @@
     "allowReleaseWideNumbers": true
   },
   "presentation": {
-    "sourceLabel": "mora",
     "linkedProvider": "mora"
   }
 }

@@ -45,6 +45,7 @@ with patch.object(Path, 'read_text', read_contract):
     from backend.api.metadata import create_blueprint
     from backend.extensions.catalog.registry import validate
     from backend.extensions.online_metadata_manager.service import MetadataManager
+    from backend.extensions.online_metadata_manager.source_policy import SOURCE_POLICY_PATH
     from flask import Flask
 
 lib = Library(base/'data', base/'config.json')
@@ -52,7 +53,9 @@ app = Flask(__name__)
 app.register_blueprint(create_blueprint(lib))
 client = app.test_client()
 fields = client.get('/api/metadata/fields').json
-manager = MetadataManager(lib)
+policy_path = base / 'source-policy.json'
+policy_path.write_bytes(SOURCE_POLICY_PATH.read_bytes())
+manager = MetadataManager(lib, policy_path=policy_path)
 if scope == 'all' or (scope == 'album' and field == 'release_date'):
     from backend.extensions.album_organizer.service import AlbumOrganizer
     from backend.extensions.catalog import mora

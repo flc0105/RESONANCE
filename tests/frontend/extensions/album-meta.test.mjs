@@ -672,6 +672,52 @@ test('tag source picker uses declared nonempty local values without the online e
  }finally{albumGenre.tagFields=original}
 })
 
+test('mora Lyrics stays a provider while the source picker, saved draft and all adoption paths use mora',async()=>{
+ const cfg=JSON.parse(await readFile(new URL('../../../backend/extensions/catalog/providers/mora_lyrics.json',import.meta.url),'utf8'))
+ const lyrics={id:cfg.id,label:cfg.label,source:cfg.source,...cfg.presentation,enabled:true,supportsField:true}
+ const providerDetails=[...details,lyrics],url='https://mora.jp/package/123/CAT/',value=['Line one\nLine two']
+ const track={id:'a',title:'Song',matched:true,lyrics:value,fieldResult:{status:FieldStatus.AVAILABLE}}
+ const dialog=await read('features/metadata/components/AlbumMetaDialog.vue'),saved=[]
+ const extensions={actions:key=>registeredActions(['online_metadata_manager'],key)}
+ const dispatch=async(_,action)=>action===SettingsAction.GET?{providerDetails}:
+   {scope:'track',field:'lyrics',candidates:{mora_lyrics:{a:value}},failures:{}}
+ const open=()=>make(dialog,{ref,onBeforeUnmount:()=>{},defineProps:()=>({album:{album_id:'album'}}),defineEmits:()=>()=>{},useExtensions:()=>extensions,dispatch,
+   api:async(_,method,data)=>{if(method==='GET')return [{id:'a',title:'Song',saved_track_meta:saved.at(-1)?.track_changes[0]}];saved.push(data);return data}},
+   'loadTracks,trackRows,loadFieldCandidates,fieldSourceOptions,sourceSelectionId,selectTrackSource,save')
+ const editor=open()
+ await editor.loadTracks();await editor.loadFieldCandidates('track','lyrics')
+ const options=(vm,source)=>vm.fieldSourceOptions(source,'track','lyrics','a')
+ assert.deepEqual(options(editor,''),[{value:'mora',label:'mora'},{value:'custom',label:'自定义'}])
+ editor.selectTrackSource(editor.trackRows.value[0],'lyrics','mora')
+ assert.deepEqual(editor.trackRows.value[0].meta.lyrics,value)
+ await editor.save()
+ assert.deepEqual(saved[0].track_changes[0].sources,{lyrics:'mora'})
+ const reopened=open()
+ await reopened.loadTracks()
+ const source=reopened.trackRows.value[0].sources.lyrics
+ assert.equal(options(reopened,source)[0].label,'mora')
+ await reopened.loadFieldCandidates('track','lyrics')
+ assert.deepEqual(options(reopened,source),options(editor,''))
+ assert.equal(reopened.sourceSelectionId(source,'track','lyrics','a'),'mora')
+ let init,dispose,result
+ const panel=make(await read('extensions/shared/catalog/MetadataPanel.vue'),{ref,onMounted:f=>init=f,onBeforeUnmount:f=>dispose=f,nextTick:async()=>{},
+   defineProps:()=>({context:{albumId:'album',field:'lyrics'}}),defineEmits:()=>(event,data)=>{if(event==='result')result=data},
+   dispatch:async(_,action)=>action===MetadataAction.CONTEXT?{album:'Album',artist:'Artist',providers:[cfg.id],providerDetails,links:{[cfg.id]:url}}:{url,trackCredits:[track]}},
+   'provider,providerLabels,switchProvider,acceptField')
+ try{
+   await init()
+   await panel.switchProvider(cfg.id)
+   assert.equal(panel.provider.value,'mora_lyrics')
+   assert.equal(panel.providerLabels.value.mora_lyrics,'mora Lyrics')
+   await panel.acceptField()
+   assert.equal(result.edits[0].source,'mora')
+   assert.deepEqual(result.links,{mora_lyrics:url})
+ }finally{dispose()}
+ const batch=editorResult.batchEditorResult('track',{providerSources:{[cfg.id]:cfg.source},results:{lyrics:{source:cfg.id,productRef:url,trackCredits:[track]}}})
+ assert.deepEqual(batch.edits,result.edits)
+ assert.deepEqual(batch.links,{mora_lyrics:url})
+})
+
 test('source picker keeps linked album values separate from ten tracks and uses the same genre defaults as batch',async()=>{
  const text=await read('features/metadata/components/AlbumMetaDialog.vue'),requests=[],saved=[]
  const tracks=Array.from({length:10},(_,i)=>({id:String(i),title:'Track '+i}))

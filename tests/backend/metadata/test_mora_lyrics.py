@@ -58,6 +58,9 @@ class MoraLyricsTests(unittest.TestCase):
         })
 
     def test_existing_mora_identifier_is_the_only_association_and_is_reused(self):
+        profile = self.service.policy()
+        profile['track']['lyrics'] = ['mora_lyrics']
+        self.service.save_settings({'profile': profile})
         context = self.service.metadata_context({'albumId': 'album', 'field': 'lyrics'})
         self.assertEqual(context['links']['mora'], PRODUCT_URL)
         self.assertNotEqual(cache_key('mora_lyrics', PRODUCT_URL, self.service.metadata.registry),
@@ -65,14 +68,8 @@ class MoraLyricsTests(unittest.TestCase):
         self.assertEqual(self.service.policy()['track']['lyrics'], ['mora_lyrics'])
         details = next(item for item in context['providerDetails'] if item['id'] == 'mora_lyrics')
         self.assertEqual(details['label'], 'mora Lyrics')
-        self.assertEqual(details['sourceLabel'], 'mora')
+        self.assertEqual(details['source'], 'mora')
         self.assertTrue(details['enabled'])
-        self.assertIn('mora', self.service.providers({'field': 'identifiers'}))
-        self.assertIn('mora_lyrics', self.service.providers({'field': 'identifiers'}))
-
-        profile = self.service.policy()
-        profile['track']['lyrics'] = ['mora_lyrics']
-        self.service.save_settings({'profile': profile})
         self.assertIn('mora', self.service.providers({'field': 'identifiers'}))
         self.assertIn('mora_lyrics', self.service.providers({'field': 'identifiers'}))
 
@@ -80,6 +77,29 @@ class MoraLyricsTests(unittest.TestCase):
         self.assertEqual(set(association['identifiers']), {'mora'})
         self.assertEqual(association['identifiers']['mora'], {'url': PRODUCT_URL})
         self.assertEqual(association['links'], {'mora': PRODUCT_URL})
+
+    def test_lyrics_batch_keeps_provider_identity_and_saves_shared_source(self):
+        profile = self.service.policy()
+        for fields in profile.values():
+            for field in fields:
+                fields[field] = []
+        profile['track']['lyrics'] = ['mora_lyrics']
+        self.service.save_settings({'profile': profile})
+        self.service.associate_metadata({'albumId': 'album', 'links': {'mora_lyrics': PRODUCT_URL}})
+        with patch.object(mora_lyrics, 'load_product_metadata', return_value=(self.product_data(), 'packageMeta.jsonp')), \
+             patch.object(mora_lyrics, 'fetch_lyrics', return_value='Line one\nLine two'):
+            batch = self.service.batch_metadata({'albumId': 'album', 'scope': 'track'})
+        self.assertEqual(batch['providerLabels']['mora_lyrics'], 'mora Lyrics')
+        self.assertEqual(batch['providerSources']['mora_lyrics'], 'mora')
+        self.assertEqual(batch['results']['lyrics']['source'], 'mora_lyrics')
+        params = {'albumId': 'album', 'fields': {'album': [], 'track': ['lyrics']}}
+        preview = self.service.fill_preview(params)
+        self.assertEqual(preview['counts']['track'], 2)
+        self.service.fill_apply(dict(params, signature=preview['signature']))
+        with self.lib.database.connect() as c:
+            self.assertEqual(saved(c, 'a')['sources']['lyrics'], 'mora')
+            self.assertEqual(saved(c, 'b')['sources']['lyrics'], 'mora')
+            self.assertIn('mora_lyrics', identifiers_for(c, 'album'))
 
     def test_package_identity_and_track_list_are_cached_once_per_album(self):
         data = self.product_data()

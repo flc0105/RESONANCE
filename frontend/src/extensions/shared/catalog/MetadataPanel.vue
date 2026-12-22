@@ -30,7 +30,7 @@ const associationChanges=computed(()=>Object.fromEntries(Object.entries(associat
 const {editorSession,pendingLinks:preflightLinks,preflightMissing,...requestContext}=props.context
 const pendingLinks=preflightLinks??session.links
 const providerDetails=ref([])
-const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.id==='mora_lyrics'?p.label:(p.sourceLabel||p.label)])))
+const providerLabels=computed(()=>Object.fromEntries(providerDetails.value.map(p=>[p.id,p.sourceLabel||p.label])))
 const providers=ref([]),provider=ref('')
 const descriptor=computed(()=>providerDetails.value.find(p=>p.id===provider.value)||{})
 const storedOnly=computed(()=>local.value?.storedOnlyProviders?.includes(provider.value)||false)
@@ -58,7 +58,7 @@ const valid=()=>!controller.signal.aborted
 const send=props.request
 const call=(action,params={},signal=controller.signal)=>send(action,{...requestContext,...params},signal)
 const providerName=computed(()=>descriptor.value.label||provider.value)
-function nameOf(p){const d=providerDetails.value.find(d=>d.id===p);return d?.id==='mora_lyrics'?d.label:(d?.sourceLabel||d?.label||p)}
+function nameOf(p){return providerLabels.value[p]||p}
 function dismissNotice(){noticeVersion++;clearTimeout(noticeTimer);notice.value='';retryNotice.value=null}
 async function showNotice(message,isError=false,retry=null){
   if(retryNotice.value&&!retry)return
@@ -350,7 +350,7 @@ function acceptField(){
     const links={...associationChanges.value}
     return confirmProducts(Object.keys(links).map(p=>[p,associationCandidates.value[p]]),()=>commitAssociation(links))
   }
-  const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value)
+  const result=singleEditorResult(field,provider.value,metadata.value.url,candidateField.value,selectedCredits.value,missingTrackIds.value,descriptor.value.source)
   return confirmProducts([[provider.value,metadata.value]],()=>emit('result',stagedEditorResult(result,editorSession,(payload,signal)=>send(MetadataAction.SAVE,{albumId:requestContext.albumId,...payload},signal),local.value?.identifiers)))
 }
 onMounted(initial);onBeforeUnmount(()=>{finishIsrcConfirmation(false);dismissNotice();controller.abort()})

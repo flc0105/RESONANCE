@@ -294,6 +294,8 @@ Online Metadata Manager 设置提供来源获取规范、Providers 和 Qobuz 连
 
 #### 来源能力与字段语义
 
+Provider 配置中的 `id` 用于获取、平台关联、缓存和来源获取规范，`label` 用于平台名称展示。多个 Provider 共用一个元数据来源时，在 Provider JSON 顶层用 `source` 显式声明来源 ID。例如 `mora_lyrics` 的平台名称为 `mora Lyrics`，`source` 为 `mora`。单字段获取、整页获取、手动选择和缓存批量补全均使用该来源，下拉框显示和保存的值都是 `mora`。
+
 Apple Catalog 使用 JP storefront，商品缓存缺失或主动刷新时获取日文和英文完整专辑响应（均包含 Credits 关系），原始响应按语言缓存。所有字段共用这两份商品资源，专辑及曲目分别提取自身的英文 Genre；曲目 Credits 在曲目资源中按双语人员身份解析，原始响应保持不变。发行类别依据 Apple 的商品标题和合辑标记，合辑优先于 Single、EP；版权保留原文。Genre 默认采用首个非 Music 类别，可手动调整。曲目资料按实际返回的 Song 身份对应，部分商品响应保留声明的曲目总数。
 
 Qobuz 使用账号所属市场的目录，支持专辑及曲目搜索、艺人发行列表和相关发行版本，商品详情以所选商品的完整响应为依据。

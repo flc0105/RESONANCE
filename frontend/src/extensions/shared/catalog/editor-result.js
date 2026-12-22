@@ -36,11 +36,11 @@ export const availableTrack=row=>row?.matched&&row.fieldResult?.status===FieldSt
 export const missingTrack=row=>row?.matched&&row.fieldResult?.status===FieldStatus.MISSING
 const set=(scope,field,value,source,trackId)=>({operation:EditOperation.SET,scope,field,value,source,...(trackId!==undefined?{trackId}:{})})
 const clear=(field,trackId)=>({operation:EditOperation.CLEAR,scope:'track',field,trackId})
-const remember=(links,source,ref)=>{if(source&&ref)links[source]=ref}
-export function singleEditorResult(field,source,ref,value,selected=[],missing=[]){
+const remember=(links,provider,ref)=>{if(provider&&ref)links[provider]=ref}
+export function singleEditorResult(field,provider,ref,value,selected=[],missing=[],source=provider){
   const descriptor=trackFields.find(f=>f.action===field)
   const edits=descriptor?[...selected.map(row=>set('track',descriptor.key,row[descriptor.key],source,row.id)),...(clearableTrackField(descriptor.key)?missing.map(id=>clear(descriptor.key,id)):[])]:[set('album',field,value,source)]
-  const links={};remember(links,source,ref)
+  const links={};remember(links,provider,ref)
   return {edits,links}
 }
 export function defaultEditorValue(scope,field,raw){
@@ -58,7 +58,9 @@ export function batchEditorResult(scope,data,session){
     if(scope==='album'){
       const value=defaultEditorValue(scope,f.key,result?.meta?.[f.key])
       if(value!==undefined){
-        edits.push(set(scope,f.key,value,result.source));remember(links,result.source,result.productRef);delete state.candidates[result.source]
+        const provider=result.source
+        edits.push(set(scope,f.key,value,data.providerSources?.[provider]||provider))
+        remember(links,provider,result.productRef);delete state.candidates[provider]
       }else issues[f.key]={message:fallback}
       continue
     }
@@ -66,8 +68,9 @@ export function batchEditorResult(scope,data,session){
     for(const row of result?.trackCredits||[]){
       const value=defaultEditorValue(scope,f.key,row[f.key])
       if(availableTrack(row)&&value!==undefined){
-        const source=row.source||result.source
-        edits.push(set(scope,f.key,value,source,row.id));remember(links,source,source===result.source?(row.productRef??result.productRef):row.productRef);delete state.candidates[source]
+        const provider=row.source||result.source
+        edits.push(set(scope,f.key,value,data.providerSources?.[provider]||provider,row.id))
+        remember(links,provider,provider===result.source?(row.productRef??result.productRef):row.productRef);delete state.candidates[provider]
       }else{
         if(missingTrack(row)&&clearableTrackField(f.key))edits.push(clear(f.key,row.id))
         rows[row.id]=row.fieldResult?.message||(row.matched?'暂无此信息':'未匹配')

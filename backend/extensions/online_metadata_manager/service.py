@@ -156,8 +156,10 @@ class MetadataManager:
         identity_changes = {provider: ref for provider, ref in changes.items() if provider in registry.ids()}
         records = normalize_links(identity_changes, registry) if identity_changes else {}
         def source_name(value):
-            cfg = registry.configs.get(value)
-            return cfg.get('presentation', {}).get('sourceLabel', value) if cfg else value
+            source = registry.metadata_source(value)
+            if source != value:
+                return source
+            return registry.configs.get(value, {}).get('presentation', {}).get('sourceLabel', value)
         sources = {key: source_name(value) for key, value in (params.get('sources') or {}).items()}
         track_changes = []
         for change in params.get('track_changes') or []:
@@ -337,6 +339,7 @@ class MetadataManager:
         has_tags = any(data['fieldResult'].status is FieldStatus.AVAILABLE for data in tag_candidates.values())
         if not cache_only and unlinked and len(unlinked) == len(needed) and not has_tags:
             return dict(results={}, missing={}, missingProviders=self.metadata.registry.association_targets(unlinked))
+        registry = self.metadata.registry
         resolved, failures = {}, {}
         products = {} if products is None else products
         errors = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
@@ -372,7 +375,6 @@ class MetadataManager:
             track_rows = {}
             for provider in providers:
                 key=TRACK_FIELDS.get(field,field) if scope=='track' else field
-                registry=self.metadata.registry
                 if provider == TAG_SOURCE:
                     data = tag_candidates[field]
                 elif provider not in registry.ids():
@@ -468,7 +470,9 @@ class MetadataManager:
                 if provider in used:
                     preview = isrc_preview(self.metadata, provider, candidate, rows, product=products.get(provider))
                     conflicts.extend(dict(row, provider=provider) for row in preview.get('isrcConflicts', []))
-        return dict(results=results, missing=missing, isrcConflicts=conflicts, **({} if cache_only else {'identifiers':local['identifiers'],'providerLabels':{p['id']:p.get('sourceLabel') or p['label'] for p in local['providerDetails']}}))
+        return dict(results=results, missing=missing, isrcConflicts=conflicts, identifiers=local['identifiers'],
+                    providerLabels={p['id']:p.get('sourceLabel') or p['label'] for p in local['providerDetails']},
+                    providerSources={provider:registry.metadata_source(provider) for provider in used})
 
     def fill_list(self, params):
         from .batch_fill import list_albums

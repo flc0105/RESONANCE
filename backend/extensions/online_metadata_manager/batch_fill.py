@@ -307,7 +307,7 @@ def apply(service, params):
                     changes[tid] = {'meta': {}, 'sources': {}, 'remove': []}
                 overlay = changes[tid]
             overlay['meta'][w['field']] = w['value']
-            overlay['sources'][w['field']] = w['source']
+            overlay['sources'][w['field']] = service.metadata.registry.metadata_source(w['source'])
         if counts['album']:
             album_meta.edit(c, aid, album['meta'], album['sources'], identifiers_for(c, aid), remove=[])
         if changes:

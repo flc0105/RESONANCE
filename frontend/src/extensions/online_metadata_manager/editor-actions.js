@@ -4,14 +4,15 @@ import {Mount,SettingsAction} from '../extension-contracts.js'
 import {albumFields,trackFields} from '../../features/metadata/metadata-fields.js'
 
 export const BATCH_CONFIRM_MOUNT='metadata-manager.batch.confirm'
-async function loadFieldCandidates({albumId,scope,field,editorSession},call){
+async function loadFieldCandidates({albumId,scope,field,editorSession},call,sourceOf){
   const result=await call(MetadataAction.FIELD_CANDIDATES,{
     albumId,scope,field,...(editorSession?{pendingLinks:catalogSession(editorSession).links}:{})
   })
   if(result?.scope!==scope||result.field!==field)throw new Error('未收到有效响应')
   const candidates={}
-  for(const [source,raw] of Object.entries(result.candidates)){
-    if(source==='tag'){candidates[source]=raw;continue}
+  for(const [provider,raw] of Object.entries(result.candidates)){
+    const source=sourceOf(provider)
+    if(provider==='tag'){candidates[source]=raw;continue}
     if(scope==='album'){
       const value=defaultEditorValue(scope,field,raw)
       if(value!==undefined)candidates[source]=value
@@ -24,15 +25,20 @@ async function loadFieldCandidates({albumId,scope,field,editorSession},call){
       if(Object.keys(rows).length)candidates[source]=rows
     }
   }
-  return {...result,candidates}
+  return {...result,candidates,failures:Object.fromEntries(Object.entries(result.failures||{}).map(([provider,message])=>[sourceOf(provider),message]))}
 }
 export async function loadSources(context={}, {call}){
   const data=await call(SettingsAction.GET,{})
-  const fieldCandidates=context.albumId&&context.field?await loadFieldCandidates(context,call):undefined
-  return {
-    providers:(data.providerDetails||[]).map(p=>({value:p.id,label:p.id==='mora_lyrics'?p.label:(p.sourceLabel||p.label),sourceLabel:p.sourceLabel})),
-    fieldProviders:data.fieldProviders||{},fieldCandidates
+  const providers=new Map(),sources=new Map()
+  for(const p of data.providerDetails||[]){
+    const value=p.source||p.id
+    sources.set(p.id,value)
+    const label=p.sourceLabel||(value===p.id?p.label:value)
+    if(!providers.has(value)||value===p.id)providers.set(value,{value,label,sourceLabel:p.sourceLabel})
   }
+  const sourceOf=id=>sources.get(id)||id
+  const fieldCandidates=context.albumId&&context.field?await loadFieldCandidates(context,call,sourceOf):undefined
+  return {providers:[...providers.values()],fieldProviders:data.fieldProviders||{},fieldCandidates}
 }
 
 export async function acquireBatch(context,{call,request}){
